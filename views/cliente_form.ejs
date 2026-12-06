@@ -16,8 +16,8 @@
     <% planes.forEach(p => { %><option value="<%= p.id %>" data-tipo="<%= p.tipo %>" <%= c.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= p.tipo === 'cola_simple' ? 'Cola simple' : 'PPPoE' %> · <%= dinero(p.precio) %></option><% }) %></select></div>
   <div class="campo"><label>Router MikroTik</label><select name="router_id"><option value="">— Ninguno —</option>
     <% routers.forEach(r => { %><option value="<%= r.id %>" data-rango="<%= r.rango_ip || '' %>" <%= c.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select></div>
-  <div class="campo solo-pppoe"><label>Usuario PPPoE</label><input name="pppoe_usuario" id="pppoe_usuario" value="<%= c.pppoe_usuario || '' %>" autocomplete="off" <%= c.id ? '' : 'placeholder="Se sugiere con el nombre"' %>>
-    <% if (!c.id) { %><div class="ayuda">Sugerido con el nombre del cliente. Puedes cambiarlo.</div><% } %></div>
+  <div class="campo solo-pppoe"><label>Usuario PPPoE</label><input name="pppoe_usuario" id="pppoe_usuario" value="<%= c.pppoe_usuario || '' %>" autocomplete="off" <%= c.id ? '' : 'placeholder="jperez"' %>>
+    <div class="ayuda" id="usuario-ayuda">Solo minúsculas y números, sin espacios, guiones ni puntos (ej.: jperez).<%= c.id ? '' : ' Se sugiere con el nombre; puedes cambiarlo.' %></div></div>
   <div class="campo solo-pppoe"><label>Contraseña PPPoE</label>
     <div style="display:flex;gap:6px"><input name="pppoe_password" id="pppoe_password" value="<%= puede('clientes.ver_pppoe') || !c.id ? (c.pppoe_password || '') : '' %>" autocomplete="off" <%= c.id && !puede('clientes.ver_pppoe') ? 'placeholder=(oculta)' : '' %>>
     <button type="button" class="btn peq" id="gen-clave" title="Generar una contraseña nueva">Generar</button></div>
@@ -67,14 +67,31 @@
     document.getElementById('gen-clave').onclick = generar;
     <% if (!c.id) { %>
     if (!clave.value) generar();
-    let usuarioTocado = !!usuario.value;
+    let usuarioTocado = !!usuario.value, espera;
     usuario.addEventListener('input', () => { usuarioTocado = true; });
     nombre.addEventListener('input', () => {
       if (usuarioTocado) return;
-      const p = nombre.value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, '').trim().split(/\s+/).filter(Boolean);
-      usuario.value = p.length > 1 ? p[0] + '.' + p[p.length > 2 ? 2 : 1] : (p[0] || '');
+      clearTimeout(espera);
+      espera = setTimeout(async () => {
+        const r = await fetch('/clientes/sugerir-usuario?nombre=' + encodeURIComponent(nombre.value)).then(x => x.json()).catch(() => null);
+        if (r && !usuarioTocado) usuario.value = r.sugerido;
+      }, 300);
     });
     <% } %>
+    // El usuario PPPoE se limpia mientras se escribe y se avisa si ya está usado.
+    const ayudaU = document.getElementById('usuario-ayuda'), textoU = ayudaU.textContent; let esperaU;
+    usuario.addEventListener('input', () => {
+      const limpio = usuario.value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+      if (limpio !== usuario.value) usuario.value = limpio;
+      clearTimeout(esperaU);
+      esperaU = setTimeout(async () => {
+        if (!usuario.value) { ayudaU.textContent = textoU; ayudaU.style.color = ''; return; }
+        const r = await fetch('/clientes/sugerir-usuario?usuario=' + encodeURIComponent(usuario.value) + '&nombre=' + encodeURIComponent(nombre.value) + '&cliente=<%= c.id || 0 %>').then(x => x.json()).catch(() => null);
+        if (!r) return;
+        ayudaU.textContent = r.libre ? '✓ Disponible' : '✗ Ese usuario ya lo tiene otro cliente' + (r.sugerido ? '. Prueba: ' + r.sugerido : '');
+        ayudaU.style.color = r.libre ? 'var(--verde)' : 'var(--rojo)';
+      }, 300);
+    });
     const verPppoe = () => document.querySelectorAll('.solo-pppoe').forEach((x) => { x.style.display = esCola() ? 'none' : ''; });
     plan.addEventListener('change', verPppoe); verPppoe();
     z.addEventListener('change', pintar); r.addEventListener('change', pintar); plan.addEventListener('change', pintar); pintar();

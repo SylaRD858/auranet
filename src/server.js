@@ -272,6 +272,26 @@ function opcionesForm() {
   };
 }
 
+// Usuario PPPoE sugerido: inicial del nombre + primer apellido, solo minúsculas y números (jperez, jperez2…)
+const limpiarUsuario = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+function sugerirUsuario(nombre, excluirId = 0) {
+  const p = String(nombre || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').trim().split(/\s+/)
+    .filter((w) => w && !['de', 'del', 'la', 'las', 'los', 'y', 'e', 'el', 'san'].includes(w));
+  if (!p.length) return '';
+  // "Juan Pérez" -> jperez · "José Ramón Peña Díaz" -> jpena (nombre, segundo nombre, apellido, apellido)
+  const apellido = p.length >= 4 ? p[2] : p.length > 1 ? p[p.length - 1] : '';
+  const base = limpiarUsuario((apellido ? p[0][0] + apellido : p[0])).slice(0, 24) || 'cliente';
+  const usado = db.prepare('SELECT 1 FROM clientes WHERE pppoe_usuario = ? AND id != ?');
+  if (!usado.get(base, excluirId)) return base;
+  for (let i = 2; i < 1000; i++) if (!usado.get(base + i, excluirId)) return base + i;
+  return base + Date.now() % 10000;
+}
+app.get('/clientes/sugerir-usuario', permiso('clientes.crear', 'clientes.editar'), (req, res) => {
+  const pedido = limpiarUsuario(req.query.usuario);
+  const libre = pedido && !db.prepare('SELECT 1 FROM clientes WHERE pppoe_usuario = ? AND id != ?').get(pedido, Number(req.query.cliente) || 0);
+  res.json({ sugerido: sugerirUsuario(req.query.nombre, Number(req.query.cliente) || 0), pedido, libre: !!libre });
+});
+
 app.get('/clientes/nuevo', permiso('clientes.crear'), (req, res) => {
   res.render('cliente_form', { c: {}, ...opcionesForm(), error: null });
 });
@@ -295,7 +315,10 @@ function leerCliente(b) {
 }
 
 // IP del cliente: válida, no repetida, y obligatoria en planes de cola simple.
-function validarIp(d, id) {
+function validarIp(d, id, antes = null) {
+  // Usuarios viejos (por ejemplo traídos de WispHub) se respetan si no se cambian.
+  const cambio = !antes || antes.pppoe_usuario !== d.pppoe_usuario;
+  if (cambio && d.pppoe_usuario && !/^[a-z0-9]{2,32}$/.test(d.pppoe_usuario)) return 'El usuario PPPoE solo puede tener letras minúsculas y números, sin espacios, guiones ni puntos (ej.: jperez)';
   if (d.ip && !ips.esIp(d.ip)) return `"${d.ip}" no es una IP válida`;
   if (d.ip) {
     const otro = db.prepare("SELECT codigo, nombre FROM clientes WHERE ip = ? AND estado != 'retirado' AND id != ?").get(d.ip, id || 0);
@@ -393,7 +416,7 @@ app.post('/clientes/:id', permiso('clientes.editar'), async (req, res) => {
   // Quien no puede ver la clave PPPoE tampoco la borra al guardar.
   if (!tiene(req, 'clientes.ver_pppoe') && !d.pppoe_password) d.pppoe_password = antes.pppoe_password;
   if (!d.nombre) return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: 'El nombre es obligatorio' });
-  const errIp = validarIp(d, id);
+  const errIp = validarIp(d, id, antes);
   if (errIp) return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: errIp });
   try {
     db.prepare(`UPDATE clientes SET nombre=@nombre, cedula=@cedula, telefono=@telefono, direccion=@direccion,
