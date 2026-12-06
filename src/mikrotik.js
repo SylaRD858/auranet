@@ -202,6 +202,34 @@ async function velocidadAhora(router, interfaz) {
   }
 }
 
+// Estado en vivo del router: recursos, interfaces físicas con su velocidad ahora y clientes conectados.
+async function vivoRouter(router) {
+  const api = await conectar(router);
+  try {
+    const rec = (await consultar(api, '/system/resource/print'))[0] || {};
+    let salud = {};
+    try { for (const h of await consultar(api, '/system/health/print')) { if (h.name) salud[h.name] = h.value; else Object.assign(salud, h); } } catch { /* no todos tienen */ }
+    const ifs = (await consultar(api, '/interface/print')).filter((i) => !/^(pppoe-in|ovpn-in|l2tp-in|pptp-in|sstp-in)$/.test(i.type || '') && i.disabled !== 'true');
+    const nombres = ifs.map((i) => i.name);
+    const trafico = nombres.length ? await consultar(api, '/interface/monitor-traffic', [`=interface=${nombres.join(',')}`, '=once=']) : [];
+    const porNombre = new Map(trafico.map((t) => [t.name, t]));
+    const activos = await consultar(api, '/ppp/active/print');
+    let colas = 0;
+    try { colas = (await consultar(api, '/queue/simple/print')).filter((q) => q.disabled !== 'true').length; } catch { /* nada */ }
+    const tot = Number(rec['total-memory'] || 0), libre = Number(rec['free-memory'] || 0);
+    return {
+      cpu: Number(rec['cpu-load'] || 0), mem: tot ? Math.round(((tot - libre) / tot) * 100) : null, memTotal: tot,
+      uptime: rec.uptime || '', version: rec.version || '', modelo: rec['board-name'] || '', arquitectura: rec['architecture-name'] || '',
+      temperatura: Number(salud.temperature || salud['cpu-temperature'] || 0) || null, voltaje: Number(salud.voltage || 0) || null,
+      pppoe: activos.length, colas,
+      interfaces: ifs.map((i) => { const t = porNombre.get(i.name) || {}; return { nombre: i.name, tipo: i.type, activa: i.running === 'true', comentario: i.comment || '',
+        rx: Number(t['rx-bits-per-second'] || 0), tx: Number(t['tx-bits-per-second'] || 0) }; }),
+    };
+  } finally {
+    api.close().catch(() => {});
+  }
+}
+
 // ---------- planes: velocidades, ráfagas, perfiles PPPoE y colas simples ----------
 const bps = (v) => { const m = String(v || '').trim().match(/^([\d.]+)\s*([kKmMgG]?)/); return m ? Math.round(Number(m[1]) * ({ k: 1e3, m: 1e6, g: 1e9 }[m[2].toLowerCase()] || 1)) : 0; };
 const k = (n) => `${Math.round(n / 1000)}k`;
@@ -343,4 +371,4 @@ async function reiniciar(router) {
     return [`Orden de reinicio enviada (estaba encendido ${r.uptime || '—'})`];
   });
 }
-module.exports = { reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };

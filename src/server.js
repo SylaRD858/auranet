@@ -768,6 +768,26 @@ app.post('/estaciones/:id/cliente', permiso('antenas.gestionar', 'clientes.edita
   }
   volver(req, res, '/antenas');
 });
+app.get('/routers/:id/ver', permiso('routers.ver'), async (req, res) => {
+  const r = db.prepare('SELECT r.*, l.ts lectura, l.error FROM routers r LEFT JOIN router_ultima_lectura l ON l.router_id = r.id WHERE r.id = ?').get(req.params.id);
+  if (!r) return res.redirect('/routers');
+  const rango = tr.RANGOS[req.query.rango] ? req.query.rango : '24h';
+  const cli = db.prepare(`SELECT COUNT(*) total, SUM(estado = 'activo') activos, SUM(estado = 'suspendido') suspendidos FROM clientes c WHERE router_id = ? AND estado != 'retirado' ${zonaSql(req)}`).get(r.id);
+  const antenas = tiene(req, 'antenas.ver') ? db.prepare(`SELECT a.*, z.nombre zona FROM antenas a LEFT JOIN zonas z ON z.id = a.zona_id WHERE a.router_id = ?
+    ORDER BY CASE a.tipo WHEN 'ptp' THEN 0 WHEN 'ap' THEN 1 ELSE 2 END, a.nombre`).all(r.id).filter((a) => ant.visible(a, req.zonas))
+    .map((a) => ({ ...a, d: a.ultima ? JSON.parse(a.ultima) : null, n: db.prepare('SELECT COUNT(*) n FROM estaciones WHERE antena_id = ? AND conectada = 1').get(a.id).n })) : [];
+  const zonas = db.prepare('SELECT id, nombre FROM zonas WHERE router_id = ? ORDER BY nombre').all(r.id);
+  res.render('router', { r, rango, RANGOS: tr.RANGOS, cli, antenas, zonas, calificar: ant.calificar,
+    serie: tiene(req, 'trafico.ver') ? tr.serieTiempo(`red:${r.id}`, rango) : null, salud: tr.salud(r.id, rango), ifaces: tiene(req, 'trafico.ver') ? tr.interfaces(r.id, rango) : [],
+    conectados: tr.conectadosAhora(r.id), enVpn: r.conexion === 'vpn' ? await vpn.estado().catch(() => null) : null });
+});
+app.get('/routers/:id/vivo', permiso('routers.ver'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r) return res.status(404).json({ error: 'No existe' });
+  if (r.simulacion) return res.json({ error: 'El router está en modo simulación: no se le consulta nada' });
+  try { res.json(await conTimeout(mk.vivoRouter(r), 8000)); }
+  catch (e) { res.json({ error: e.message || (e.errno === -111 ? 'El router rechazó la conexión al API (revisa la VPN o el servicio api)' : e.errno === -110 || e.errno === -113 ? 'No se llega al router' : 'No se pudo leer el router') }); }
+});
 app.post('/routers/:id/reiniciar', permiso('routers.gestionar', 'routers.reiniciar'), async (req, res) => {
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
   if (!r) return res.redirect('/routers');

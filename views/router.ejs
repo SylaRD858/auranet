@@ -1,0 +1,123 @@
+<%- include('partials/top', { titulo: 'Router ' + r.nombre }) %>
+<% const v = r.conexion === 'vpn' && enVpn ? enVpn[r.vpn_usuario] : null;
+   const TIPOS = { ap: 'Torre (AP)', cpe: 'Cliente (CPE)', ptp: 'Enlace' }; %>
+<div class="cab-cliente">
+  <span class="avatar"><%- icono('Router') %></span>
+  <div><h1><%= r.nombre %></h1>
+    <div class="sub"><% if (r.conexion === 'vpn') { %><span class="chip <%= v ? 'activo' : enVpn ? 'atraso' : 'retirado' %>"><%= v ? 'VPN conectada' : enVpn ? 'VPN sin conectar' : 'VPN' %></span> <%= r.vpn_ip %><% } else { %>Directa · <%= r.host %><% } %>
+      <% if (r.simulacion) { %> <span class="chip sim">Simulación</span><% } %><% if (zonas.length) { %> · Zonas: <%= zonas.map(z => z.nombre).join(', ') %><% } %></div></div>
+  <div class="acciones">
+    <% if (!r.simulacion) { %><button class="btn verde" type="button" id="btn-vivo"><%- icono('Activity') %>En vivo</button><% } %>
+    <% if (puede('routers.gestionar') || puede('routers.reiniciar')) { %><form class="enlinea" method="post" action="/routers/<%= r.id %>/reiniciar" onsubmit="return confirm('¿Reiniciar <%= r.nombre.replace(/'/g, '') %>? Todos sus clientes se quedan sin internet 1 o 2 minutos.')"><button class="btn rojo"><%- icono('Power') %>Reiniciar</button></form><% } %>
+    <% if (puede('routers.gestionar')) { %><a class="btn" href="/routers?editar=<%= r.id %>"><%- icono('Pencil') %>Editar</a><% } %>
+    <a class="btn" href="/routers"><%- icono('ArrowLeft') %>Routers</a>
+  </div>
+</div>
+<% if (r.error && !r.simulacion) { %><div class="aviso error"><%- icono('AlertCircle') %><div><strong>Última lectura con error:</strong> <%= r.error %></div></div><% } %>
+<div class="aviso error" id="err-vivo" style="display:none"><%- icono('AlertCircle') %><div id="err-txt"></div></div>
+
+<div class="stats">
+  <div class="stat"><span class="bola b-azul"><%- icono('Cpu') %></span><div><div class="num" id="v-cpu"><%= salud.length ? salud[salud.length - 1].cpu + '%' : '—' %></div><div class="lbl">CPU <span id="v-mem-l"><%= salud.length && salud[salud.length - 1].mem != null ? '· memoria ' + salud[salud.length - 1].mem + '%' : '' %></span></div></div></div>
+  <div class="stat"><span class="bola b-verde"><%- icono('Plug') %></span><div><div class="num" id="v-con"><%= conectados %></div><div class="lbl">Clientes conectados (PPPoE)<span id="v-colas"></span></div></div></div>
+  <div class="stat"><span class="bola b-azul"><%- icono('Users') %></span><div><div class="num"><%= cli.total || 0 %></div><div class="lbl"><%= cli.activos || 0 %> activos · <%= cli.suspendidos || 0 %> suspendidos</div></div></div>
+  <div class="stat"><span class="bola b-ambar"><%- icono('Clock') %></span><div><div class="num" id="v-up" style="font-size:18px">—</div><div class="lbl" id="v-ver"><%= r.lectura ? 'Última lectura ' + new Date(r.lectura * 1000).toLocaleTimeString('es-DO', { timeZone: 'America/Santo_Domingo' }) : 'Encendido' %></div></div></div>
+</div>
+
+<div id="caja-vivo" style="display:none">
+  <div class="tarjeta"><div class="cab"><%- icono('Activity') %><h2>Tráfico en vivo</h2><select id="sel-if" style="width:auto;margin-left:auto"></select></div>
+    <div class="cuerpo"><div id="g-vivo"></div><div class="ayuda">Se actualiza cada 2 segundos mientras "En vivo" esté encendido. Bajada = lo que el router envía por esa interfaz.</div></div></div>
+  <div class="tarjeta"><div class="cab"><%- icono('Network') %><h2>Interfaces ahora</h2></div><div class="cuerpo sin tabla-scroll">
+    <table><thead><tr><th>Interfaz</th><th>Tipo</th><th class="num">Entrada</th><th class="num">Salida</th><th style="width:30%"></th></tr></thead><tbody id="t-if"></tbody></table></div></div>
+</div>
+
+<% if (antenas.length) { %>
+<div class="tarjeta"><div class="cab"><%- icono('RadioTower') %><h2>Antenas de este router (<%= antenas.length %>)</h2><span class="ayuda" id="ant-estado">Con "En vivo" se consultan una por una</span></div><div class="cuerpo sin tabla-scroll">
+  <table><thead><tr><th>Antena</th><th>Tipo</th><th>Señal</th><th>Enlace TX/RX</th><th class="num">Bajada</th><th class="num">Subida</th><th>Conectados</th><th>LAN</th></tr></thead><tbody>
+  <% antenas.forEach(a => { const d = a.d || {}; const k = calificar(d.senal); %><tr id="ant-<%= a.id %>">
+    <td><a href="/antenas/<%= a.id %>"><strong><%= a.nombre %></strong></a><br><small class="ayuda"><%= a.ip %><%= a.modelo ? ' · ' + a.modelo : '' %></small></td>
+    <td><%= TIPOS[a.tipo] %></td>
+    <td class="a-senal"><% if (a.error) { %><span class="chip suspendido">Sin conexión</span><% } else if (d.senal != null) { %><strong><%= d.senal %></strong> dBm <span class="chip <%= k.clase %>"><%= k.txt %></span><% } else { %><span class="ayuda">—</span><% } %></td>
+    <td class="a-tasa"><%= d.tx || d.rx ? (d.tx ?? '—') + ' / ' + (d.rx ?? '—') + ' Mbps' : '—' %></td>
+    <td class="num a-baj"><%= d.consumo && d.consumo.bajada != null ? bps(d.consumo.bajada) : '—' %></td>
+    <td class="num a-sub"><%= d.consumo && d.consumo.subida != null ? bps(d.consumo.subida) : '—' %></td>
+    <td><%= a.tipo === 'ap' ? a.n : '' %></td>
+    <td><% if (d.lan) { %><%- include('partials/lan', { lan: d.lan, completo: false }) %><% } %></td></tr>
+  <% }) %></tbody></table></div></div>
+<% } %>
+
+<% if (serie) { %>
+<div class="tarjeta"><div class="cab"><%- icono('LineChart') %><h2>Tráfico de los clientes</h2>
+  <div class="rangos"><% Object.entries(RANGOS).forEach(([k2, x]) => { %><a href="?rango=<%= k2 %>" class="<%= k2 === rango ? 'activo' : '' %>"><%= x.texto.replace('Últimas ', '').replace('Últimos ', '') %></a><% }) %></div></div>
+  <div class="cuerpo"><div id="g-red"></div><div class="ayuda"><a href="/trafico?router=<%= r.id %>&rango=<%= rango %>">Ver más en Ancho de banda</a> (clientes que más consumen e interfaces).</div></div></div>
+<% } %>
+<div class="tarjeta"><div class="cab"><%- icono('Cpu') %><h2>CPU, memoria y conectados</h2></div><div class="cuerpo"><div id="g-salud"></div></div></div>
+
+<script src="/static/graficos.js"></script>
+<script>
+const G = Grafico, C = G.COLORES, rango = <%- json(rango) %>;
+const eje = G.tiempo(rango === '24h' ? 'hora' : 'dia'), tip = G.tiempo(rango === '12m' ? 'dia' : 'diahora');
+<% if (serie) { %>const red = <%- json(serie) %>;
+G.lineas(document.getElementById('g-red'), { ts: red.ts, fmtValor: G.bps, fmtEje: eje, fmtTiempo: tip, alto: 240,
+  series: [{ nombre: 'Bajada', color: C.bajada, valores: red.tx }, { nombre: 'Subida', color: C.subida, valores: red.rx }] });<% } %>
+const sal = <%- json(salud) %>;
+if (sal.length) G.lineas(document.getElementById('g-salud'), { ts: sal.map(s => s.t), fmtValor: v => Math.round(v) + '%', fmtEje: eje, fmtTiempo: tip, alto: 200, area: false,
+  series: [{ nombre: 'CPU', color: C.bajada, valores: sal.map(s => s.cpu) }, { nombre: 'Memoria', color: C.subida, valores: sal.map(s => s.mem) }] });
+else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin datos todavía. El sistema lee el router cada minuto.</div>';
+
+(function () {
+  const b = document.getElementById('btn-vivo'); if (!b) return;
+  const caja = document.getElementById('caja-vivo'), sel = document.getElementById('sel-if'), tb = document.getElementById('t-if');
+  const err = document.getElementById('err-vivo'), errT = document.getElementById('err-txt');
+  let activo = false, timer = null, hist = {}, ts = [];
+  const f = G.bps;
+  async function ciclo() {
+    if (!activo) return;
+    try {
+      const d = await fetch('/routers/<%= r.id %>/vivo').then(x => x.json());
+      if ('error' in d) throw new Error(d.error || 'No se pudo leer el router');
+      err.style.display = 'none';
+      document.getElementById('v-cpu').textContent = d.cpu + '%';
+      document.getElementById('v-mem-l').textContent = d.mem != null ? '· memoria ' + d.mem + '%' + (d.temperatura ? ' · ' + d.temperatura + ' °C' : '') : '';
+      document.getElementById('v-con').textContent = d.pppoe;
+      document.getElementById('v-colas').textContent = d.colas ? ' · ' + d.colas + ' colas simples' : '';
+      document.getElementById('v-up').textContent = String(d.uptime || '—').replace(/w/, ' sem ').replace(/d/, ' d ').replace(/h/, ' h ').replace(/m.*$/, ' min');
+      document.getElementById('v-ver').textContent = [d.modelo, 'RouterOS ' + d.version].filter(Boolean).join(' · ');
+      const t = Math.floor(Date.now() / 1000); ts.push(t); if (ts.length > 60) ts.shift();
+      for (const i of d.interfaces) { const h = hist[i.nombre] || (hist[i.nombre] = { rx: [], tx: [] }); h.rx.push(i.rx); h.tx.push(i.tx); if (h.rx.length > 60) { h.rx.shift(); h.tx.shift(); } }
+      const orden = d.interfaces.slice().sort((a, b2) => (b2.rx + b2.tx) - (a.rx + a.tx));
+      if (!sel.options.length) { orden.forEach(i => sel.add(new Option(i.nombre + (i.comentario ? ' (' + i.comentario + ')' : ''), i.nombre))); }
+      const max = Math.max(1, ...orden.map(i => Math.max(i.rx, i.tx)));
+      tb.innerHTML = orden.map(i => '<tr><td><strong>' + i.nombre + '</strong>' + (i.comentario ? '<br><small class="ayuda">' + i.comentario.replace(/</g, '&lt;') + '</small>' : '') + '</td><td><small>' + i.tipo + (i.activa ? '' : ' · <span style="color:var(--rojo)">sin enlace</span>') + '</small></td><td class="num">' + f(i.rx) + '</td><td class="num">' + f(i.tx) + '</td>'
+        + '<td><div style="height:6px;background:var(--fondo);border-radius:3px;overflow:hidden"><div style="height:6px;width:' + Math.round(Math.max(i.rx, i.tx) / max * 100) + '%;background:' + C.bajada + '"></div></div></td></tr>').join('');
+      const h = hist[sel.value] || { rx: [], tx: [] }, n = h.tx.length;
+      G.lineas(document.getElementById('g-vivo'), { ts: ts.slice(-n), fmtValor: f, fmtEje: G.tiempo('seg'), fmtTiempo: G.tiempo('seg'), alto: 220,
+        series: [{ nombre: 'Salida (bajada)', color: C.bajada, valores: h.tx }, { nombre: 'Entrada (subida)', color: C.subida, valores: h.rx }] });
+    } catch (e) { err.style.display = ''; errT.textContent = 'En vivo: ' + e.message; }
+    timer = setTimeout(ciclo, 2000);
+  }
+  // Antenas: una a la vez, en bucle, para no cargar la red.
+  const filas = [...document.querySelectorAll('tr[id^="ant-"]')];
+  let ia = 0;
+  async function cicloAntenas() {
+    if (!activo || !filas.length) return;
+    const fila = filas[ia++ % filas.length], id = fila.id.slice(4);
+    document.getElementById('ant-estado').textContent = 'Consultando ' + fila.querySelector('strong').textContent + '…';
+    try {
+      const v = await fetch('/antenas/' + id + '/vivo').then(x => x.json());
+      if (v.error) throw new Error(v.error);
+      if (v.antena) { fila.querySelector('.a-baj').innerHTML = '<strong>' + f(v.antena.bajada) + '</strong>'; fila.querySelector('.a-sub').textContent = f(v.antena.subida); }
+      if (v.tx || v.rx) fila.querySelector('.a-tasa').textContent = (v.tx ?? '—') + ' / ' + (v.rx ?? '—') + ' Mbps';
+      if (v.senal != null) fila.querySelector('.a-senal').innerHTML = '<strong>' + v.senal + '</strong> dBm';
+      fila.style.background = '#f1fbf4'; setTimeout(() => (fila.style.background = ''), 800);
+    } catch (e) { fila.querySelector('.a-baj').innerHTML = '<small style="color:var(--rojo)">' + e.message.slice(0, 40) + '</small>'; }
+    document.getElementById('ant-estado').textContent = 'En vivo · ' + new Date().toLocaleTimeString('es-DO');
+    setTimeout(cicloAntenas, 300);
+  }
+  sel.onchange = () => {};
+  b.onclick = () => { activo = !activo; b.classList.toggle('prim', activo); caja.style.display = activo ? '' : 'none';
+    if (activo) { ciclo(); cicloAntenas(); clearTimeout(window._apagar); window._apagar = setTimeout(() => activo && b.click(), 10 * 60 * 1000); } else { clearTimeout(timer); document.getElementById('ant-estado').textContent = 'Con "En vivo" se consultan una por una'; } };
+  document.addEventListener('visibilitychange', () => { if (document.hidden && activo) b.click(); });
+  b.click();
+})();
+</script>
+<%- include('partials/bottom') %>

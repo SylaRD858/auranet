@@ -28,6 +28,7 @@
   const tiempo = (modo) => (s) => {
     const d = new Date(s * 1000);
     if (modo === 'hora') return `${dos(d.getHours())}:${dos(d.getMinutes())}`;
+    if (modo === 'seg') return `${dos(d.getHours())}:${dos(d.getMinutes())}:${dos(d.getSeconds())}`;
     if (modo === 'dia') return `${d.getDate()} ${MESES[d.getMonth()]}`;
     if (modo === 'diahora') return `${d.getDate()} ${MESES[d.getMonth()]} ${dos(d.getHours())}:${dos(d.getMinutes())}`;
     if (modo === 'mes') return `${MESES[d.getMonth()]} ${String(d.getFullYear()).slice(2)}`;
