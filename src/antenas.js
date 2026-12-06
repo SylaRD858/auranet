@@ -143,7 +143,7 @@ function guardarEstaciones(antenaId, lista, t) {
     if (!e.mac) continue;
     const mac = String(e.mac).toUpperCase();
     macs.push(mac);
-    up.run({ antena_id: antenaId, mac, nombre: e.nombre || null, ip: e.ip || null, senal: e.senal, senal_remota: e.senal_remota, ccq: e.ccq,
+    up.run({ antena_id: antenaId, mac, nombre: e.nombre || null, ip: e.ip && e.ip !== '0.0.0.0' ? e.ip : null, senal: e.senal, senal_remota: e.senal_remota, ccq: e.ccq,
       calidad: e.calidad, distancia: e.distancia, tx: e.tx, rx: e.rx, visto: t });
   }
   db.prepare(`UPDATE estaciones SET conectada = 0 WHERE antena_id = ? AND mac NOT IN (${macs.map(() => '?').join(',') || "''"})`).run(antenaId, ...macs);
