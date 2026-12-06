@@ -278,7 +278,8 @@ async function cambiarVelocidad(router, cliente, plan, { respetarCorte = true } 
 
 // Pools de IP del router (IP → Pool) y redes (IP → Addresses), para elegir el rango de una zona.
 async function leerPools(router) {
-  if (router.simulacion) {
+  // Solo lee: se hace aunque el router esté en simulación. En pruebas locales (DEMO_POOLS) da pools de ejemplo.
+  if (process.env.DEMO_POOLS) {
     return { simulado: true, pools: [{ nombre: 'pool-clientes', rangos: '10.20.0.10-10.20.0.250' }, { nombre: 'pool-zona-2', rangos: '10.20.1.2-10.20.1.254' }], redes: [] };
   }
   const api = await conectar(router);
