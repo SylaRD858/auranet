@@ -97,6 +97,7 @@ const MENU = [
       { texto: 'Zonas', url: '/zonas', icono: 'MapPin', permiso: 'zonas.gestionar' },
       { texto: 'Planes', url: '/planes', icono: 'Gauge', permiso: 'planes.ver' },
       { texto: 'Facturación', url: '/facturacion', icono: 'CalendarClock', permiso: 'facturacion.gestionar' },
+      { texto: 'Plantilla de factura', url: '/facturacion/diseno', icono: 'FileEdit', permiso: 'facturacion.gestionar' },
     ],
   },
   {

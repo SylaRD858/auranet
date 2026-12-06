@@ -3,11 +3,10 @@
 <div class="tarjeta"><div class="cab"><%- icono('MapPin') %><h2>Zonas</h2><span class="ayuda">Cada zona tiene su router y su método de facturación</span></div>
   <div class="cuerpo sin tabla-scroll">
   <% if (!zonas.length) { %><div class="vacio">Todavía no hay zonas. Crea la primera con el formulario de la derecha.</div><% } else { %>
-  <table><thead><tr><th>Zona</th><th>Router</th><th>Rango de IP</th><th>Facturación</th><th class="num">Clientes</th><th class="num">Pendiente</th><th></th></tr></thead><tbody>
+  <table><thead><tr><th>Zona</th><th>Router</th><th>Facturación</th><th class="num">Clientes</th><th class="num">Pendiente</th><th></th></tr></thead><tbody>
   <% zonas.forEach(z => { %><tr style="<%= editar && editar.id === z.id ? 'background:var(--azul-claro)' : '' %>">
     <td><strong><%= z.nombre %></strong></td>
     <td><%= z.router || '—' %></td>
-    <td><% if (z.rango_ip) { %><code><%= z.rango_ip %></code><br><small class="ayuda"><%= z.ips_usadas %> de <%= z.ips_total %> usadas<%= z.pool ? ' · pool ' + z.pool : '' %></small><% } else { %><span class="ayuda">Sin rango</span><% } %></td>
     <td><%= z.metodo || '—' %><% if (z.metodo) { %> <span class="chip <%= z.modalidad === 'pospago' ? 'atraso' : 'activo' %>"><%= z.modalidad === 'pospago' ? 'Pospago' : 'Prepago' %></span><br>
       <small class="ayuda">Factura el <%= z.dia_factura %> · suspende el <%= z.dia_corte %> con <%= z.facturas_corte %> fact.<%= z.propios ? ' · ' + z.propios + ' con método propio' : '' %></small><% } %></td>
     <td class="num"><a href="/clientes?q=<%= encodeURIComponent(z.nombre) %>"><%= z.clientes %></a><br><small class="ayuda"><%= z.activos %> activos<%= z.suspendidos ? ' · ' + z.suspendidos + ' susp.' : '' %></small></td>
@@ -30,11 +29,6 @@
       <div class="campo"><label>Router que la maneja</label><select name="router_id"><option value="">— Ninguno —</option>
         <% routers.forEach(r => { %><option value="<%= r.id %>" <%= e.router_id == r.id ? 'selected' : '' %>><%= r.nombre %></option><% }) %></select>
         <% if (!routers.length) { %><div class="ayuda">Primero agrega tu router en <a href="/routers">Routers</a>.</div><% } %></div>
-      <div class="campo"><label>Rango de IP <small class="ayuda">(opcional)</small></label>
-        <div style="display:flex;gap:6px"><input name="rango_ip" id="rango_ip" value="<%= e.rango_ip || '' %>" placeholder="10.20.1.0/24 o 10.20.1.2-10.20.1.254"><button type="button" class="btn peq" id="traer-pools">Traer del router</button></div>
-        <input type="hidden" name="pool" id="pool" value="<%= e.pool || '' %>">
-        <div id="pools" style="margin-top:6px"></div>
-        <div class="ayuda">Sirve para darle a cada cliente nuevo la próxima IP libre de su zona y avisar si una IP no es de la zona.</div></div>
       <div class="campo"><label>Método de facturación</label><select name="metodo_id">
         <% metodos.forEach(m => { %><option value="<%= m.id %>" <%= e.metodo_id == m.id ? 'selected' : '' %>><%= m.nombre %> (<%= m.modalidad === 'pospago' ? 'pospago' : 'prepago' %>, factura <%= m.dia_factura %>, corte <%= m.dia_corte %>, <%= m.facturas_corte %> fact.)</option><% }) %></select>
         <% if (puede('facturacion.gestionar')) { %><div class="ayuda">Los métodos se crean en <a href="/facturacion">Facturación</a>.</div><% } %></div>
@@ -43,28 +37,6 @@
     <% if (routerSugerido && !editar) { %><input type="hidden" name="volver" value="router"><% } %>
     <div class="pie-form"><% if (editar) { %><a class="btn" href="/zonas">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>
   </form>
-  <script>
-    (function () {
-      const btn = document.getElementById('traer-pools'), caja = document.getElementById('pools'), rsel = document.querySelector('#rango_ip').form.router_id;
-      btn.onclick = async () => {
-        caja.textContent = '';
-        if (!rsel.value) { caja.textContent = 'Elige primero el router.'; return; }
-        btn.disabled = true; btn.textContent = 'Leyendo…';
-        const r = await fetch('/zonas/pools?router=' + rsel.value).then(x => x.json()).catch(() => ({ error: 'No se pudo leer' }));
-        btn.disabled = false; btn.textContent = 'Traer del router';
-        if (r.error) { caja.textContent = r.error; return; }
-        const t = document.createElement('div'); t.className = 'ayuda'; t.textContent = (r.simulado ? '(Router en simulación: pools de ejemplo) ' : '') + 'Elige el pool de esta zona:'; caja.appendChild(t);
-        if (!r.pools.length) { t.textContent = 'Ese router no tiene pools (IP → Pool).'; }
-        r.pools.forEach(p => {
-          const b = document.createElement('button'); b.type = 'button'; b.className = 'btn peq'; b.style.margin = '4px 6px 0 0';
-          b.textContent = p.nombre + ': ' + p.rangos;
-          b.onclick = () => { document.getElementById('rango_ip').value = p.rangos; document.getElementById('pool').value = p.nombre; caja.querySelectorAll('button').forEach(x => x.classList.remove('verde')); b.classList.add('verde'); };
-          caja.appendChild(b);
-        });
-        if (r.redes && r.redes.length) { const n = document.createElement('div'); n.className = 'ayuda'; n.style.marginTop = '6px'; n.textContent = 'Redes del router: ' + r.redes.map(x => x.direccion + ' (' + x.interfaz + ')').join(' · '); caja.appendChild(n); }
-      };
-    })();
-  </script>
   <% if (editar) { %>
   <form method="post" action="/zonas/<%= e.id %>/eliminar" onsubmit="return confirm('¿Eliminar la zona <%= e.nombre.replace(/'/g, '') %>?')" style="border-top:1px solid var(--borde);margin-top:16px;padding-top:12px">
     <button class="btn rojo peq" <%= e.clientes ? 'disabled title="Tiene clientes"' : '' %>><%- icono('Trash2') %>Eliminar zona</button>

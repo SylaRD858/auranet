@@ -306,9 +306,9 @@ function validarIp(d, id) {
   return null;
 }
 function avisoRango(d) {
-  if (!d.ip || !d.zona_id) return '';
-  const z = db.prepare('SELECT nombre, rango_ip FROM zonas WHERE id = ?').get(d.zona_id);
-  return z && z.rango_ip && !ips.contiene(z.rango_ip, d.ip) ? `. Ojo: la IP ${d.ip} no está en el rango de ${z.nombre} (${z.rango_ip})` : '';
+  if (!d.ip || !d.router_id) return '';
+  const r = db.prepare('SELECT nombre, rango_ip FROM routers WHERE id = ?').get(d.router_id);
+  return r && r.rango_ip && !ips.contiene(r.rango_ip, d.ip) ? `. Ojo: la IP ${d.ip} no está en el rango de ${r.nombre} (${r.rango_ip})` : '';
 }
 
 app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
@@ -587,6 +587,8 @@ app.get('/routers', permiso('routers.ver'), async (req, res) => {
   const routers = db.prepare(`SELECT r.*, (SELECT COUNT(*) FROM clientes c WHERE c.router_id = r.id AND c.estado != 'retirado') clientes
     FROM routers r ORDER BY r.nombre`).all();
   const editar = req.query.editar && tiene(req, 'routers.gestionar') ? db.prepare('SELECT * FROM routers WHERE id = ?').get(req.query.editar) : null;
+  const ipsClientes = db.prepare("SELECT ip FROM clientes WHERE ip IS NOT NULL AND estado != 'retirado'").all();
+  for (const r of routers) if (r.rango_ip) { r.ips_total = ips.total(r.rango_ip); r.ips_usadas = ipsClientes.filter((c) => ips.contiene(r.rango_ip, c.ip)).length; }
   const enVpn = routers.some((r) => r.conexion === 'vpn') ? await vpn.estado() : null;
   const zonasRouter = editar ? db.prepare(`SELECT z.*, m.nombre metodo, m.dia_factura, m.dia_corte, m.facturas_corte,
     (SELECT COUNT(*) FROM clientes c WHERE c.zona_id = z.id AND c.estado != 'retirado') clientes
@@ -605,10 +607,13 @@ app.post('/routers', permiso('routers.gestionar'), async (req, res) => {
   const directa = { host: String(b.host || '').trim(), puerto: parseInt(b.puerto, 10) || 8728, usuario: String(b.usuario || '').trim() };
   if (conVpn && !vpn.disponible()) { flash(req, 'error', 'La VPN todavía no está instalada en el servidor'); return res.redirect('/routers'); }
   if (!conVpn && (!directa.host || !directa.usuario)) { flash(req, 'error', 'Para conexión directa pon la IP y el usuario de la API'); return res.redirect('/routers'); }
+  const rango_ip = String(b.rango_ip || '').trim().replace(/\s*,\s*/g, ',') || null;
+  if (rango_ip) { try { ips.partes(rango_ip); } catch (e) { flash(req, 'error', e.message); return res.redirect(b.id ? `/routers?editar=${b.id}` : '/routers'); } }
   let id = b.id ? Number(b.id) : null;
   if (id) {
     db.prepare(`UPDATE routers SET nombre=@nombre, metodo_corte=@metodo_corte, lista_corte=@lista_corte, perfil_corte=@perfil_corte,
       simulacion=@simulacion WHERE id=@id`).run({ ...d, id });
+    db.prepare('UPDATE routers SET rango_ip = ?, pool = ? WHERE id = ?').run(rango_ip, String(b.pool || '').trim() || null, id);
     if (!conVpn) {
       const antes = db.prepare('SELECT * FROM routers WHERE id = ?').get(id);
       if (antes.conexion === 'vpn') await vpn.quitar(antes);
@@ -619,6 +624,7 @@ app.post('/routers', permiso('routers.gestionar'), async (req, res) => {
     id = Number(db.prepare(`INSERT INTO routers (nombre, host, puerto, usuario, password, metodo_corte, lista_corte, perfil_corte, simulacion)
       VALUES (@nombre,@host,@puerto,@usuario,@password,@metodo_corte,@lista_corte,@perfil_corte,@simulacion)`)
       .run({ ...d, ...(conVpn ? { host: '', puerto: 8728, usuario: 'auranet' } : directa), password: conVpn ? '' : (b.password || '') }).lastInsertRowid);
+    db.prepare('UPDATE routers SET rango_ip = ?, pool = ? WHERE id = ?').run(rango_ip, String(b.pool || '').trim() || null, id);
   }
   registrar(b.id ? 'Router editado' : 'Router agregado', { usuario_id: req.usuario.id, detalle: d.nombre });
   if (conVpn) {
@@ -783,10 +789,6 @@ app.get('/zonas', permiso('zonas.gestionar'), (req, res) => {
   const sinZona = db.prepare("SELECT COUNT(*) n FROM clientes WHERE zona_id IS NULL AND estado != 'retirado'").get().n;
   const routers = db.prepare('SELECT id, nombre FROM routers ORDER BY nombre').all();
   const metodos = db.prepare('SELECT * FROM metodos_facturacion WHERE activo = 1 ORDER BY id').all();
-  for (const z of zonas) {
-    z.ips_total = z.rango_ip ? ips.total(z.rango_ip) : 0;
-    z.ips_usadas = z.rango_ip ? db.prepare("SELECT ip FROM clientes WHERE ip IS NOT NULL AND estado != 'retirado'").all().filter((c) => ips.contiene(z.rango_ip, c.ip)).length : 0;
-  }
   const editar = req.query.editar ? zonas.find((z) => z.id === Number(req.query.editar)) : null;
   const routerSugerido = req.query.router ? Number(req.query.router) : null;
   res.render('zonas', { zonas, sinZona, routers, metodos, editar, routerSugerido });
@@ -795,36 +797,34 @@ app.get('/zonas', permiso('zonas.gestionar'), (req, res) => {
 app.post('/zonas', permiso('zonas.gestionar'), (req, res) => {
   const b = req.body;
   const d = { nombre: String(b.nombre || '').trim(), router_id: b.router_id ? Number(b.router_id) : null,
-    metodo_id: b.metodo_id ? Number(b.metodo_id) : fac.metodoGeneral().id,
-    rango_ip: String(b.rango_ip || '').trim().replace(/\s*,\s*/g, ',') || null, pool: String(b.pool || '').trim() || null };
+    metodo_id: b.metodo_id ? Number(b.metodo_id) : fac.metodoGeneral().id };
   try {
     if (!d.nombre) throw new Error('Ponle un nombre a la zona');
-    if (d.rango_ip) ips.partes(d.rango_ip); // valida
     if (b.id) {
-      db.prepare('UPDATE zonas SET nombre=@nombre, router_id=@router_id, metodo_id=@metodo_id, rango_ip=@rango_ip, pool=@pool WHERE id=@id').run({ ...d, id: Number(b.id) });
+      db.prepare('UPDATE zonas SET nombre=@nombre, router_id=@router_id, metodo_id=@metodo_id WHERE id=@id').run({ ...d, id: Number(b.id) });
       db.prepare('UPDATE clientes SET zona = ? WHERE zona_id = ?').run(d.nombre, Number(b.id));
       if (b.mover_router && d.router_id) db.prepare('UPDATE clientes SET router_id = ? WHERE zona_id = ?').run(d.router_id, Number(b.id));
-    } else db.prepare('INSERT INTO zonas (nombre, router_id, metodo_id, rango_ip, pool) VALUES (@nombre,@router_id,@metodo_id,@rango_ip,@pool)').run(d);
-    registrar(b.id ? 'Zona editada' : 'Zona creada', { usuario_id: req.usuario.id, detalle: `${d.nombre}${d.rango_ip ? ' · ' + d.rango_ip : ''}` });
+    } else db.prepare('INSERT INTO zonas (nombre, router_id, metodo_id) VALUES (@nombre,@router_id,@metodo_id)').run(d);
+    registrar(b.id ? 'Zona editada' : 'Zona creada', { usuario_id: req.usuario.id, detalle: d.nombre });
     flash(req, 'ok', b.id ? 'Zona guardada' : `Zona ${d.nombre} creada`);
   } catch (e) { flash(req, 'error', /UNIQUE/.test(e.message) ? 'Ya existe una zona con ese nombre' : e.message); }
   res.redirect(b.volver === 'router' && d.router_id ? `/routers?editar=${d.router_id}` : '/zonas');
 });
 
-app.get('/zonas/pools', permiso('zonas.gestionar'), async (req, res) => {
-  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.query.router);
-  if (!r) return res.status(404).json({ error: 'Elige primero el router' });
+app.get('/routers/:id/pools', permiso('routers.gestionar'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r) return res.status(404).json({ error: 'Router no encontrado' });
   try { res.json(await conTimeout(mk.leerPools(r), 10000)); }
   catch (e) { res.status(502).json({ error: `No se pudieron leer los pools: ${e.message}` }); }
 });
 
-// Próxima IP libre de una zona (no usada por otro cliente)
-app.get('/zonas/:id/siguiente-ip', permiso('clientes.crear', 'clientes.editar'), (req, res) => {
-  const z = db.prepare('SELECT * FROM zonas WHERE id = ?').get(req.params.id);
-  if (!z || !z.rango_ip) return res.json({ ip: null, motivo: 'La zona no tiene rango de IP' });
+// Próxima IP libre del rango de un router (no usada por otro cliente)
+app.get('/routers/:id/siguiente-ip', permiso('clientes.crear', 'clientes.editar'), (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !r.rango_ip) return res.json({ ip: null, motivo: 'Ese router no tiene rango de IP para clientes (se pone en Routers → Editar)' });
   const usadas = new Set(db.prepare("SELECT ip FROM clientes WHERE ip IS NOT NULL AND estado != 'retirado' AND id != ?").all(Number(req.query.cliente) || 0).map((c) => c.ip));
-  const ip = ips.siguienteLibre(z.rango_ip, usadas);
-  res.json(ip ? { ip, rango: z.rango_ip } : { ip: null, motivo: `No quedan IPs libres en ${z.rango_ip}` });
+  const ip = ips.siguienteLibre(r.rango_ip, usadas);
+  res.json(ip ? { ip, rango: r.rango_ip, router: r.nombre } : { ip: null, motivo: `No quedan IPs libres en ${r.rango_ip}` });
 });
 
 app.post('/zonas/:id/eliminar', permiso('zonas.gestionar'), (req, res) => {

@@ -7,7 +7,7 @@ const { db } = require('./db');
 
 // Columnas nuevas en routers (para bases ya creadas)
 const cols = db.prepare('PRAGMA table_info(routers)').all().map((c) => c.name);
-for (const [col, tipo] of [['conexion', "TEXT NOT NULL DEFAULT 'directa'"], ['vpn_usuario', 'TEXT'], ['vpn_clave', 'TEXT'], ['vpn_ip', 'TEXT']]) {
+for (const [col, tipo] of [['conexion', "TEXT NOT NULL DEFAULT 'directa'"], ['vpn_usuario', 'TEXT'], ['vpn_clave', 'TEXT'], ['vpn_ip', 'TEXT'], ['rango_ip', 'TEXT'], ['pool', 'TEXT']]) {
   if (!cols.includes(col)) db.exec(`ALTER TABLE routers ADD COLUMN ${col} ${tipo}`);
 }
 

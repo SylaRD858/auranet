@@ -11,7 +11,7 @@
         <br><small class="ayuda"><%= r.vpn_ip %></small>
       <% } else { %>Directa<br><small class="ayuda"><%= r.host %>:<%= r.puerto %></small><% } %></td>
     <td><%= cortes[r.metodo_corte] %><br><small class="ayuda"><%= r.metodo_corte === 'address_list' ? 'lista: ' + r.lista_corte : r.metodo_corte === 'perfil' ? 'perfil: ' + r.perfil_corte : '' %></small></td>
-    <td class="num"><%= r.clientes %></td>
+    <td class="num"><%= r.clientes %><% if (r.rango_ip) { %><br><small class="ayuda">IPs: <%= r.ips_usadas %>/<%= r.ips_total %></small><% } %></td>
     <td class="num"><div class="acciones" style="justify-content:flex-end">
       <% if (r.conexion === 'vpn' && puede('routers.gestionar')) { %><a class="btn peq" href="/routers/<%= r.id %>/conectar"><%- icono('Terminal') %>Código</a><% } %>
       <button class="btn peq verificar" type="button" data-id="<%= r.id %>"><%- icono('Activity') %>Verificar conexión</button>
@@ -50,6 +50,12 @@
       <div class="campo directa"><label>Puerto API</label><input name="puerto" type="number" value="<%= e.puerto %>"></div>
       <div class="campo directa"><label>Usuario API</label><input name="usuario" value="<%= e.conexion === 'vpn' ? '' : (e.usuario || '') %>" autocomplete="off"></div>
       <div class="campo directa"><label>Contraseña</label><input name="password" type="password" autocomplete="new-password" <%= editar ? 'placeholder=(sin cambios)' : '' %>></div>
+      <div class="campo ancho"><label>Rango de IP de los clientes <small class="ayuda">(opcional)</small></label>
+        <div style="display:flex;gap:6px"><input name="rango_ip" id="rango_ip" value="<%= e.rango_ip || '' %>" placeholder="10.20.1.0/24 o 10.20.1.2-10.20.1.254">
+        <% if (editar) { %><button type="button" class="btn peq" id="traer-pools" data-id="<%= e.id %>">Traer del router</button><% } %></div>
+        <input type="hidden" name="pool" id="pool" value="<%= e.pool || '' %>">
+        <div id="pools" style="margin-top:6px"></div>
+        <div class="ayuda">Con esto el sistema da a cada cliente nuevo la próxima IP libre y avisa si una IP no es de este router.<% if (!editar) { %> Después de guardar puedes traer los pools del router.<% } %></div></div>
       <div class="campo ancho"><label>Cómo cortar a los morosos</label><select name="metodo_corte">
         <% Object.entries(cortes).forEach(([k,t]) => { %><option value="<%= k %>" <%= e.metodo_corte === k ? 'selected' : '' %>><%= t %></option><% }) %></select></div>
       <div class="campo"><label>Address-list de corte</label><input name="lista_corte" value="<%= e.lista_corte %>"></div>
@@ -78,7 +84,21 @@
   <script>
     (function () { const s = document.getElementById('conexion');
       const f = () => { const v = s.value === 'vpn'; document.querySelectorAll('.campo.directa').forEach(c => c.style.display = v ? 'none' : ''); document.getElementById('ayuda-vpn').style.display = v ? '' : 'none'; };
-      s.addEventListener('change', f); f(); })();
+      s.addEventListener('change', f); f();
+      const btn = document.getElementById('traer-pools'), caja = document.getElementById('pools');
+      if (btn) btn.onclick = async () => {
+        caja.textContent = ''; btn.disabled = true; btn.textContent = 'Leyendo…';
+        const r = await fetch('/routers/' + btn.dataset.id + '/pools').then(x => x.json()).catch(() => ({ error: 'No se pudo leer' }));
+        btn.disabled = false; btn.textContent = 'Traer del router';
+        if (r.error) { caja.textContent = r.error; return; }
+        const t = document.createElement('div'); t.className = 'ayuda'; t.textContent = r.pools.length ? 'Pools del router (IP → Pool), elige el de los clientes:' : 'Este router no tiene pools en IP → Pool.'; caja.appendChild(t);
+        const boton = (txt, rango, pool) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn peq'; b.style.margin = '4px 6px 0 0'; b.textContent = txt;
+          b.onclick = () => { document.getElementById('rango_ip').value = rango; document.getElementById('pool').value = pool || ''; caja.querySelectorAll('button').forEach(x => x.classList.remove('verde')); b.classList.add('verde'); }; caja.appendChild(b); };
+        r.pools.forEach(p => boton(p.nombre + ': ' + p.rangos, p.rangos, p.nombre));
+        if (r.redes && r.redes.length) { const n = document.createElement('div'); n.className = 'ayuda'; n.style.marginTop = '8px'; n.textContent = 'Redes del router (IP → Addresses):'; caja.appendChild(n);
+          r.redes.forEach(x => boton(x.direccion + ' · ' + x.interfaz, x.direccion.replace(/\.\d+\//, (m) => m).replace(/^(\d+\.\d+\.\d+)\.\d+\/(\d+)$/, '$1.0/$2'), '')); }
+      };
+    })();
   </script>
 </div></div>
 <% } %>
