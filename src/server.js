@@ -653,6 +653,7 @@ app.get('/antenas/:id', permiso('antenas.ver'), (req, res) => {
   const horas = { '24h': 24, '7d': 168, '30d': 720 }[req.query.rango] || 24;
   res.render('antena', { a, d: a.ultima ? JSON.parse(a.ultima) : null, hist: ant.historial(a.id, horas), rango: req.query.rango || '24h', calificar: ant.calificar });
 });
+app.get('/antenas/:id/crudo', permiso('antenas.gestionar'), (req, res) => res.json(ant.crudos.get(Number(req.params.id)) || { aviso: 'Pulsa Leer ahora primero' }));
 app.post('/antenas/:id/leer', permiso('antenas.ver'), async (req, res) => {
   try { const l = await conTimeout(ant.leerAntena(Number(req.params.id)), 20000); flash(req, 'ok', `Leída ahora: señal ${l.senal ?? '—'} dBm`); }
   catch (e) { flash(req, 'error', `No se pudo leer: ${e.message}`); }

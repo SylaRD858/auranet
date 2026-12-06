@@ -72,6 +72,7 @@ async function leerAntena(id) {
   if (!a) throw new Error('Antena no encontrada');
   try {
     const d = await air.leer(destino(a), a.usuario, a.clave);
+    crudos.set(a.id, { ts: Date.now(), ...d.crudo }); delete d.crudo;
     const t = ahora();
     db.prepare(`UPDATE antenas SET ultima = ?, ultima_ts = ?, error = NULL, modelo = ?, firmware = ?, nombre_equipo = ?,
       protocolo = CASE WHEN protocolo = 'auto' THEN ? ELSE protocolo END WHERE id = ?`)
@@ -107,4 +108,5 @@ function historial(id, horas = 24) {
     FROM antena_lecturas WHERE antena_id = ? AND ts >= ? GROUP BY t ORDER BY t`).all(paso, id, ahora() - horas * 3600);
 }
 
-module.exports = { prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };
+const crudos = new Map();
+module.exports = { crudos, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };

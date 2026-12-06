@@ -60,7 +60,7 @@ function normalizar(st, estaciones, version) {
   const sta0 = Array.isArray(w.sta) && w.sta[0] ? w.sta[0] : null;
   const lista = (estaciones && estaciones.length ? estaciones : (Array.isArray(w.sta) ? w.sta : [])).map((s) => ({
     mac: s.mac, nombre: (s.remote && s.remote.hostname) || s.name || '', ip: s.lastip || '',
-    senal: num(s.signal), ruido: num(s.noisefloor), ccq: s.ccq != null ? num(s.ccq) : null,
+    senal: num(s.signal), ruido: num(s.noisefloor) || null, ccq: s.ccq != null ? num(s.ccq) : null,
     calidad: s.airmax ? num(s.airmax.quality) : null, capacidad: s.airmax ? num(s.airmax.capacity) : null,
     distancia: num(s.distance), tx: num(s.tx_rate ?? (s.tx_idx != null ? null : s.txrate)), rx: num(s.rx_rate ?? s.rxrate),
     senal_remota: s.remote ? num(s.remote.signal) : null, uptime: num(s.uptime),
@@ -83,7 +83,7 @@ function normalizar(st, estaciones, version) {
     potencia: num(w.txpower),
     distancia: num(w.distance) ?? (sta0 ? num(sta0.distance) : null),
     senal,
-    ruido: num(w.noisef) ?? (sta0 ? num(sta0.noisefloor) : null),
+    ruido: (num(w.noisef) || null) ?? (sta0 ? num(sta0.noisefloor) || null : null),
     ccq,
     calidad: num(pol.quality),
     capacidad: num(pol.capacity),
@@ -108,7 +108,7 @@ async function leer(destino, usuario, clave) {
       if (!st) throw new Error(r.status === 403 || r.status === 302 ? 'La antena no aceptó la sesión' : 'La antena no devolvió datos de estado');
       let est = [];
       try { const s = await pedir({ ...base, path: '/sta.cgi', headers }); est = jsonSeguro(s.body.replace(/^Content-Type:[^\n]*\n\n/i, '')) || []; } catch { /* opcional */ }
-      return { ...normalizar(st, Array.isArray(est) ? est : [], version), proto };
+      return { ...normalizar(st, Array.isArray(est) ? est : [], version), proto, crudo: { status: st, sta: est } };
     } catch (e) {
       ultimo = e;
       if (e.auth || /incorrectos/.test(e.message)) throw e;
