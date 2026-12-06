@@ -36,8 +36,7 @@ proto tcp-server
 dev tun-auranet
 dev-type tun
 topology subnet
-server 10.99.0.0 255.255.255.0
-ifconfig-pool 10.99.0.250 10.99.0.253
+server 10.99.0.0 255.255.255.0 nopool
 ca $D/ca.crt
 cert $D/server.crt
 key $D/server.key
@@ -115,9 +114,14 @@ chmod 440 /etc/sudoers.d/auranet-vpn
 visudo -cf /etc/sudoers.d/auranet-vpn >/dev/null || { rm -f /etc/sudoers.d/auranet-vpn; echo "sudoers invalido"; exit 1; }
 
 # 5) Arrancar la VPN
-systemctl enable --now openvpn-server@auranet
-sleep 2
-systemctl is-active openvpn-server@auranet
+systemctl enable openvpn-server@auranet
+systemctl restart openvpn-server@auranet || true
+sleep 3
+if ! systemctl is-active --quiet openvpn-server@auranet; then
+  journalctl -u openvpn-server@auranet -n 8 --no-pager -o cat
+  echo "La VPN no arranco"; exit 1
+fi
+echo "VPN activa"
 
 # 6) Avisar a AuraNet la direccion del servidor
 IP=$(curl -fsS https://ifconfig.me || curl -fsS https://api.ipify.org)
