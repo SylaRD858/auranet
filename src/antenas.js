@@ -81,6 +81,19 @@ async function leerAntena(id) {
       VALUES (?,?,?,?,?,?,?,?,?,?)`).run(a.id, Math.floor(t / 60) * 60, d.senal, d.ruido, d.ccq, d.calidad, d.capacidad, d.tx, d.rx, d.estaciones.length);
     return d;
   } catch (e) {
+    // Muchas antenas tienen la web solo por HTTP (80): si el 443 rechaza y está en "Detectar", se pasa a HTTP/80.
+    if (/rechazó/.test(e.message) && a.puerto_web === 443 && a.protocolo === 'auto') {
+      db.prepare("UPDATE antenas SET puerto_web = 80, protocolo = 'http' WHERE id = ?").run(a.id);
+      try {
+        if (a.acceso === 'nat') await prepararAcceso(a.id);
+        return await leerAntena(a.id);
+      } catch (e2) {
+        db.prepare("UPDATE antenas SET puerto_web = 443, protocolo = 'auto' WHERE id = ?").run(a.id);
+        if (a.acceso === 'nat') await prepararAcceso(a.id).catch(() => {});
+        db.prepare('UPDATE antenas SET error = ?, ultima_ts = ? WHERE id = ?').run(String(e.message || e), ahora(), a.id);
+        throw e;
+      }
+    }
     db.prepare('UPDATE antenas SET error = ?, ultima_ts = ? WHERE id = ?').run(String(e.message || e), ahora(), a.id);
     throw e;
   }
