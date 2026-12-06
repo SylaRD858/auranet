@@ -153,6 +153,17 @@
   </div></div>
   <% } %>
 
+  <% if (puede('antenas.ver')) { %>
+  <div class="tarjeta"><div class="cab"><%- icono('RadioTower') %><h2>Antena</h2><% if (puede('antenas.gestionar')) { %><a class="btn peq" href="/antenas?cliente=<%= c.id %>"><%- icono('Plus') %>Agregar</a><% } %></div><div class="cuerpo">
+    <% if (!antenas.length) { %><p class="ayuda" style="margin:0">No tiene antena registrada.</p><% } %>
+    <% antenas.forEach(a => { %>
+      <div style="display:flex;align-items:center;gap:10px;padding:6px 0">
+        <div style="flex:1"><a href="/antenas/<%= a.id %>"><strong><%= a.nombre %></strong></a><br><small class="ayuda"><%= a.modelo || a.ip %></small></div>
+        <% if (a.error) { %><span class="chip suspendido">Sin conexión</span><% } else if (a.d) { %><div style="text-align:right"><strong><%= a.d.senal ?? '—' %> dBm</strong><br><span class="chip <%= a.cal.clase %>"><%= a.cal.txt %></span></div><% } %>
+      </div>
+    <% }) %>
+  </div></div>
+  <% } %>
   <% if (puede('planes.probar') || prueba) { %>
   <div class="tarjeta"><div class="cab"><%- icono('FlaskConical') %><h2>Probar otro plan</h2></div><div class="cuerpo">
     <% if (prueba) { %>

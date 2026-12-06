@@ -292,6 +292,33 @@ async function leerPools(router) {
   }
 }
 
+// ---------- antenas: acceso por NAT a través de la VPN ----------
+// El servidor entra a <ip VPN del router>:<puerto> y el router lo pasa a la antena (<ip>:<puerto web>).
+async function natAntena(router, antena) {
+  const com = `AuraNet antena ${antena.id}`;
+  return conRouter(router, [`Simulación: NAT ${router.vpn_ip}:${antena.puerto_nat} → ${antena.ip}:${antena.puerto_web}`], async (api) => {
+    const reglas = await consultar(api, '/ip/firewall/nat/print');
+    for (const r of reglas) if (r.comment === com) await api.write('/ip/firewall/nat/remove', [`=.id=${r['.id']}`]);
+    const dst = ['=chain=dstnat', `=dst-address=${router.vpn_ip}`, '=protocol=tcp', `=dst-port=${antena.puerto_nat}`,
+      '=action=dst-nat', `=to-addresses=${antena.ip}`, `=to-ports=${antena.puerto_web}`, `=comment=${com}`];
+    const src = ['=chain=srcnat', '=src-address=10.99.0.1', `=dst-address=${antena.ip}`, '=protocol=tcp', `=dst-port=${antena.puerto_web}`,
+      '=action=masquerade', `=comment=${com}`];
+    const primera = (await consultar(api, '/ip/firewall/nat/print')).find((r) => r.chain === 'dstnat');
+    await api.write('/ip/firewall/nat/add', primera ? [...dst, `=place-before=${primera['.id']}`] : dst);
+    const primeraSrc = (await consultar(api, '/ip/firewall/nat/print')).find((r) => r.chain === 'srcnat' && r.comment !== com);
+    await api.write('/ip/firewall/nat/add', primeraSrc ? [...src, `=place-before=${primeraSrc['.id']}`] : src);
+    return [`Acceso a ${antena.ip}:${antena.puerto_web} por ${router.vpn_ip}:${antena.puerto_nat}`];
+  });
+}
+async function quitarNatAntena(router, antenaId) {
+  const com = `AuraNet antena ${antenaId}`;
+  return conRouter(router, ['Simulación: quitar NAT de la antena'], async (api) => {
+    let n = 0;
+    for (const r of await consultar(api, '/ip/firewall/nat/print')) if (r.comment === com) { await api.write('/ip/firewall/nat/remove', [`=.id=${r['.id']}`]); n++; }
+    return [`${n} regla(s) NAT quitadas`];
+  });
+}
+
 // Prueba rápida del puerto: ¿acepta, rechaza de inmediato (Available From) o no responde?
 function tocarPuerto(host, port) {
   const net = require('net');
@@ -306,4 +333,4 @@ function tocarPuerto(host, port) {
   });
 }
 
-module.exports = { leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };

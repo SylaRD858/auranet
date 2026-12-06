@@ -88,14 +88,18 @@
       const W = Math.max(280, lienzo.clientWidth), H = o.alto || 240;
       const m = { l: 64, r: 12, t: 10, b: 26 };
       const n = o.ts.length;
-      const todos = o.series.flatMap((s) => s.valores);
-      const { max, paso } = escalaBonita(Math.max(0, ...todos), 4, o.enteros);
+      const todos = o.series.flatMap((s) => s.valores).filter((v) => v != null);
+      let lo = 0, max, paso;
+      if (o.negativos) { // valores negativos (dBm): escala de min a max en pasos de 10
+        const mn = Math.min(...todos), mx = Math.max(...todos);
+        lo = Math.floor((mn - 2) / 10) * 10; max = Math.ceil((mx + 2) / 10) * 10; paso = max - lo > 60 ? 20 : 10;
+      } else ({ max, paso } = escalaBonita(Math.max(0, ...todos), 4, o.enteros));
       const x = (i) => m.l + (n <= 1 ? 0 : (i / (n - 1)) * (W - m.l - m.r));
-      const y = (v) => H - m.b - (v / max) * (H - m.t - m.b);
+      const y = (v) => H - m.b - ((v - lo) / (max - lo)) * (H - m.t - m.b);
       const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': o.titulo || 'Gráfico' });
       lienzo.insertBefore(svg, tip);
-      for (let v = 0; v <= max + 1e-9; v += paso) {
-        el('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), class: v === 0 ? 'g-base' : 'g-rejilla' }, svg);
+      for (let v = lo; v <= max + 1e-9; v += paso) {
+        el('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), class: v === lo ? 'g-base' : 'g-rejilla' }, svg);
         const t = el('text', { x: m.l - 8, y: y(v) + 4, 'text-anchor': 'end', class: 'g-eje' }, svg);
         t.textContent = fmt(v);
       }
@@ -107,8 +111,9 @@
       }
       o.series.forEach((s) => {
         if (!n) return;
-        const d = s.valores.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
-        if (o.area !== false) el('path', { d: `${d}L${x(n - 1)},${y(0)}L${x(0)},${y(0)}Z`, fill: s.color, opacity: 0.1 }, svg);
+        let ant = null;
+        const d = s.valores.map((v, i) => { if (v == null) { ant = null; return ''; } const c = `${ant === null ? 'M' : 'L'}${x(i).toFixed(1)},${y(v).toFixed(1)}`; ant = v; return c; }).join('');
+        if (o.area !== false && !s.valores.includes(null)) el('path', { d: `${d}L${x(n - 1)},${y(lo)}L${x(0)},${y(lo)}Z`, fill: s.color, opacity: 0.1 }, svg);
         el('path', { d, fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
       });
       const cruz = el('line', { y1: m.t, y2: H - m.b, class: 'g-cruz', visibility: 'hidden' }, svg);
@@ -119,13 +124,13 @@
         if (i < 0 || i >= n) return;
         actual = i;
         cruz.setAttribute('x1', x(i)); cruz.setAttribute('x2', x(i)); cruz.setAttribute('visibility', 'visible');
-        puntos.forEach((p, k) => { p.setAttribute('cx', x(i)); p.setAttribute('cy', y(o.series[k].valores[i])); p.setAttribute('visibility', 'visible'); });
+        puntos.forEach((p, k) => { const v = o.series[k].valores[i]; p.setAttribute('cx', x(i)); p.setAttribute('cy', y(v ?? lo)); p.setAttribute('visibility', v == null ? 'hidden' : 'visible'); });
         tip.innerHTML = '';
         div('g-tip-t', tip, fmtT(o.ts[i]));
         o.series.forEach((s) => {
           const f = div('g-tip-f', tip);
           const k = div('g-llave', f); k.style.background = s.color;
-          const v = document.createElement('strong'); v.textContent = fmt(s.valores[i]); f.appendChild(v);
+          const v = document.createElement('strong'); v.textContent = s.valores[i] == null ? '—' : fmt(s.valores[i]); f.appendChild(v);
           f.appendChild(document.createTextNode(' ' + s.nombre));
         });
         if (o.extra) o.extra(i).forEach((linea) => div('g-tip-x', tip, linea));
@@ -150,7 +155,7 @@
     }
     dibujar();
     new ResizeObserver(() => dibujar()).observe(lienzo);
-    if (o.tabla !== false) tabla(cont, ['Fecha', ...o.series.map((s) => s.nombre)], o.ts.map((t, i) => [fmtT(t), ...o.series.map((s) => fmt(s.valores[i]))]).reverse());
+    if (o.tabla !== false) tabla(cont, ['Fecha', ...o.series.map((s) => s.nombre)], o.ts.map((t, i) => [fmtT(t), ...o.series.map((s) => (s.valores[i] == null ? '—' : fmt(s.valores[i])))]).reverse());
   }
 
   function barras(cont, o) {

@@ -32,6 +32,10 @@
       else { const d = (e.api && e.api.detalle) || 'el router no responde'; txt = e.vpn ? 'La VPN está conectada, pero ' + d.charAt(0).toLowerCase() + d.slice(1) : d; }
       caja.className = 'verif ' + (ok ? 'ok' : 'mal');
       caja.textContent = (ok ? '✓ ' : '✗ ') + txt;
+      <% if (puede('routers.gestionar')) { %>if (ok && e.simulacion) {
+        const f = document.createElement('form'); f.method = 'post'; f.action = '/routers/' + id + '/modo-real'; f.style.marginTop = '8px';
+        const bt = document.createElement('button'); bt.className = 'btn verde peq'; bt.textContent = 'Usar este router de verdad (salir de simulación)'; f.appendChild(bt); caja.appendChild(f);
+      }<% } %>
     } catch { caja.className = 'verif mal'; caja.textContent = '✗ No se pudo verificar'; }
     b.disabled = false;
   });

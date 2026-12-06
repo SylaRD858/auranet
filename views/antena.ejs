@@ -1,0 +1,70 @@
+<%- include('partials/top', { titulo: 'Antena ' + a.nombre }) %>
+<% const cal = calificar(d && d.senal); const TIPOS = { ap: 'Torre (AP)', cpe: 'Cliente (CPE)', ptp: 'Enlace' }; %>
+<div class="cab-cliente">
+  <span class="avatar"><%- icono('RadioTower') %></span>
+  <div><h1><%= a.nombre %></h1><div class="sub"><%= TIPOS[a.tipo] %> · <%= a.ip %><%= a.cliente ? ' · ' : '' %><% if (a.cliente) { %><a href="/clientes/<%= a.cliente_id %>"><%= a.cliente %></a><% } %></div></div>
+  <div class="acciones">
+    <form class="enlinea" method="post" action="/antenas/<%= a.id %>/leer"><button class="btn prim"><%- icono('RefreshCw') %>Leer ahora</button></form>
+    <% if (puede('antenas.gestionar')) { %>
+      <% if (a.acceso === 'nat') { %><form class="enlinea" method="post" action="/antenas/<%= a.id %>/acceso"><button class="btn"><%- icono('Network') %>Rehacer acceso</button></form><% } %>
+      <a class="btn" href="/antenas?editar=<%= a.id %>"><%- icono('Pencil') %>Editar</a>
+    <% } %>
+  </div>
+</div>
+<% if (a.error) { %><div class="aviso error"><%- icono('AlertCircle') %><div><strong>No se pudo leer la última vez:</strong> <%= a.error %></div></div><% } %>
+
+<% if (d) { %>
+<div class="stats">
+  <div class="stat"><span class="bola b-<%= cal.clase === 'activo' ? 'verde' : cal.clase === 'atraso' ? 'ambar' : 'rojo' %>"><%- icono('Signal') %></span><div><div class="num"><%= d.senal ?? '—' %> dBm</div><div class="lbl">Señal · <%= cal.txt %></div></div></div>
+  <div class="stat"><span class="bola b-azul"><%- icono('Waves') %></span><div><div class="num"><%= d.ruido ?? '—' %> dBm</div><div class="lbl">Ruido<%= d.senal != null && d.ruido != null ? ' · SNR ' + (d.senal - d.ruido) + ' dB' : '' %></div></div></div>
+  <div class="stat"><span class="bola b-azul"><%- icono('Gauge') %></span><div><div class="num"><%= d.calidad != null ? d.calidad + '%' : d.ccq != null ? Math.round(d.ccq) + '%' : '—' %></div><div class="lbl"><%= d.calidad != null ? 'Calidad airMAX' : 'CCQ' %><%= d.capacidad != null ? ' · capacidad ' + d.capacidad + '%' : '' %></div></div></div>
+  <div class="stat"><span class="bola b-verde"><%- icono('ArrowDownUp') %></span><div><div class="num"><%= d.tx ?? '—' %> / <%= d.rx ?? '—' %></div><div class="lbl">Velocidad del enlace TX / RX (Mbps)</div></div></div>
+</div>
+<% } %>
+
+<div class="tres">
+<div>
+  <div class="tarjeta"><div class="cab"><%- icono('Signal') %><h2>Señal</h2>
+    <div class="rangos"><% [['24h','24 h'],['7d','7 días'],['30d','30 días']].forEach(([k,t]) => { %><a href="?rango=<%= k %>" class="<%= rango === k ? 'activo' : '' %>"><%= t %></a><% }) %></div></div>
+    <div class="cuerpo"><% if (!hist.length) { %><div class="vacio">Sin lecturas todavía. El sistema lee cada 5 minutos.</div><% } else { %><div id="g-senal"></div><% } %>
+      <div class="ayuda" style="margin-top:8px">Referencia: −60 dBm o mejor = excelente · −60 a −67 = buena · −67 a −75 = regular · peor de −75 = mala</div></div></div>
+
+  <% if (d && d.tipo !== 'x' && d.estaciones && d.estaciones.length) { %>
+  <div class="tarjeta"><div class="cab"><%- icono('Users') %><h2>Conectados a esta antena (<%= d.estaciones.length %>)</h2></div><div class="cuerpo sin tabla-scroll">
+    <table><thead><tr><th>Equipo</th><th>IP</th><th>Señal</th><th>Remota</th><th>Calidad</th><th>TX/RX</th><th>Distancia</th></tr></thead><tbody>
+    <% d.estaciones.slice().sort((x, y) => (x.senal ?? -999) - (y.senal ?? -999)).forEach(s => { const c2 = calificar(s.senal); %><tr>
+      <td><strong><%= s.nombre || '—' %></strong><br><small class="ayuda"><%= s.mac %></small></td><td><%= s.ip %></td>
+      <td><%= s.senal ?? '—' %> dBm <span class="chip <%= c2.clase %>"><%= c2.txt %></span></td><td><%= s.senal_remota != null ? s.senal_remota + ' dBm' : '—' %></td>
+      <td><%= s.calidad != null ? s.calidad + '%' : s.ccq != null ? 'CCQ ' + s.ccq + '%' : '—' %></td><td><%= s.tx ?? '—' %> / <%= s.rx ?? '—' %></td><td><%= s.distancia != null ? (s.distancia / 1000).toFixed(2) + ' km' : '—' %></td></tr>
+    <% }) %></tbody></table></div></div>
+  <% } %>
+</div>
+<div class="tarjeta ficha"><div class="cab"><%- icono('Info') %><h2>Equipo</h2></div><div class="cuerpo"><dl>
+  <dt>Modelo</dt><dd><%= a.modelo || '—' %></dd>
+  <dt>Firmware</dt><dd><%= a.firmware || '—' %></dd>
+  <dt>Nombre en la antena</dt><dd><%= a.nombre_equipo || '—' %></dd>
+  <% if (d) { %>
+  <dt>Modo</dt><dd><%= d.modo === 'ap' ? 'Punto de acceso' : 'Estación' %> <small class="ayuda">(<%= d.modo_texto %>)</small></dd>
+  <dt>SSID</dt><dd><%= d.ssid || '—' %></dd>
+  <dt>Frecuencia</dt><dd><%= d.frecuencia ? d.frecuencia + ' MHz' : '—' %><%= d.ancho ? ' · ' + d.ancho + ' MHz de ancho' : '' %></dd>
+  <dt>Potencia</dt><dd><%= d.potencia != null ? d.potencia + ' dBm' : '—' %></dd>
+  <dt>Distancia</dt><dd><%= d.distancia != null ? (d.distancia / 1000).toFixed(2) + ' km' : '—' %></dd>
+  <% if (d.remoto) { %><dt>Conectada a</dt><dd><%= d.remoto.nombre || d.remoto.mac %><%= d.remoto.senal_remota != null ? ' · la torre la recibe a ' + d.remoto.senal_remota + ' dBm' : '' %></dd><% } %>
+  <dt>Encendida</dt><dd><%= d.uptime ? Math.floor(d.uptime / 86400) + ' d ' + Math.floor(d.uptime % 86400 / 3600) + ' h' : '—' %></dd>
+  <% } %>
+  <dt>Acceso</dt><dd><%= a.acceso === 'nat' ? 'Por ' + (a.router || 'el router') + (a.puerto_nat ? ' (puerto ' + a.puerto_nat + ')' : '') : 'Directo' %></dd>
+  <dt>Última lectura</dt><dd><%= a.ultima_ts ? new Date(a.ultima_ts * 1000).toLocaleString('es-DO', { timeZone: 'America/Santo_Domingo' }) : 'nunca' %></dd>
+  <% if (a.zona) { %><dt>Zona</dt><dd><%= a.zona %></dd><% } %>
+  <% if (a.notas) { %><dt>Notas</dt><dd><%= a.notas %></dd><% } %>
+</dl></div></div>
+</div>
+<% if (hist.length) { %>
+<script src="/static/graficos.js"></script>
+<script>
+  const G = Grafico, h = <%- json(hist) %>, r = <%- json(rango) %>;
+  G.lineas(document.getElementById('g-senal'), { ts: h.map(x => x.t), alto: 240, area: false, fmtValor: v => Math.round(v) + ' dBm',
+    fmtEje: G.tiempo(r === '24h' ? 'hora' : 'dia'), fmtTiempo: G.tiempo('diahora'), negativos: true,
+    series: [{ nombre: 'Señal', color: G.COLORES.bajada, valores: h.map(x => x.senal ?? null) }, { nombre: 'Ruido', color: G.COLORES.subida, valores: h.map(x => x.ruido ?? null) }] });
+</script>
+<% } %>
+<%- include('partials/bottom') %>

@@ -13,6 +13,7 @@ const vpn = require('./vpn');
 const fac = require('./facturacion');
 const pl = require('./planes');
 const ips = require('./ips');
+const ant = require('./antenas');
 
 const app = express();
 if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
@@ -396,9 +397,10 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const facturas = tiene(req, 'facturas.ver') || tiene(req, 'pagos.ver')
     ? db.prepare('SELECT * FROM facturas WHERE cliente_id = ? ORDER BY periodo DESC, id DESC LIMIT 24').all(c.id) : [];
   const prueba = pl.pruebaActiva(c.id);
+  const antenas = tiene(req, 'antenas.ver') ? db.prepare('SELECT * FROM antenas WHERE cliente_id = ?').all(c.id).map((a) => ({ ...a, d: a.ultima ? JSON.parse(a.ultima) : null, cal: ant.calificar(a.ultima ? JSON.parse(a.ultima).senal : null) })) : [];
   const tipoActual = (c.plan_id && db.prepare('SELECT tipo FROM planes WHERE id = ?').get(c.plan_id) || {}).tipo || 'pppoe';
   const planesPrueba = db.prepare('SELECT * FROM planes WHERE activo = 1 AND id != ? AND tipo = ? ORDER BY precio').all(c.plan_id || 0, tipoActual);
-  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba,
+  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas,
     metodoPropio: !!c.metodo_id, hoy: sv.hoy() });
 });
 
@@ -581,6 +583,98 @@ app.post('/planes', permiso('planes.gestionar'), async (req, res) => {
     flash(req, 'ok', txt);
   } catch (e) { flash(req, 'error', e.message); }
   res.redirect('/planes');
+});
+
+// ---------- antenas ----------
+function leerAntenaForm(b) {
+  return {
+    nombre: String(b.nombre || '').trim(), tipo: ['ap', 'cpe', 'ptp'].includes(b.tipo) ? b.tipo : 'cpe', ip: String(b.ip || '').trim(),
+    puerto_web: parseInt(b.puerto_web, 10) || 443, protocolo: ['auto', 'https', 'http'].includes(b.protocolo) ? b.protocolo : 'auto',
+    usuario: String(b.usuario || '').trim() || 'ubnt', router_id: b.router_id ? Number(b.router_id) : null,
+    acceso: b.acceso === 'directa' ? 'directa' : 'nat', cliente_id: b.cliente_id ? Number(b.cliente_id) : null,
+    zona_id: b.zona_id ? Number(b.zona_id) : null, notas: String(b.notas || '').trim() || null,
+  };
+}
+app.get('/antenas', permiso('antenas.ver'), (req, res) => {
+  const antenas = db.prepare(`SELECT a.*, r.nombre router, c.nombre cliente, c.codigo, z.nombre zona FROM antenas a
+    LEFT JOIN routers r ON r.id = a.router_id LEFT JOIN clientes c ON c.id = a.cliente_id LEFT JOIN zonas z ON z.id = a.zona_id
+    ORDER BY CASE a.tipo WHEN 'ap' THEN 0 WHEN 'ptp' THEN 1 ELSE 2 END, a.nombre`).all()
+    .map((a) => ({ ...a, d: a.ultima ? JSON.parse(a.ultima) : null }));
+  const editar = req.query.editar && tiene(req, 'antenas.gestionar') ? antenas.find((a) => a.id === Number(req.query.editar)) : null;
+  const filtro = ['todas', 'malas', 'error', 'ap', 'cpe'].includes(req.query.filtro) ? req.query.filtro : 'todas';
+  res.render('antenas', {
+    antenas, editar, filtro, calificar: ant.calificar,
+    routers: db.prepare('SELECT id, nombre, conexion, simulacion FROM routers ORDER BY nombre').all(),
+    zonas: db.prepare('SELECT id, nombre FROM zonas ORDER BY nombre').all(),
+    clientes: db.prepare("SELECT id, codigo, nombre FROM clientes WHERE estado != 'retirado' ORDER BY nombre").all(),
+    clientePre: req.query.cliente ? Number(req.query.cliente) : null,
+  });
+});
+app.post('/antenas', permiso('antenas.gestionar'), async (req, res) => {
+  const b = req.body;
+  const d = leerAntenaForm(b);
+  try {
+    if (!d.nombre) throw new Error('Ponle un nombre a la antena');
+    if (!ips.esIp(d.ip)) throw new Error('Pon la IP de la antena en tu red (ej.: 192.168.1.20)');
+    if (d.acceso === 'nat' && !d.router_id) throw new Error('Elige el router por el que se llega a la antena');
+    let id = b.id ? Number(b.id) : null;
+    const antes = id ? db.prepare('SELECT * FROM antenas WHERE id = ?').get(id) : null;
+    const cols = 'nombre=@nombre, tipo=@tipo, ip=@ip, puerto_web=@puerto_web, protocolo=@protocolo, usuario=@usuario, router_id=@router_id, acceso=@acceso, cliente_id=@cliente_id, zona_id=@zona_id, notas=@notas';
+    if (id) {
+      if (antes.router_id !== d.router_id || antes.acceso !== d.acceso) await ant.quitarAcceso(antes);
+      db.prepare(`UPDATE antenas SET ${cols} WHERE id=@id`).run({ ...d, id });
+      if (b.clave) db.prepare('UPDATE antenas SET clave = ? WHERE id = ?').run(b.clave, id);
+    } else {
+      id = Number(db.prepare(`INSERT INTO antenas (nombre, tipo, ip, puerto_web, protocolo, usuario, clave, router_id, acceso, cliente_id, zona_id, notas)
+        VALUES (@nombre,@tipo,@ip,@puerto_web,@protocolo,@usuario,@clave,@router_id,@acceso,@cliente_id,@zona_id,@notas)`).run({ ...d, clave: b.clave || '' }).lastInsertRowid);
+    }
+    registrar(b.id ? 'Antena editada' : 'Antena agregada', { usuario_id: req.usuario.id, cliente_id: d.cliente_id, detalle: `${d.nombre} (${d.ip})` });
+    let txt = 'Antena guardada';
+    try {
+      const a = await conTimeout(ant.prepararAcceso(id), 15000);
+      if (d.acceso === 'nat') txt += `. ${a.pasos.join(' · ')}`;
+      const l = await conTimeout(ant.leerAntena(id), 20000);
+      txt += `. Conectó: ${l.modelo || 'antena'}${l.senal != null ? ', señal ' + l.senal + ' dBm' : ''}`;
+      flash(req, 'ok', txt);
+    } catch (e) {
+      db.prepare('UPDATE antenas SET error = ?, ultima_ts = COALESCE(ultima_ts, ?) WHERE id = ?').run(e.message, Math.floor(Date.now() / 1000), id);
+      flash(req, 'error', `${txt}, pero todavía no se pudo leer: ${e.message}`);
+    }
+    return res.redirect(`/antenas/${id}`);
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(b.id ? `/antenas?editar=${b.id}` : '/antenas');
+});
+app.get('/antenas/:id', permiso('antenas.ver'), (req, res) => {
+  const a = db.prepare(`SELECT a.*, r.nombre router, r.vpn_ip, c.nombre cliente, c.codigo, z.nombre zona FROM antenas a
+    LEFT JOIN routers r ON r.id = a.router_id LEFT JOIN clientes c ON c.id = a.cliente_id LEFT JOIN zonas z ON z.id = a.zona_id WHERE a.id = ?`).get(req.params.id);
+  if (!a) return res.redirect('/antenas');
+  const horas = { '24h': 24, '7d': 168, '30d': 720 }[req.query.rango] || 24;
+  res.render('antena', { a, d: a.ultima ? JSON.parse(a.ultima) : null, hist: ant.historial(a.id, horas), rango: req.query.rango || '24h', calificar: ant.calificar });
+});
+app.post('/antenas/:id/leer', permiso('antenas.ver'), async (req, res) => {
+  try { const l = await conTimeout(ant.leerAntena(Number(req.params.id)), 20000); flash(req, 'ok', `Leída ahora: señal ${l.senal ?? '—'} dBm`); }
+  catch (e) { flash(req, 'error', `No se pudo leer: ${e.message}`); }
+  volver(req, res, `/antenas/${req.params.id}`);
+});
+app.post('/antenas/:id/acceso', permiso('antenas.gestionar'), async (req, res) => {
+  try {
+    const r = await conTimeout(ant.prepararAcceso(Number(req.params.id)), 15000);
+    let txt = r.pasos.join(' · ');
+    try { const l = await conTimeout(ant.leerAntena(Number(req.params.id)), 20000); txt += `. Conectó: señal ${l.senal ?? '—'} dBm`; } catch (e) { txt += `. Todavía no se pudo leer: ${e.message}`; }
+    flash(req, 'ok', txt);
+  } catch (e) { db.prepare('UPDATE antenas SET error = ? WHERE id = ?').run(e.message, Number(req.params.id)); flash(req, 'error', e.message); }
+  res.redirect(`/antenas/${req.params.id}`);
+});
+app.post('/antenas/:id/eliminar', permiso('antenas.gestionar'), async (req, res) => {
+  const a = db.prepare('SELECT * FROM antenas WHERE id = ?').get(req.params.id);
+  if (a) {
+    await ant.quitarAcceso(a);
+    db.prepare('DELETE FROM antena_lecturas WHERE antena_id = ?').run(a.id);
+    db.prepare('DELETE FROM antenas WHERE id = ?').run(a.id);
+    registrar('Antena eliminada', { usuario_id: req.usuario.id, detalle: `${a.nombre} (${a.ip})` });
+    flash(req, 'ok', `Antena ${a.nombre} eliminada`);
+  }
+  res.redirect('/antenas');
 });
 
 // ---------- planes de prueba ----------
@@ -1075,6 +1169,7 @@ const PORT = process.env.PORT || 3000;
 if (require.main === module) {
   tr.iniciar();
   pl.iniciar();
+  ant.iniciar();
   app.listen(PORT, () => console.log(`AuraNet en http://localhost:${PORT}`));
 }
 module.exports = app;

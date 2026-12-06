@@ -1,0 +1,60 @@
+<%- include('partials/top', { titulo: 'Antenas' }) %>
+<% const TIPOS = { ap: 'Torre (AP)', cpe: 'Cliente (CPE)', ptp: 'Enlace' };
+   const lista = antenas.filter(a => filtro === 'todas' ? true : filtro === 'malas' ? (a.d && a.d.senal != null && a.d.senal < -75) : filtro === 'error' ? !!a.error : a.tipo === filtro);
+   const hace = (t) => { if (!t) return 'nunca'; const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? 'ahora' : m < 60 ? 'hace ' + m + ' min' : 'hace ' + Math.round(m / 60) + ' h'; }; %>
+<div class="filtros">
+  <% [['todas','Todas'],['ap','Torres'],['cpe','Clientes'],['malas','Señal mala'],['error','Sin conexión']].forEach(([k,t]) => { %><a href="?filtro=<%= k %>" class="<%= filtro === k ? 'activo' : '' %>"><%= t %></a><% }) %>
+</div>
+<div class="<%= puede('antenas.gestionar') ? 'tres' : '' %>">
+<div class="tarjeta"><div class="cuerpo sin tabla-scroll">
+  <% if (!lista.length) { %><div class="vacio"><%= antenas.length ? 'No hay antenas en este filtro' : 'Agrega tu primera antena Ubiquiti con el formulario.' %></div><% } else { %>
+  <table><thead><tr><th>Antena</th><th>Tipo</th><th>Señal</th><th>Calidad</th><th>Equipo</th><th>Lectura</th><th></th></tr></thead><tbody>
+  <% lista.forEach(a => { const cal = calificar(a.d && a.d.senal); %><tr>
+    <td><a href="/antenas/<%= a.id %>"><strong><%= a.nombre %></strong></a><br><small class="ayuda"><%= a.ip %><%= a.cliente ? ' · ' + a.cliente : '' %><%= a.zona ? ' · ' + a.zona : '' %></small></td>
+    <td><%= TIPOS[a.tipo] %><% if (a.d && a.tipo === 'ap') { %><br><small class="ayuda"><%= a.d.estaciones.length %> conectado(s)</small><% } %></td>
+    <td><% if (a.error) { %><span class="chip suspendido">Sin conexión</span><% } else if (a.d) { %><strong><%= a.d.senal ?? '—' %></strong> dBm <span class="chip <%= cal.clase %>"><%= cal.txt %></span><% } else { %><span class="ayuda">—</span><% } %></td>
+    <td><% if (a.d && !a.error) { %><%= a.d.calidad != null ? a.d.calidad + '%' : a.d.ccq != null ? 'CCQ ' + Math.round(a.d.ccq) + '%' : '—' %><% if (a.d.capacidad != null) { %><br><small class="ayuda">capacidad <%= a.d.capacidad %>%</small><% } %><% } %></td>
+    <td><small><%= a.modelo || '' %><br><span class="ayuda"><%= a.firmware || '' %></span></small></td>
+    <td><small class="ayuda"><%= hace(a.ultima_ts) %></small><% if (a.error) { %><br><small style="color:var(--rojo)"><%= a.error %></small><% } %></td>
+    <td class="num"><div class="acciones" style="justify-content:flex-end">
+      <form class="enlinea" method="post" action="/antenas/<%= a.id %>/leer"><button class="btn peq" title="Leer ahora"><%- icono('RefreshCw') %></button></form>
+      <% if (puede('antenas.gestionar')) { %><a class="btn peq" href="/antenas?editar=<%= a.id %>" title="Editar"><%- icono('Pencil') %></a><% } %></div></td></tr>
+  <% }) %></tbody></table><% } %>
+</div></div>
+
+<% if (puede('antenas.gestionar')) { const e = editar || { tipo: 'cpe', puerto_web: 443, protocolo: 'auto', usuario: 'ubnt', acceso: 'nat', cliente_id: clientePre, router_id: routers.length === 1 ? routers[0].id : null }; %>
+<div class="tarjeta"><div class="cab"><%- icono(editar ? 'Pencil' : 'Plus') %><h2><%= editar ? 'Editar antena' : 'Agregar antena' %></h2></div><div class="cuerpo">
+  <form method="post" action="/antenas" id="f-antena">
+    <% if (editar) { %><input type="hidden" name="id" value="<%= e.id %>"><% } %>
+    <div class="campos" style="grid-template-columns:1fr 1fr">
+      <div class="campo ancho"><label>Nombre</label><input name="nombre" value="<%= e.nombre || '' %>" required placeholder="Ej.: LiteBeam Juan Pérez · AP Torre Norte"></div>
+      <div class="campo"><label>Tipo</label><select name="tipo"><% Object.entries(TIPOS).forEach(([k,t]) => { %><option value="<%= k %>" <%= e.tipo === k ? 'selected' : '' %>><%= t %></option><% }) %></select></div>
+      <div class="campo"><label>IP de la antena</label><input name="ip" value="<%= e.ip || '' %>" required placeholder="192.168.1.20"></div>
+      <div class="campo"><label>Usuario</label><input name="usuario" value="<%= e.usuario || 'ubnt' %>" autocomplete="off"></div>
+      <div class="campo"><label>Contraseña</label><input name="clave" type="password" autocomplete="new-password" <%= editar ? 'placeholder=(sin cambios)' : '' %>></div>
+      <div class="campo ancho"><label>Cómo llega el sistema a la antena</label><select name="acceso" id="acceso">
+        <option value="nat" <%= e.acceso !== 'directa' ? 'selected' : '' %>>Por el router (VPN) — recomendado</option>
+        <option value="directa" <%= e.acceso === 'directa' ? 'selected' : '' %>>Directo (la IP es pública o alcanzable desde el servidor)</option></select>
+        <div class="ayuda" id="ayuda-acceso">El sistema crea en el router una regla NAT (comentario "AuraNet antena") para entrar a la antena por la VPN. No abre nada a internet.</div></div>
+      <div class="campo ancho"><label>Router</label><select name="router_id"><option value="">— Elegir —</option>
+        <% routers.forEach(r => { %><option value="<%= r.id %>" <%= e.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.conexion !== 'vpn' ? ' (sin VPN)' : '' %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select></div>
+      <div class="campo"><label>Cliente <small class="ayuda">(si es CPE)</small></label><select name="cliente_id"><option value="">— Ninguno —</option>
+        <% clientes.forEach(c => { %><option value="<%= c.id %>" <%= e.cliente_id == c.id ? 'selected' : '' %>><%= c.nombre %> (<%= c.codigo %>)</option><% }) %></select></div>
+      <div class="campo"><label>Zona</label><select name="zona_id"><option value="">— Ninguna —</option>
+        <% zonas.forEach(z => { %><option value="<%= z.id %>" <%= e.zona_id == z.id ? 'selected' : '' %>><%= z.nombre %></option><% }) %></select></div>
+      <div class="campo"><label>Web de la antena</label><select name="protocolo"><option value="auto" <%= e.protocolo === 'auto' ? 'selected' : '' %>>Detectar</option><option value="https" <%= e.protocolo === 'https' ? 'selected' : '' %>>HTTPS</option><option value="http" <%= e.protocolo === 'http' ? 'selected' : '' %>>HTTP</option></select></div>
+      <div class="campo"><label>Puerto web</label><input name="puerto_web" type="number" value="<%= e.puerto_web || 443 %>"><div class="ayuda">443 (HTTPS) o 80 (HTTP)</div></div>
+      <div class="campo ancho"><label>Notas</label><input name="notas" value="<%= e.notas || '' %>"></div>
+    </div>
+    <div class="pie-form"><% if (editar) { %><a class="btn" href="/antenas">Cancelar</a><% } %><button class="btn prim">Guardar y probar</button></div>
+  </form>
+  <script>(function () { const s = document.getElementById('acceso'), a = document.getElementById('ayuda-acceso'), t = a.textContent;
+    const f = () => { a.textContent = s.value === 'nat' ? t : 'El servidor entra directo a la IP de la antena. Solo sirve si esa IP se alcanza desde internet o desde el servidor.'; }; s.onchange = f; f(); })();</script>
+  <% if (editar) { %>
+  <form method="post" action="/antenas/<%= e.id %>/eliminar" onsubmit="return confirm('¿Quitar la antena <%= e.nombre.replace(/'/g, '') %>? También se borra su regla NAT del router.')" style="border-top:1px solid var(--borde);margin-top:14px;padding-top:12px">
+    <button class="btn rojo peq"><%- icono('Trash2') %>Quitar antena</button></form>
+  <% } %>
+</div></div>
+<% } %>
+</div>
+<%- include('partials/bottom') %>

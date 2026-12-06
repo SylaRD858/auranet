@@ -50,6 +50,8 @@ const MODULOS = [
       { clave: 'routers.ver', nombre: 'Ver routers MikroTik' },
       { clave: 'routers.gestionar', nombre: 'Agregar y editar routers' },
       { clave: 'zonas.gestionar', nombre: 'Crear y editar zonas' },
+      { clave: 'antenas.ver', nombre: 'Ver antenas y su señal' },
+      { clave: 'antenas.gestionar', nombre: 'Agregar y editar antenas' },
     ],
   },
   {
@@ -95,6 +97,7 @@ const MENU = [
     items: [
       { texto: 'Routers', url: '/routers', icono: 'Router', permiso: 'routers.ver' },
       { texto: 'Zonas', url: '/zonas', icono: 'MapPin', permiso: 'zonas.gestionar' },
+      { texto: 'Antenas', url: '/antenas', icono: 'RadioTower', permiso: 'antenas.ver' },
       { texto: 'Planes', url: '/planes', icono: 'Gauge', permiso: 'planes.ver' },
       { texto: 'Facturación', url: '/facturacion', icono: 'CalendarClock', permiso: 'facturacion.gestionar' },
       { texto: 'Plantilla de factura', url: '/facturacion/diseno', icono: 'FileEdit', permiso: 'facturacion.gestionar' },
