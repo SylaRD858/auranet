@@ -113,6 +113,10 @@ const CONFIG_INICIAL = {
   fac_mostrar_impuestos: '1',
   fac_mostrar_atendido: '1',
   fac_color: '#1f6feb',
+  sus_titulo: 'Tu servicio de internet está suspendido',
+  sus_mensaje: 'Tienes facturas pendientes de pago. Realiza tu pago y tu servicio se reconecta automáticamente.',
+  sus_whatsapp: '',
+  sus_consulta: '1',
 };
 const insConf = db.prepare('INSERT OR IGNORE INTO config (clave, valor) VALUES (?, ?)');
 for (const [k, v] of Object.entries(CONFIG_INICIAL)) insConf.run(k, v);

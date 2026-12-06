@@ -157,6 +157,38 @@ app.get('/', (req, res) => {
   res.redirect('/login');
 });
 
+// ---------- página para clientes suspendidos (pública) ----------
+const consultasAviso = new Map(); // ip -> { n, desde }
+function datosAviso() {
+  const cfg = config();
+  const tel = String(cfg.sus_whatsapp || cfg.fac_telefono || '').replace(/\D/g, '');
+  const wa = tel ? (tel.length === 10 ? '1' + tel : tel) : '';
+  return { cfg, wa, formas: String(cfg.fac_formas_pago || '').split('\n').map((x) => x.trim()).filter(Boolean) };
+}
+app.get(['/aviso', '/suspendido'], (req, res) => res.render('aviso', { ...datosAviso(), consulta: null, buscado: '' }));
+app.post('/aviso', (req, res) => {
+  const d = datosAviso();
+  if (d.cfg.sus_consulta !== '1') return res.redirect('/aviso');
+  const ip = req.ip, ahora = Date.now(), r = consultasAviso.get(ip) || { n: 0, desde: ahora };
+  if (ahora - r.desde > 10 * 60000) { r.n = 0; r.desde = ahora; }
+  r.n++; consultasAviso.set(ip, r);
+  const q = String(req.body.dato || '').trim();
+  let consulta;
+  if (r.n > 15) consulta = { error: 'Demasiadas consultas. Espera unos minutos o llámanos.' };
+  else if (q.length < 3) consulta = { error: 'Escribe tu cédula, tu código de cliente o tu usuario.' };
+  else {
+    const dig = q.replace(/\D/g, '');
+    const c = db.prepare(`SELECT * FROM clientes WHERE estado != 'retirado' AND (lower(codigo) = lower(?) OR lower(pppoe_usuario) = lower(?)
+      OR (length(?) >= 9 AND replace(replace(cedula, '-', ''), ' ', '') = ?)) LIMIT 1`).get(q, q, dig, dig);
+    if (!c) consulta = { error: 'No encontramos ningún cliente con ese dato. Revisa que esté bien escrito o llámanos.' };
+    else {
+      const f = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(monto - pagado), 0) total, MIN(vence) vence FROM facturas WHERE cliente_id = ? AND estado = 'pendiente'").get(c.id);
+      consulta = { nombre: String(c.nombre).split(/\s+/)[0], codigo: c.codigo, estado: c.estado, facturas: f.n, total: f.total, vence: f.vence };
+    }
+  }
+  res.render('aviso', { ...d, consulta, buscado: q });
+});
+
 const intentos = new Map(); // ip -> { n, desde }
 function bloqueado(ip) {
   const x = intentos.get(ip);
@@ -1084,6 +1116,12 @@ app.post('/configuracion', permiso('config.gestionar'), (req, res) => {
   set.run(String(b.moneda || 'RD$'), 'moneda');
   set.run(b.corte_automatico ? '1' : '0', 'corte_automatico');
   set.run(b.reconectar_al_pagar ? '1' : '0', 'reconectar_al_pagar');
+  if ('sus_titulo' in b) {
+    set.run(String(b.sus_titulo || '').trim() || 'Tu servicio de internet está suspendido', 'sus_titulo');
+    set.run(String(b.sus_mensaje || '').trim(), 'sus_mensaje');
+    set.run(String(b.sus_whatsapp || '').trim(), 'sus_whatsapp');
+    set.run(b.sus_consulta ? '1' : '0', 'sus_consulta');
+  }
 
   registrar('Configuración cambiada', { usuario_id: req.usuario.id });
   flash(req, 'ok', 'Configuración guardada');

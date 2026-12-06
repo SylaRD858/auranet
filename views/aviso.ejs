@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Servicio suspendido · <%= cfg.nombre_empresa %></title>
+<link rel="icon" href="/static/favicon.png">
+<style>
+  :root { --marca: <%= cfg.fac_color || '#1f6feb' %>; --tinta: #14213d; --suave: #5b6478; --borde: #e3e7ef; --fondo: #f3f5f9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--tinta); background: var(--fondo); }
+  .cab { background: linear-gradient(160deg, #0f1b3d 0%, #13265a 55%, var(--marca) 140%); color: #fff; padding: 26px 18px 86px; text-align: center; }
+  .cab img { height: 64px; max-width: 220px; object-fit: contain; }
+  .cab .empresa { margin-top: 6px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; opacity: .75; }
+  main { max-width: 560px; margin: -64px auto 0; padding: 0 14px 30px; }
+  .tarjeta { background: #fff; border: 1px solid var(--borde); border-radius: 16px; padding: 22px 20px; margin-bottom: 14px; box-shadow: 0 6px 24px rgba(15, 27, 61, .07); }
+  .alerta { text-align: center; padding-top: 26px; }
+  .icono-grande { width: 68px; height: 68px; border-radius: 50%; background: #fdecec; color: #c62828; display: grid; place-items: center; margin: 0 auto 12px; }
+  .icono-grande svg { width: 34px; height: 34px; }
+  h1 { font-size: 22px; line-height: 1.25; margin: 0 0 8px; }
+  .alerta p { color: var(--suave); margin: 0 auto; max-width: 420px; }
+  h2 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+  h2 svg { width: 18px; height: 18px; color: var(--marca); }
+  .botones { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
+  .btn { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 14px; border-radius: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--borde); color: var(--tinta); background: #fff; font-size: 15px; cursor: pointer; }
+  .btn svg { width: 18px; height: 18px; }
+  .btn.wa { background: #1fa855; border-color: #1fa855; color: #fff; }
+  .btn.prim { background: var(--marca); border-color: var(--marca); color: #fff; }
+  .busca { display: flex; gap: 8px; }
+  .busca input { flex: 1; min-width: 0; padding: 12px 14px; border: 1px solid var(--borde); border-radius: 12px; font: inherit; }
+  .busca input:focus { outline: 2px solid var(--marca); outline-offset: -1px; }
+  .ayuda { color: var(--suave); font-size: 13px; margin-top: 6px; }
+  .resultado { margin-top: 14px; border-radius: 12px; padding: 14px; background: #f6f8fc; border: 1px solid var(--borde); }
+  .resultado .monto { font-size: 28px; font-weight: 700; letter-spacing: -.01em; }
+  .resultado.error { background: #fff6f6; border-color: #f3caca; color: #8a1c1c; }
+  .resultado.ok { background: #f1fbf4; border-color: #c4ebcf; }
+  .formas { list-style: none; margin: 0; padding: 0; }
+  .formas li { padding: 10px 12px; border: 1px dashed var(--borde); border-radius: 10px; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+  .dato { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; color: var(--suave); }
+  .dato svg { width: 18px; height: 18px; flex: none; margin-top: 2px; color: var(--marca); }
+  .dato a { color: var(--tinta); font-weight: 600; text-decoration: none; }
+  .nota { display: flex; gap: 10px; font-size: 14px; color: var(--suave); background: #fffaf0; border: 1px solid #f1e2bd; border-radius: 12px; padding: 12px 14px; }
+  .nota svg { width: 18px; height: 18px; flex: none; color: #b7791f; margin-top: 2px; }
+  footer { text-align: center; color: var(--suave); font-size: 12px; margin-top: 18px; }
+  @media (max-width: 420px) { .botones { grid-template-columns: 1fr; } h1 { font-size: 20px; } }
+</style>
+</head>
+<body>
+<header class="cab">
+  <img src="/static/logo.png" alt="<%= cfg.nombre_empresa %>">
+  <div class="empresa"><%= cfg.fac_razon_social || cfg.nombre_empresa %></div>
+</header>
+<main>
+  <section class="tarjeta alerta">
+    <div class="icono-grande"><%- icono('WifiOff') %></div>
+    <h1><%= cfg.sus_titulo %></h1>
+    <p><%= cfg.sus_mensaje %></p>
+    <div class="botones">
+      <% if (wa) { %><a class="btn wa" href="https://wa.me/<%= wa %>?text=<%= encodeURIComponent('Hola, mi servicio de internet está suspendido y quiero ponerme al día.') %>"><%- icono('MessageCircle') %>Escribir por WhatsApp</a><% } %>
+      <% if (cfg.fac_telefono) { %><a class="btn" href="tel:<%= String(cfg.fac_telefono).replace(/[^\d+]/g, '') %>"><%- icono('Phone') %>Llamar</a><% } %>
+      <a class="btn<%= wa || cfg.fac_telefono ? '' : ' prim' %>" href="/login" style="<%= wa && cfg.fac_telefono ? 'grid-column:1/-1' : '' %>"><%- icono('UserRound') %>Entrar a mi cuenta</a>
+    </div>
+  </section>
+
+  <% if (cfg.sus_consulta === '1') { %>
+  <section class="tarjeta">
+    <h2><%- icono('Search') %>¿Cuánto debo?</h2>
+    <form method="post" action="/aviso" class="busca">
+      <input name="dato" value="<%= buscado %>" placeholder="Cédula, código o usuario" autocomplete="off" required>
+      <button class="btn prim">Consultar</button>
+    </form>
+    <div class="ayuda">Tu código aparece en tus facturas (ej.: C0012).</div>
+    <% if (consulta && consulta.error) { %><div class="resultado error"><%= consulta.error %></div>
+    <% } else if (consulta) { %>
+      <div class="resultado <%= consulta.total > 0 ? '' : 'ok' %>">
+        <div>Hola, <strong><%= consulta.nombre %></strong> <span class="ayuda">(<%= consulta.codigo %>)</span></div>
+        <% if (consulta.total > 0) { %>
+          <div class="monto"><%= cfg.moneda %> <%= Number(consulta.total).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %></div>
+          <div class="ayuda"><%= consulta.facturas %> factura(s) pendiente(s)<%= consulta.vence ? ' · la más vieja venció el ' + new Date(consulta.vence + 'T12:00:00').toLocaleDateString('es-DO', { day: 'numeric', month: 'long' }) : '' %>.</div>
+        <% } else { %>
+          <div style="margin-top:4px"><strong>No tienes facturas pendientes.</strong></div>
+          <div class="ayuda"><%= consulta.estado === 'suspendido' ? 'Si ya pagaste y sigues sin servicio, llámanos para reconectarte.' : 'Tu servicio está activo. Si no navegas, apaga y enciende tu router.' %></div>
+        <% } %>
+      </div>
+    <% } %>
+  </section>
+  <% } %>
+
+  <section class="tarjeta">
+    <h2><%- icono('Landmark') %><%= cfg.fac_titulo_pagos ? cfg.fac_titulo_pagos.charAt(0) + cfg.fac_titulo_pagos.slice(1).toLowerCase() : 'Formas de pago' %></h2>
+    <% if (formas.length) { %><ul class="formas"><% formas.forEach(f => { %><li><%= f %></li><% }) %></ul>
+    <% } else { %><p class="ayuda" style="margin:0">Paga en nuestra oficina o comunícate con nosotros.</p><% } %>
+    <% if (cfg.fac_oficina) { %><div class="dato"><%- icono('MapPin') %><span><%= cfg.fac_oficina %></span></div><% } %>
+    <% if (cfg.fac_telefono) { %><div class="dato"><%- icono('Phone') %><span><a href="tel:<%= String(cfg.fac_telefono).replace(/[^\d+]/g, '') %>"><%= cfg.fac_telefono %></a></span></div><% } %>
+  </section>
+
+  <div class="nota"><%- icono('RotateCw') %><div>¿Ya pagaste? Cuando registramos tu pago, el servicio vuelve solo en pocos minutos. Si todavía no navegas, apaga tu router 10 segundos y vuelve a encenderlo.</div></div>
+  <footer><%= cfg.nombre_empresa %><%= cfg.fac_web ? ' · ' + cfg.fac_web : '' %></footer>
+</main>
+</body>
+</html>

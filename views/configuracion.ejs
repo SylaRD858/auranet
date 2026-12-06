@@ -13,6 +13,13 @@
   Ahora mismo <strong><%= morosos.length %></strong> cliente(s) cumplen la condición de corte<%= morosos.length ? ': ' + morosos.slice(0,10).map(m => m.nombre).join(', ') + (morosos.length > 10 ? '…' : '') : '' %>.
   <% if (morosos.length) { %><a href="/clientes?filtro=morosos">Ver lista</a><% } %></div></div>
 </div></div>
+<div class="tarjeta"><div class="cab"><%- icono('WifiOff') %><h2>Página de suspendidos</h2><a class="btn peq" href="/aviso" target="_blank"><%- icono('ExternalLink') %>Ver página</a></div><div class="cuerpo"><div class="campos">
+  <div class="campo ancho"><div class="ayuda">Es la página que ve un cliente cortado cuando intenta navegar. Las formas de pago, el teléfono, la oficina y el color se toman de la <a href="/facturacion/diseno">Plantilla de factura</a>.</div></div>
+  <div class="campo ancho"><label>Título</label><input name="sus_titulo" value="<%= cfg.sus_titulo %>"></div>
+  <div class="campo ancho"><label>Mensaje</label><textarea name="sus_mensaje" rows="2"><%= cfg.sus_mensaje %></textarea></div>
+  <div class="campo"><label>WhatsApp <small class="ayuda">(si es distinto del teléfono)</small></label><input name="sus_whatsapp" value="<%= cfg.sus_whatsapp %>" placeholder="809-000-0000"></div>
+  <div class="campo"><label class="check" style="margin-top:26px"><input type="checkbox" name="sus_consulta" value="1" <%= cfg.sus_consulta === '1' ? 'checked' : '' %>> Dejar que el cliente consulte cuánto debe con su cédula o código</label></div>
+</div></div></div>
 <div class="pie-form"><button class="btn prim"><%- icono('Save') %>Guardar</button></div>
 </form>
 <%- include('partials/bottom') %>
