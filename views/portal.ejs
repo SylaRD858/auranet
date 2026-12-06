@@ -30,9 +30,9 @@
   </div>
   <div class="tarjeta" style="margin-top:20px"><div class="cab"><%- icono('FileText') %><h2>Mis facturas</h2><% if (deuda.n) { %><span class="chip suspendido">Debes <%= dinero(deuda.t) %></span><% } else { %><span class="chip activo">Al día</span><% } %></div><div class="cuerpo sin">
     <% if (!facturas.length) { %><div class="vacio">Aún no hay facturas</div><% } else { %>
-    <table><thead><tr><th>Mes</th><th>Paga hasta</th><th class="num">Monto</th><th>Estado</th></tr></thead><tbody>
+    <table><thead><tr><th>Mes</th><th>Paga hasta</th><th class="num">Monto</th><th>Estado</th><th></th></tr></thead><tbody>
     <% facturas.forEach(f => { %><tr><td><%= f.descripcion.replace(/^Internet .* · /, '').replace(/ \(.*\)$/, '') %></td><td><%= fecha(new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA')) %></td><td class="num"><%= dinero(f.monto) %></td>
-      <td><span class="chip <%= f.estado === 'pagada' ? 'activo' : f.vence <= hoy ? 'suspendido' : 'atraso' %>"><%= f.estado === 'pagada' ? 'Pagada' : f.vence <= hoy ? 'Vencida' : 'Pendiente' %></span></td></tr><% }) %>
+      <td><span class="chip <%= f.estado === 'pagada' ? 'activo' : f.vence <= hoy ? 'suspendido' : 'atraso' %>"><%= f.estado === 'pagada' ? 'Pagada' : f.vence <= hoy ? 'Vencida' : 'Pendiente' %></span></td><td class="num"><a class="btn peq" href="/facturas/<%= f.id %>/ver">Ver</a></td></tr><% }) %>
     </tbody></table><% } %></div></div>
   <div class="tarjeta" style="margin-top:20px"><div class="cab"><%- icono('Activity') %><h2>Mi consumo</h2>
     <div class="rangos" id="c-rangos"><button data-r="24h">24 h</button><button data-r="30d" class="activo">30 días</button></div></div>

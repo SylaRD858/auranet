@@ -678,9 +678,9 @@ app.post('/configuracion', permiso('config.gestionar'), (req, res) => {
   const set = db.prepare('UPDATE config SET valor = ? WHERE clave = ?');
   set.run(String(b.nombre_empresa || 'Mi ISP'), 'nombre_empresa');
   set.run(String(b.moneda || 'RD$'), 'moneda');
-  set.run(String(Math.max(0, parseInt(b.dias_gracia, 10) || 0)), 'dias_gracia');
   set.run(b.corte_automatico ? '1' : '0', 'corte_automatico');
   set.run(b.reconectar_al_pagar ? '1' : '0', 'reconectar_al_pagar');
+
   registrar('Configuración cambiada', { usuario_id: req.usuario.id });
   flash(req, 'ok', 'Configuración guardada');
   res.redirect('/configuracion');
@@ -790,6 +790,48 @@ app.get('/facturas', permiso('facturas.ver'), (req, res) => {
   const total = facturas.filter((f) => f.estado === 'pendiente').reduce((s2, f) => s2 + f.monto - f.pagado, 0);
   const zonas = db.prepare('SELECT id, nombre FROM zonas ORDER BY nombre').all();
   res.render('facturas', { facturas, estado, q, zonaId, zonas, total, hoy: sv.hoy() });
+});
+
+// ---------- diseño de la factura ----------
+const CAMPOS_FACTURA = ['fac_razon_social', 'fac_lema', 'fac_rnc', 'fac_telefono', 'fac_email', 'fac_web', 'fac_cobertura',
+  'fac_concepto', 'fac_titulo_pagos', 'fac_formas_pago', 'fac_oficina', 'fac_gracias', 'fac_notas', 'fac_color'];
+app.get('/facturacion/diseno', permiso('facturacion.gestionar'), (req, res) => {
+  const muestra = db.prepare("SELECT id FROM facturas WHERE estado != 'anulada' ORDER BY id DESC LIMIT 1").get();
+  res.render('factura_diseno', { muestra });
+});
+app.post('/facturacion/diseno', permiso('facturacion.gestionar'), (req, res) => {
+  const set = db.prepare('INSERT INTO config (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor');
+  for (const k of CAMPOS_FACTURA) if (req.body[k] !== undefined) set.run(k, String(req.body[k]).slice(0, 5000));
+  if (!/^#[0-9a-fA-F]{6}$/.test(req.body.fac_color || '')) set.run('fac_color', '#1f6feb');
+  set.run('fac_mostrar_impuestos', req.body.fac_mostrar_impuestos ? '1' : '0');
+  set.run('fac_mostrar_atendido', req.body.fac_mostrar_atendido ? '1' : '0');
+  registrar('Diseño de factura cambiado', { usuario_id: req.usuario.id });
+  flash(req, 'ok', 'Factura guardada');
+  res.redirect('/facturacion/diseno');
+});
+// Vista previa con datos de ejemplo cuando todavía no hay facturas
+app.get('/facturacion/diseno/muestra', permiso('facturacion.gestionar'), (req, res) => {
+  const hoy = sv.hoy();
+  const [y, m] = hoy.split('-');
+  const f = { id: 0, numero: 'F000001', estado: 'pendiente', monto: 1000, pagado: 0, emision: `${y}-${m}-25`, vence: `${y}-${m}-06`,
+    descripcion: 'Internet Residencial 10 Mb · mes de ejemplo', nombre: 'Cliente de Ejemplo', codigo: 'C0000', telefono: '809-000-0000',
+    direccion: 'Calle Principal #1', cedula: '', zona: 'Zona de ejemplo', bajada: '10M', subida: '5M', cid: 0 };
+  res.render('factura', { f, limite: `${y}-${m}-05`, fechaPago: `${y}-${m}-01`, pagos: [], propio: false, muestra: true });
+});
+
+// Factura imprimible (equipo con permiso o el propio cliente)
+app.get('/facturas/:id/ver', (req, res) => {
+  const f = db.prepare(`SELECT f.*, c.nombre, c.codigo, c.cedula, c.telefono, c.direccion, c.id cid, z.nombre zona, p.nombre plan, p.bajada, p.subida
+    FROM facturas f JOIN clientes c ON c.id = f.cliente_id LEFT JOIN zonas z ON z.id = c.zona_id LEFT JOIN planes p ON p.id = c.plan_id
+    WHERE f.id = ?`).get(req.params.id);
+  if (!f) return res.status(404).render('403', { mensaje: 'Factura no encontrada' });
+  const propio = req.cliente && req.cliente.id === f.cid;
+  if (!propio && !tiene(req, 'facturas.ver') && !tiene(req, 'pagos.ver')) return res.status(403).render('403');
+  const limite = new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA');
+  const [vy, vm] = f.vence.split('-');
+  const pagos = db.prepare(`SELECT pg.fecha, pf.monto, u.nombre cobrador FROM pago_factura pf JOIN pagos pg ON pg.id = pf.pago_id
+    LEFT JOIN usuarios u ON u.id = pg.usuario_id WHERE pf.factura_id = ? AND pg.anulado = 0 ORDER BY pg.fecha`).all(f.id);
+  res.render('factura', { f, limite, fechaPago: `${vy}-${vm}-01`, pagos, propio, muestra: !!req.query.vista });
 });
 
 app.post('/facturas/:id/anular', permiso('facturas.anular'), (req, res) => {

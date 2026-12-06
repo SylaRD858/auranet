@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factura <%= f.numero %> · <%= f.nombre %></title>
+<link rel="icon" href="/static/favicon.png">
+<style>
+  :root { --acento: <%= /^#[0-9a-fA-F]{6}$/.test(cfg.fac_color || '') ? cfg.fac_color : '#1f6feb' %>; }
+  @page { size: letter; margin: 12mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e5e7eb; font: 13px/1.45 Arial, Helvetica, sans-serif; color: #1f2937; }
+  .barra { display: flex; gap: 8px; justify-content: center; padding: 12px; }
+  .barra button, .barra a { font: 600 14px Arial; padding: 9px 16px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #1f2937; cursor: pointer; text-decoration: none; }
+  .barra .prim { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+  .hoja { width: 216mm; min-height: 279mm; margin: 0 auto 30px; background: #fff; padding: 0 12mm 12mm; box-shadow: 0 4px 20px rgba(0,0,0,.12); position: relative; overflow: hidden; }
+  .ola { display: block; width: calc(100% + 24mm); margin: 0 -12mm 6mm; height: 70px; }
+  .ola2 { position: absolute; right: -10px; bottom: -10px; width: 120px; opacity: .9; }
+  .cajas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+  .caja { border: 1px solid #cbd5e1; padding: 12px 14px; }
+  .logo { text-align: center; }
+  .logo img { width: 200px; max-width: 100%; }
+  .cobertura { font-weight: 700; font-size: 14px; color: #374151; margin-top: 6px; text-align: center; }
+  .empresa h1 { margin: 0 0 4px; font-size: 16px; font-style: italic; text-align: center; }
+  .empresa div { font-size: 14px; }
+  .chico { font-size: 11px; color: #4b5563; }
+  .azul { color: var(--acento); font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+  th { background: #e5e7eb; color: var(--acento); font-size: 11px; font-weight: 700; padding: 6px; border: 1px solid #d1d5db; }
+  td { border: 1px solid #d1d5db; padding: 7px 8px; font-size: 12px; text-align: center; }
+  td.izq { text-align: left; }
+  .totales td { border: 0; }
+  .totales td.et { text-align: right; font-size: 11px; }
+  .totales td.v { border: 1px solid #d1d5db; width: 130px; }
+  .grand td.et, .grand td.v { color: var(--acento); font-weight: 700; }
+  h2 { font-size: 20px; margin: 22px 0 10px; color: #374151; }
+  .pagos { white-space: pre-line; font-size: 13px; }
+  .gracias { text-align: center; font-weight: 700; font-style: italic; margin: 18px 0 10px; }
+  .notas { white-space: pre-line; font-size: 12px; text-align: justify; }
+  .sello { position: absolute; top: 120px; right: 40px; transform: rotate(-14deg); border: 4px solid #16a34a; color: #16a34a; font: 800 30px Arial; padding: 4px 16px; border-radius: 8px; opacity: .75; }
+  .sello.anulada { border-color: #dc2626; color: #dc2626; }
+  .vacio-config { background: #fef3c7; color: #92400e; padding: 8px 10px; border-radius: 6px; font-size: 12px; }
+  @media print { body { background: #fff; } .barra { display: none; } .hoja { box-shadow: none; margin: 0; width: auto; min-height: auto; padding: 0; } .ola { width: 100%; margin: 0 0 6mm; } }
+<% if (!muestra) { %>  @media (max-width: 860px) { .hoja { width: 100%; padding: 0 14px 20px; } .ola { width: calc(100% + 28px); margin: 0 -14px 14px; } .cajas { grid-template-columns: 1fr; } }<% } %>
+</style>
+</head>
+<body>
+<% if (!muestra) { %><div class="barra">
+  <button class="prim" onclick="print()">Imprimir / Guardar PDF</button>
+  <a href="<%= propio ? '/mi-cuenta' : '/clientes/' + f.cid %>">Volver</a>
+</div><% } %>
+<div class="hoja">
+  <svg class="ola" viewBox="0 0 800 70" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 0H800V18C640 62 470 64 330 40C210 20 100 18 0 40Z" fill="var(--acento)" opacity=".75"/>
+    <path d="M0 0H800V8C650 44 480 48 340 28C220 10 110 8 0 26Z" fill="var(--acento)"/>
+  </svg>
+  <% if (f.estado === 'pagada') { %><div class="sello">PAGADA</div><% } else if (f.estado === 'anulada') { %><div class="sello anulada">ANULADA</div><% } %>
+
+  <div class="cajas">
+    <div class="caja logo">
+      <img src="/static/logo.png" alt="AuraNet">
+      <% if (cfg.fac_cobertura) { %><div class="cobertura"><%= cfg.fac_cobertura %></div><% } %>
+    </div>
+    <div class="caja empresa">
+      <h1><%= cfg.fac_razon_social || cfg.nombre_empresa %></h1>
+      <% if (cfg.fac_lema) { %><div><%= cfg.fac_lema %></div><% } %>
+      <% if (cfg.fac_rnc) { %><div>RNC: <%= cfg.fac_rnc %></div><% } %>
+      <% if (cfg.fac_telefono) { %><div><%= cfg.fac_telefono %></div><% } %>
+      <% if (cfg.fac_email) { %><div><%= cfg.fac_email %></div><% } %>
+      <% if (cfg.fac_web) { %><div><%= cfg.fac_web %></div><% } %>
+      <% if (!cfg.fac_razon_social && !propio && !muestra) { %><div class="vacio-config">Completa los datos de la empresa en Configuración → Datos de la factura.</div><% } %>
+    </div>
+  </div>
+
+  <div class="cajas">
+    <div class="caja">
+      <div class="chico">Cliente: <span class="azul"><%= f.nombre %></span> <span class="chico">(<%= f.codigo %>)</span></div>
+      <div>Cel.: <strong><%= f.telefono || '' %></strong></div>
+      <div>Dirección: <%= f.direccion || '' %></div>
+      <% if (f.cedula) { %><div>Cédula: <%= f.cedula %></div><% } %>
+      <% if (f.zona) { %><div>Zona: <%= f.zona %></div><% } %>
+    </div>
+    <div class="caja chico">
+      <div class="azul" style="text-decoration:underline">Factura <%= f.numero %></div>
+      <div>Fecha de emisión: <%= fecha(f.emision) %></div>
+      <div>Fecha de pago: <strong><%= fecha(fechaPago) %></strong></div>
+      <div>Fecha de vencimiento: <strong><%= fecha(limite) %></strong></div>
+      <div>Suspensión: <%= fecha(f.vence) %> 12:00 a.m.</div>
+      <div>Estado: <strong><%= f.estado === 'pagada' ? 'Pagada' : f.estado === 'anulada' ? 'Anulada' : f.pagado > 0 ? 'Abonada, pendiente de pago' : 'Pendiente de pago' %></strong></div>
+    </div>
+  </div>
+
+  <table>
+    <thead><tr><th>DESCRIPCIÓN</th><th style="width:110px">PRECIO</th><th style="width:80px">CANTIDAD</th><th style="width:130px">TOTAL</th></tr></thead>
+    <tbody>
+      <tr> <td class="izq"><%= cfg.fac_concepto %><%= f.zona ? ': ' + f.zona : '' %> · <%= f.descripcion.replace(/^Internet /, 'Plan de Internet: ') %><% if (f.bajada) { %> (<%= f.bajada %>/<%= f.subida %>)<% } %></td>
+        <td><%= dinero(f.monto) %></td><td>1</td><td><%= dinero(f.monto) %></td></tr>
+    </tbody>
+  </table>
+  <table class="totales">
+    <tr><td></td><td class="et">SUBTOTAL</td><td class="v"><%= dinero(f.monto) %></td></tr>
+    <% if (cfg.fac_mostrar_impuestos === '1') { %><tr><td></td><td class="et">DESCUENTO</td><td class="v"><%= dinero(0) %></td></tr>
+    <tr><td></td><td class="et">IMPUESTOS 0 %</td><td class="v"><%= dinero(0) %></td></tr><% } %>
+    <% if (f.pagado > 0 && f.estado !== 'anulada') { %><tr><td></td><td class="et">PAGADO</td><td class="v">-<%= dinero(f.pagado) %></td></tr><% } %>
+    <tr class="grand"><td></td><td class="et">TOTAL A PAGAR</td><td class="v"><%= dinero(f.estado === 'anulada' ? 0 : f.monto - f.pagado) %></td></tr>
+  </table>
+
+  <% if (pagos.length) { %>
+  <div class="chico" style="margin-top:8px">Pagos recibidos: <% pagos.forEach((p, i) => { %><%= i ? ' · ' : '' %><%= fecha(p.fecha) %> <%= dinero(p.monto) %><% }) %></div>
+  <% } %>
+
+  <% if (cfg.fac_formas_pago || cfg.fac_oficina) { %>
+  <h2><%= cfg.fac_titulo_pagos %></h2>
+  <% if (cfg.fac_formas_pago) { %><div class="pagos"><%= cfg.fac_formas_pago %></div><% } %>
+  <% if (cfg.fac_oficina) { %><div class="pagos" style="margin-top:8px"><strong>Oficina:</strong> <%= cfg.fac_oficina %></div><% } %>
+  <% } %>
+  <% if (cfg.fac_mostrar_atendido === '1') { %><div style="margin-top:18px"><strong>Atendido por:</strong> <%= pagos.length && pagos[pagos.length - 1].cobrador ? pagos[pagos.length - 1].cobrador : '______________________________' %></div><% } %>
+
+  <% if (cfg.fac_gracias) { %><div class="gracias"><%= cfg.fac_gracias %></div><% } %>
+  <% if (cfg.fac_notas) { %><div class="notas"><%= cfg.fac_notas %></div><% } %>
+
+  <svg class="ola2" viewBox="0 0 100 100" aria-hidden="true"><circle cx="70" cy="70" r="40" fill="#bfe6fb"/><circle cx="85" cy="55" r="22" fill="#5cc3f0"/><circle cx="62" cy="88" r="14" fill="#1592d6"/></svg>
+</div>
+<% if (muestra) { %><script>
+  function ajustar() { const h = document.querySelector('.hoja'); document.body.style.zoom = 1; const k = (innerWidth - 16) / h.offsetWidth; document.body.style.zoom = k < 1 ? k : 1; }
+  addEventListener('resize', ajustar); ajustar();
+</script><style>body { padding-top: 8px; }</style><% } %>
+</body>
+</html>

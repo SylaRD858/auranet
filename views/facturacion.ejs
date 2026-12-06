@@ -1,4 +1,5 @@
 <%- include('partials/top', { titulo: 'Facturación' }) %>
+<%- include('partials/tabs_facturacion', { activa: 'metodos' }) %>
 <% const auto = cfg.facturacion_automatica === '1'; %>
 <div class="aviso <%= auto ? 'ok' : 'info' %>"><%- icono(auto ? 'CheckCircle2' : 'Info') %><div style="flex:1">
   <% if (auto) { %><strong>Facturación automática encendida.</strong> Cada método genera sus facturas solo, en su día de facturación.

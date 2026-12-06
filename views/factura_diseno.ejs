@@ -1,0 +1,41 @@
+<%- include('partials/top', { titulo: 'Facturación' }) %>
+<%- include('partials/tabs_facturacion', { activa: 'diseno' }) %>
+<div style="display:grid;grid-template-columns:minmax(340px,1fr) 1.25fr;gap:20px;align-items:start" class="diseno">
+<form method="post" action="/facturacion/diseno">
+  <div class="tarjeta"><div class="cab"><%- icono('Building2') %><h2>Tu empresa</h2></div><div class="cuerpo"><div class="campos" style="grid-template-columns:1fr 1fr">
+    <div class="campo ancho"><label>Nombre legal</label><input name="fac_razon_social" value="<%= cfg.fac_razon_social %>" placeholder="Ej.: AuraNet Solutions SRL"></div>
+    <div class="campo ancho"><label>Servicios / lema</label><input name="fac_lema" value="<%= cfg.fac_lema %>" placeholder="Ej.: Soporte, Redes, Seguridad Electrónica…"></div>
+    <div class="campo"><label>RNC</label><input name="fac_rnc" value="<%= cfg.fac_rnc %>"></div>
+    <div class="campo"><label>Teléfono</label><input name="fac_telefono" value="<%= cfg.fac_telefono %>"></div>
+    <div class="campo"><label>Correo</label><input name="fac_email" value="<%= cfg.fac_email %>"></div>
+    <div class="campo"><label>Página web</label><input name="fac_web" value="<%= cfg.fac_web %>"></div>
+    <div class="campo ancho"><label>Zonas que cubren (sale debajo del logo)</label><input name="fac_cobertura" value="<%= cfg.fac_cobertura %>" placeholder="Ej.: Villa Sombrero, La Raqueta, El Llano…"></div>
+    <div class="campo"><label>Color de la factura</label><input type="color" name="fac_color" value="<%= cfg.fac_color || '#1f6feb' %>" style="height:42px;padding:4px"></div>
+  </div></div></div>
+
+  <div class="tarjeta"><div class="cab"><%- icono('FileText') %><h2>Contenido</h2></div><div class="cuerpo"><div class="campos" style="grid-template-columns:1fr">
+    <div class="campo"><label>Concepto del cobro</label><input name="fac_concepto" value="<%= cfg.fac_concepto %>"><div class="ayuda">Sale antes de la zona y el plan: "<%= cfg.fac_concepto %>: Villa Sombrero · Plan de Internet…"</div></div>
+    <div class="campo"><label class="check"><input type="checkbox" name="fac_mostrar_impuestos" value="1" <%= cfg.fac_mostrar_impuestos === '1' ? 'checked' : '' %>> Mostrar líneas de descuento e impuestos</label></div>
+    <div class="campo"><label class="check"><input type="checkbox" name="fac_mostrar_atendido" value="1" <%= cfg.fac_mostrar_atendido === '1' ? 'checked' : '' %>> Mostrar "Atendido por"</label></div>
+  </div></div></div>
+
+  <div class="tarjeta"><div class="cab"><%- icono('Wallet') %><h2>Formas de pago</h2></div><div class="cuerpo"><div class="campos" style="grid-template-columns:1fr">
+    <div class="campo"><label>Título</label><input name="fac_titulo_pagos" value="<%= cfg.fac_titulo_pagos %>"></div>
+    <div class="campo"><label>Cuentas y formas de pago</label><textarea name="fac_formas_pago" rows="4" placeholder="Una por línea. Ej.: Cuenta Banco Popular: 000000000 · Nombre: …"><%= cfg.fac_formas_pago %></textarea></div>
+    <div class="campo"><label>Oficina y horario</label><input name="fac_oficina" value="<%= cfg.fac_oficina %>" placeholder="Ej.: C/ Principal #10, Villa Sombrero · 9:00 a.m. a 6:00 p.m."></div>
+  </div></div></div>
+
+  <div class="tarjeta"><div class="cab"><%- icono('ScrollText') %><h2>Mensaje y condiciones</h2></div><div class="cuerpo"><div class="campos" style="grid-template-columns:1fr">
+    <div class="campo"><label>Mensaje de agradecimiento</label><input name="fac_gracias" value="<%= cfg.fac_gracias %>"></div>
+    <div class="campo"><label>Condiciones del servicio</label><textarea name="fac_notas" rows="8" placeholder="Ej.: Los equipos instalados son prestados… Todas las facturas se emiten los días 25…"><%= cfg.fac_notas %></textarea></div>
+  </div></div></div>
+  <div class="pie-form" style="position:sticky;bottom:0;background:var(--fondo);padding:10px 0"><button class="btn prim"><%- icono('Save') %>Guardar y ver</button></div>
+</form>
+
+<div class="tarjeta" style="position:sticky;top:76px"><div class="cab"><%- icono('Eye') %><h2>Vista previa</h2><span class="ayuda"><%= muestra ? 'con la última factura' : 'con datos de ejemplo' %></span></div>
+  <div class="cuerpo" style="padding:0;background:#e5e7eb">
+    <iframe src="<%= muestra ? '/facturas/' + muestra.id + '/ver?vista=1' : '/facturacion/diseno/muestra' %>" style="width:100%;height:78vh;border:0;display:block" title="Vista previa de la factura"></iframe>
+  </div></div>
+</div>
+<style>@media (max-width: 1100px) { .diseno { grid-template-columns: 1fr !important; } }</style>
+<%- include('partials/bottom') %>

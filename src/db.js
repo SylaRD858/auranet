@@ -97,6 +97,22 @@ const CONFIG_INICIAL = {
   dias_gracia: '5',
   reconectar_al_pagar: '1',
   facturacion_automatica: '0',
+  fac_razon_social: '',
+  fac_lema: '',
+  fac_rnc: '',
+  fac_telefono: '',
+  fac_email: '',
+  fac_web: '',
+  fac_cobertura: '',
+  fac_formas_pago: '',
+  fac_oficina: '',
+  fac_notas: '',
+  fac_concepto: 'Renta y mantenimiento de la red',
+  fac_gracias: '¡Muchas gracias por preferir nuestros servicios!',
+  fac_titulo_pagos: 'FORMAS DE PAGO',
+  fac_mostrar_impuestos: '1',
+  fac_mostrar_atendido: '1',
+  fac_color: '#1f6feb',
 };
 const insConf = db.prepare('INSERT OR IGNORE INTO config (clave, valor) VALUES (?, ?)');
 for (const [k, v] of Object.entries(CONFIG_INICIAL)) insConf.run(k, v);
