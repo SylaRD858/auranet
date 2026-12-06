@@ -1,0 +1,47 @@
+<%- include('partials/top', { titulo: 'Conectar ' + r.nombre }) %>
+<div class="tres">
+<div class="tarjeta"><div class="cab"><%- icono('Terminal') %><h2>Código para Winbox</h2><button class="btn prim peq" id="copiar" type="button"><%- icono('Copy') %>Copiar código</button></div>
+  <div class="cuerpo">
+    <ol style="margin:0 0 14px;padding-left:20px;line-height:1.8">
+      <li>Abre el router en <strong>Winbox</strong>.</li>
+      <li>Entra a <strong>New Terminal</strong>.</li>
+      <li>Pega el código (clic derecho → Paste) y presiona <strong>Enter</strong>.</li>
+      <li>Espera a que diga <code>AuraNet: listo</code>. Esta página se actualiza sola.</li>
+    </ol>
+    <textarea id="codigo" readonly rows="14" style="font-family:ui-monospace,Menlo,monospace;font-size:12px;background:#0f172a;color:#e2e8f0;border-color:#0f172a"><%= codigo %></textarea>
+    <p class="ayuda">El código crea en el router: una conexión VPN <strong>auranet-vpn</strong>, un usuario <strong>auranet</strong> que solo puede entrar desde el servidor por la VPN, y una regla de firewall que deja pasar la VPN. No toca tus clientes ni tus colas. Sirve para RouterOS 6 y 7. Se puede pegar otra vez sin problema.</p>
+    <details><summary class="ayuda" style="cursor:pointer">Código para quitar AuraNet del router</summary>
+      <textarea readonly rows="5" style="font-family:ui-monospace,Menlo,monospace;font-size:12px;margin-top:8px"><%= quitar %></textarea></details>
+  </div></div>
+<div>
+  <div class="tarjeta"><div class="cab"><%- icono('Activity') %><h2>Estado</h2></div><div class="cuerpo">
+    <div class="estado-router" style="margin-bottom:10px"><span class="punto off" id="p-vpn"></span><strong id="t-vpn">Esperando la VPN…</strong></div>
+    <div class="estado-router"><span class="punto off" id="p-api"></span><strong id="t-api">Esperando la API…</strong></div>
+    <p class="ayuda" id="d-api" style="margin-bottom:0"></p>
+    <form method="post" action="/routers/<%= r.id %>/modo-real" id="f-real" style="display:none;margin-top:14px">
+      <div class="aviso info" style="margin-bottom:10px"><%- icono('Info') %><div>El router ya responde. Todavía está en <strong>modo simulación</strong>: activa el modo real para que los cortes y el tráfico funcionen.</div></div>
+      <button class="btn verde"><%- icono('Power') %>Usar este router de verdad</button></form>
+  </div></div>
+  <div class="tarjeta ficha"><div class="cab"><%- icono('Router') %><h2>Datos de la conexión</h2></div><div class="cuerpo"><dl>
+    <dt>IP en la VPN</dt><dd><%= r.vpn_ip %></dd><dt>Usuario VPN</dt><dd><%= r.vpn_usuario %></dd><dt>Usuario API</dt><dd>auranet</dd>
+  </dl></div></div>
+</div>
+</div>
+<script>
+  document.getElementById('copiar').onclick = async () => {
+    const t = document.getElementById('codigo');
+    try { await navigator.clipboard.writeText(t.value); } catch { t.select(); document.execCommand('copy'); }
+    document.getElementById('copiar').lastChild.textContent = '¡Copiado!';
+  };
+  function revisar() {
+    fetch('/routers/<%= r.id %>/estado').then(x => x.json()).then(e => {
+      const pon = (id, ok, texto) => { document.getElementById('p-' + id).className = 'punto ' + (ok ? 'on' : 'off'); document.getElementById('t-' + id).textContent = texto; };
+      if (e.vpn) pon('vpn', e.vpn.conectado, !e.vpn.servidor ? 'No se pudo consultar la VPN del servidor' : e.vpn.conectado ? 'VPN conectada' : 'Esperando la VPN… (pega el código en Winbox)');
+      if (e.api) { pon('api', e.api.ok, e.api.ok ? 'API respondiendo' : 'La API no responde'); document.getElementById('d-api').textContent = e.api.detalle || ''; }
+      document.getElementById('f-real').style.display = e.api && e.api.ok && e.simulacion ? '' : 'none';
+      setTimeout(revisar, e.api && e.api.ok ? 30000 : 5000);
+    }).catch(() => setTimeout(revisar, 10000));
+  }
+  revisar();
+</script>
+<%- include('partials/bottom') %>

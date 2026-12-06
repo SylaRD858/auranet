@@ -39,7 +39,14 @@ Para entrar como cliente: usuario = cédula, clave = cédula.
 
 Sin `npm run demo` el sistema no trae ningún usuario: la primera vez abre **/instalar** para que crees el administrador.
 
-## Conectar un MikroTik
+## Conectar un MikroTik por VPN (recomendado)
+
+Funciona igual que en WispHub: en **Routers → Agregar router** eliges "VPN" y el sistema te da un código. Lo pegas en la terminal de Winbox y listo.
+- La VPN es OpenVPN por TCP 1194, que funciona en RouterOS 6 y 7. Cada router recibe una IP fija 10.99.0.X.
+- No hace falta que el router tenga IP pública ni abrir puertos en el router.
+- El servidor VPN se instala una vez con `sudo ABRIR_PUERTO=1 bash scripts/instalar-vpn.sh`. Además hay que abrir **TCP 1194** en la lista de seguridad de Oracle.
+
+## Conectar un MikroTik con IP pública directa
 
 1. En el router, crea un usuario solo para el sistema:
    ```

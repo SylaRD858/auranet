@@ -1,0 +1,107 @@
+// VPN entre el servidor y cada MikroTik (OpenVPN, funciona en RouterOS 6 y 7).
+// El servidor da a cada router una IP fija 10.99.0.X y el sistema le habla a la API por ahí.
+// Los cambios en el servidor los hace /usr/local/sbin/auranet-vpn (con sudo, solo ese programa).
+const crypto = require('crypto');
+const { execFile } = require('child_process');
+const { db } = require('./db');
+
+// Columnas nuevas en routers (para bases ya creadas)
+const cols = db.prepare('PRAGMA table_info(routers)').all().map((c) => c.name);
+for (const [col, tipo] of [['conexion', "TEXT NOT NULL DEFAULT 'directa'"], ['vpn_usuario', 'TEXT'], ['vpn_clave', 'TEXT'], ['vpn_ip', 'TEXT']]) {
+  if (!cols.includes(col)) db.exec(`ALTER TABLE routers ADD COLUMN ${col} ${tipo}`);
+}
+
+const HELPER = '/usr/local/sbin/auranet-vpn';
+const SERVIDOR = () => process.env.VPN_SERVIDOR || '';
+const PUERTO = () => process.env.VPN_PUERTO || '1194';
+const disponible = () => !!SERVIDOR();
+
+// Claves sin caracteres que den problema dentro de comillas en RouterOS
+const clave = (n = 20) => {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  return Array.from(crypto.randomBytes(n), (b) => abc[b % abc.length]).join('');
+};
+
+function ayudante(args, entrada) {
+  return new Promise((ok, mal) => {
+    // VPN_AYUDANTE solo para pruebas locales (corre el ayudante sin sudo)
+    const [cmd, pre] = process.env.VPN_AYUDANTE ? ['bash', [process.env.VPN_AYUDANTE]] : ['sudo', ['-n', HELPER]];
+    const p = execFile(cmd, [...pre, ...args], { timeout: 15000 }, (e, out, err) => {
+      if (e) return mal(new Error((err || e.message).trim()));
+      ok(out);
+    });
+    if (entrada) p.stdin.end(entrada);
+  });
+}
+
+function ipLibre() {
+  const usadas = new Set(db.prepare('SELECT vpn_ip FROM routers WHERE vpn_ip IS NOT NULL').all().map((r) => r.vpn_ip));
+  for (let i = 10; i < 250; i++) if (!usadas.has(`10.99.0.${i}`)) return `10.99.0.${i}`;
+  throw new Error('No quedan IPs libres en la VPN');
+}
+
+// Prepara el router para VPN: usuario y clave de la VPN, IP fija y clave del usuario de API.
+async function preparar(routerId) {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(routerId);
+  const datos = {
+    vpn_usuario: r.vpn_usuario || `r${r.id}`,
+    vpn_clave: r.vpn_clave || clave(),
+    vpn_ip: r.vpn_ip || ipLibre(),
+    password: r.conexion === 'vpn' && r.password ? r.password : clave(),
+  };
+  db.prepare(`UPDATE routers SET conexion = 'vpn', vpn_usuario = @vpn_usuario, vpn_clave = @vpn_clave, vpn_ip = @vpn_ip,
+    host = @vpn_ip, puerto = 8728, usuario = 'auranet', password = @password WHERE id = @id`).run({ ...datos, id: r.id });
+  await ayudante(['agregar', datos.vpn_usuario, datos.vpn_ip], datos.vpn_clave + '\n');
+  return db.prepare('SELECT * FROM routers WHERE id = ?').get(routerId);
+}
+
+async function quitar(router) {
+  if (router.vpn_usuario) await ayudante(['quitar', router.vpn_usuario]).catch(() => {});
+}
+
+// Usuarios conectados ahora a la VPN: { r3: { ip, desde } }
+async function estado() {
+  try {
+    const out = await ayudante(['estado']);
+    const res = {};
+    for (const l of out.split('\n')) {
+      const [usuario, ip, desde] = l.trim().split(/\s+/);
+      if (usuario) res[usuario] = { ip, desde };
+    }
+    return res;
+  } catch {
+    return null;
+  }
+}
+
+// Código para pegar en la terminal de Winbox (RouterOS 6 y 7).
+function script(r) {
+  const q = (s) => String(s).replace(/(["\\$])/g, '\\$1');
+  return [
+    '# AuraNet: conexion con el servidor',
+    '/interface ovpn-client remove [find comment="AuraNet"]',
+    `/interface ovpn-client add name=auranet-vpn connect-to=${SERVIDOR()} port=${PUERTO()} mode=ip user="${q(r.vpn_usuario)}" password="${q(r.vpn_clave)}" cipher=aes256 auth=sha1 add-default-route=no comment="AuraNet"`,
+    '/user remove [find comment="AuraNet"]',
+    '/user group remove [find name="auranet"]',
+    '/user group add name=auranet policy=read,write,api,test',
+    `/user add name=auranet group=auranet password="${q(r.password)}" address=10.99.0.1/32 comment="AuraNet"`,
+    '/ip service set api disabled=no',
+    '/ip firewall filter remove [find comment="AuraNet"]',
+    ':if ([:len [/ip firewall filter find]] > 0) do={/ip firewall filter add chain=input in-interface=auranet-vpn action=accept comment="AuraNet" place-before=[:pick [/ip firewall filter find] 0]} else={/ip firewall filter add chain=input in-interface=auranet-vpn action=accept comment="AuraNet"}',
+    ':put "AuraNet: listo"',
+    '',
+  ].join('\n');
+}
+
+// Para quitar todo lo de AuraNet del router.
+function scriptQuitar() {
+  return [
+    '/interface ovpn-client remove [find comment="AuraNet"]',
+    '/user remove [find comment="AuraNet"]',
+    '/user group remove [find name="auranet"]',
+    '/ip firewall filter remove [find comment="AuraNet"]',
+    '',
+  ].join('\n');
+}
+
+module.exports = { disponible, preparar, quitar, estado, script, scriptQuitar, SERVIDOR, PUERTO };

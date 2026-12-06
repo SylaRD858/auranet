@@ -9,6 +9,7 @@ const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
 const sv = require('./servicios');
 const mk = require('./mikrotik');
 const tr = require('./trafico');
+const vpn = require('./vpn');
 
 const app = express();
 if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
@@ -489,31 +490,81 @@ app.post('/planes', permiso('planes.gestionar'), (req, res) => {
 });
 
 // ---------- routers ----------
-app.get('/routers', permiso('routers.ver'), (req, res) => {
+app.get('/routers', permiso('routers.ver'), async (req, res) => {
   const routers = db.prepare(`SELECT r.*, (SELECT COUNT(*) FROM clientes c WHERE c.router_id = r.id AND c.estado != 'retirado') clientes
     FROM routers r ORDER BY r.nombre`).all();
   const editar = req.query.editar && tiene(req, 'routers.gestionar') ? db.prepare('SELECT * FROM routers WHERE id = ?').get(req.query.editar) : null;
-  res.render('routers', { routers, editar });
+  const enVpn = routers.some((r) => r.conexion === 'vpn') ? await vpn.estado() : null;
+  res.render('routers', { routers, editar, enVpn, vpnDisponible: vpn.disponible() });
 });
-app.post('/routers', permiso('routers.gestionar'), (req, res) => {
+app.post('/routers', permiso('routers.gestionar'), async (req, res) => {
   const b = req.body;
+  const conVpn = b.conexion === 'vpn';
   const d = {
-    nombre: b.nombre, host: b.host, puerto: parseInt(b.puerto, 10) || 8728, usuario: b.usuario,
+    nombre: String(b.nombre || '').trim() || 'Router',
     metodo_corte: ['address_list', 'deshabilitar', 'perfil'].includes(b.metodo_corte) ? b.metodo_corte : 'address_list',
     lista_corte: b.lista_corte || 'morosos', perfil_corte: b.perfil_corte || 'CORTE', simulacion: b.simulacion ? 1 : 0,
   };
-  if (b.id) {
-    db.prepare(`UPDATE routers SET nombre=@nombre, host=@host, puerto=@puerto, usuario=@usuario, metodo_corte=@metodo_corte,
-      lista_corte=@lista_corte, perfil_corte=@perfil_corte, simulacion=@simulacion WHERE id=@id`).run({ ...d, id: b.id });
-    if (b.password) db.prepare('UPDATE routers SET password = ? WHERE id = ?').run(b.password, b.id);
+  const directa = { host: String(b.host || '').trim(), puerto: parseInt(b.puerto, 10) || 8728, usuario: String(b.usuario || '').trim() };
+  if (conVpn && !vpn.disponible()) { flash(req, 'error', 'La VPN todavía no está instalada en el servidor'); return res.redirect('/routers'); }
+  if (!conVpn && (!directa.host || !directa.usuario)) { flash(req, 'error', 'Para conexión directa pon la IP y el usuario de la API'); return res.redirect('/routers'); }
+  let id = b.id ? Number(b.id) : null;
+  if (id) {
+    db.prepare(`UPDATE routers SET nombre=@nombre, metodo_corte=@metodo_corte, lista_corte=@lista_corte, perfil_corte=@perfil_corte,
+      simulacion=@simulacion WHERE id=@id`).run({ ...d, id });
+    if (!conVpn) {
+      const antes = db.prepare('SELECT * FROM routers WHERE id = ?').get(id);
+      if (antes.conexion === 'vpn') await vpn.quitar(antes);
+      db.prepare(`UPDATE routers SET conexion='directa', host=@host, puerto=@puerto, usuario=@usuario WHERE id=@id`).run({ ...directa, id });
+      if (b.password) db.prepare('UPDATE routers SET password = ? WHERE id = ?').run(b.password, id);
+    }
   } else {
-    db.prepare(`INSERT INTO routers (nombre, host, puerto, usuario, password, metodo_corte, lista_corte, perfil_corte, simulacion)
-      VALUES (@nombre,@host,@puerto,@usuario,@password,@metodo_corte,@lista_corte,@perfil_corte,@simulacion)`).run({ ...d, password: b.password || '' });
+    id = Number(db.prepare(`INSERT INTO routers (nombre, host, puerto, usuario, password, metodo_corte, lista_corte, perfil_corte, simulacion)
+      VALUES (@nombre,@host,@puerto,@usuario,@password,@metodo_corte,@lista_corte,@perfil_corte,@simulacion)`)
+      .run({ ...d, ...(conVpn ? { host: '', puerto: 8728, usuario: 'auranet' } : directa), password: conVpn ? '' : (b.password || '') }).lastInsertRowid);
   }
   registrar(b.id ? 'Router editado' : 'Router agregado', { usuario_id: req.usuario.id, detalle: d.nombre });
+  if (conVpn) {
+    const antes = db.prepare('SELECT * FROM routers WHERE id = ?').get(id);
+    if (antes.conexion !== 'vpn' || !antes.vpn_usuario) {
+      try { await vpn.preparar(id); } catch (e) { flash(req, 'error', `No se pudo preparar la VPN: ${e.message}`); return res.redirect('/routers'); }
+    }
+    return res.redirect(`/routers/${id}/conectar`);
+  }
   flash(req, 'ok', 'Router guardado');
   res.redirect('/routers');
 });
+
+app.get('/routers/:id/conectar', permiso('routers.gestionar'), (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || r.conexion !== 'vpn') return res.redirect('/routers');
+  res.render('router_conectar', { r, codigo: vpn.script(r), quitar: vpn.scriptQuitar() });
+});
+
+app.post('/routers/:id/modo-real', permiso('routers.gestionar'), (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (r) {
+    db.prepare('UPDATE routers SET simulacion = 0 WHERE id = ?').run(r.id);
+    registrar('Router en modo real', { usuario_id: req.usuario.id, detalle: r.nombre });
+    flash(req, 'ok', `${r.nombre} ya no está en simulación: las acciones se envían al router y se empieza a leer su tráfico`);
+  }
+  res.redirect('/routers');
+});
+
+// Estado de la conexión: ¿llegó la VPN? ¿responde la API?
+app.get('/routers/:id/estado', permiso('routers.ver'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r) return res.status(404).json({});
+  const e = r.conexion === 'vpn' ? await vpn.estado() : null;
+  const enVpn = !!(e && e[r.vpn_usuario]);
+  let api = null;
+  if (r.conexion !== 'vpn' || enVpn) {
+    try { const x = await conTimeout(mk.probar({ ...r, simulacion: 0 }), 8000); api = { ok: true, detalle: x.pasos.join(' · ') }; }
+    catch (err) { api = { ok: false, detalle: err.message }; }
+  }
+  res.json({ simulacion: !!r.simulacion, vpn: r.conexion === 'vpn' ? { conectado: enVpn, desde: enVpn ? e[r.vpn_usuario].desde : null, servidor: e !== null } : null, api });
+});
+
 app.post('/routers/:id/probar', permiso('routers.ver'), async (req, res) => {
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
   try {

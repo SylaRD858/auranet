@@ -87,7 +87,7 @@ const MENU = [
   },
   {
     grupo: 'Red',
-    items: [{ texto: 'Routers MikroTik', url: '/routers', icono: 'Router', permiso: 'routers.ver' }],
+    items: [{ texto: 'Routers', url: '/routers', icono: 'Router', permiso: 'routers.ver' }],
   },
   {
     grupo: 'Administración',
