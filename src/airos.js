@@ -58,7 +58,7 @@ const arr = (v) => { if (Array.isArray(v)) return v; if (typeof v === 'string') 
 function puertos(lista) {
   return arr(lista).filter((i) => /^eth/i.test(i.ifname || '')).map((i) => {
     const st = i.status || i;
-    return { nombre: i.ifname, conectado: !!st.plugged, velocidad: num(st.speed) || null, duplex: st.duplex == null ? null : !!st.duplex, cable: num(st.cable_len) };
+    return { nombre: i.ifname, conectado: !!st.plugged, velocidad: num(st.speed) || null, duplex: st.duplex == null ? null : !!st.duplex, cable: num(st.cable_len) > 0 ? num(st.cable_len) : null };
   });
 }
 
