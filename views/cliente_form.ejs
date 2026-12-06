@@ -21,7 +21,7 @@
   <div class="campo"><label>IP fija (opcional)</label><input name="ip" value="<%= c.ip || '' %>" placeholder="10.10.0.25"><div class="ayuda">Necesaria para cortar por address-list si no está conectado</div></div>
   <div class="campo"><label>Facturación</label><select name="metodo_id" id="metodo_id">
     <option value="" id="op-zona">La de su zona</option>
-    <% metodos.forEach(m => { %><option value="<%= m.id %>" <%= c.metodo_id == m.id ? 'selected' : '' %>>Propia: <%= m.nombre %> (factura <%= m.dia_factura %>, corte <%= m.dia_corte %>, <%= m.facturas_corte %> fact.)</option><% }) %></select>
+    <% metodos.forEach(m => { %><option value="<%= m.id %>" <%= c.metodo_id == m.id ? 'selected' : '' %>>Propia: <%= m.nombre %> (<%= m.modalidad === 'pospago' ? 'pospago' : 'prepago' %>, factura <%= m.dia_factura %>, corte <%= m.dia_corte %>, <%= m.facturas_corte %> fact.)</option><% }) %></select>
     <div class="ayuda">Usa "Propia" solo para clientes con un trato distinto al de su zona.</div></div>
   <div class="campo"><label>Pagado hasta (si viene de otro sistema)</label><input name="pagado_hasta" type="date" value="<%= c.pagado_hasta || '' %>">
     <div class="ayuda">No se le factura el período que ya tiene pagado.</div></div>

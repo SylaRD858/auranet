@@ -700,20 +700,20 @@ app.get('/facturacion', permiso('facturacion.gestionar'), (req, res) => {
   const editarMetodo = req.query.metodo ? metodos.find((m) => m.id === Number(req.query.metodo)) : null;
   const editarZona = req.query.zona ? zonas.find((z) => z.id === Number(req.query.zona)) : null;
   const ciclos = Object.fromEntries(metodos.map((m) => [m.id, fac.ciclo(m)]));
-  res.render('facturacion', { metodos, zonas, sinZona, routers, editarMetodo, editarZona, ciclos, nombrePeriodo: fac.nombrePeriodo });
+  res.render('facturacion', { metodos, zonas, sinZona, routers, editarMetodo, editarZona, ciclos, nombrePeriodo: fac.nombrePeriodo, rangoPeriodo: fac.rangoPeriodo });
 });
 
 app.post('/facturacion/metodos', permiso('facturacion.gestionar'), (req, res) => {
   const b = req.body;
   const dia = (v, def) => Math.min(31, Math.max(1, parseInt(v, 10) || def));
   const d = { nombre: String(b.nombre || '').trim(), dia_factura: dia(b.dia_factura, 25), dia_corte: dia(b.dia_corte, 6),
-    facturas_corte: Math.min(12, Math.max(1, parseInt(b.facturas_corte, 10) || 1)) };
+    facturas_corte: Math.min(12, Math.max(1, parseInt(b.facturas_corte, 10) || 1)), modalidad: b.modalidad === 'pospago' ? 'pospago' : 'prepago' };
   try {
     if (!d.nombre) throw new Error('Ponle un nombre al método');
-    if (b.id) db.prepare('UPDATE metodos_facturacion SET nombre=@nombre, dia_factura=@dia_factura, dia_corte=@dia_corte, facturas_corte=@facturas_corte WHERE id=@id').run({ ...d, id: Number(b.id) });
-    else db.prepare('INSERT INTO metodos_facturacion (nombre, dia_factura, dia_corte, facturas_corte) VALUES (@nombre,@dia_factura,@dia_corte,@facturas_corte)').run(d);
+    if (b.id) db.prepare('UPDATE metodos_facturacion SET nombre=@nombre, dia_factura=@dia_factura, dia_corte=@dia_corte, facturas_corte=@facturas_corte, modalidad=@modalidad WHERE id=@id').run({ ...d, id: Number(b.id) });
+    else db.prepare('INSERT INTO metodos_facturacion (nombre, dia_factura, dia_corte, facturas_corte, modalidad) VALUES (@nombre,@dia_factura,@dia_corte,@facturas_corte,@modalidad)').run(d);
     registrar(b.id ? 'Método de facturación editado' : 'Método de facturación creado', { usuario_id: req.usuario.id,
-      detalle: `${d.nombre}: factura día ${d.dia_factura}, corte día ${d.dia_corte} con ${d.facturas_corte} factura(s)` });
+      detalle: `${d.nombre} (${d.modalidad}): factura día ${d.dia_factura}, corte día ${d.dia_corte} con ${d.facturas_corte} factura(s)` });
     flash(req, 'ok', 'Método guardado');
   } catch (e) { flash(req, 'error', /UNIQUE/.test(e.message) ? 'Ya existe un método con ese nombre' : e.message); }
   res.redirect('/facturacion');

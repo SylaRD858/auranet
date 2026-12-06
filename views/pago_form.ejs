@@ -14,8 +14,8 @@
   <% const debe = pendientes.reduce((t, f) => t + f.monto - f.pagado, 0); %>
   <p style="margin-top:0">Plan: <strong><%= c.plan || '—' %></strong> · Mensualidad <strong><%= dinero(c.precio) %></strong><% if (c.saldo_favor > 0) { %> · Saldo a favor <strong><%= dinero(c.saldo_favor) %></strong><% } %></p>
   <% if (pendientes.length) { %>
-  <table style="margin-bottom:14px;border:1px solid var(--borde);border-radius:8px"><thead><tr><th>Factura</th><th>Concepto</th><th>Corte</th><th class="num">Debe</th></tr></thead><tbody>
-    <% pendientes.forEach(f => { %><tr><td><%= f.numero %></td><td><%= f.descripcion %></td><td><%= fecha(f.vence) %></td><td class="num"><%= dinero(f.monto - f.pagado) %></td></tr><% }) %>
+  <table style="margin-bottom:14px;border:1px solid var(--borde);border-radius:8px"><thead><tr><th>Factura</th><th>Concepto</th><th>Paga hasta</th><th class="num">Debe</th></tr></thead><tbody>
+    <% pendientes.forEach(f => { %><tr><td><%= f.numero %></td><td><%= f.descripcion %></td><td><%= fecha(new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA')) %></td><td class="num"><%= dinero(f.monto - f.pagado) %></td></tr><% }) %>
     <tr><td colspan="3"><strong>Total que debe</strong></td><td class="num"><strong><%= dinero(debe) %></strong></td></tr></tbody></table>
   <% } else { %><div class="aviso ok" style="margin-bottom:14px"><%- icono('CheckCircle2') %><div>No tiene facturas pendientes. Lo que pague queda como saldo a favor para la próxima factura.</div></div><% } %>
   <form method="post" action="/pagos">

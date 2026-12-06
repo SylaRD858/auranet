@@ -8,30 +8,61 @@
 
 <div class="tres">
 <div class="tarjeta"><div class="cab"><%- icono('CalendarClock') %><h2>Métodos de facturación</h2></div><div class="cuerpo sin tabla-scroll">
-  <table><thead><tr><th>Método</th><th>Genera factura</th><th>Suspende</th><th>Ciclo actual</th><th class="num">Usado en</th><th></th></tr></thead><tbody>
+  <table><thead><tr><th>Método</th><th>Modalidad <span class="burbuja" tabindex="0">?<span class="burbuja-txt"><strong>Prepago:</strong> el cliente paga el mes que va a usar o que está usando. La factura que sale el 25 de noviembre cobra <em>diciembre</em> (1 al 31). Paga hasta el 5 de diciembre y el 6 se suspende.<br><br><strong>Pospago:</strong> el cliente paga el mes que ya usó. La factura que sale el 25 de diciembre cobra <em>diciembre</em>, que ya casi terminó. Paga hasta el 5 de enero y el 6 se suspende.<br><br>Las fechas son las mismas. Lo único que cambia es <em>qué mes</em> dice la factura.</span></span></th><th>Genera factura</th><th>Suspende</th><th>Ciclo actual</th><th class="num">Usado en</th><th></th></tr></thead><tbody>
   <% metodos.forEach(m => { const ci = ciclos[m.id]; %><tr>
     <td><strong><%= m.nombre %></strong></td>
+    <td><span class="chip <%= m.modalidad === 'pospago' ? 'atraso' : 'activo' %>"><%= m.modalidad === 'pospago' ? 'Pospago' : 'Prepago' %></span></td>
     <td>El día <strong><%= m.dia_factura %></strong></td>
     <td>El día <strong><%= m.dia_corte %></strong>, con <strong><%= m.facturas_corte %></strong> factura<%= m.facturas_corte > 1 ? 's' : '' %> sin pagar</td>
-    <td><small class="ayuda">Factura de <%= nombrePeriodo(ci.periodo) %>: emitida <%= fecha(ci.emision) %>, corte <%= fecha(ci.vence) %></small></td>
+    <td><small class="ayuda">Cobra <strong><%= nombrePeriodo(ci.periodo) %></strong> (<%= rangoPeriodo(ci.periodo) %>).<br>Salió <%= fecha(ci.emision) %> · paga hasta <%= fecha(ci.limite) %> · se suspende <%= fecha(ci.vence) %> 12:00 a.m.</small></td>
     <td class="num"><%= m.zonas %> zona<%= m.zonas === 1 ? '' : 's' %><% if (m.propios) { %><br><small class="ayuda">+<%= m.propios %> cliente<%= m.propios === 1 ? '' : 's' %> con método propio</small><% } %></td>
     <td class="num"><a class="btn peq" href="/facturacion?metodo=<%= m.id %>#f-metodo"><%- icono('Pencil') %></a></td></tr>
   <% }) %></tbody></table>
 </div></div>
 <div class="tarjeta" id="f-metodo"><div class="cab"><%- icono(editarMetodo ? 'Pencil' : 'Plus') %><h2><%= editarMetodo ? 'Editar método' : 'Nuevo método' %></h2></div><div class="cuerpo">
-  <% const em = editarMetodo || { dia_factura: 25, dia_corte: 6, facturas_corte: 1 }; %>
+  <% const em = editarMetodo || { dia_factura: 25, dia_corte: 6, facturas_corte: 1, modalidad: 'prepago' }; %>
   <form method="post" action="/facturacion/metodos">
     <% if (editarMetodo) { %><input type="hidden" name="id" value="<%= em.id %>"><% } %>
     <div class="campos" style="grid-template-columns:1fr 1fr">
       <div class="campo ancho"><label>Nombre</label><input name="nombre" value="<%= em.nombre || '' %>" required placeholder="Ej.: Paga el 15"></div>
       <div class="campo"><label>Día que se genera la factura</label><input type="number" name="dia_factura" min="1" max="31" value="<%= em.dia_factura %>"></div>
       <div class="campo"><label>Día que se suspende</label><input type="number" name="dia_corte" min="1" max="31" value="<%= em.dia_corte %>"></div>
+      <div class="campo ancho"><label>Modalidad <span class="burbuja" tabindex="0">?<span class="burbuja-txt"><strong>Prepago:</strong> el cliente paga el mes que va a usar o que está usando. La factura que sale el 25 de noviembre cobra <em>diciembre</em> (1 al 31). Paga hasta el 5 de diciembre y el 6 se suspende.<br><br><strong>Pospago:</strong> el cliente paga el mes que ya usó. La factura que sale el 25 de diciembre cobra <em>diciembre</em>, que ya casi terminó. Paga hasta el 5 de enero y el 6 se suspende.<br><br>Las fechas son las mismas. Lo único que cambia es <em>qué mes</em> dice la factura.</span></span></label>
+        <div style="display:flex;gap:18px">
+          <label class="check"><input type="radio" name="modalidad" value="prepago" <%= em.modalidad !== 'pospago' ? 'checked' : '' %>> Prepago</label>
+          <label class="check"><input type="radio" name="modalidad" value="pospago" <%= em.modalidad === 'pospago' ? 'checked' : '' %>> Pospago</label></div></div>
       <div class="campo ancho"><label>Suspender cuando debe</label><select name="facturas_corte">
-        <% [1,2,3].forEach(n => { %><option value="<%= n %>" <%= em.facturas_corte == n ? 'selected' : '' %>><%= n %> factura<%= n > 1 ? 's' : '' %></option><% }) %></select>
-        <div class="ayuda">Ejemplo: factura el 25 y suspende el 6 = la factura de diciembre sale el 25 de noviembre y se corta el 6 de diciembre si no pagó.</div></div>
+        <% [1,2,3].forEach(n => { %><option value="<%= n %>" <%= em.facturas_corte == n ? 'selected' : '' %>><%= n %> factura<%= n > 1 ? 's' : '' %></option><% }) %></select></div>
+      <div class="campo ancho"><div class="aviso info" id="ejemplo" style="margin:0"></div></div>
     </div>
     <div class="pie-form"><% if (editarMetodo) { %><a class="btn" href="/facturacion">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>
   </form>
+  <script>
+    (function () {
+      const M = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+      const f = document.querySelector('#f-metodo form'), caja = document.getElementById('ejemplo');
+      const ult = (y, m) => new Date(y, m + 1, 0).getDate();
+      const en = (y, m, d) => new Date(y, m, Math.min(d, ult(y, m)));
+      const txt = (d) => d.getDate() + ' de ' + M[d.getMonth()];
+      function ver() {
+        const df = +f.dia_factura.value || 25, dc = +f.dia_corte.value || 6, n = +f.facturas_corte.value || 1;
+        const pos = f.querySelector('[name=modalidad]:checked').value === 'pospago';
+        const hoy = new Date(); let y = hoy.getFullYear(), m = hoy.getMonth();
+        let emi = en(y, m, df); if (emi > hoy) { m--; if (m < 0) { m = 11; y--; } emi = en(y, m, df); }
+        let vence = en(emi.getFullYear(), emi.getMonth(), dc); if (vence <= emi) vence = en(emi.getFullYear(), emi.getMonth() + 1, dc);
+        const lim = new Date(vence); lim.setDate(lim.getDate() - 1);
+        const per = new Date(vence.getFullYear(), vence.getMonth() - (pos ? 1 : 0), 1);
+        caja.innerHTML = '';
+        const b = document.createElement('div');
+        b.innerHTML = '<strong>Así queda:</strong> la factura que sale el <strong>' + txt(emi) + '</strong> cobra el servicio de <strong>' + M[per.getMonth()] +
+          '</strong> (1 al ' + ult(per.getFullYear(), per.getMonth()) + ' de ' + M[per.getMonth()] + '). El cliente paga hasta el <strong>' + txt(lim) +
+          '</strong> y si no paga, el <strong>' + txt(vence) + ' a las 12:00 a.m.</strong> se suspende' + (n > 1 ? ' (cuando ya deba ' + n + ' facturas)' : '') + '.' +
+          '<br><span class="ayuda">' + (pos ? 'Pospago: paga el mes que ya usó.' : 'Prepago: paga el mes que va a usar o está usando.') + '</span>';
+        caja.appendChild(b);
+      }
+      f.addEventListener('input', ver); f.addEventListener('change', ver); ver();
+    })();
+  </script>
 </div></div>
 </div>
 
@@ -62,7 +93,7 @@
       <div class="campo"><label>Router que la maneja</label><select name="router_id"><option value="">— Ninguno —</option>
         <% routers.forEach(r => { %><option value="<%= r.id %>" <%= ez.router_id == r.id ? 'selected' : '' %>><%= r.nombre %></option><% }) %></select></div>
       <div class="campo"><label>Método de facturación</label><select name="metodo_id">
-        <% metodos.forEach(m => { %><option value="<%= m.id %>" <%= ez.metodo_id == m.id ? 'selected' : '' %>><%= m.nombre %> (factura <%= m.dia_factura %>, corte <%= m.dia_corte %>)</option><% }) %></select></div>
+        <% metodos.forEach(m => { %><option value="<%= m.id %>" <%= ez.metodo_id == m.id ? 'selected' : '' %>><%= m.nombre %> (<%= m.modalidad === 'pospago' ? 'pospago' : 'prepago' %>, factura <%= m.dia_factura %>, corte <%= m.dia_corte %>)</option><% }) %></select></div>
       <% if (editarZona) { %><div class="campo"><label class="check"><input type="checkbox" name="mover_router" value="1"> Pasar también los clientes de esta zona a ese router</label></div><% } %>
     </div>
     <div class="pie-form"><% if (editarZona) { %><a class="btn" href="/facturacion">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>

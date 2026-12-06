@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS pago_factura (
 const colsCli = db.prepare('PRAGMA table_info(clientes)').all().map((c) => c.name);
 if (!colsCli.includes('zona_id')) db.exec('ALTER TABLE clientes ADD COLUMN zona_id INTEGER REFERENCES zonas(id)');
 if (!colsCli.includes('metodo_id')) db.exec('ALTER TABLE clientes ADD COLUMN metodo_id INTEGER REFERENCES metodos_facturacion(id)');
+const colsMet = db.prepare('PRAGMA table_info(metodos_facturacion)').all().map((c) => c.name);
+if (!colsMet.includes('modalidad')) db.exec("ALTER TABLE metodos_facturacion ADD COLUMN modalidad TEXT NOT NULL DEFAULT 'prepago'");
 if (!colsCli.includes('saldo_favor')) db.exec('ALTER TABLE clientes ADD COLUMN saldo_favor REAL NOT NULL DEFAULT 0');
 
 if (!db.prepare('SELECT COUNT(*) n FROM metodos_facturacion').get().n) {
@@ -74,8 +76,13 @@ function ciclo(metodo, fecha = hoy()) {
   let [vy, vm] = [y, m];
   let vence = fechaEn(vy, vm, metodo.dia_corte);
   if (vence <= emision) { [vy, vm] = mover(y, m, 1); vence = fechaEn(vy, vm, metodo.dia_corte); }
-  return { emision, vence, periodo: `${vy}-${dos(vm)}` };
+  // Prepago: la factura cobra el mes en que vence (se paga al empezar el mes que se usa).
+  // Pospago: cobra el mes anterior al vencimiento (se paga el mes que ya se usó).
+  const [py, pm] = metodo.modalidad === 'pospago' ? mover(vy, vm, -1) : [vy, vm];
+  const limite = new Date(vence + 'T12:00:00'); limite.setDate(limite.getDate() - 1);
+  return { emision, vence, limite: limite.toLocaleDateString('en-CA'), periodo: `${py}-${dos(pm)}` };
 }
+const rangoPeriodo = (p) => { const [y, m] = p.split('-').map(Number); return `1 al ${ultimoDia(y, m)} de ${MESES[m - 1]}`; };
 
 // ---------- métodos de cada cliente ----------
 function metodoGeneral() {
@@ -112,7 +119,7 @@ function facturarCliente(c, fecha = hoy()) {
   // Cliente traído de otro sistema sin facturas todavía: si ya tiene pagado ese período, no se le factura.
   const tieneFacturas = db.prepare("SELECT 1 FROM facturas WHERE cliente_id = ? AND estado != 'anulada'").get(c.id);
   if (!tieneFacturas && c.pagado_hasta && c.pagado_hasta > cic.vence) return null;
-  const desc = `Internet ${plan.nombre} · ${nombrePeriodo(cic.periodo)}`;
+  const desc = `Internet ${plan.nombre} · ${nombrePeriodo(cic.periodo)} (${rangoPeriodo(cic.periodo)})`;
   const info = db.prepare(`INSERT INTO facturas (numero, cliente_id, periodo, descripcion, monto, emision, vence)
     VALUES (?, ?, ?, ?, ?, ?, ?)`).run(siguienteNumero(), c.id, cic.periodo, desc, plan.precio, cic.emision, cic.vence);
   const f = db.prepare('SELECT * FROM facturas WHERE id = ?').get(info.lastInsertRowid);
@@ -224,5 +231,5 @@ function deuda(clienteId) {
 
 module.exports = {
   ciclo, metodoDe, metodoGeneral, generar, generarAutomatico, facturarCliente, aplicarPago, revertirPago, anularFactura,
-  vencidas, paraCorte, cumpleCorte, deuda, actualizarPagadoHasta, nombrePeriodo, hoy,
+  vencidas, paraCorte, cumpleCorte, deuda, actualizarPagadoHasta, nombrePeriodo, rangoPeriodo, hoy,
 };

@@ -96,9 +96,9 @@
     <% if (puede('facturacion.gestionar') && c.estado !== 'retirado') { %><form method="post" action="/clientes/<%= c.id %>/facturar"><button class="btn peq"><%- icono('FilePlus') %>Generar factura del período</button></form><% } %></div>
     <div class="cuerpo sin tabla-scroll">
     <% if (!facturas.length) { %><div class="vacio">Sin facturas todavía</div><% } else { %>
-    <table><thead><tr><th>Número</th><th>Concepto</th><th>Corte</th><th class="num">Monto</th><th class="num">Debe</th><th>Estado</th></tr></thead><tbody>
+    <table><thead><tr><th>Número</th><th>Concepto</th><th>Paga hasta</th><th class="num">Monto</th><th class="num">Debe</th><th>Estado</th></tr></thead><tbody>
     <% facturas.forEach(f => { const vencida = f.estado === 'pendiente' && f.vence <= hoy; %>
-      <tr style="<%= f.estado === 'anulada' ? 'opacity:.5' : '' %>"><td><%= f.numero %></td><td><%= f.descripcion %></td><td><%= fecha(f.vence) %></td>
+      <tr style="<%= f.estado === 'anulada' ? 'opacity:.5' : '' %>"><td><%= f.numero %></td><td><%= f.descripcion %></td><td><%= fecha(new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA')) %><br><small class="ayuda">corte <%= fecha(f.vence) %></small></td>
       <td class="num"><%= dinero(f.monto) %></td><td class="num"><%= f.estado === 'pendiente' ? dinero(f.monto - f.pagado) : '' %></td>
       <td><span class="chip <%= f.estado === 'pagada' ? 'activo' : f.estado === 'anulada' ? 'retirado' : vencida ? 'suspendido' : 'atraso' %>"><%= f.estado === 'pagada' ? 'Pagada' : f.estado === 'anulada' ? 'Anulada' : vencida ? 'Vencida' : 'Pendiente' %></span></td></tr>
     <% }) %></tbody></table><% } %>
@@ -128,7 +128,7 @@
     <dt>Plan</dt><dd><%= c.plan || '—' %><% if (c.bajada) { %> <small class="ayuda">(<%= c.bajada %>/<%= c.subida %>)</small><% } %></dd>
     <dt>Mensualidad</dt><dd><%= c.precio ? dinero(c.precio) : '—' %></dd>
     <dt>Facturación</dt><dd><%= metodo.nombre %> <small class="ayuda">(<%= metodoPropio ? 'propia' : 'de su zona' %>)</small><br>
-      <small class="ayuda">Factura el día <%= metodo.dia_factura %> · suspende el día <%= metodo.dia_corte %> con <%= metodo.facturas_corte %> factura<%= metodo.facturas_corte > 1 ? 's' : '' %></small></dd>
+      <small class="ayuda"><%= metodo.modalidad === 'pospago' ? 'Pospago' : 'Prepago' %> · factura el día <%= metodo.dia_factura %> · suspende el día <%= metodo.dia_corte %> con <%= metodo.facturas_corte %> factura<%= metodo.facturas_corte > 1 ? 's' : '' %></small></dd>
     <dt>Debe</dt><dd><%= deuda.n ? dinero(deuda.t) + ' (' + deuda.n + ' factura' + (deuda.n > 1 ? 's' : '') + ')' : 'Al día' %></dd>
     <% if (c.saldo_favor > 0) { %><dt>Saldo a favor</dt><dd><%= dinero(c.saldo_favor) %></dd><% } %>
     <dt>Router</dt><dd><%= c.router || '—' %></dd>

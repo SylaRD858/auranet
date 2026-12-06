@@ -68,7 +68,7 @@
         <div><strong><%= z.nombre %></strong> <small class="ayuda">· <%= z.clientes %> cliente<%= z.clientes === 1 ? '' : 's' %></small></div>
         <% if (puede('facturacion.gestionar')) { %>
         <form method="post" action="/facturacion/zonas/<%= z.id %>/metodo" style="display:flex;gap:8px;margin-top:6px">
-          <select name="metodo_id"><% metodos.forEach(m => { %><option value="<%= m.id %>" <%= z.metodo_id == m.id ? 'selected' : '' %>><%= m.nombre %> (factura <%= m.dia_factura %>, corte <%= m.dia_corte %>, <%= m.facturas_corte %> fact.)</option><% }) %></select>
+          <select name="metodo_id"><% metodos.forEach(m => { %><option value="<%= m.id %>" <%= z.metodo_id == m.id ? 'selected' : '' %>><%= m.nombre %> (<%= m.modalidad === 'pospago' ? 'pospago' : 'prepago' %>, factura <%= m.dia_factura %>, corte <%= m.dia_corte %>, <%= m.facturas_corte %> fact.)</option><% }) %></select>
           <button class="btn peq">Cambiar</button></form>
         <% } else { %><div class="ayuda">Factura el día <%= z.dia_factura %>, suspende el día <%= z.dia_corte %> con <%= z.facturas_corte %> factura(s)</div><% } %>
       </div>
