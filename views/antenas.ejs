@@ -40,7 +40,7 @@
         <option value="directa" <%= e.acceso === 'directa' ? 'selected' : '' %>>Directo (la IP es pública o alcanzable desde el servidor)</option></select>
         <div class="ayuda" id="ayuda-acceso">El sistema crea en el router una regla NAT (comentario "AuraNet antena") para entrar a la antena por la VPN. No abre nada a internet.</div></div>
       <div class="campo ancho"><label>Router</label><select name="router_id"><option value="">— Elegir —</option>
-        <% routers.forEach(r => { %><option value="<%= r.id %>" <%= e.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.conexion !== 'vpn' ? ' (sin VPN)' : '' %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select></div>
+        <% routers.filter(r => !routersUsuario || routersUsuario.includes(r.id)).forEach(r => { %><option value="<%= r.id %>" <%= e.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.conexion !== 'vpn' ? ' (sin VPN)' : '' %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select></div>
       <div class="campo"><label>Cliente <small class="ayuda">(si es CPE)</small></label><select name="cliente_id"><option value="">— Ninguno —</option>
         <% clientes.forEach(c => { %><option value="<%= c.id %>" <%= e.cliente_id == c.id ? 'selected' : '' %>><%= c.nombre %> (<%= c.codigo %>)</option><% }) %></select></div>
       <div class="campo"><label>Zona</label><select name="zona_id"><option value="">— Ninguna —</option>

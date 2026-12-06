@@ -137,6 +137,7 @@ const hayUsuarios = () => db.prepare('SELECT COUNT(*) n FROM usuarios').get().n 
   const cols = db.prepare('PRAGMA table_info(usuarios)').all().map((c) => c.name);
   if (!cols.includes('permisos_propios')) db.exec('ALTER TABLE usuarios ADD COLUMN permisos_propios TEXT');
   if (!cols.includes('zonas')) db.exec('ALTER TABLE usuarios ADD COLUMN zonas TEXT');
+  if (!cols.includes('routers')) db.exec('ALTER TABLE usuarios ADD COLUMN routers TEXT');
 }
 
 function permisosDeRol(rol) {

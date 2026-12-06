@@ -75,7 +75,7 @@
         <option value="directa" <%= e.acceso === 'directa' ? 'selected' : '' %>>Directo</option></select>
         <div class="ayuda">El sistema crea en el router una regla NAT UDP (comentario "AuraNet OLT") para leer la OLT por la VPN. No abre nada a internet.</div></div>
       <div class="campo ancho"><label>Router donde está conectada</label><select name="router_id"><option value="">— Elegir —</option>
-        <% routers.forEach(r => { %><option value="<%= r.id %>" <%= e.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.conexion !== 'vpn' ? ' (sin VPN)' : '' %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select></div>
+        <% routers.filter(r => !routersUsuario || routersUsuario.includes(r.id)).forEach(r => { %><option value="<%= r.id %>" <%= e.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.conexion !== 'vpn' ? ' (sin VPN)' : '' %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select></div>
     </div>
     <div class="aviso" style="margin-top:12px"><%- icono('Info') %><div>El router tiene que alcanzar la IP de la OLT. Si la OLT sigue con la IP de fábrica (192.168.0.88), en Winbox → Terminal pega:<br>
       <code>/ip address add address=192.168.0.1/24 interface=[/interface bridge port get [find interface=ether4] bridge] comment="Gestion OLT"</code><br>(cambia ether4 por el puerto de la OLT; si ese puerto no está en un bridge usa <code>interface=ether4</code>)<br>

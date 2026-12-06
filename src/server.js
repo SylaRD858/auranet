@@ -70,6 +70,7 @@ app.use((req, res, next) => {
   res.locals.puede = () => false;
   res.locals.menu = [];
   res.locals.zonasUsuario = null;
+  res.locals.routersUsuario = null;
 
   if (req.session.staffId) {
     const u = db.prepare(`SELECT u.*, r.nombre rol, r.permisos rol_permisos, r.sistema FROM usuarios u
@@ -83,6 +84,15 @@ app.use((req, res, next) => {
     req.zonas = null;
     if (!u.sistema && u.zonas) { try { const z = JSON.parse(u.zonas).map(Number).filter(Boolean); if (z.length) req.zonas = z; } catch { /* todas */ } }
     res.locals.zonasUsuario = req.zonas;
+    // Routers que puede ver: los de sus zonas más los que se le asignen a mano. null = todos.
+    req.routersOk = null;
+    let extra = [];
+    if (!u.sistema && u.routers) { try { extra = JSON.parse(u.routers).map(Number).filter(Boolean); } catch { /* nada */ } }
+    if (req.zonas || extra.length) {
+      const deZonas = req.zonas ? db.prepare(`SELECT DISTINCT router_id FROM zonas WHERE router_id IS NOT NULL AND id IN (${req.zonas.join(',')})`).all().map((x) => x.router_id) : [];
+      req.routersOk = [...new Set([...deZonas, ...extra])];
+    }
+    res.locals.routersUsuario = req.routersOk;
     res.locals.usuario = u;
     res.locals.permisos = permisos;
     res.locals.puede = (p) => set.has(p);
@@ -109,12 +119,20 @@ const permiso = (...ps) => (req, res, next) => {
 };
 const tiene = (req, p) => req.permisos && req.permisos.has(p);
 // Zonas: un miembro del equipo limitado a ciertas zonas solo ve y toca clientes de esas zonas.
+const routerOk = (req, id) => !req.routersOk || req.routersOk.includes(Number(id));
 const zonaSql = (req, col = 'c.zona_id') => (req.zonas ? ` AND ${col} IN (${req.zonas.join(',')})` : '');
 const zonaOk = (req, clienteId) => {
   if (!req.zonas || !clienteId) return true;
   const c = db.prepare('SELECT zona_id FROM clientes WHERE id = ?').get(clienteId);
   return !c || req.zonas.includes(c.zona_id);
 };
+app.use((req, res, next) => {
+  if (!req.usuario || !req.routersOk) return next();
+  let m;
+  if ((m = req.path.match(/^\/routers\/(\d+)/)) && !routerOk(req, m[1])) return res.status(403).render('403', { mensaje: 'No tienes acceso a ese router' });
+  if ((m = req.path.match(/^\/olt\/(\d+)/))) { const o = db.prepare('SELECT router_id FROM olts WHERE id = ?').get(m[1]); if (o && o.router_id && !routerOk(req, o.router_id)) return res.status(403).render('403', { mensaje: 'No tienes acceso a esa OLT' }); }
+  next();
+});
 app.use((req, res, next) => {
   if (!req.usuario || !req.zonas) return next();
   let cid = null, m;
@@ -255,7 +273,7 @@ app.get('/panel', permiso('dashboard.ver'), (req, res) => {
     d.ultimosPagos = db.prepare(`SELECT pg.*, c.nombre, c.codigo FROM pagos pg JOIN clientes c ON c.id = pg.cliente_id
       WHERE pg.anulado = 0 ${zonaSql(req)} ORDER BY pg.fecha DESC LIMIT 8`).all();
   }
-  if (tiene(req, 'routers.ver')) d.routers = db.prepare('SELECT * FROM routers').all();
+  if (tiene(req, 'routers.ver')) d.routers = db.prepare('SELECT * FROM routers').all().filter((r) => routerOk(req, r.id));
   if (tiene(req, 'trafico.ver')) {
     d.trafico = tr.serieTiempo('red:%', '24h');
     d.conectados = tr.conectadosAhora();
@@ -765,7 +783,7 @@ async function leerOltAviso(req, id, txt) {
   } catch (e) { flash(req, 'error', `${txt ? txt + ', pero ' : ''}todavía no se pudo leer: ${e.message}`); }
 }
 app.get('/olt', permiso('olt.ver'), (req, res) => {
-  const olts = db.prepare('SELECT o.*, r.nombre router FROM olts o LEFT JOIN routers r ON r.id = o.router_id ORDER BY o.nombre').all();
+  const olts = db.prepare('SELECT o.*, r.nombre router FROM olts o LEFT JOIN routers r ON r.id = o.router_id ORDER BY o.nombre').all().filter((o) => !o.router_id || routerOk(req, o.router_id));
   const filtro = ['todas', 'caidas', 'malas', 'sin_cliente'].includes(req.query.filtro) ? req.query.filtro : 'todas';
   const q = String(req.query.q || '').trim().toLowerCase();
   const onus = db.prepare(`SELECT u.*, o.nombre olt, c.nombre cliente, c.codigo, c.estado estado_cliente FROM onus u JOIN olts o ON o.id = u.olt_id
@@ -865,8 +883,8 @@ app.post('/pruebas/:id/aceptar', permiso('clientes.editar'), (req, res) => {
 // ---------- routers ----------
 app.get('/routers', permiso('routers.ver'), async (req, res) => {
   const routers = db.prepare(`SELECT r.*, (SELECT COUNT(*) FROM clientes c WHERE c.router_id = r.id AND c.estado != 'retirado') clientes
-    FROM routers r ORDER BY r.nombre`).all();
-  const editar = req.query.editar && tiene(req, 'routers.gestionar') ? db.prepare('SELECT * FROM routers WHERE id = ?').get(req.query.editar) : null;
+    FROM routers r ORDER BY r.nombre`).all().filter((r) => routerOk(req, r.id));
+  const editar = req.query.editar && tiene(req, 'routers.gestionar') && routerOk(req, req.query.editar) ? db.prepare('SELECT * FROM routers WHERE id = ?').get(req.query.editar) : null;
   const ipsClientes = db.prepare("SELECT ip FROM clientes WHERE ip IS NOT NULL AND estado != 'retirado'").all();
   for (const r of routers) if (r.rango_ip) { r.ips_total = ips.total(r.rango_ip); r.ips_usadas = ipsClientes.filter((c) => ips.contiene(r.rango_ip, c.ip)).length; }
   const enVpn = routers.some((r) => r.conexion === 'vpn') ? await vpn.estado() : null;
@@ -975,8 +993,8 @@ app.get('/equipo', permiso('staff.gestionar'), (req, res) => {
   const editar = req.query.editar ? db.prepare('SELECT * FROM usuarios WHERE id = ?').get(req.query.editar) : null;
   const leer = (t) => { try { return t ? JSON.parse(t) : null; } catch { return null; } };
   res.render('equipo', { usuarios: usuarios.map((u) => ({ ...u, z: leer(u.zonas), pp: leer(u.permisos_propios) })), roles: roles.map((r) => ({ ...r, lista: permisosDeRol(r) })),
-    editar: editar && { ...editar, z: leer(editar.zonas) || [], pp: leer(editar.permisos_propios) }, MODULOS,
-    zonas: db.prepare('SELECT id, nombre FROM zonas ORDER BY nombre').all() });
+    editar: editar && { ...editar, z: leer(editar.zonas) || [], rs: leer(editar.routers) || [], pp: leer(editar.permisos_propios) }, MODULOS,
+    zonas: db.prepare('SELECT id, nombre, router_id FROM zonas ORDER BY nombre').all(), routers: db.prepare('SELECT id, nombre FROM routers ORDER BY nombre').all() });
 });
 app.post('/equipo', permiso('staff.gestionar'), (req, res) => {
   const b = req.body;
@@ -993,6 +1011,8 @@ app.post('/equipo', permiso('staff.gestionar'), (req, res) => {
     }
     const uid = b.id ? Number(b.id) : Number(db.prepare('SELECT id FROM usuarios WHERE usuario = ?').get(b.usuario).id);
     const zs = [].concat(b.zonas || []).map(Number).filter(Boolean);
+    const rs = [].concat(b.routers || []).map(Number).filter(Boolean);
+    db.prepare('UPDATE usuarios SET routers = ? WHERE id = ?').run(rs.length ? JSON.stringify(rs) : null, uid);
     const pp = b.personalizar ? [].concat(b.permisos || []).filter((p) => TODOS.includes(p)) : null;
     db.prepare('UPDATE usuarios SET zonas = ?, permisos_propios = ? WHERE id = ?').run(zs.length ? JSON.stringify(zs) : null, pp ? JSON.stringify(pp) : null, uid);
     const admins = db.prepare('SELECT COUNT(*) n FROM usuarios u JOIN roles r ON r.id=u.rol_id WHERE r.sistema=1 AND u.activo=1').get().n;

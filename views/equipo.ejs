@@ -9,7 +9,7 @@
     <td><span class="chip <%= u.activo ? 'activo' : 'retirado' %>"><%= u.activo ? 'Activo' : 'Inactivo' %></span></td>
     <td class="num"><a class="btn peq" href="/equipo?editar=<%= u.id %>#form"><%- icono('Pencil') %></a></td></tr>
   <% }) %></tbody></table></div></div>
-<% const e = editar || { activo: 1, z: [], pp: null }; %>
+<% const e = editar || { activo: 1, z: [], rs: [], pp: null }; %>
 <div class="tarjeta" id="form"><div class="cab"><%- icono(editar ? 'Pencil' : 'UserPlus') %><h2><%= editar ? 'Editar: ' + e.nombre : 'Nuevo miembro del equipo' %></h2></div><div class="cuerpo">
   <form method="post" action="/equipo">
     <% if (editar) { %><input type="hidden" name="id" value="<%= e.id %>"><% } %>
@@ -27,6 +27,11 @@
         <% if (!zonas.length) { %><div class="ayuda">Todavía no hay zonas creadas.</div><% } %>
         <div class="checks"><% zonas.forEach(z => { %><label class="check"><input type="checkbox" name="zonas" value="<%= z.id %>" <%= e.z.includes(z.id) ? 'checked' : '' %>> <%= z.nombre %></label><% }) %></div>
         <div class="ayuda">Sin ninguna marcada ve <strong>todas</strong>. Si marcas zonas, solo ve y atiende clientes, pagos y facturas de esas zonas.</div>
+      </fieldset>
+
+      <fieldset class="caja-pers"><legend><%- icono('Router') %> Routers que puede ver</legend>
+        <div class="checks"><% routers.forEach(r => { const porZona = zonas.some(z => z.router_id === r.id && e.z.includes(z.id)); %><label class="check"><input type="checkbox" name="routers" value="<%= r.id %>" data-zonas="<%= JSON.stringify(zonas.filter(z => z.router_id === r.id).map(z => z.id)) %>" <%= e.rs.includes(r.id) || porZona ? 'checked' : '' %> <%= porZona ? 'disabled' : '' %>> <%= r.nombre %></label><% }) %></div>
+        <div class="ayuda">Los routers de sus zonas se marcan solos. Marca otros si también debe verlos (por ejemplo, el router del que sale el enlace). Sin zonas ni routers marcados ve <strong>todos</strong>.</div>
       </fieldset>
 
       <fieldset class="caja-pers"><legend><%- icono('ShieldCheck') %> Lo que puede hacer</legend>
@@ -67,6 +72,13 @@
   rol.onchange = () => pintar(document.querySelector('[name=modo]:checked').value === 'propio' && !confirm('¿Cargar los permisos del rol nuevo? (Cancelar = mantener los marcados)') ? false : true);
   radios.forEach(r => r.onchange = () => pintar(r.value === 'propio' && ![...grid.querySelectorAll('input')].some(i => i.checked)));
   pintar(false);
+  // Routers de las zonas marcadas: marcados y fijos.
+  const zchk = document.querySelectorAll('[name=zonas]'), rchk = document.querySelectorAll('[name=routers]');
+  const manual = new Set([...rchk].filter(r => r.checked && !r.disabled).map(r => r.value));
+  function rz() { const zs = [...zchk].filter(z => z.checked).map(z => Number(z.value));
+    rchk.forEach(r => { const porZ = JSON.parse(r.dataset.zonas).some(z => zs.includes(z)); r.disabled = porZ; r.checked = porZ || manual.has(r.value); }); }
+  rchk.forEach(r => r.addEventListener('change', () => { if (r.checked) manual.add(r.value); else manual.delete(r.value); }));
+  zchk.forEach(z => z.addEventListener('change', rz)); rz();
 })();
 </script>
 <%- include('partials/bottom') %>
