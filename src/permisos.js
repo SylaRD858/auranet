@@ -49,6 +49,7 @@ const MODULOS = [
     permisos: [
       { clave: 'routers.ver', nombre: 'Ver routers MikroTik' },
       { clave: 'routers.gestionar', nombre: 'Agregar y editar routers' },
+      { clave: 'routers.reiniciar', nombre: 'Reiniciar routers' },
       { clave: 'zonas.gestionar', nombre: 'Crear y editar zonas' },
       { clave: 'antenas.ver', nombre: 'Ver antenas y su señal' },
       { clave: 'antenas.gestionar', nombre: 'Agregar y editar antenas' },

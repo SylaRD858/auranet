@@ -712,7 +712,7 @@ app.post('/estaciones/:id/cliente', permiso('antenas.gestionar', 'clientes.edita
   }
   volver(req, res, '/antenas');
 });
-app.post('/routers/:id/reiniciar', permiso('routers.gestionar'), async (req, res) => {
+app.post('/routers/:id/reiniciar', permiso('routers.gestionar', 'routers.reiniciar'), async (req, res) => {
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
   if (!r) return res.redirect('/routers');
   try {
