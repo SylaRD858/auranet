@@ -6,19 +6,21 @@
   <div class="campo"><label>Cédula</label><input name="cedula" value="<%= c.cedula || '' %>" placeholder="000-0000000-0"></div>
   <div class="campo"><label>Teléfono</label><input name="telefono" value="<%= c.telefono || '' %>"></div>
   <div class="campo"><label>Zona</label><select name="zona_id" id="zona_id"><option value="">— Sin zona —</option>
-    <% zonas.forEach(z => { %><option value="<%= z.id %>" data-router="<%= z.router_id || '' %>" data-metodo="<%= z.metodo || '' %>" <%= c.zona_id == z.id ? 'selected' : '' %>><%= z.nombre %><%= z.router ? ' · ' + z.router : '' %></option><% }) %></select>
+    <% zonas.forEach(z => { %><option value="<%= z.id %>" data-router="<%= z.router_id || '' %>" data-rango="<%= z.rango_ip || '' %>" data-metodo="<%= z.metodo || '' %>" <%= c.zona_id == z.id ? 'selected' : '' %>><%= z.nombre %><%= z.router ? ' · ' + z.router : '' %></option><% }) %></select>
     <% if (puede('zonas.gestionar')) { %><div class="ayuda"><a href="/zonas">Crear zonas</a></div><% } %></div>
   <div class="campo ancho"><label>Dirección</label><input name="direccion" value="<%= c.direccion || '' %>"></div>
 </div></div></div>
 
 <div class="tarjeta"><div class="cab"><%- icono('Wifi') %><h2>Servicio</h2></div><div class="cuerpo"><div class="campos">
   <div class="campo"><label>Plan</label><select name="plan_id"><option value="">— Sin plan —</option>
-    <% planes.forEach(p => { %><option value="<%= p.id %>" <%= c.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= p.tipo === 'cola_simple' ? 'Cola simple' : 'PPPoE' %> · <%= dinero(p.precio) %></option><% }) %></select></div>
+    <% planes.forEach(p => { %><option value="<%= p.id %>" data-tipo="<%= p.tipo %>" <%= c.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= p.tipo === 'cola_simple' ? 'Cola simple' : 'PPPoE' %> · <%= dinero(p.precio) %></option><% }) %></select></div>
   <div class="campo"><label>Router MikroTik</label><select name="router_id"><option value="">— Ninguno —</option>
     <% routers.forEach(r => { %><option value="<%= r.id %>" <%= c.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select></div>
   <div class="campo"><label>Usuario PPPoE</label><input name="pppoe_usuario" value="<%= c.pppoe_usuario || '' %>" autocomplete="off"></div>
   <div class="campo"><label>Contraseña PPPoE</label><input name="pppoe_password" value="<%= puede('clientes.ver_pppoe') || !c.id ? (c.pppoe_password || '') : '' %>" autocomplete="off" <%= c.id && !puede('clientes.ver_pppoe') ? 'placeholder=(oculta)' : '' %>></div>
-  <div class="campo"><label>IP fija (opcional)</label><input name="ip" value="<%= c.ip || '' %>" placeholder="10.10.0.25"><div class="ayuda">Obligatoria en planes de cola simple. En PPPoE sirve para cortar por address-list si no está conectado.</div></div>
+  <div class="campo"><label>IP fija <span id="ip-opcional">(opcional)</span></label>
+    <div style="display:flex;gap:6px"><input name="ip" id="ip" value="<%= c.ip || '' %>" placeholder="10.10.0.25"><button type="button" class="btn peq" id="ip-libre" title="Próxima IP libre de la zona">Próxima libre</button></div>
+    <div class="ayuda" id="ip-ayuda">Obligatoria en planes de cola simple. En PPPoE sirve para cortar por address-list si no está conectado.</div></div>
   <div class="campo"><label>Facturación</label><select name="metodo_id" id="metodo_id">
     <option value="" id="op-zona">La de su zona</option>
     <% metodos.forEach(m => { %><option value="<%= m.id %>" <%= c.metodo_id == m.id ? 'selected' : '' %>>Propia: <%= m.nombre %> (<%= m.modalidad === 'pospago' ? 'pospago' : 'prepago' %>, factura <%= m.dia_factura %>, corte <%= m.dia_corte %>, <%= m.facturas_corte %> fact.)</option><% }) %></select>
@@ -35,6 +37,26 @@
     const f = (cambio) => { const o = z.options[z.selectedIndex]; op.textContent = 'La de su zona' + (o && o.dataset.metodo ? ' (' + o.dataset.metodo + ')' : '');
       if (cambio && o && o.dataset.router && r) r.value = o.dataset.router; };
     z.addEventListener('change', () => f(true)); f(false);
+
+    // IP: rango de la zona, próxima libre, obligatoria en cola simple
+    const ip = document.getElementById('ip'), ayuda = document.getElementById('ip-ayuda'), plan = document.querySelector('[name=plan_id]');
+    const esCola = () => { const o = plan.options[plan.selectedIndex]; return o && o.dataset.tipo === 'cola_simple'; };
+    async function libre(silencio) {
+      const o = z.options[z.selectedIndex];
+      if (!o || !o.value) { if (!silencio) ayuda.textContent = 'Elige primero la zona.'; return; }
+      const r = await fetch('/zonas/' + o.value + '/siguiente-ip?cliente=<%= c.id || 0 %>').then(x => x.json()).catch(() => ({}));
+      if (r.ip) { ip.value = r.ip; ayuda.textContent = 'Próxima IP libre de ' + o.textContent.split(' · ')[0] + ' (' + r.rango + ').'; }
+      else if (!silencio) ayuda.textContent = r.motivo || 'No se pudo calcular';
+    }
+    function pintar() {
+      const o = z.options[z.selectedIndex], rango = o && o.dataset.rango;
+      document.getElementById('ip-opcional').textContent = esCola() ? '(obligatoria: plan de cola simple)' : '(opcional)';
+      ip.required = esCola();
+      if (rango) ayuda.textContent = 'Rango de la zona: ' + rango + '.';
+      if (esCola() && !ip.value) libre(true);
+    }
+    document.getElementById('ip-libre').onclick = () => libre(false);
+    z.addEventListener('change', pintar); plan.addEventListener('change', pintar); pintar();
   })();
 </script>
 <div class="pie-form"><a class="btn" href="<%= c.id ? '/clientes/' + c.id : '/clientes' %>">Cancelar</a><button class="btn prim"><%- icono('Save') %>Guardar</button></div>

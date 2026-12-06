@@ -44,6 +44,9 @@ CREATE TABLE IF NOT EXISTS pago_factura (
 const colsCli = db.prepare('PRAGMA table_info(clientes)').all().map((c) => c.name);
 if (!colsCli.includes('zona_id')) db.exec('ALTER TABLE clientes ADD COLUMN zona_id INTEGER REFERENCES zonas(id)');
 if (!colsCli.includes('metodo_id')) db.exec('ALTER TABLE clientes ADD COLUMN metodo_id INTEGER REFERENCES metodos_facturacion(id)');
+const colsZona = db.prepare('PRAGMA table_info(zonas)').all().map((c) => c.name);
+if (!colsZona.includes('rango_ip')) db.exec('ALTER TABLE zonas ADD COLUMN rango_ip TEXT');
+if (!colsZona.includes('pool')) db.exec('ALTER TABLE zonas ADD COLUMN pool TEXT');
 const colsMet = db.prepare('PRAGMA table_info(metodos_facturacion)').all().map((c) => c.name);
 if (!colsMet.includes('modalidad')) db.exec("ALTER TABLE metodos_facturacion ADD COLUMN modalidad TEXT NOT NULL DEFAULT 'prepago'");
 if (!colsCli.includes('saldo_favor')) db.exec('ALTER TABLE clientes ADD COLUMN saldo_favor REAL NOT NULL DEFAULT 0');

@@ -276,6 +276,21 @@ async function cambiarVelocidad(router, cliente, plan, { respetarCorte = true } 
   });
 }
 
+// Pools de IP del router (IP → Pool) y redes (IP → Addresses), para elegir el rango de una zona.
+async function leerPools(router) {
+  if (router.simulacion) {
+    return { simulado: true, pools: [{ nombre: 'pool-clientes', rangos: '10.20.0.10-10.20.0.250' }, { nombre: 'pool-zona-2', rangos: '10.20.1.2-10.20.1.254' }], redes: [] };
+  }
+  const api = await conectar(router);
+  try {
+    const pools = (await consultar(api, '/ip/pool/print')).map((p) => ({ nombre: p.name, rangos: p.ranges }));
+    const redes = (await consultar(api, '/ip/address/print')).map((a) => ({ interfaz: a.interface, direccion: a.address }));
+    return { simulado: false, pools, redes };
+  } finally {
+    api.close().catch(() => {});
+  }
+}
+
 // Prueba rápida del puerto: ¿acepta, rechaza de inmediato (Available From) o no responde?
 function tocarPuerto(host, port) {
   const net = require('net');
@@ -290,4 +305,4 @@ function tocarPuerto(host, port) {
   });
 }
 
-module.exports = { limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };

@@ -12,6 +12,7 @@ const tr = require('./trafico');
 const vpn = require('./vpn');
 const fac = require('./facturacion');
 const pl = require('./planes');
+const ips = require('./ips');
 
 const app = express();
 if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
@@ -293,11 +294,28 @@ function leerCliente(b) {
   };
 }
 
+// IP del cliente: válida, no repetida, y obligatoria en planes de cola simple.
+function validarIp(d, id) {
+  if (d.ip && !ips.esIp(d.ip)) return `"${d.ip}" no es una IP válida`;
+  if (d.ip) {
+    const otro = db.prepare("SELECT codigo, nombre FROM clientes WHERE ip = ? AND estado != 'retirado' AND id != ?").get(d.ip, id || 0);
+    if (otro) return `La IP ${d.ip} ya la tiene ${otro.nombre} (${otro.codigo})`;
+  }
+  const plan = d.plan_id ? db.prepare('SELECT tipo FROM planes WHERE id = ?').get(d.plan_id) : null;
+  if (plan && plan.tipo === 'cola_simple' && !d.ip) return 'Ese plan es de cola simple: ponle la IP al cliente';
+  return null;
+}
+function avisoRango(d) {
+  if (!d.ip || !d.zona_id) return '';
+  const z = db.prepare('SELECT nombre, rango_ip FROM zonas WHERE id = ?').get(d.zona_id);
+  return z && z.rango_ip && !ips.contiene(z.rango_ip, d.ip) ? `. Ojo: la IP ${d.ip} no está en el rango de ${z.nombre} (${z.rango_ip})` : '';
+}
+
 app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
   const d = leerCliente(req.body);
   if (!d.nombre) return res.render('cliente_form', { c: d, ...opcionesForm(), error: 'El nombre es obligatorio' });
-  const planElegido = d.plan_id ? db.prepare('SELECT tipo FROM planes WHERE id = ?').get(d.plan_id) : null;
-  if (planElegido && planElegido.tipo === 'cola_simple' && !d.ip) return res.render('cliente_form', { c: d, ...opcionesForm(), error: 'Ese plan es de cola simple: ponle la IP al cliente' });
+  const errIp = validarIp(d, null);
+  if (errIp) return res.render('cliente_form', { c: d, ...opcionesForm(), error: errIp });
   if (!d.router_id && d.zona_id) d.router_id = (db.prepare('SELECT router_id FROM zonas WHERE id = ?').get(d.zona_id) || {}).router_id || null;
   const sig = (db.prepare('SELECT MAX(id) m FROM clientes').get().m || 0) + 1;
   d.codigo = `C${String(sig).padStart(4, '0')}`;
@@ -315,7 +333,7 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
       try { await sv.sincronizarCliente(id, req.usuario.id); extra = ' y creado en el MikroTik'; }
       catch (e) { extra = `. Ojo: no se pudo crear en el MikroTik (${e.message})`; }
     }
-    flash(req, 'ok', `Cliente ${d.codigo} creado${extra}. Clave del portal: ${clavePortal}`);
+    flash(req, 'ok', `Cliente ${d.codigo} creado${extra}. Clave del portal: ${clavePortal}${avisoRango(d)}`);
     res.redirect(`/clientes/${id}`);
   } catch (e) {
     const msg = /UNIQUE.*pppoe/.test(e.message) ? 'Ese usuario PPPoE ya está asignado a otro cliente' : e.message;
@@ -375,6 +393,8 @@ app.post('/clientes/:id', permiso('clientes.editar'), async (req, res) => {
   // Quien no puede ver la clave PPPoE tampoco la borra al guardar.
   if (!tiene(req, 'clientes.ver_pppoe') && !d.pppoe_password) d.pppoe_password = antes.pppoe_password;
   if (!d.nombre) return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: 'El nombre es obligatorio' });
+  const errIp = validarIp(d, id);
+  if (errIp) return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: errIp });
   try {
     db.prepare(`UPDATE clientes SET nombre=@nombre, cedula=@cedula, telefono=@telefono, direccion=@direccion,
       zona_id=@zona_id, zona=(SELECT nombre FROM zonas WHERE id = @zona_id), metodo_id=@metodo_id,
@@ -390,7 +410,7 @@ app.post('/clientes/:id', permiso('clientes.editar'), async (req, res) => {
     try { await sv.sincronizarCliente(id, req.usuario.id); extra = ' y sincronizado con el MikroTik'; }
     catch (e) { extra = `. Ojo: no se pudo sincronizar con el MikroTik (${e.message})`; }
   }
-  flash(req, 'ok', `Cliente guardado${extra}`);
+  flash(req, 'ok', `Cliente guardado${extra}${avisoRango(d)}`);
   res.redirect(`/clientes/${id}`);
 });
 
@@ -763,6 +783,10 @@ app.get('/zonas', permiso('zonas.gestionar'), (req, res) => {
   const sinZona = db.prepare("SELECT COUNT(*) n FROM clientes WHERE zona_id IS NULL AND estado != 'retirado'").get().n;
   const routers = db.prepare('SELECT id, nombre FROM routers ORDER BY nombre').all();
   const metodos = db.prepare('SELECT * FROM metodos_facturacion WHERE activo = 1 ORDER BY id').all();
+  for (const z of zonas) {
+    z.ips_total = z.rango_ip ? ips.total(z.rango_ip) : 0;
+    z.ips_usadas = z.rango_ip ? db.prepare("SELECT ip FROM clientes WHERE ip IS NOT NULL AND estado != 'retirado'").all().filter((c) => ips.contiene(z.rango_ip, c.ip)).length : 0;
+  }
   const editar = req.query.editar ? zonas.find((z) => z.id === Number(req.query.editar)) : null;
   const routerSugerido = req.query.router ? Number(req.query.router) : null;
   res.render('zonas', { zonas, sinZona, routers, metodos, editar, routerSugerido });
@@ -771,18 +795,36 @@ app.get('/zonas', permiso('zonas.gestionar'), (req, res) => {
 app.post('/zonas', permiso('zonas.gestionar'), (req, res) => {
   const b = req.body;
   const d = { nombre: String(b.nombre || '').trim(), router_id: b.router_id ? Number(b.router_id) : null,
-    metodo_id: b.metodo_id ? Number(b.metodo_id) : fac.metodoGeneral().id };
+    metodo_id: b.metodo_id ? Number(b.metodo_id) : fac.metodoGeneral().id,
+    rango_ip: String(b.rango_ip || '').trim().replace(/\s*,\s*/g, ',') || null, pool: String(b.pool || '').trim() || null };
   try {
     if (!d.nombre) throw new Error('Ponle un nombre a la zona');
+    if (d.rango_ip) ips.partes(d.rango_ip); // valida
     if (b.id) {
-      db.prepare('UPDATE zonas SET nombre=@nombre, router_id=@router_id, metodo_id=@metodo_id WHERE id=@id').run({ ...d, id: Number(b.id) });
+      db.prepare('UPDATE zonas SET nombre=@nombre, router_id=@router_id, metodo_id=@metodo_id, rango_ip=@rango_ip, pool=@pool WHERE id=@id').run({ ...d, id: Number(b.id) });
       db.prepare('UPDATE clientes SET zona = ? WHERE zona_id = ?').run(d.nombre, Number(b.id));
       if (b.mover_router && d.router_id) db.prepare('UPDATE clientes SET router_id = ? WHERE zona_id = ?').run(d.router_id, Number(b.id));
-    } else db.prepare('INSERT INTO zonas (nombre, router_id, metodo_id) VALUES (@nombre,@router_id,@metodo_id)').run(d);
-    registrar(b.id ? 'Zona editada' : 'Zona creada', { usuario_id: req.usuario.id, detalle: d.nombre });
+    } else db.prepare('INSERT INTO zonas (nombre, router_id, metodo_id, rango_ip, pool) VALUES (@nombre,@router_id,@metodo_id,@rango_ip,@pool)').run(d);
+    registrar(b.id ? 'Zona editada' : 'Zona creada', { usuario_id: req.usuario.id, detalle: `${d.nombre}${d.rango_ip ? ' · ' + d.rango_ip : ''}` });
     flash(req, 'ok', b.id ? 'Zona guardada' : `Zona ${d.nombre} creada`);
   } catch (e) { flash(req, 'error', /UNIQUE/.test(e.message) ? 'Ya existe una zona con ese nombre' : e.message); }
   res.redirect(b.volver === 'router' && d.router_id ? `/routers?editar=${d.router_id}` : '/zonas');
+});
+
+app.get('/zonas/pools', permiso('zonas.gestionar'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.query.router);
+  if (!r) return res.status(404).json({ error: 'Elige primero el router' });
+  try { res.json(await conTimeout(mk.leerPools(r), 10000)); }
+  catch (e) { res.status(502).json({ error: `No se pudieron leer los pools: ${e.message}` }); }
+});
+
+// Próxima IP libre de una zona (no usada por otro cliente)
+app.get('/zonas/:id/siguiente-ip', permiso('clientes.crear', 'clientes.editar'), (req, res) => {
+  const z = db.prepare('SELECT * FROM zonas WHERE id = ?').get(req.params.id);
+  if (!z || !z.rango_ip) return res.json({ ip: null, motivo: 'La zona no tiene rango de IP' });
+  const usadas = new Set(db.prepare("SELECT ip FROM clientes WHERE ip IS NOT NULL AND estado != 'retirado' AND id != ?").all(Number(req.query.cliente) || 0).map((c) => c.ip));
+  const ip = ips.siguienteLibre(z.rango_ip, usadas);
+  res.json(ip ? { ip, rango: z.rango_ip } : { ip: null, motivo: `No quedan IPs libres en ${z.rango_ip}` });
 });
 
 app.post('/zonas/:id/eliminar', permiso('zonas.gestionar'), (req, res) => {
