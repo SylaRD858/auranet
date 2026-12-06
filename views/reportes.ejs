@@ -1,0 +1,24 @@
+<%- include('partials/top', { titulo: 'Reportes de ingresos' }) %>
+<% const max = Math.max(1, ...meses.map(m => m.total)); const mesActual = meses.length ? meses[meses.length-1] : null;
+   const nombresMes = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic']; %>
+<div class="stats">
+  <div class="stat"><span class="bola b-verde"><%- icono('Banknote') %></span><div><div class="num"><%= dinero(metodos.reduce((s,m)=>s+m.total,0)) %></div><div class="lbl">Cobrado este mes</div></div></div>
+  <div class="stat"><span class="bola b-azul"><%- icono('Target') %></span><div><div class="num"><%= dinero(esperado) %></div><div class="lbl">Facturación mensual esperada</div></div></div>
+</div>
+<div class="tarjeta"><div class="cab"><%- icono('BarChart3') %><h2>Ingresos por mes (últimos 12)</h2></div><div class="cuerpo">
+  <% if (!meses.length) { %><div class="vacio">Todavía no hay pagos</div><% } else { %>
+  <div class="barras"><% meses.forEach(m => { %>
+    <div class="b" title="<%= dinero(m.total) %> · <%= m.n %> pagos"><span><%= Math.round(m.total).toLocaleString('en-US') %></span><i style="height:<%= (m.total / max * 140).toFixed(0) %>px"></i><%= nombresMes[Number(m.mes.slice(5)) - 1] %></div>
+  <% }) %></div><% } %>
+</div></div>
+<div class="dos">
+  <div class="tarjeta"><div class="cab"><%- icono('CreditCard') %><h2>Este mes por método</h2></div><div class="cuerpo sin">
+    <% if (!metodos.length) { %><div class="vacio">Sin pagos este mes</div><% } else { %><table><tbody>
+    <% metodos.forEach(m => { %><tr><td><%= m.metodo %></td><td><%= m.n %> pagos</td><td class="num"><%= dinero(m.total) %></td></tr><% }) %>
+    </tbody></table><% } %></div></div>
+  <div class="tarjeta"><div class="cab"><%- icono('UserCheck') %><h2>Este mes por quien cobró</h2></div><div class="cuerpo sin">
+    <% if (!cobradores.length) { %><div class="vacio">Sin pagos este mes</div><% } else { %><table><tbody>
+    <% cobradores.forEach(m => { %><tr><td><%= m.nombre %></td><td><%= m.n %> pagos</td><td class="num"><%= dinero(m.total) %></td></tr><% }) %>
+    </tbody></table><% } %></div></div>
+</div>
+<%- include('partials/bottom') %>

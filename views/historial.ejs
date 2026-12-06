@@ -1,0 +1,9 @@
+<%- include('partials/top', { titulo: 'Historial' }) %>
+<div class="tarjeta"><div class="cuerpo sin tabla-scroll">
+<% if (!filas.length) { %><div class="vacio">Sin movimientos</div><% } else { %>
+<table><thead><tr><th>Fecha</th><th>Acción</th><th>Cliente</th><th>Detalle</th><th>Quién</th></tr></thead><tbody>
+<% filas.forEach(h => { %><tr><td style="white-space:nowrap"><%= h.fecha.slice(0,16) %></td><td><strong><%= h.accion %></strong></td>
+  <td><% if (h.cliente_id) { %><a href="/clientes/<%= h.cliente_id %>"><%= h.cliente %></a><% } %></td><td><small><%= h.detalle || '' %></small></td><td><%= h.quien || 'Sistema' %></td></tr>
+<% }) %></tbody></table><% } %>
+</div></div>
+<%- include('partials/bottom') %>

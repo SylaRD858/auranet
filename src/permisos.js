@@ -1,0 +1,100 @@
+// Catálogo de permisos y menú. Todo lo que se muestra (menú, botones, tarjetas)
+// y todo lo que se permite en el servidor sale de aquí.
+
+const MODULOS = [
+  {
+    modulo: 'Inicio',
+    permisos: [{ clave: 'dashboard.ver', nombre: 'Ver panel de inicio' }],
+  },
+  {
+    modulo: 'Clientes',
+    permisos: [
+      { clave: 'clientes.ver', nombre: 'Ver clientes' },
+      { clave: 'clientes.crear', nombre: 'Crear clientes' },
+      { clave: 'clientes.editar', nombre: 'Editar clientes' },
+      { clave: 'clientes.activar', nombre: 'Activar / suspender servicio' },
+      { clave: 'clientes.ver_pppoe', nombre: 'Ver contraseña PPPoE' },
+      { clave: 'clientes.retirar', nombre: 'Retirar clientes' },
+    ],
+  },
+  {
+    modulo: 'Planes',
+    permisos: [
+      { clave: 'planes.ver', nombre: 'Ver planes' },
+      { clave: 'planes.gestionar', nombre: 'Crear y editar planes' },
+    ],
+  },
+  {
+    modulo: 'Finanzas',
+    permisos: [
+      { clave: 'pagos.ver', nombre: 'Ver pagos' },
+      { clave: 'pagos.registrar', nombre: 'Registrar pagos' },
+      { clave: 'pagos.anular', nombre: 'Anular pagos' },
+      { clave: 'finanzas.reportes', nombre: 'Ver reportes de ingresos' },
+    ],
+  },
+  {
+    modulo: 'Red',
+    permisos: [
+      { clave: 'routers.ver', nombre: 'Ver routers MikroTik' },
+      { clave: 'routers.gestionar', nombre: 'Agregar y editar routers' },
+    ],
+  },
+  {
+    modulo: 'Administración',
+    permisos: [
+      { clave: 'staff.gestionar', nombre: 'Gestionar equipo' },
+      { clave: 'roles.gestionar', nombre: 'Gestionar roles y permisos' },
+      { clave: 'historial.ver', nombre: 'Ver historial de acciones' },
+      { clave: 'config.gestionar', nombre: 'Configuración del sistema' },
+    ],
+  },
+];
+
+const TODOS = MODULOS.flatMap((m) => m.permisos.map((p) => p.clave));
+
+// Menú lateral. Un grupo solo aparece si el usuario puede ver al menos uno de sus elementos.
+const MENU = [
+  { grupo: null, items: [{ texto: 'Inicio', url: '/panel', icono: 'LayoutDashboard', permiso: 'dashboard.ver' }] },
+  {
+    grupo: 'Clientes',
+    items: [
+      { texto: 'Clientes', url: '/clientes', icono: 'Users', permiso: 'clientes.ver' },
+      { texto: 'Morosos', url: '/clientes?filtro=morosos', icono: 'AlertTriangle', permiso: 'clientes.ver' },
+      { texto: 'Planes', url: '/planes', icono: 'Gauge', permiso: 'planes.ver' },
+    ],
+  },
+  {
+    grupo: 'Finanzas',
+    items: [
+      { texto: 'Pagos', url: '/pagos', icono: 'Wallet', permiso: 'pagos.ver' },
+      { texto: 'Reportes', url: '/reportes', icono: 'BarChart3', permiso: 'finanzas.reportes' },
+    ],
+  },
+  {
+    grupo: 'Red',
+    items: [{ texto: 'Routers MikroTik', url: '/routers', icono: 'Router', permiso: 'routers.ver' }],
+  },
+  {
+    grupo: 'Administración',
+    items: [
+      { texto: 'Equipo', url: '/equipo', icono: 'UserCog', permiso: 'staff.gestionar' },
+      { texto: 'Roles y permisos', url: '/roles', icono: 'ShieldCheck', permiso: 'roles.gestionar' },
+      { texto: 'Historial', url: '/historial', icono: 'History', permiso: 'historial.ver' },
+      { texto: 'Configuración', url: '/configuracion', icono: 'Settings', permiso: 'config.gestionar' },
+    ],
+  },
+];
+
+function menuPara(permisos) {
+  const set = new Set(permisos);
+  return MENU.map((g) => ({ ...g, items: g.items.filter((i) => set.has(i.permiso)) })).filter((g) => g.items.length);
+}
+
+// Primera página a la que puede entrar (para que nadie caiga en una página sin acceso).
+function inicioPara(permisos) {
+  const m = menuPara(permisos);
+  return m.length ? m[0].items[0].url : '/sin-acceso';
+}
+
+module.exports = { MODULOS, TODOS, MENU, menuPara, inicioPara };

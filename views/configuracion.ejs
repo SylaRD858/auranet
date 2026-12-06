@@ -1,0 +1,18 @@
+<%- include('partials/top', { titulo: 'Configuración' }) %>
+<form method="post" action="/configuracion">
+<div class="tarjeta"><div class="cab"><%- icono('Building2') %><h2>Empresa</h2></div><div class="cuerpo"><div class="campos">
+  <div class="campo"><label>Nombre de la empresa</label><input name="nombre_empresa" value="<%= cfg.nombre_empresa %>"></div>
+  <div class="campo"><label>Moneda</label><input name="moneda" value="<%= cfg.moneda %>"></div>
+</div></div></div>
+<div class="tarjeta"><div class="cab"><%- icono('Scissors') %><h2>Cortes y reconexión</h2></div><div class="cuerpo"><div class="campos">
+  <div class="campo"><label>Días de gracia después de la fecha de pago</label><input name="dias_gracia" type="number" min="0" value="<%= cfg.dias_gracia %>"></div>
+  <div class="campo ancho"><label class="check"><input type="checkbox" name="corte_automatico" value="1" <%= cfg.corte_automatico === '1' ? 'checked' : '' %>> Cortar automáticamente a los morosos (revisa cada hora)</label></div>
+  <div class="campo ancho"><label class="check"><input type="checkbox" name="reconectar_al_pagar" value="1" <%= cfg.reconectar_al_pagar === '1' ? 'checked' : '' %>> Reconectar automáticamente cuando se registra el pago</label></div>
+</div>
+<div class="aviso <%= morosos.length ? 'info' : 'ok' %>" style="margin:16px 0 0"><%- icono('Info') %><div>
+  Ahora mismo <strong><%= morosos.length %></strong> cliente(s) cumplen la condición de corte<%= morosos.length ? ': ' + morosos.slice(0,10).map(m => m.nombre).join(', ') + (morosos.length > 10 ? '…' : '') : '' %>.
+  <% if (morosos.length) { %><a href="/clientes?filtro=morosos">Ver lista</a><% } %></div></div>
+</div></div>
+<div class="pie-form"><button class="btn prim"><%- icono('Save') %>Guardar</button></div>
+</form>
+<%- include('partials/bottom') %>

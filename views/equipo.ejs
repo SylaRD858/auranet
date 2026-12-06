@@ -1,0 +1,26 @@
+<%- include('partials/top', { titulo: 'Equipo' }) %>
+<div class="tres">
+<div class="tarjeta"><div class="cuerpo sin tabla-scroll"><table>
+  <thead><tr><th>Nombre</th><th>Usuario</th><th>Rol</th><th>Estado</th><th></th></tr></thead><tbody>
+  <% usuarios.forEach(u => { %><tr style="<%= u.activo ? '' : 'opacity:.5' %>">
+    <td><strong><%= u.nombre %></strong></td><td><%= u.usuario %></td><td><%= u.rol %></td>
+    <td><span class="chip <%= u.activo ? 'activo' : 'retirado' %>"><%= u.activo ? 'Activo' : 'Inactivo' %></span></td>
+    <td class="num"><a class="btn peq" href="/equipo?editar=<%= u.id %>"><%- icono('Pencil') %></a></td></tr>
+  <% }) %></tbody></table></div></div>
+<% const e = editar || { activo: 1 }; %>
+<div class="tarjeta"><div class="cab"><%- icono(editar ? 'Pencil' : 'UserPlus') %><h2><%= editar ? 'Editar usuario' : 'Nuevo miembro del equipo' %></h2></div><div class="cuerpo">
+  <form method="post" action="/equipo">
+    <% if (editar) { %><input type="hidden" name="id" value="<%= e.id %>"><% } %>
+    <div class="campos" style="grid-template-columns:1fr">
+      <div class="campo"><label>Nombre</label><input name="nombre" value="<%= e.nombre || '' %>" required></div>
+      <div class="campo"><label>Usuario para entrar</label><input name="usuario" value="<%= e.usuario || '' %>" required autocomplete="off"></div>
+      <div class="campo"><label>Contraseña</label><input name="clave" type="password" autocomplete="new-password" <%= editar ? 'placeholder=(sin cambios)' : 'required minlength=6' %>></div>
+      <div class="campo"><label>Rol</label><select name="rol_id"><% roles.forEach(r => { %><option value="<%= r.id %>" <%= e.rol_id == r.id ? 'selected' : '' %>><%= r.nombre %></option><% }) %></select>
+        <div class="ayuda">Solo verá las secciones que permite su rol.<% if (puede('roles.gestionar')) { %> <a href="/roles">Ver roles</a><% } %></div></div>
+      <div class="campo"><label class="check"><input type="checkbox" name="activo" value="1" <%= e.activo ? 'checked' : '' %>> Puede entrar al sistema</label></div>
+    </div>
+    <div class="pie-form"><% if (editar) { %><a class="btn" href="/equipo">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>
+  </form>
+</div></div>
+</div>
+<%- include('partials/bottom') %>

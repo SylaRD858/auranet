@@ -1,0 +1,3 @@
+<% const atrasado = c.estado === 'activo' && c.pagado_hasta && c.pagado_hasta < hoy; %>
+<span class="chip <%= c.estado %>"><%= c.estado === 'activo' ? 'Activo' : c.estado === 'suspendido' ? 'Suspendido' : 'Retirado' %></span>
+<% if (atrasado) { %><span class="chip atraso">Atrasado</span><% } %>

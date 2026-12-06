@@ -1,0 +1,39 @@
+<%- include('partials/top', { titulo: filtro === 'morosos' ? 'Morosos' : 'Clientes' }) %>
+<div class="filtros">
+  <% [['todos','Todos'],['activos','Activos'],['suspendidos','Suspendidos'],['morosos','Morosos'],['retirados','Retirados']].forEach(([k,t]) => { %>
+    <a href="/clientes?filtro=<%= k %><%= q ? '&q=' + encodeURIComponent(q) : '' %>" class="<%= filtro === k ? 'activo' : '' %>"><%= t %></a>
+  <% }) %>
+  <span class="esp"></span>
+  <% if (puede('clientes.crear')) { %><a class="btn prim" href="/clientes/nuevo"><%- icono('UserPlus') %>Nuevo cliente</a><% } %>
+</div>
+<% if (q) { %><div class="aviso info"><%- icono('Search') %><div>Resultados para «<%= q %>» · <a href="/clientes?filtro=<%= filtro %>">quitar búsqueda</a></div></div><% } %>
+<div class="tarjeta"><div class="cuerpo sin tabla-scroll">
+<% if (!lista.length) { %><div class="vacio">No hay clientes aquí</div><% } else { %>
+<table>
+  <thead><tr><th>Código</th><th>Cliente</th><th>Plan</th><th>PPPoE / IP</th><th>Zona</th><th>Pagado hasta</th><th>Estado</th><th></th></tr></thead>
+  <tbody>
+  <% lista.forEach(c => { %>
+    <tr>
+      <td><%= c.codigo %></td>
+      <td><a href="/clientes/<%= c.id %>"><strong><%= c.nombre %></strong></a><br><small class="ayuda"><%= c.telefono || '' %></small></td>
+      <td><%= c.plan || '—' %><% if (c.precio) { %><br><small class="ayuda"><%= dinero(c.precio) %></small><% } %></td>
+      <td><%= c.pppoe_usuario || '—' %><br><small class="ayuda"><%= c.ip || '' %></small></td>
+      <td><%= c.zona || '—' %></td>
+      <td><%= fecha(c.pagado_hasta) %></td>
+      <td><%- include('partials/chip', { c, hoy }) %></td>
+      <td class="num"><div class="acciones" style="justify-content:flex-end">
+        <% if (puede('pagos.registrar') && c.estado !== 'retirado') { %><a class="btn peq" href="/pagos/nuevo?cliente=<%= c.id %>" title="Cobrar"><%- icono('Banknote') %></a><% } %>
+        <% if (puede('clientes.activar') && c.estado === 'suspendido') { %>
+          <form class="enlinea" method="post" action="/clientes/<%= c.id %>/activar"><button class="btn peq verde" title="Activar"><%- icono('Power') %>Activar</button></form>
+        <% } else if (puede('clientes.activar') && c.estado === 'activo') { %>
+          <form class="enlinea" method="post" action="/clientes/<%= c.id %>/suspender" onsubmit="return confirm('¿Suspender a <%= c.nombre.replace(/'/g, '') %>?')"><button class="btn peq rojo" title="Suspender"><%- icono('PowerOff') %></button></form>
+        <% } %>
+      </div></td>
+    </tr>
+  <% }) %>
+  </tbody>
+</table>
+<% } %>
+</div></div>
+<p class="ayuda"><%= lista.length %> cliente(s)</p>
+<%- include('partials/bottom') %>

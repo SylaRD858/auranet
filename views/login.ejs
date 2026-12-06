@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entrar · <%= cfg.nombre_empresa %></title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="login">
+  <form class="caja" method="post" action="/login">
+    <div class="marca"><span class="logo"><%- icono('Wifi') %></span><%= cfg.nombre_empresa %></div>
+    <p class="sub">Equipo y clientes entran por aquí</p>
+    <% if (error) { %><div class="aviso error"><%- icono('AlertCircle') %><div><%= error %></div></div><% } %>
+    <div class="campo"><label>Usuario</label><input name="usuario" value="<%= usuarioIngresado %>" autofocus autocomplete="username" required>
+      <div class="ayuda">Clientes: tu cédula, código o usuario PPPoE</div></div>
+    <div class="campo"><label>Contraseña</label><input name="clave" type="password" autocomplete="current-password" required></div>
+    <button class="btn prim">Entrar</button>
+  </form>
+</div>
+</body>
+</html>

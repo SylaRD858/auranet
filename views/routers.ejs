@@ -1,0 +1,39 @@
+<%- include('partials/top', { titulo: 'Routers MikroTik' }) %>
+<% const metodos = { address_list: 'Address-list (aviso de corte)', deshabilitar: 'Deshabilitar usuario PPPoE', perfil: 'Cambiar a perfil de corte' }; %>
+<div class="<%= puede('routers.gestionar') ? 'tres' : '' %>">
+<div class="tarjeta"><div class="cuerpo sin tabla-scroll">
+  <% if (!routers.length) { %><div class="vacio">Agrega tu primer MikroTik</div><% } else { %>
+  <table><thead><tr><th>Router</th><th>Dirección</th><th>Método de corte</th><th class="num">Clientes</th><th></th></tr></thead><tbody>
+  <% routers.forEach(r => { %><tr>
+    <td><strong><%= r.nombre %></strong> <% if (r.simulacion) { %><span class="chip sim">Simulación</span><% } %></td>
+    <td><%= r.host %>:<%= r.puerto %></td>
+    <td><%= metodos[r.metodo_corte] %><br><small class="ayuda"><%= r.metodo_corte === 'address_list' ? 'lista: ' + r.lista_corte : r.metodo_corte === 'perfil' ? 'perfil: ' + r.perfil_corte : '' %></small></td>
+    <td class="num"><%= r.clientes %></td>
+    <td class="num"><div class="acciones" style="justify-content:flex-end">
+      <form class="enlinea" method="post" action="/routers/<%= r.id %>/probar"><button class="btn peq"><%- icono('Activity') %>Probar</button></form>
+      <% if (puede('routers.gestionar')) { %><a class="btn peq" href="/routers?editar=<%= r.id %>"><%- icono('Pencil') %></a><% } %>
+    </div></td></tr>
+  <% }) %></tbody></table><% } %>
+</div></div>
+<% if (puede('routers.gestionar')) { const e = editar || { puerto: 8728, metodo_corte: 'address_list', lista_corte: 'morosos', perfil_corte: 'CORTE', simulacion: 1 }; %>
+<div class="tarjeta"><div class="cab"><%- icono(editar ? 'Pencil' : 'Plus') %><h2><%= editar ? 'Editar router' : 'Agregar router' %></h2></div><div class="cuerpo">
+  <form method="post" action="/routers">
+    <% if (editar) { %><input type="hidden" name="id" value="<%= e.id %>"><% } %>
+    <div class="campos" style="grid-template-columns:2fr 1fr">
+      <div class="campo ancho"><label>Nombre</label><input name="nombre" value="<%= e.nombre || '' %>" required placeholder="Torre principal"></div>
+      <div class="campo"><label>IP o dominio</label><input name="host" value="<%= e.host || '' %>" required></div>
+      <div class="campo"><label>Puerto API</label><input name="puerto" type="number" value="<%= e.puerto %>"></div>
+      <div class="campo"><label>Usuario API</label><input name="usuario" value="<%= e.usuario || '' %>" required autocomplete="off"></div>
+      <div class="campo"><label>Contraseña</label><input name="password" type="password" autocomplete="new-password" <%= editar ? 'placeholder=(sin cambios)' : '' %>></div>
+      <div class="campo ancho"><label>Cómo cortar a los morosos</label><select name="metodo_corte">
+        <% Object.entries(metodos).forEach(([k,t]) => { %><option value="<%= k %>" <%= e.metodo_corte === k ? 'selected' : '' %>><%= t %></option><% }) %></select></div>
+      <div class="campo"><label>Address-list de corte</label><input name="lista_corte" value="<%= e.lista_corte %>"></div>
+      <div class="campo"><label>Perfil de corte</label><input name="perfil_corte" value="<%= e.perfil_corte %>"></div>
+      <div class="campo ancho"><label class="check"><input type="checkbox" name="simulacion" value="1" <%= e.simulacion ? 'checked' : '' %>> Modo simulación (no envía nada al router)</label></div>
+    </div>
+    <div class="pie-form"><% if (editar) { %><a class="btn" href="/routers">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>
+  </form>
+</div></div>
+<% } %>
+</div>
+<%- include('partials/bottom') %>

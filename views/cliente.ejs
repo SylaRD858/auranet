@@ -1,0 +1,90 @@
+<%- include('partials/top', { titulo: 'Cliente ' + c.codigo }) %>
+<div class="cab-cliente">
+  <span class="avatar"><%= c.nombre.charAt(0).toUpperCase() %></span>
+  <div><h1><%= c.nombre %></h1><div class="sub"><%= c.codigo %> · <%- include('partials/chip', { c, hoy }) %></div></div>
+  <div class="acciones">
+    <% if (puede('clientes.activar') && c.estado !== 'retirado') { %>
+      <% if (c.estado === 'suspendido') { %>
+        <form class="enlinea" method="post" action="/clientes/<%= c.id %>/activar"><button class="btn verde"><%- icono('Power') %>Activar servicio</button></form>
+      <% } else { %>
+        <form class="enlinea" method="post" action="/clientes/<%= c.id %>/suspender" onsubmit="return confirm('¿Suspender el servicio de este cliente?')"><button class="btn rojo"><%- icono('PowerOff') %>Suspender</button></form>
+        <form class="enlinea" method="post" action="/clientes/<%= c.id %>/activar" title="Quita cualquier corte que haya en el router (también los de WispHub)"><button class="btn"><%- icono('RefreshCw') %>Forzar activación</button></form>
+      <% } %>
+    <% } %>
+    <% if (puede('pagos.registrar') && c.estado !== 'retirado') { %><a class="btn prim" href="/pagos/nuevo?cliente=<%= c.id %>"><%- icono('Banknote') %>Registrar pago</a><% } %>
+    <% if (puede('clientes.editar')) { %><a class="btn" href="/clientes/<%= c.id %>/editar"><%- icono('Pencil') %>Editar</a><% } %>
+  </div>
+</div>
+
+<div class="tres">
+<div>
+  <div class="tarjeta ficha"><div class="cab"><%- icono('User') %><h2>Datos</h2></div><div class="cuerpo"><dl>
+    <dt>Cédula</dt><dd><%= c.cedula || '—' %></dd>
+    <dt>Teléfono</dt><dd><%= c.telefono || '—' %></dd>
+    <dt>Dirección</dt><dd><%= c.direccion || '—' %></dd>
+    <dt>Zona</dt><dd><%= c.zona || '—' %></dd>
+    <dt>Cliente desde</dt><dd><%= fecha(c.creado) %></dd>
+    <% if (c.notas) { %><dt>Notas</dt><dd><%= c.notas %></dd><% } %>
+  </dl></div></div>
+
+  <% if (puede('pagos.ver')) { %>
+  <div class="tarjeta"><div class="cab"><%- icono('Wallet') %><h2>Pagos</h2></div><div class="cuerpo sin tabla-scroll">
+    <% if (!pagos.length) { %><div class="vacio">Sin pagos registrados</div><% } else { %>
+    <table><thead><tr><th>Fecha</th><th>Meses</th><th>Método</th><th>Cobró</th><th class="num">Monto</th><th></th></tr></thead><tbody>
+    <% pagos.forEach(p => { %>
+      <tr style="<%= p.anulado ? 'opacity:.5;text-decoration:line-through' : '' %>"><td><%= fecha(p.fecha) %></td><td><%= p.meses %></td><td><%= p.metodo %></td><td><%= p.cobrador || '—' %></td><td class="num"><%= dinero(p.monto) %></td>
+      <td class="num"><a class="btn peq" href="/pagos/<%= p.id %>/recibo" title="Recibo"><%- icono('Printer') %></a></td></tr>
+    <% }) %></tbody></table><% } %>
+  </div></div>
+  <% } %>
+
+  <div class="tarjeta"><div class="cab"><%- icono('History') %><h2>Historial</h2></div><div class="cuerpo sin">
+    <% if (!historial.length) { %><div class="vacio">Sin movimientos</div><% } else { %>
+    <table><tbody><% historial.forEach(h => { %>
+      <tr><td style="white-space:nowrap"><%= h.fecha.slice(0,16).replace('T',' ') %></td><td><strong><%= h.accion %></strong><br><small class="ayuda"><%= h.detalle || '' %></small></td><td><%= h.quien || 'Sistema' %></td></tr>
+    <% }) %></tbody></table><% } %>
+  </div></div>
+</div>
+
+<div>
+  <div class="tarjeta ficha"><div class="cab"><%- icono('Wifi') %><h2>Servicio</h2></div><div class="cuerpo"><dl>
+    <dt>Plan</dt><dd><%= c.plan || '—' %><% if (c.bajada) { %> <small class="ayuda">(<%= c.bajada %>/<%= c.subida %>)</small><% } %></dd>
+    <dt>Mensualidad</dt><dd><%= c.precio ? dinero(c.precio) : '—' %></dd>
+    <dt>Día de pago</dt><dd><%= c.dia_pago %></dd>
+    <dt>Pagado hasta</dt><dd><%= fecha(c.pagado_hasta) %></dd>
+    <dt>Router</dt><dd><%= c.router || '—' %></dd>
+    <dt>Usuario PPPoE</dt><dd><%= c.pppoe_usuario || '—' %></dd>
+    <% if (puede('clientes.ver_pppoe')) { %><dt>Clave PPPoE</dt><dd><%= c.pppoe_password || '—' %></dd><% } %>
+    <dt>IP</dt><dd><%= c.ip || '—' %></dd>
+  </dl></div></div>
+
+  <% if (router && (puede('clientes.activar') || puede('routers.ver'))) { %>
+  <div class="tarjeta"><div class="cab"><%- icono('Router') %><h2>En el MikroTik</h2><% if (router.simulacion) { %><span class="chip sim">Simulación</span><% } %></div><div class="cuerpo">
+    <% if (router.simulacion) { %><p class="ayuda" style="margin:0">Este router está en modo simulación: las acciones se registran pero no se envían. Desactívalo en Routers cuando lo conectes.</p>
+    <% } else if (errorRouter) { %><div class="aviso error" style="margin:0"><%- icono('AlertCircle') %><div><%= errorRouter %></div></div>
+    <% } else if (enRouter && !enRouter.existe) { %><div class="aviso error" style="margin:0"><%- icono('AlertCircle') %><div>El usuario PPPoE no existe en el router</div></div>
+    <% } else if (enRouter) { %>
+      <div class="estado-router"><span class="punto <%= enRouter.conectado ? 'on' : 'off' %>"></span><strong><%= enRouter.conectado ? 'Conectado' : 'Desconectado' %></strong></div>
+      <div class="ficha" style="margin-top:10px"><dl>
+        <% if (enRouter.conectado) { %><dt>IP actual</dt><dd><%= enRouter.ip %></dd><dt>Tiempo</dt><dd><%= enRouter.uptime %></dd><% } %>
+        <dt>Perfil</dt><dd><%= enRouter.perfil %></dd>
+        <dt>Usuario</dt><dd><%= enRouter.deshabilitado ? 'Deshabilitado' : 'Habilitado' %></dd>
+      </dl></div>
+    <% } %>
+  </div></div>
+  <% } %>
+
+  <% if (puede('clientes.editar') || puede('clientes.retirar')) { %>
+  <div class="tarjeta"><div class="cab"><%- icono('KeyRound') %><h2>Portal del cliente</h2></div><div class="cuerpo">
+    <p class="ayuda" style="margin-top:0">Entra en la misma página de acceso con su cédula, código o usuario PPPoE.</p>
+    <% if (puede('clientes.editar')) { %>
+    <form method="post" action="/clientes/<%= c.id %>/clave-portal" style="display:flex;gap:8px"><input name="clave" placeholder="Nueva clave" required><button class="btn">Cambiar</button></form>
+    <% } %>
+    <% if (puede('clientes.retirar') && c.estado !== 'retirado') { %>
+    <form method="post" action="/clientes/<%= c.id %>/retirar" onsubmit="return confirm('¿Retirar este cliente? Se cortará el servicio.')" style="margin-top:14px"><button class="btn rojo peq"><%- icono('UserX') %>Retirar cliente</button></form>
+    <% } %>
+  </div></div>
+  <% } %>
+</div>
+</div>
+<%- include('partials/bottom') %>

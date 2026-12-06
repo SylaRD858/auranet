@@ -1,0 +1,33 @@
+<%- include('partials/top', { titulo: 'Registrar pago' }) %>
+<% if (!c) { %>
+<div class="tarjeta"><div class="cab"><%- icono('Search') %><h2>Buscar cliente</h2></div><div class="cuerpo">
+  <form method="get" style="display:flex;gap:8px"><input name="q" value="<%= q %>" placeholder="Nombre, cédula, código, PPPoE…" autofocus><button class="btn prim">Buscar</button></form>
+</div>
+<% if (q) { %><div class="cuerpo sin"><% if (!resultados.length) { %><div class="vacio">Sin resultados</div><% } else { %>
+  <table><tbody><% resultados.forEach(r => { %>
+    <tr><td><strong><%= r.nombre %></strong> <small class="ayuda"><%= r.codigo %></small></td><td><%= r.plan || '' %></td><td>Pagado hasta <%= fecha(r.pagado_hasta) %></td>
+    <td class="num"><a class="btn prim peq" href="/pagos/nuevo?cliente=<%= r.id %>">Cobrar</a></td></tr>
+  <% }) %></tbody></table><% } %></div><% } %>
+</div>
+<% } else { %>
+<div class="tarjeta"><div class="cab"><%- icono('Banknote') %><h2>Pago de <%= c.nombre %> (<%= c.codigo %>)</h2><span class="chip <%= c.estado %>"><%= c.estado %></span></div><div class="cuerpo">
+  <p style="margin-top:0">Plan: <strong><%= c.plan || '—' %></strong> · Mensualidad <strong><%= dinero(c.precio) %></strong> · Pagado hasta <strong><%= fecha(c.pagado_hasta) %></strong></p>
+  <form method="post" action="/pagos">
+    <input type="hidden" name="cliente_id" value="<%= c.id %>">
+    <div class="campos">
+      <div class="campo"><label>Meses que paga</label><input type="number" name="meses" id="meses" min="1" max="24" value="1"></div>
+      <div class="campo"><label>Monto</label><input type="number" step="0.01" name="monto" id="monto" value="<%= c.precio || '' %>" required></div>
+      <div class="campo"><label>Método</label><select name="metodo"><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option><option value="deposito">Depósito</option><option value="tarjeta">Tarjeta</option></select></div>
+      <div class="campo"><label>Referencia</label><input name="referencia" placeholder="No. de transferencia, etc."></div>
+      <div class="campo ancho"><label>Nota</label><input name="nota"></div>
+    </div>
+    <% if (c.estado === 'suspendido' && cfg.reconectar_al_pagar === '1') { %><div class="aviso info" style="margin:16px 0 0"><%- icono('Info') %><div>Si el pago lo pone al día, el servicio se reconecta automáticamente.</div></div><% } %>
+    <div class="pie-form"><a class="btn" href="/pagos/nuevo">Cambiar cliente</a><button class="btn prim"><%- icono('Check') %>Registrar pago</button></div>
+  </form>
+</div></div>
+<script>
+  const precio = <%= Number(c.precio || 0) %>;
+  document.getElementById('meses').addEventListener('input', e => { if (precio) document.getElementById('monto').value = (precio * (parseInt(e.target.value) || 1)).toFixed(2); });
+</script>
+<% } %>
+<%- include('partials/bottom') %>

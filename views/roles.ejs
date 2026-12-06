@@ -1,0 +1,25 @@
+<%- include('partials/top', { titulo: 'Roles y permisos' }) %>
+<div class="aviso info"><%- icono('EyeOff') %><div>Lo que un rol no tiene marcado <strong>no le aparece</strong>: ni en el menú, ni como botón, ni en el panel de inicio. Si intenta entrar por el enlace directo, el sistema lo bloquea.</div></div>
+<div class="tarjeta"><div class="cuerpo sin tabla-scroll"><table>
+  <thead><tr><th>Rol</th><th>Usuarios</th><th>Permisos</th><th></th></tr></thead><tbody>
+  <% roles.forEach(r => { %><tr>
+    <td><strong><%= r.nombre %></strong></td><td><%= r.usuarios %></td>
+    <td><small class="ayuda"><%= r.sistema ? 'Todos (no se puede limitar)' : r.lista.length + ' permisos: ' + MODULOS.filter(m => m.permisos.some(p => r.lista.includes(p.clave))).map(m => m.modulo).join(', ') %></small></td>
+    <td class="num"><% if (!r.sistema) { %><a class="btn peq" href="/roles?editar=<%= r.id %>#form"><%- icono('Pencil') %>Editar</a><% } %></td></tr>
+  <% }) %></tbody></table></div></div>
+<% const e = editar || { lista: [] }; %>
+<div class="tarjeta" id="form"><div class="cab"><%- icono(editar ? 'Pencil' : 'Plus') %><h2><%= editar ? 'Editar rol: ' + e.nombre : 'Nuevo rol' %></h2></div><div class="cuerpo">
+  <form method="post" action="/roles">
+    <% if (editar) { %><input type="hidden" name="id" value="<%= e.id %>"><% } %>
+    <div class="campo" style="max-width:340px;margin-bottom:16px"><label>Nombre del rol</label><input name="nombre" value="<%= e.nombre || '' %>" required placeholder="Cobrador"></div>
+    <div class="permisos-grid">
+    <% MODULOS.forEach(m => { %>
+      <fieldset><legend><%= m.modulo %></legend>
+        <% m.permisos.forEach(p => { %><label class="check"><input type="checkbox" name="permisos" value="<%= p.clave %>" <%= e.lista.includes(p.clave) ? 'checked' : '' %>> <%= p.nombre %></label><% }) %>
+      </fieldset>
+    <% }) %>
+    </div>
+    <div class="pie-form"><% if (editar) { %><a class="btn" href="/roles">Cancelar</a><% } %><button class="btn prim">Guardar rol</button></div>
+  </form>
+</div></div>
+<%- include('partials/bottom') %>

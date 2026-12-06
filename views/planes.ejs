@@ -1,0 +1,29 @@
+<%- include('partials/top', { titulo: 'Planes' }) %>
+<div class="<%= puede('planes.gestionar') ? 'tres' : '' %>">
+<div class="tarjeta"><div class="cuerpo sin tabla-scroll">
+  <% if (!planes.length) { %><div class="vacio">Aún no hay planes</div><% } else { %>
+  <table><thead><tr><th>Plan</th><th>Velocidad</th><th>Perfil PPPoE</th><th class="num">Precio</th><th class="num">Clientes</th><th></th></tr></thead><tbody>
+  <% planes.forEach(p => { %><tr style="<%= p.activo ? '' : 'opacity:.5' %>">
+    <td><strong><%= p.nombre %></strong><% if (!p.activo) { %> <span class="chip retirado">Inactivo</span><% } %></td>
+    <td><%= p.bajada %> / <%= p.subida %></td><td><code><%= p.perfil_pppoe %></code></td><td class="num"><%= dinero(p.precio) %></td><td class="num"><%= p.clientes %></td>
+    <td class="num"><% if (puede('planes.gestionar')) { %><a class="btn peq" href="/planes?editar=<%= p.id %>"><%- icono('Pencil') %></a><% } %></td></tr>
+  <% }) %></tbody></table><% } %>
+</div></div>
+<% if (puede('planes.gestionar')) { const e = editar || { activo: 1 }; %>
+<div class="tarjeta"><div class="cab"><%- icono(editar ? 'Pencil' : 'Plus') %><h2><%= editar ? 'Editar plan' : 'Nuevo plan' %></h2></div><div class="cuerpo">
+  <form method="post" action="/planes">
+    <% if (editar) { %><input type="hidden" name="id" value="<%= e.id %>"><% } %>
+    <div class="campos" style="grid-template-columns:1fr 1fr">
+      <div class="campo ancho"><label>Nombre</label><input name="nombre" value="<%= e.nombre || '' %>" required placeholder="Residencial 10 Mb"></div>
+      <div class="campo"><label>Bajada</label><input name="bajada" value="<%= e.bajada || '' %>" required placeholder="10M"></div>
+      <div class="campo"><label>Subida</label><input name="subida" value="<%= e.subida || '' %>" required placeholder="5M"></div>
+      <div class="campo"><label>Precio mensual</label><input name="precio" type="number" step="0.01" value="<%= e.precio || '' %>" required></div>
+      <div class="campo"><label>Perfil PPPoE</label><input name="perfil_pppoe" value="<%= e.perfil_pppoe || '' %>" required><div class="ayuda">Nombre exacto del perfil en el MikroTik</div></div>
+      <div class="campo ancho"><label class="check"><input type="checkbox" name="activo" value="1" <%= e.activo ? 'checked' : '' %>> Disponible para clientes nuevos</label></div>
+    </div>
+    <div class="pie-form"><% if (editar) { %><a class="btn" href="/planes">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>
+  </form>
+</div></div>
+<% } %>
+</div>
+<%- include('partials/bottom') %>

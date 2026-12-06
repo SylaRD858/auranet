@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><%= typeof titulo !== 'undefined' ? titulo + ' · ' : '' %><%= cfg.nombre_empresa %></title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="app">
+  <aside class="lateral">
+    <div class="marca"><span class="logo"><%- icono('Wifi') %></span><%= cfg.nombre_empresa %></div>
+    <nav>
+      <% const exactas = menu.flatMap(g => g.items.map(i => i.url)); %>
+      <% menu.forEach(g => { %>
+        <% if (g.grupo) { %><div class="grupo"><%= g.grupo %></div><% } %>
+        <% g.items.forEach(i => {
+             const base = ruta.split('?')[0];
+             const activo = ruta === i.url || (!exactas.includes(ruta) && !i.url.includes('?') && (base === i.url || base.startsWith(i.url + '/')));
+        %>
+          <a href="<%= i.url %>" class="<%= activo ? 'activo' : '' %>"><%- icono(i.icono) %><span><%= i.texto %></span></a>
+        <% }) %>
+      <% }) %>
+    </nav>
+  </aside>
+  <div class="principal">
+    <header class="superior">
+      <button class="btn-menu" onclick="document.body.classList.toggle('menu-abierto')" aria-label="Menú"><%- icono('Menu') %></button>
+      <div class="titulo"><%= typeof titulo !== 'undefined' ? titulo : '' %></div>
+      <% if (puede('clientes.ver')) { %>
+      <form class="busqueda" action="/clientes" method="get"><%- icono('Search') %><input name="q" placeholder="Buscar cliente, cédula, PPPoE, IP…"></form>
+      <% } %>
+      <div class="perfil">
+        <span class="avatar"><%= usuario.nombre.charAt(0).toUpperCase() %></span>
+        <div><%= usuario.nombre %><small><%= usuario.rol %></small></div>
+        <form action="/salir" method="post" class="enlinea"><button class="btn peq" title="Salir"><%- icono('LogOut') %></button></form>
+      </div>
+    </header>
+    <main class="contenido">
+      <% if (flash) { %><div class="aviso <%= flash.tipo %>"><%- icono(flash.tipo === 'ok' ? 'CheckCircle2' : 'AlertCircle') %><div><%= flash.texto %></div></div><% } %>

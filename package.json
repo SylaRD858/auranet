@@ -1,0 +1,22 @@
+{
+  "name": "auranet",
+  "version": "0.1.0",
+  "description": "Sistema para gestionar mi red: clientes, planes, pagos y MikroTik",
+  "main": "src/server.js",
+  "private": true,
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "demo": "node --disable-warning=ExperimentalWarning scripts/demo.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "ejs": "^3.1.10",
+    "express": "^5.3.0",
+    "express-session": "^1.18.1",
+    "lucide-static": "^1.88.0",
+    "node-routeros": "^1.6.9"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

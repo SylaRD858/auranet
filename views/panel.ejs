@@ -1,0 +1,34 @@
+<%- include('partials/top', { titulo: 'Inicio' }) %>
+<div class="stats">
+  <% if (d.clientes) { %>
+  <a class="stat" href="/clientes?filtro=activos"><span class="bola b-verde"><%- icono('Wifi') %></span><div><div class="num"><%= d.clientes.activos || 0 %></div><div class="lbl">Clientes activos</div></div></a>
+  <a class="stat" href="/clientes?filtro=suspendidos"><span class="bola b-rojo"><%- icono('WifiOff') %></span><div><div class="num"><%= d.clientes.suspendidos || 0 %></div><div class="lbl">Suspendidos</div></div></a>
+  <a class="stat" href="/clientes?filtro=morosos"><span class="bola b-ambar"><%- icono('AlertTriangle') %></span><div><div class="num"><%= d.morosos %></div><div class="lbl">Morosos para corte</div></div></a>
+  <a class="stat" href="/clientes"><span class="bola b-azul"><%- icono('Users') %></span><div><div class="num"><%= d.clientes.total || 0 %></div><div class="lbl">Clientes totales</div></div></a>
+  <% } %>
+  <% if (d.ingresos) { %>
+  <a class="stat" href="/reportes"><span class="bola b-verde"><%- icono('Banknote') %></span><div><div class="num"><%= dinero(d.ingresos.hoy) %></div><div class="lbl">Cobrado hoy</div></div></a>
+  <a class="stat" href="/reportes"><span class="bola b-azul"><%- icono('CalendarDays') %></span><div><div class="num"><%= dinero(d.ingresos.mes) %></div><div class="lbl">Cobrado este mes</div></div></a>
+  <a class="stat" href="/clientes?filtro=morosos"><span class="bola b-ambar"><%- icono('Receipt') %></span><div><div class="num"><%= dinero(d.porCobrar) %></div><div class="lbl">Pendiente por cobrar</div></div></a>
+  <% } %>
+  <% if (d.routers) { %>
+  <a class="stat" href="/routers"><span class="bola b-azul"><%- icono('Router') %></span><div><div class="num"><%= d.routers.length %></div><div class="lbl">Routers MikroTik</div></div></a>
+  <% } %>
+</div>
+<div class="dos">
+  <% if (d.porVencer) { %>
+  <div class="tarjeta"><div class="cab"><%- icono('Clock') %><h2>Vencen en los próximos 5 días</h2></div>
+    <div class="cuerpo sin"><% if (!d.porVencer.length) { %><div class="vacio">Nadie por vencer</div><% } else { %>
+      <table><tbody><% d.porVencer.forEach(c => { %>
+        <tr><td><a href="/clientes/<%= c.id %>"><%= c.nombre %></a><br><small class="ayuda"><%= c.plan || 'Sin plan' %></small></td><td class="num"><%= fecha(c.pagado_hasta) %></td></tr>
+      <% }) %></tbody></table><% } %></div></div>
+  <% } %>
+  <% if (d.ultimosPagos) { %>
+  <div class="tarjeta"><div class="cab"><%- icono('Wallet') %><h2>Últimos pagos</h2><a href="/pagos" class="btn peq">Ver todos</a></div>
+    <div class="cuerpo sin"><% if (!d.ultimosPagos.length) { %><div class="vacio">Aún no hay pagos</div><% } else { %>
+      <table><tbody><% d.ultimosPagos.forEach(p => { %>
+        <tr><td><%= p.nombre %><br><small class="ayuda"><%= fecha(p.fecha) %> · <%= p.metodo %></small></td><td class="num"><%= dinero(p.monto) %></td></tr>
+      <% }) %></tbody></table><% } %></div></div>
+  <% } %>
+</div>
+<%- include('partials/bottom') %>

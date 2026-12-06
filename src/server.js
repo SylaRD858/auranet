@@ -1,0 +1,585 @@
+const path = require('path');
+const express = require('express');
+const session = require('express-session');
+const bcrypt = require('bcryptjs');
+const lucide = require('lucide-static');
+const { db, config, permisosDeRol, registrar, hayUsuarios } = require('./db');
+const AlmacenSesiones = require('./sesiones');
+const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
+const sv = require('./servicios');
+const mk = require('./mikrotik');
+
+const app = express();
+if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
+app.disable('x-powered-by');
+app.set('view engine', 'ejs');
+app.set('views', path.join(__dirname, '..', 'views'));
+app.use(express.urlencoded({ extended: true }));
+app.use('/static', express.static(path.join(__dirname, '..', 'public')));
+app.get('/api/salud', (req, res) => res.json({ ok: true }));
+app.use(session({
+  store: new AlmacenSesiones(),
+  name: 'auranet.sid',
+  secret: process.env.SESSION_SECRET || 'cambia-esta-clave-en-produccion',
+  resave: false,
+  saveUninitialized: false,
+  rolling: true,
+  cookie: { httpOnly: true, sameSite: 'lax', secure: 'auto', maxAge: 1000 * 60 * 60 * 12 },
+}));
+
+// Primera vez: no hay usuarios, se crea el administrador en /instalar.
+app.use((req, res, next) => {
+  if (req.path === '/instalar' || hayUsuarios()) return next();
+  res.redirect('/instalar');
+});
+
+// ---------- utilidades para las vistas ----------
+const iconos = {};
+function icono(nombre, clase = 'ic') {
+  if (!iconos[nombre]) iconos[nombre] = String(lucide[nombre] || lucide.Circle).replace(/\s+/g, ' ').replace(/width="24" height="24"/, '');
+  return iconos[nombre].replace('class="', `class="${clase} `);
+}
+const fmtFecha = (f) => (f ? f.slice(0, 10).split('-').reverse().join('/') : '—');
+
+app.use((req, res, next) => {
+  const cfg = config();
+  res.locals.cfg = cfg;
+  res.locals.icono = icono;
+  res.locals.fecha = fmtFecha;
+  res.locals.dinero = (n) => `${cfg.moneda} ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  res.locals.ruta = req.originalUrl;
+  res.locals.flash = req.session.flash || null;
+  delete req.session.flash;
+  res.locals.usuario = null;
+  res.locals.cliente = null;
+  res.locals.permisos = [];
+  res.locals.puede = () => false;
+  res.locals.menu = [];
+
+  if (req.session.staffId) {
+    const u = db.prepare(`SELECT u.*, r.nombre rol, r.permisos rol_permisos, r.sistema FROM usuarios u
+      JOIN roles r ON r.id = u.rol_id WHERE u.id = ? AND u.activo = 1`).get(req.session.staffId);
+    if (!u) { req.session.destroy(() => {}); return res.redirect('/login'); }
+    const permisos = permisosDeRol({ permisos: u.rol_permisos, sistema: u.sistema });
+    const set = new Set(permisos);
+    req.usuario = u;
+    req.permisos = set;
+    res.locals.usuario = u;
+    res.locals.permisos = permisos;
+    res.locals.puede = (p) => set.has(p);
+    res.locals.menu = menuPara(permisos);
+  } else if (req.session.clienteId) {
+    req.cliente = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.session.clienteId);
+    res.locals.cliente = req.cliente;
+  }
+  next();
+});
+
+const flash = (req, tipo, texto) => { req.session.flash = { tipo, texto }; };
+const volver = (req, res, def = '/') => res.redirect(req.get('Referer') || def);
+
+function staff(req, res, next) {
+  if (!req.usuario) return res.redirect('/login');
+  next();
+}
+// Si no tiene el permiso, ni la página ni la acción existen para él.
+const permiso = (...ps) => (req, res, next) => {
+  if (!req.usuario) return res.redirect(req.cliente ? '/mi-cuenta' : '/login');
+  if (!ps.some((p) => req.permisos.has(p))) return res.status(403).render('403');
+  next();
+};
+const tiene = (req, p) => req.permisos && req.permisos.has(p);
+const conTimeout = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('El router no respondió a tiempo')), ms))]);
+
+// ---------- acceso (un solo login para equipo y clientes) ----------
+app.get('/', (req, res) => {
+  if (req.usuario) return res.redirect(inicioPara(res.locals.permisos));
+  if (req.cliente) return res.redirect('/mi-cuenta');
+  res.redirect('/login');
+});
+
+const intentos = new Map(); // ip -> { n, desde }
+function bloqueado(ip) {
+  const x = intentos.get(ip);
+  if (!x) return false;
+  if (Date.now() - x.desde > 15 * 60 * 1000) { intentos.delete(ip); return false; }
+  return x.n >= 10;
+}
+function fallo(ip) {
+  const x = intentos.get(ip) || { n: 0, desde: Date.now() };
+  x.n++;
+  intentos.set(ip, x);
+}
+
+app.get('/instalar', (req, res) => {
+  if (hayUsuarios()) return res.redirect('/login');
+  res.render('instalar', { error: null, pideCodigo: !!process.env.SETUP_CODE, v: {} });
+});
+app.post('/instalar', (req, res) => {
+  if (hayUsuarios()) return res.redirect('/login');
+  const b = req.body;
+  const v = { nombre: String(b.nombre || '').trim(), usuario: String(b.usuario || '').trim(), empresa: String(b.empresa || '').trim() };
+  let error = null;
+  if (process.env.SETUP_CODE && String(b.codigo || '').trim() !== process.env.SETUP_CODE) error = 'El código de instalación no es correcto';
+  else if (!v.nombre || !v.usuario) error = 'Completa nombre y usuario';
+  else if (String(b.clave || '').length < 8) error = 'La contraseña debe tener al menos 8 caracteres';
+  else if (b.clave !== b.clave2) error = 'Las contraseñas no coinciden';
+  if (error) return res.status(400).render('instalar', { error, pideCodigo: !!process.env.SETUP_CODE, v });
+  const rol = db.prepare('SELECT id FROM roles WHERE sistema = 1').get().id;
+  const id = db.prepare('INSERT INTO usuarios (nombre, usuario, password_hash, rol_id) VALUES (?, ?, ?, ?)')
+    .run(v.nombre, v.usuario, bcrypt.hashSync(b.clave, 10), rol).lastInsertRowid;
+  if (v.empresa) db.prepare("UPDATE config SET valor = ? WHERE clave = 'nombre_empresa'").run(v.empresa);
+  registrar('Sistema instalado', { usuario_id: Number(id) });
+  req.session.regenerate(() => { req.session.staffId = Number(id); res.redirect('/'); });
+});
+
+app.get('/login', (req, res) => res.render('login', { error: null, usuarioIngresado: '' }));
+
+app.post('/login', (req, res) => {
+  if (bloqueado(req.ip)) return res.status(429).render('login', { error: 'Demasiados intentos. Espera 15 minutos.', usuarioIngresado: '' });
+  const usuario = String(req.body.usuario || '').trim();
+  const clave = String(req.body.clave || '');
+  const u = db.prepare('SELECT * FROM usuarios WHERE usuario = ? AND activo = 1').get(usuario);
+  if (u && bcrypt.compareSync(clave, u.password_hash)) {
+    req.session.regenerate(() => {
+      req.session.staffId = u.id;
+      registrar('Inicio de sesión', { usuario_id: u.id });
+      res.redirect('/');
+    });
+    return;
+  }
+  const soloDigitos = usuario.replace(/\D/g, '');
+  const c = db.prepare(`SELECT * FROM clientes WHERE estado != 'retirado' AND portal_password_hash IS NOT NULL
+    AND (pppoe_usuario = ? OR codigo = ? OR (? != '' AND replace(cedula, '-', '') = ?))`).get(usuario, usuario, soloDigitos, soloDigitos);
+  if (c && bcrypt.compareSync(clave, c.portal_password_hash)) {
+    req.session.regenerate(() => {
+      req.session.clienteId = c.id;
+      res.redirect('/mi-cuenta');
+    });
+    return;
+  }
+  fallo(req.ip);
+  res.status(401).render('login', { error: 'Usuario o contraseña incorrectos', usuarioIngresado: usuario });
+});
+
+app.post('/salir', (req, res) => req.session.destroy(() => res.redirect('/login')));
+
+app.get('/sin-acceso', staff, (req, res) => res.status(403).render('403'));
+
+// ---------- portal del cliente ----------
+app.get('/mi-cuenta', (req, res) => {
+  if (!req.cliente) return res.redirect('/login');
+  const c = req.cliente;
+  const plan = c.plan_id ? db.prepare('SELECT * FROM planes WHERE id = ?').get(c.plan_id) : null;
+  const pagos = db.prepare('SELECT * FROM pagos WHERE cliente_id = ? AND anulado = 0 ORDER BY fecha DESC LIMIT 24').all(c.id);
+  res.render('portal', { c, plan, pagos, hoy: sv.hoy() });
+});
+
+app.post('/mi-cuenta/clave', (req, res) => {
+  if (!req.cliente) return res.redirect('/login');
+  const { actual, nueva } = req.body;
+  if (!bcrypt.compareSync(actual || '', req.cliente.portal_password_hash)) flash(req, 'error', 'La contraseña actual no es correcta');
+  else if (!nueva || nueva.length < 6) flash(req, 'error', 'La nueva contraseña debe tener al menos 6 caracteres');
+  else {
+    db.prepare('UPDATE clientes SET portal_password_hash = ? WHERE id = ?').run(bcrypt.hashSync(nueva, 10), req.cliente.id);
+    flash(req, 'ok', 'Contraseña cambiada');
+  }
+  res.redirect('/mi-cuenta');
+});
+
+// ---------- panel de inicio ----------
+app.get('/panel', permiso('dashboard.ver'), (req, res) => {
+  const d = {};
+  if (tiene(req, 'clientes.ver')) {
+    d.clientes = db.prepare(`SELECT
+      SUM(estado != 'retirado') total, SUM(estado = 'activo') activos, SUM(estado = 'suspendido') suspendidos
+      FROM clientes`).get();
+    d.morosos = sv.morososParaCorte().length;
+    d.porVencer = db.prepare(`SELECT c.*, p.nombre plan FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id
+      WHERE c.estado = 'activo' AND c.pagado_hasta BETWEEN date('now','localtime') AND date('now','localtime','+5 days')
+      ORDER BY c.pagado_hasta LIMIT 8`).all();
+  }
+  if (tiene(req, 'finanzas.reportes')) {
+    d.ingresos = db.prepare(`SELECT
+      COALESCE(SUM(CASE WHEN date(fecha) = date('now','localtime') THEN monto END),0) hoy,
+      COALESCE(SUM(CASE WHEN strftime('%Y-%m', fecha) = strftime('%Y-%m','now','localtime') THEN monto END),0) mes
+      FROM pagos WHERE anulado = 0`).get();
+    d.porCobrar = db.prepare(`SELECT COALESCE(SUM(p.precio),0) t FROM clientes c JOIN planes p ON p.id = c.plan_id
+      WHERE c.estado != 'retirado' AND (c.pagado_hasta IS NULL OR c.pagado_hasta < date('now','localtime'))`).get().t;
+  }
+  if (tiene(req, 'pagos.ver')) {
+    d.ultimosPagos = db.prepare(`SELECT pg.*, c.nombre, c.codigo FROM pagos pg JOIN clientes c ON c.id = pg.cliente_id
+      WHERE pg.anulado = 0 ORDER BY pg.fecha DESC LIMIT 8`).all();
+  }
+  if (tiene(req, 'routers.ver')) d.routers = db.prepare('SELECT * FROM routers').all();
+  res.render('panel', { d });
+});
+
+// ---------- clientes ----------
+function listaClientes(q, filtro) {
+  const cond = ["c.estado != 'retirado'"], args = [];
+  if (filtro === 'activos') cond.push("c.estado = 'activo'");
+  if (filtro === 'suspendidos') cond.push("c.estado = 'suspendido'");
+  if (filtro === 'retirados') cond[0] = "c.estado = 'retirado'";
+  if (filtro === 'morosos') {
+    cond.push("c.estado = 'activo' AND c.pagado_hasta IS NOT NULL AND date(c.pagado_hasta, '+' || ? || ' days') < date('now','localtime')");
+    args.push(parseInt(config().dias_gracia, 10) || 0);
+  }
+  if (q) {
+    cond.push('(c.nombre LIKE ? OR c.codigo LIKE ? OR c.cedula LIKE ? OR c.telefono LIKE ? OR c.pppoe_usuario LIKE ? OR c.ip LIKE ? OR c.zona LIKE ?)');
+    args.push(...Array(7).fill(`%${q}%`));
+  }
+  return db.prepare(`SELECT c.*, p.nombre plan, p.precio, r.nombre router FROM clientes c
+    LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN routers r ON r.id = c.router_id
+    WHERE ${cond.join(' AND ')} ORDER BY c.nombre LIMIT 500`).all(...args);
+}
+
+app.get('/clientes', permiso('clientes.ver'), (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const filtro = req.query.filtro || 'todos';
+  res.render('clientes', { lista: listaClientes(q, filtro), q, filtro, hoy: sv.hoy() });
+});
+
+function opcionesForm() {
+  return {
+    planes: db.prepare('SELECT * FROM planes WHERE activo = 1 ORDER BY precio').all(),
+    routers: db.prepare('SELECT * FROM routers ORDER BY nombre').all(),
+  };
+}
+
+app.get('/clientes/nuevo', permiso('clientes.crear'), (req, res) => {
+  res.render('cliente_form', { c: { dia_pago: new Date().getDate() > 28 ? 1 : new Date().getDate() }, ...opcionesForm(), error: null });
+});
+
+function leerCliente(b) {
+  return {
+    nombre: String(b.nombre || '').trim(),
+    cedula: (b.cedula || '').trim() || null,
+    telefono: (b.telefono || '').trim() || null,
+    direccion: (b.direccion || '').trim() || null,
+    zona: (b.zona || '').trim() || null,
+    plan_id: b.plan_id ? Number(b.plan_id) : null,
+    router_id: b.router_id ? Number(b.router_id) : null,
+    pppoe_usuario: (b.pppoe_usuario || '').trim() || null,
+    pppoe_password: (b.pppoe_password || '').trim() || null,
+    ip: (b.ip || '').trim() || null,
+    dia_pago: Math.min(28, Math.max(1, parseInt(b.dia_pago, 10) || 1)),
+    pagado_hasta: (b.pagado_hasta || '').trim() || null,
+    notas: (b.notas || '').trim() || null,
+  };
+}
+
+app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
+  const d = leerCliente(req.body);
+  if (!d.nombre) return res.render('cliente_form', { c: d, ...opcionesForm(), error: 'El nombre es obligatorio' });
+  const sig = (db.prepare('SELECT MAX(id) m FROM clientes').get().m || 0) + 1;
+  d.codigo = `C${String(sig).padStart(4, '0')}`;
+  const clavePortal = (req.body.clave_portal || '').trim() || (d.cedula || '').replace(/\D/g, '') || d.pppoe_password || d.codigo;
+  d.portal_password_hash = bcrypt.hashSync(clavePortal, 10);
+  if (!d.pagado_hasta) d.pagado_hasta = sv.hoy();
+  try {
+    const info = db.prepare(`INSERT INTO clientes (codigo, nombre, cedula, telefono, direccion, zona, plan_id, router_id,
+      pppoe_usuario, pppoe_password, ip, dia_pago, pagado_hasta, notas, portal_password_hash)
+      VALUES (@codigo, @nombre, @cedula, @telefono, @direccion, @zona, @plan_id, @router_id,
+      @pppoe_usuario, @pppoe_password, @ip, @dia_pago, @pagado_hasta, @notas, @portal_password_hash)`).run(d);
+    const id = info.lastInsertRowid;
+    registrar('Cliente creado', { cliente_id: id, usuario_id: req.usuario.id });
+    let extra = '';
+    if (req.body.crear_en_router && d.router_id && d.pppoe_usuario) {
+      try { await sv.sincronizarCliente(id, req.usuario.id); extra = ' y creado en el MikroTik'; }
+      catch (e) { extra = `. Ojo: no se pudo crear en el MikroTik (${e.message})`; }
+    }
+    flash(req, 'ok', `Cliente ${d.codigo} creado${extra}. Clave del portal: ${clavePortal}`);
+    res.redirect(`/clientes/${id}`);
+  } catch (e) {
+    const msg = /UNIQUE.*pppoe/.test(e.message) ? 'Ese usuario PPPoE ya está asignado a otro cliente' : e.message;
+    res.render('cliente_form', { c: d, ...opcionesForm(), error: msg });
+  }
+});
+
+app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
+  const c = db.prepare(`SELECT c.*, p.nombre plan, p.precio, p.bajada, p.subida, p.perfil_pppoe, r.nombre router
+    FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN routers r ON r.id = c.router_id WHERE c.id = ?`).get(req.params.id);
+  if (!c) return res.status(404).render('403', { mensaje: 'Cliente no encontrado' });
+  const pagos = tiene(req, 'pagos.ver') ? db.prepare(`SELECT pg.*, u.nombre cobrador FROM pagos pg LEFT JOIN usuarios u ON u.id = pg.usuario_id
+    WHERE pg.cliente_id = ? ORDER BY pg.fecha DESC LIMIT 50`).all(c.id) : [];
+  const historial = db.prepare(`SELECT h.*, u.nombre quien FROM historial h LEFT JOIN usuarios u ON u.id = h.usuario_id
+    WHERE h.cliente_id = ? ORDER BY h.id DESC LIMIT 30`).all(c.id);
+  let enRouter = null, errorRouter = null;
+  const router = c.router_id ? db.prepare('SELECT * FROM routers WHERE id = ?').get(c.router_id) : null;
+  if (router && c.pppoe_usuario && (tiene(req, 'clientes.activar') || tiene(req, 'routers.ver'))) {
+    try { enRouter = await conTimeout(mk.estadoEnRouter(router, c), 5000); } catch (e) { errorRouter = e.message; }
+  }
+  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, hoy: sv.hoy() });
+});
+
+app.get('/clientes/:id/editar', permiso('clientes.editar'), (req, res) => {
+  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
+  if (!c) return res.redirect('/clientes');
+  res.render('cliente_form', { c, ...opcionesForm(), error: null });
+});
+
+app.post('/clientes/:id', permiso('clientes.editar'), async (req, res) => {
+  const id = Number(req.params.id);
+  const d = leerCliente(req.body);
+  const antes = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
+  if (!antes) return res.redirect('/clientes');
+  // Quien no puede ver la clave PPPoE tampoco la borra al guardar.
+  if (!tiene(req, 'clientes.ver_pppoe') && !d.pppoe_password) d.pppoe_password = antes.pppoe_password;
+  if (!d.nombre) return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: 'El nombre es obligatorio' });
+  try {
+    db.prepare(`UPDATE clientes SET nombre=@nombre, cedula=@cedula, telefono=@telefono, direccion=@direccion, zona=@zona,
+      plan_id=@plan_id, router_id=@router_id, pppoe_usuario=@pppoe_usuario, pppoe_password=@pppoe_password, ip=@ip,
+      dia_pago=@dia_pago, pagado_hasta=@pagado_hasta, notas=@notas WHERE id=@id`).run({ ...d, id });
+  } catch (e) {
+    const msg = /UNIQUE.*pppoe/.test(e.message) ? 'Ese usuario PPPoE ya está asignado a otro cliente' : e.message;
+    return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: msg });
+  }
+  registrar('Cliente editado', { cliente_id: id, usuario_id: req.usuario.id });
+  let extra = '';
+  if (req.body.crear_en_router) {
+    try { await sv.sincronizarCliente(id, req.usuario.id); extra = ' y sincronizado con el MikroTik'; }
+    catch (e) { extra = `. Ojo: no se pudo sincronizar con el MikroTik (${e.message})`; }
+  }
+  flash(req, 'ok', `Cliente guardado${extra}`);
+  res.redirect(`/clientes/${id}`);
+});
+
+async function accionServicio(req, res, fn, okTxt) {
+  try {
+    const r = await conTimeout(fn(Number(req.params.id), req.usuario.id), 15000);
+    flash(req, 'ok', `${okTxt}${r.simulado ? ' (modo simulación, no se tocó el router)' : ''}: ${r.pasos.join(' · ')}`);
+  } catch (e) {
+    flash(req, 'error', `No se pudo completar: ${e.message}`);
+  }
+  volver(req, res, `/clientes/${req.params.id}`);
+}
+app.post('/clientes/:id/activar', permiso('clientes.activar'), (req, res) => accionServicio(req, res, sv.activarCliente, 'Servicio activado'));
+app.post('/clientes/:id/suspender', permiso('clientes.activar'), (req, res) => accionServicio(req, res, sv.suspenderCliente, 'Servicio suspendido'));
+
+app.post('/clientes/:id/retirar', permiso('clientes.retirar'), async (req, res) => {
+  const id = Number(req.params.id);
+  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
+  if (c && c.estado === 'activo') {
+    try { await conTimeout(sv.suspenderCliente(id, req.usuario.id, 'Retiro'), 15000); } catch (e) { /* se retira igual */ }
+  }
+  db.prepare("UPDATE clientes SET estado = 'retirado' WHERE id = ?").run(id);
+  registrar('Cliente retirado', { cliente_id: id, usuario_id: req.usuario.id });
+  flash(req, 'ok', 'Cliente retirado');
+  res.redirect('/clientes');
+});
+
+app.post('/clientes/:id/clave-portal', permiso('clientes.editar'), (req, res) => {
+  const nueva = String(req.body.clave || '').trim();
+  if (nueva.length < 4) { flash(req, 'error', 'La clave debe tener al menos 4 caracteres'); return volver(req, res); }
+  db.prepare('UPDATE clientes SET portal_password_hash = ? WHERE id = ?').run(bcrypt.hashSync(nueva, 10), req.params.id);
+  registrar('Clave del portal cambiada', { cliente_id: Number(req.params.id), usuario_id: req.usuario.id });
+  flash(req, 'ok', `Nueva clave del portal: ${nueva}`);
+  volver(req, res);
+});
+
+// ---------- pagos ----------
+app.get('/pagos', permiso('pagos.ver'), (req, res) => {
+  const desde = req.query.desde || sv.hoy().slice(0, 8) + '01';
+  const hasta = req.query.hasta || sv.hoy();
+  const q = String(req.query.q || '').trim();
+  const pagos = db.prepare(`SELECT pg.*, c.nombre, c.codigo, u.nombre cobrador FROM pagos pg
+    JOIN clientes c ON c.id = pg.cliente_id LEFT JOIN usuarios u ON u.id = pg.usuario_id
+    WHERE date(pg.fecha) BETWEEN ? AND ? ${q ? 'AND (c.nombre LIKE ? OR c.codigo LIKE ?)' : ''}
+    ORDER BY pg.fecha DESC LIMIT 1000`).all(desde, hasta, ...(q ? [`%${q}%`, `%${q}%`] : []));
+  const total = pagos.filter((p) => !p.anulado).reduce((s, p) => s + p.monto, 0);
+  res.render('pagos', { pagos, total, desde, hasta, q });
+});
+
+app.get('/pagos/nuevo', permiso('pagos.registrar'), (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const c = req.query.cliente ? db.prepare(`SELECT c.*, p.nombre plan, p.precio FROM clientes c
+    LEFT JOIN planes p ON p.id = c.plan_id WHERE c.id = ?`).get(req.query.cliente) : null;
+  const resultados = !c && q ? listaClientes(q, 'todos').slice(0, 20) : [];
+  res.render('pago_form', { c, q, resultados });
+});
+
+app.post('/pagos', permiso('pagos.registrar'), async (req, res) => {
+  const { cliente_id, monto } = req.body;
+  if (!cliente_id || !(Number(monto) > 0)) { flash(req, 'error', 'Indica el cliente y un monto válido'); return volver(req, res, '/pagos/nuevo'); }
+  try {
+    const r = await sv.registrarPago(Number(cliente_id), req.body, req.usuario.id);
+    let txt = `Pago registrado. Pagado hasta ${fmtFecha(r.pagado_hasta)}`;
+    if (r.reconexion) txt += r.reconexion.error ? `. No se pudo reconectar: ${r.reconexion.error}` : '. Servicio reconectado';
+    flash(req, r.reconexion && r.reconexion.error ? 'error' : 'ok', txt);
+    res.redirect(`/pagos/${r.pago_id}/recibo`);
+  } catch (e) {
+    flash(req, 'error', e.message);
+    volver(req, res, '/pagos');
+  }
+});
+
+app.get('/pagos/:id/recibo', permiso('pagos.ver'), (req, res) => {
+  const p = db.prepare(`SELECT pg.*, c.nombre, c.codigo, c.cedula, c.pagado_hasta, pl.nombre plan, u.nombre cobrador FROM pagos pg
+    JOIN clientes c ON c.id = pg.cliente_id LEFT JOIN planes pl ON pl.id = c.plan_id
+    LEFT JOIN usuarios u ON u.id = pg.usuario_id WHERE pg.id = ?`).get(req.params.id);
+  if (!p) return res.redirect('/pagos');
+  res.render('recibo', { p });
+});
+
+app.post('/pagos/:id/anular', permiso('pagos.anular'), (req, res) => {
+  try { sv.anularPago(Number(req.params.id), req.usuario.id); flash(req, 'ok', 'Pago anulado'); }
+  catch (e) { flash(req, 'error', e.message); }
+  volver(req, res, '/pagos');
+});
+
+// ---------- reportes ----------
+app.get('/reportes', permiso('finanzas.reportes'), (req, res) => {
+  const meses = db.prepare(`SELECT strftime('%Y-%m', fecha) mes, SUM(monto) total, COUNT(*) n FROM pagos
+    WHERE anulado = 0 AND fecha >= date('now','localtime','start of month','-11 months') GROUP BY mes ORDER BY mes`).all();
+  const metodos = db.prepare(`SELECT metodo, SUM(monto) total, COUNT(*) n FROM pagos WHERE anulado = 0
+    AND strftime('%Y-%m', fecha) = strftime('%Y-%m','now','localtime') GROUP BY metodo ORDER BY total DESC`).all();
+  const cobradores = db.prepare(`SELECT COALESCE(u.nombre,'—') nombre, SUM(pg.monto) total, COUNT(*) n FROM pagos pg
+    LEFT JOIN usuarios u ON u.id = pg.usuario_id WHERE pg.anulado = 0
+    AND strftime('%Y-%m', pg.fecha) = strftime('%Y-%m','now','localtime') GROUP BY u.id ORDER BY total DESC`).all();
+  const esperado = db.prepare(`SELECT COALESCE(SUM(p.precio),0) t FROM clientes c JOIN planes p ON p.id = c.plan_id
+    WHERE c.estado != 'retirado'`).get().t;
+  res.render('reportes', { meses, metodos, cobradores, esperado });
+});
+
+// ---------- planes ----------
+app.get('/planes', permiso('planes.ver'), (req, res) => {
+  const planes = db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM clientes c WHERE c.plan_id = p.id AND c.estado != 'retirado') clientes
+    FROM planes p ORDER BY p.activo DESC, p.precio`).all();
+  const editar = req.query.editar ? db.prepare('SELECT * FROM planes WHERE id = ?').get(req.query.editar) : null;
+  res.render('planes', { planes, editar });
+});
+app.post('/planes', permiso('planes.gestionar'), (req, res) => {
+  const b = req.body;
+  const d = { nombre: b.nombre, bajada: b.bajada, subida: b.subida, precio: Number(b.precio) || 0, perfil_pppoe: b.perfil_pppoe, activo: b.activo ? 1 : 0 };
+  if (b.id) db.prepare('UPDATE planes SET nombre=@nombre, bajada=@bajada, subida=@subida, precio=@precio, perfil_pppoe=@perfil_pppoe, activo=@activo WHERE id=@id').run({ ...d, id: b.id });
+  else db.prepare('INSERT INTO planes (nombre, bajada, subida, precio, perfil_pppoe, activo) VALUES (@nombre,@bajada,@subida,@precio,@perfil_pppoe,@activo)').run(d);
+  registrar(b.id ? 'Plan editado' : 'Plan creado', { usuario_id: req.usuario.id, detalle: d.nombre });
+  flash(req, 'ok', 'Plan guardado');
+  res.redirect('/planes');
+});
+
+// ---------- routers ----------
+app.get('/routers', permiso('routers.ver'), (req, res) => {
+  const routers = db.prepare(`SELECT r.*, (SELECT COUNT(*) FROM clientes c WHERE c.router_id = r.id AND c.estado != 'retirado') clientes
+    FROM routers r ORDER BY r.nombre`).all();
+  const editar = req.query.editar && tiene(req, 'routers.gestionar') ? db.prepare('SELECT * FROM routers WHERE id = ?').get(req.query.editar) : null;
+  res.render('routers', { routers, editar });
+});
+app.post('/routers', permiso('routers.gestionar'), (req, res) => {
+  const b = req.body;
+  const d = {
+    nombre: b.nombre, host: b.host, puerto: parseInt(b.puerto, 10) || 8728, usuario: b.usuario,
+    metodo_corte: ['address_list', 'deshabilitar', 'perfil'].includes(b.metodo_corte) ? b.metodo_corte : 'address_list',
+    lista_corte: b.lista_corte || 'morosos', perfil_corte: b.perfil_corte || 'CORTE', simulacion: b.simulacion ? 1 : 0,
+  };
+  if (b.id) {
+    db.prepare(`UPDATE routers SET nombre=@nombre, host=@host, puerto=@puerto, usuario=@usuario, metodo_corte=@metodo_corte,
+      lista_corte=@lista_corte, perfil_corte=@perfil_corte, simulacion=@simulacion WHERE id=@id`).run({ ...d, id: b.id });
+    if (b.password) db.prepare('UPDATE routers SET password = ? WHERE id = ?').run(b.password, b.id);
+  } else {
+    db.prepare(`INSERT INTO routers (nombre, host, puerto, usuario, password, metodo_corte, lista_corte, perfil_corte, simulacion)
+      VALUES (@nombre,@host,@puerto,@usuario,@password,@metodo_corte,@lista_corte,@perfil_corte,@simulacion)`).run({ ...d, password: b.password || '' });
+  }
+  registrar(b.id ? 'Router editado' : 'Router agregado', { usuario_id: req.usuario.id, detalle: d.nombre });
+  flash(req, 'ok', 'Router guardado');
+  res.redirect('/routers');
+});
+app.post('/routers/:id/probar', permiso('routers.ver'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  try {
+    const x = await conTimeout(mk.probar(r), 12000);
+    flash(req, 'ok', `${r.nombre}: ${x.pasos.join(' · ')}`);
+  } catch (e) {
+    flash(req, 'error', `${r.nombre}: no se pudo conectar (${e.message})`);
+  }
+  res.redirect('/routers');
+});
+
+// ---------- equipo ----------
+app.get('/equipo', permiso('staff.gestionar'), (req, res) => {
+  const usuarios = db.prepare('SELECT u.*, r.nombre rol FROM usuarios u JOIN roles r ON r.id = u.rol_id ORDER BY u.activo DESC, u.nombre').all();
+  const roles = db.prepare('SELECT * FROM roles ORDER BY sistema DESC, nombre').all();
+  const editar = req.query.editar ? db.prepare('SELECT * FROM usuarios WHERE id = ?').get(req.query.editar) : null;
+  res.render('equipo', { usuarios, roles, editar });
+});
+app.post('/equipo', permiso('staff.gestionar'), (req, res) => {
+  const b = req.body;
+  const activo = b.activo ? 1 : 0;
+  try {
+    if (b.id) {
+      if (Number(b.id) === req.usuario.id && !activo) throw new Error('No puedes desactivarte a ti mismo');
+      db.prepare('UPDATE usuarios SET nombre=?, usuario=?, rol_id=?, activo=? WHERE id=?').run(b.nombre, b.usuario, b.rol_id, activo, b.id);
+      if (b.clave) db.prepare('UPDATE usuarios SET password_hash=? WHERE id=?').run(bcrypt.hashSync(b.clave, 10), b.id);
+    } else {
+      if (!b.clave || b.clave.length < 6) throw new Error('La contraseña debe tener al menos 6 caracteres');
+      db.prepare('INSERT INTO usuarios (nombre, usuario, password_hash, rol_id, activo) VALUES (?,?,?,?,?)')
+        .run(b.nombre, b.usuario, bcrypt.hashSync(b.clave, 10), b.rol_id, activo);
+    }
+    const admins = db.prepare('SELECT COUNT(*) n FROM usuarios u JOIN roles r ON r.id=u.rol_id WHERE r.sistema=1 AND u.activo=1').get().n;
+    if (!admins) throw new Error('Debe quedar al menos un administrador activo');
+    registrar(b.id ? 'Usuario editado' : 'Usuario creado', { usuario_id: req.usuario.id, detalle: b.usuario });
+    flash(req, 'ok', 'Usuario guardado');
+  } catch (e) {
+    flash(req, 'error', /UNIQUE/.test(e.message) ? 'Ese nombre de usuario ya existe' : e.message);
+  }
+  res.redirect('/equipo');
+});
+
+// ---------- roles ----------
+app.get('/roles', permiso('roles.gestionar'), (req, res) => {
+  const roles = db.prepare(`SELECT r.*, (SELECT COUNT(*) FROM usuarios u WHERE u.rol_id = r.id) usuarios FROM roles r ORDER BY sistema DESC, nombre`).all()
+    .map((r) => ({ ...r, lista: permisosDeRol(r) }));
+  const editar = req.query.editar ? roles.find((r) => r.id === Number(req.query.editar)) : null;
+  res.render('roles', { roles, editar, MODULOS });
+});
+app.post('/roles', permiso('roles.gestionar'), (req, res) => {
+  const b = req.body;
+  const elegidos = [].concat(b.permisos || []).filter((p) => TODOS.includes(p));
+  try {
+    if (b.id) {
+      const r = db.prepare('SELECT * FROM roles WHERE id = ?').get(b.id);
+      if (r.sistema) throw new Error('El rol Administrador siempre tiene todos los permisos');
+      db.prepare('UPDATE roles SET nombre=?, permisos=? WHERE id=?').run(b.nombre, JSON.stringify(elegidos), b.id);
+    } else {
+      db.prepare('INSERT INTO roles (nombre, permisos) VALUES (?, ?)').run(b.nombre, JSON.stringify(elegidos));
+    }
+    registrar(b.id ? 'Rol editado' : 'Rol creado', { usuario_id: req.usuario.id, detalle: `${b.nombre}: ${elegidos.join(', ')}` });
+    flash(req, 'ok', 'Rol guardado');
+  } catch (e) {
+    flash(req, 'error', /UNIQUE/.test(e.message) ? 'Ya existe un rol con ese nombre' : e.message);
+  }
+  res.redirect('/roles');
+});
+
+// ---------- historial y configuración ----------
+app.get('/historial', permiso('historial.ver'), (req, res) => {
+  const filas = db.prepare(`SELECT h.*, u.nombre quien, c.nombre cliente, c.codigo FROM historial h
+    LEFT JOIN usuarios u ON u.id = h.usuario_id LEFT JOIN clientes c ON c.id = h.cliente_id ORDER BY h.id DESC LIMIT 300`).all();
+  res.render('historial', { filas });
+});
+
+app.get('/configuracion', permiso('config.gestionar'), (req, res) => {
+  res.render('configuracion', { morosos: sv.morososParaCorte() });
+});
+app.post('/configuracion', permiso('config.gestionar'), (req, res) => {
+  const b = req.body;
+  const set = db.prepare('UPDATE config SET valor = ? WHERE clave = ?');
+  set.run(String(b.nombre_empresa || 'Mi ISP'), 'nombre_empresa');
+  set.run(String(b.moneda || 'RD$'), 'moneda');
+  set.run(String(Math.max(0, parseInt(b.dias_gracia, 10) || 0)), 'dias_gracia');
+  set.run(b.corte_automatico ? '1' : '0', 'corte_automatico');
+  set.run(b.reconectar_al_pagar ? '1' : '0', 'reconectar_al_pagar');
+  registrar('Configuración cambiada', { usuario_id: req.usuario.id });
+  flash(req, 'ok', 'Configuración guardada');
+  res.redirect('/configuracion');
+});
+
+app.use((req, res) => res.status(404).render('403', { mensaje: 'Página no encontrada' }));
+
+// Corte automático: revisa cada hora (solo actúa si está encendido en Configuración).
+setInterval(() => sv.corteAutomatico().catch((e) => console.error('Corte automático:', e.message)), 60 * 60 * 1000);
+
+const PORT = process.env.PORT || 3000;
+if (require.main === module) app.listen(PORT, () => console.log(`AuraNet en http://localhost:${PORT}`));
+module.exports = app;

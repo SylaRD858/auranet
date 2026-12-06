@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mi cuenta · <%= cfg.nombre_empresa %></title><link rel="stylesheet" href="/static/app.css"></head>
+<body>
+<div class="portal-top"><div class="in">
+  <div class="marca"><span class="logo"><%- icono('Wifi') %></span><%= cfg.nombre_empresa %></div>
+  <form action="/salir" method="post"><button class="btn peq"><%- icono('LogOut') %>Salir</button></form>
+</div></div>
+<div class="portal">
+  <% if (flash) { %><div class="aviso <%= flash.tipo %>"><div><%= flash.texto %></div></div><% } %>
+  <h1 style="margin-top:0">Hola, <%= c.nombre.split(' ')[0] %></h1>
+  <% const atrasado = c.pagado_hasta && c.pagado_hasta < hoy; const ok = c.estado === 'activo'; %>
+  <div class="tarjeta"><div class="cuerpo estado-grande">
+    <span class="bola <%= ok ? 'b-verde' : 'b-rojo' %>"><%- icono(ok ? 'Wifi' : 'WifiOff') %></span>
+    <div><h2><%= ok ? 'Tu servicio está activo' : 'Tu servicio está suspendido' %></h2>
+      <div class="ayuda"><%= ok ? (atrasado ? 'Tienes un pago pendiente desde el ' + fecha(c.pagado_hasta) : 'Pagado hasta el ' + fecha(c.pagado_hasta)) : 'Realiza tu pago para reconectar. Pendiente desde el ' + fecha(c.pagado_hasta) %></div></div>
+  </div></div>
+  <div class="dos">
+    <div class="tarjeta ficha"><div class="cab"><%- icono('Gauge') %><h2>Mi plan</h2></div><div class="cuerpo"><dl>
+      <dt>Plan</dt><dd><%= plan ? plan.nombre : '—' %></dd>
+      <% if (plan) { %><dt>Velocidad</dt><dd><%= plan.bajada %> / <%= plan.subida %></dd><dt>Mensualidad</dt><dd><%= dinero(plan.precio) %></dd><% } %>
+      <dt>Día de pago</dt><dd><%= c.dia_pago %> de cada mes</dd>
+      <dt>Código</dt><dd><%= c.codigo %></dd>
+    </dl></div></div>
+    <div class="tarjeta"><div class="cab"><%- icono('KeyRound') %><h2>Cambiar mi contraseña</h2></div><div class="cuerpo">
+      <form method="post" action="/mi-cuenta/clave"><div class="campos" style="grid-template-columns:1fr">
+        <div class="campo"><label>Contraseña actual</label><input type="password" name="actual" required></div>
+        <div class="campo"><label>Nueva contraseña</label><input type="password" name="nueva" minlength="6" required></div>
+      </div><div class="pie-form"><button class="btn prim">Cambiar</button></div></form>
+    </div></div>
+  </div>
+  <div class="tarjeta" style="margin-top:20px"><div class="cab"><%- icono('Receipt') %><h2>Mis pagos</h2></div><div class="cuerpo sin">
+    <% if (!pagos.length) { %><div class="vacio">Aún no hay pagos registrados</div><% } else { %>
+    <table><thead><tr><th>Fecha</th><th>Meses</th><th>Método</th><th class="num">Monto</th></tr></thead><tbody>
+    <% pagos.forEach(p => { %><tr><td><%= fecha(p.fecha) %></td><td><%= p.meses %></td><td><%= p.metodo %></td><td class="num"><%= dinero(p.monto) %></td></tr><% }) %>
+    </tbody></table><% } %>
+  </div></div>
+</div>
+</body></html>

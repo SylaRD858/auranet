@@ -1,0 +1,129 @@
+const path = require('path');
+const fs = require('fs');
+const { DatabaseSync } = require('node:sqlite');
+const bcrypt = require('bcryptjs');
+const { TODOS } = require('./permisos');
+
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const db = new DatabaseSync(process.env.DB_PATH || path.join(DATA_DIR, 'auranet.db'));
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS roles (
+  id INTEGER PRIMARY KEY,
+  nombre TEXT NOT NULL UNIQUE,
+  permisos TEXT NOT NULL DEFAULT '[]',
+  sistema INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS usuarios (
+  id INTEGER PRIMARY KEY,
+  nombre TEXT NOT NULL,
+  usuario TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  rol_id INTEGER NOT NULL REFERENCES roles(id),
+  activo INTEGER NOT NULL DEFAULT 1,
+  creado TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS routers (
+  id INTEGER PRIMARY KEY,
+  nombre TEXT NOT NULL,
+  host TEXT NOT NULL,
+  puerto INTEGER NOT NULL DEFAULT 8728,
+  usuario TEXT NOT NULL,
+  password TEXT NOT NULL DEFAULT '',
+  metodo_corte TEXT NOT NULL DEFAULT 'address_list',  -- address_list | deshabilitar | perfil
+  lista_corte TEXT NOT NULL DEFAULT 'morosos',
+  perfil_corte TEXT NOT NULL DEFAULT 'CORTE',
+  simulacion INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS planes (
+  id INTEGER PRIMARY KEY,
+  nombre TEXT NOT NULL,
+  bajada TEXT NOT NULL,
+  subida TEXT NOT NULL,
+  precio REAL NOT NULL,
+  perfil_pppoe TEXT NOT NULL,
+  activo INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS clientes (
+  id INTEGER PRIMARY KEY,
+  codigo TEXT NOT NULL UNIQUE,
+  nombre TEXT NOT NULL,
+  cedula TEXT,
+  telefono TEXT,
+  direccion TEXT,
+  zona TEXT,
+  plan_id INTEGER REFERENCES planes(id),
+  router_id INTEGER REFERENCES routers(id),
+  pppoe_usuario TEXT UNIQUE,
+  pppoe_password TEXT,
+  ip TEXT,
+  estado TEXT NOT NULL DEFAULT 'activo',   -- activo | suspendido | retirado
+  dia_pago INTEGER NOT NULL DEFAULT 1,
+  pagado_hasta TEXT,
+  portal_password_hash TEXT,
+  notas TEXT,
+  creado TEXT NOT NULL DEFAULT (date('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS pagos (
+  id INTEGER PRIMARY KEY,
+  cliente_id INTEGER NOT NULL REFERENCES clientes(id),
+  monto REAL NOT NULL,
+  meses INTEGER NOT NULL DEFAULT 1,
+  metodo TEXT NOT NULL DEFAULT 'efectivo',
+  referencia TEXT,
+  nota TEXT,
+  usuario_id INTEGER REFERENCES usuarios(id),
+  anulado INTEGER NOT NULL DEFAULT 0,
+  fecha TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS historial (
+  id INTEGER PRIMARY KEY,
+  cliente_id INTEGER REFERENCES clientes(id),
+  usuario_id INTEGER REFERENCES usuarios(id),
+  accion TEXT NOT NULL,
+  detalle TEXT,
+  fecha TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS config (clave TEXT PRIMARY KEY, valor TEXT);
+CREATE TABLE IF NOT EXISTS sesiones (sid TEXT PRIMARY KEY, datos TEXT NOT NULL, expira INTEGER NOT NULL);
+`);
+
+const CONFIG_INICIAL = {
+  nombre_empresa: 'Mi ISP',
+  moneda: 'RD$',
+  corte_automatico: '0',
+  dias_gracia: '5',
+  reconectar_al_pagar: '1',
+};
+const insConf = db.prepare('INSERT OR IGNORE INTO config (clave, valor) VALUES (?, ?)');
+for (const [k, v] of Object.entries(CONFIG_INICIAL)) insConf.run(k, v);
+
+function config() {
+  return Object.fromEntries(db.prepare('SELECT clave, valor FROM config').all().map((r) => [r.clave, r.valor]));
+}
+
+// Roles iniciales. El de Administrador es "de sistema": siempre tiene todo y no se puede quitar.
+if (!db.prepare('SELECT COUNT(*) n FROM roles').get().n) {
+  const ins = db.prepare('INSERT INTO roles (nombre, permisos, sistema) VALUES (?, ?, ?)');
+  ins.run('Administrador', JSON.stringify(TODOS), 1);
+  ins.run('Finanzas', JSON.stringify(['dashboard.ver', 'pagos.ver', 'pagos.registrar', 'finanzas.reportes', 'clientes.ver']), 0);
+  ins.run('Técnico', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.activar', 'clientes.ver_pppoe', 'planes.ver', 'routers.ver']), 0);
+  ins.run('Secretaria', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.crear', 'clientes.editar', 'pagos.ver', 'pagos.registrar']), 0);
+}
+// No hay usuario inicial: el administrador se crea en /instalar la primera vez.
+const hayUsuarios = () => db.prepare('SELECT COUNT(*) n FROM usuarios').get().n > 0;
+
+function permisosDeRol(rol) {
+  if (!rol) return [];
+  if (rol.sistema) return TODOS; // el admin siempre recibe permisos nuevos que se agreguen
+  try { return JSON.parse(rol.permisos); } catch { return []; }
+}
+
+function registrar(accion, { cliente_id = null, usuario_id = null, detalle = null } = {}) {
+  db.prepare('INSERT INTO historial (cliente_id, usuario_id, accion, detalle) VALUES (?, ?, ?, ?)')
+    .run(cliente_id, usuario_id, accion, detalle);
+}
+
+module.exports = { db, config, permisosDeRol, registrar, hayUsuarios };

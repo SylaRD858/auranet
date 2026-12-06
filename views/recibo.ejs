@@ -1,0 +1,23 @@
+<%- include('partials/top', { titulo: 'Recibo #' + p.id }) %>
+<div class="acciones no-imprimir" style="justify-content:center"><button class="btn prim" onclick="print()"><%- icono('Printer') %>Imprimir</button>
+<% if (puede('clientes.ver')) { %><a class="btn" href="/clientes/<%= p.cliente_id %>">Ver cliente</a><% } %></div>
+<div class="recibo">
+  <h2><%= cfg.nombre_empresa %></h2>
+  <div style="text-align:center">Recibo de pago #<%= p.id %></div>
+  <hr>
+  <div class="fila"><span>Fecha</span><span><%= p.fecha.slice(0,16) %></span></div>
+  <div class="fila"><span>Cliente</span><span><%= p.nombre %></span></div>
+  <div class="fila"><span>Código</span><span><%= p.codigo %></span></div>
+  <% if (p.cedula) { %><div class="fila"><span>Cédula</span><span><%= p.cedula %></span></div><% } %>
+  <div class="fila"><span>Plan</span><span><%= p.plan || '—' %></span></div>
+  <hr>
+  <div class="fila"><span>Meses</span><span><%= p.meses %></span></div>
+  <div class="fila"><span>Método</span><span><%= p.metodo %></span></div>
+  <% if (p.referencia) { %><div class="fila"><span>Referencia</span><span><%= p.referencia %></span></div><% } %>
+  <div class="fila" style="font-weight:700;font-size:15px"><span>TOTAL</span><span><%= dinero(p.monto) %></span></div>
+  <hr>
+  <div class="fila"><span>Pagado hasta</span><span><%= fecha(p.pagado_hasta) %></span></div>
+  <div class="fila"><span>Atendido por</span><span><%= p.cobrador || '—' %></span></div>
+  <% if (p.anulado) { %><hr><div style="text-align:center;font-weight:700">*** ANULADO ***</div><% } %>
+</div>
+<%- include('partials/bottom') %>

@@ -1,0 +1,27 @@
+<%- include('partials/top', { titulo: 'Pagos' }) %>
+<form class="filtros" method="get">
+  <input type="date" name="desde" value="<%= desde %>" style="width:auto">
+  <input type="date" name="hasta" value="<%= hasta %>" style="width:auto">
+  <input name="q" value="<%= q %>" placeholder="Cliente o código" style="width:200px">
+  <button class="btn"><%- icono('Filter') %>Filtrar</button>
+  <span class="esp"></span>
+  <% if (puede('pagos.registrar')) { %><a class="btn prim" href="/pagos/nuevo"><%- icono('Plus') %>Registrar pago</a><% } %>
+</form>
+<div class="stats"><div class="stat"><span class="bola b-verde"><%- icono('Banknote') %></span><div><div class="num"><%= dinero(total) %></div><div class="lbl"><%= pagos.filter(p => !p.anulado).length %> pagos en el período</div></div></div></div>
+<div class="tarjeta"><div class="cuerpo sin tabla-scroll">
+<% if (!pagos.length) { %><div class="vacio">No hay pagos en estas fechas</div><% } else { %>
+<table><thead><tr><th>#</th><th>Fecha</th><th>Cliente</th><th>Meses</th><th>Método</th><th>Referencia</th><th>Cobró</th><th class="num">Monto</th><th></th></tr></thead><tbody>
+<% pagos.forEach(p => { %>
+  <tr style="<%= p.anulado ? 'opacity:.5' : '' %>">
+    <td><%= p.id %></td><td><%= p.fecha.slice(0,16) %></td>
+    <td><% if (puede('clientes.ver')) { %><a href="/clientes/<%= p.cliente_id %>"><%= p.nombre %></a><% } else { %><%= p.nombre %><% } %> <small class="ayuda"><%= p.codigo %></small></td>
+    <td><%= p.meses %></td><td><%= p.metodo %></td><td><%= p.referencia || '' %></td><td><%= p.cobrador || '—' %></td>
+    <td class="num"><%= dinero(p.monto) %><% if (p.anulado) { %><br><span class="chip suspendido">Anulado</span><% } %></td>
+    <td class="num"><div class="acciones" style="justify-content:flex-end">
+      <a class="btn peq" href="/pagos/<%= p.id %>/recibo" title="Recibo"><%- icono('Printer') %></a>
+      <% if (puede('pagos.anular') && !p.anulado) { %><form class="enlinea" method="post" action="/pagos/<%= p.id %>/anular" onsubmit="return confirm('¿Anular este pago?')"><button class="btn peq rojo" title="Anular"><%- icono('Ban') %></button></form><% } %>
+    </div></td>
+  </tr>
+<% }) %></tbody></table><% } %>
+</div></div>
+<%- include('partials/bottom') %>

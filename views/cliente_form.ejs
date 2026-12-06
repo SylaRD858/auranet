@@ -1,0 +1,28 @@
+<%- include('partials/top', { titulo: c.id ? 'Editar cliente' : 'Nuevo cliente' }) %>
+<% if (error) { %><div class="aviso error"><%- icono('AlertCircle') %><div><%= error %></div></div><% } %>
+<form method="post" action="<%= c.id ? '/clientes/' + c.id : '/clientes' %>">
+<div class="tarjeta"><div class="cab"><%- icono('User') %><h2>Datos del cliente</h2></div><div class="cuerpo"><div class="campos">
+  <div class="campo"><label>Nombre completo *</label><input name="nombre" value="<%= c.nombre || '' %>" required></div>
+  <div class="campo"><label>Cédula</label><input name="cedula" value="<%= c.cedula || '' %>" placeholder="000-0000000-0"></div>
+  <div class="campo"><label>Teléfono</label><input name="telefono" value="<%= c.telefono || '' %>"></div>
+  <div class="campo"><label>Zona / sector</label><input name="zona" value="<%= c.zona || '' %>"></div>
+  <div class="campo ancho"><label>Dirección</label><input name="direccion" value="<%= c.direccion || '' %>"></div>
+</div></div></div>
+
+<div class="tarjeta"><div class="cab"><%- icono('Wifi') %><h2>Servicio</h2></div><div class="cuerpo"><div class="campos">
+  <div class="campo"><label>Plan</label><select name="plan_id"><option value="">— Sin plan —</option>
+    <% planes.forEach(p => { %><option value="<%= p.id %>" <%= c.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= dinero(p.precio) %></option><% }) %></select></div>
+  <div class="campo"><label>Router MikroTik</label><select name="router_id"><option value="">— Ninguno —</option>
+    <% routers.forEach(r => { %><option value="<%= r.id %>" <%= c.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select></div>
+  <div class="campo"><label>Usuario PPPoE</label><input name="pppoe_usuario" value="<%= c.pppoe_usuario || '' %>" autocomplete="off"></div>
+  <div class="campo"><label>Contraseña PPPoE</label><input name="pppoe_password" value="<%= puede('clientes.ver_pppoe') || !c.id ? (c.pppoe_password || '') : '' %>" autocomplete="off" <%= c.id && !puede('clientes.ver_pppoe') ? 'placeholder=(oculta)' : '' %>></div>
+  <div class="campo"><label>IP fija (opcional)</label><input name="ip" value="<%= c.ip || '' %>" placeholder="10.10.0.25"><div class="ayuda">Necesaria para cortar por address-list si no está conectado</div></div>
+  <div class="campo"><label>Día de pago</label><input name="dia_pago" type="number" min="1" max="28" value="<%= c.dia_pago || 1 %>"></div>
+  <div class="campo"><label>Pagado hasta</label><input name="pagado_hasta" type="date" value="<%= c.pagado_hasta || '' %>"></div>
+  <% if (!c.id) { %><div class="campo"><label>Clave del portal del cliente</label><input name="clave_portal" placeholder="Por defecto: su cédula"></div><% } %>
+  <div class="campo ancho"><label>Notas</label><textarea name="notas" rows="2"><%= c.notas || '' %></textarea></div>
+  <div class="campo ancho"><label class="check"><input type="checkbox" name="crear_en_router" value="1" <%= c.id ? '' : 'checked' %>> <%= c.id ? 'Actualizar también el usuario PPPoE en el MikroTik' : 'Crear el usuario PPPoE en el MikroTik' %></label></div>
+</div></div></div>
+<div class="pie-form"><a class="btn" href="<%= c.id ? '/clientes/' + c.id : '/clientes' %>">Cancelar</a><button class="btn prim"><%- icono('Save') %>Guardar</button></div>
+</form>
+<%- include('partials/bottom') %>
