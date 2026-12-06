@@ -78,7 +78,7 @@
         <% routers.forEach(r => { %><option value="<%= r.id %>" <%= e.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.conexion !== 'vpn' ? ' (sin VPN)' : '' %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select></div>
     </div>
     <div class="aviso" style="margin-top:12px"><%- icono('Info') %><div>El router tiene que alcanzar la IP de la OLT. Si la OLT sigue con la IP de fábrica (192.168.0.88), en Winbox → Terminal pega:<br>
-      <code>/ip address add address=192.168.0.1/24 interface=&lt;puerto donde está la OLT&gt; comment="Gestion OLT"</code><br>
+      <code>/ip address add address=192.168.0.1/24 interface=[/interface bridge port get [find interface=ether4] bridge] comment="Gestion OLT"</code><br>(cambia ether4 por el puerto de la OLT; si ese puerto no está en un bridge usa <code>interface=ether4</code>)<br>
       y en la web de la OLT activa SNMP (System → SNMP) si está apagado.</div></div>
     <div class="pie-form"><a class="btn" href="/olt">Cancelar</a><button class="btn prim">Guardar y probar</button></div>
   </form>
