@@ -9,7 +9,7 @@
 <body>
 <div class="app">
   <aside class="lateral">
-    <div class="marca"><img src="/static/icono.png" class="logo-img" alt=""><%= cfg.nombre_empresa %></div>
+    <a class="marca-logo" href="/" title="<%= cfg.nombre_empresa %>"><img src="/static/logo-menu.png" alt="<%= cfg.nombre_empresa %>"></a>
     <nav>
       <% const exactas = menu.flatMap(g => g.items.map(i => i.url)); %>
       <% menu.forEach(g => { %>
