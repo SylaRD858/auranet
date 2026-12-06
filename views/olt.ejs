@@ -1,0 +1,92 @@
+<%- include('partials/top', { titulo: 'OLT' }) %>
+<% const hace = (t) => { if (!t) return 'nunca'; const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? 'ahora' : m < 60 ? 'hace ' + m + ' min' : m < 1440 ? 'hace ' + Math.round(m / 60) + ' h' : 'hace ' + Math.round(m / 1440) + ' d'; };
+   const dur = (t) => { if (!t) return ''; const m = Math.round((Date.now() / 1000 - t) / 60); return m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + ' d'; }; %>
+
+<% if (!olts.length && !editar) { %>
+<div class="tarjeta"><div class="cuerpo">
+  <div class="vacio" style="padding:22px 10px">
+    <p style="margin:0 0 10px">Todavía no hay ninguna OLT. AuraNet la lee por SNMP a través del router (por la VPN), sin abrir nada a internet.</p>
+    <% if (puede('olt.gestionar')) { %><a class="btn prim" href="/olt?nueva=1"><%- icono('Plus') %>Agregar OLT</a><% } %>
+  </div>
+</div></div>
+<% } %>
+
+<% if (olts.length) { %>
+<div class="stats">
+  <div class="stat"><span class="bola b-azul"><%- icono('Cable') %></span><div><div class="num"><%= tot.n || 0 %></div><div class="lbl">ONU registradas</div></div></div>
+  <div class="stat"><span class="bola b-verde"><%- icono('Wifi') %></span><div><div class="num"><%= tot.en || 0 %></div><div class="lbl">En línea</div></div></div>
+  <div class="stat"><span class="bola b-rojo"><%- icono('WifiOff') %></span><div><div class="num"><%= tot.caidas || 0 %></div><div class="lbl">Caídas</div></div></div>
+  <div class="stat"><span class="bola b-ambar"><%- icono('Signal') %></span><div><div class="num"><%= tot.malas || 0 %></div><div class="lbl">Señal baja (peor de −27 dBm)</div></div></div>
+</div>
+
+<div class="tarjeta"><div class="cab"><%- icono('Server') %><h2>Equipos</h2><% if (puede('olt.gestionar')) { %><a class="btn peq" href="/olt?nueva=1"><%- icono('Plus') %>Agregar OLT</a><% } %></div><div class="cuerpo sin tabla-scroll">
+  <table><thead><tr><th>OLT</th><th>Modelo</th><th>Acceso</th><th>Lectura</th><th></th></tr></thead><tbody>
+  <% olts.forEach(o => { %><tr>
+    <td><strong><%= o.nombre %></strong><br><small class="ayuda"><%= o.ip %><%= o.nombre_sistema ? ' · ' + o.nombre_sistema : '' %></small></td>
+    <td><%= o.modelo || '—' %><br><small class="ayuda"><%= o.firmware || '' %><%= o.uptime ? ' · encendida ' + Math.floor(o.uptime / 86400) + ' d' : '' %></small></td>
+    <td><small><%= o.acceso === 'nat' ? 'Por ' + (o.router || 'router') + (o.puerto_nat ? ' (UDP ' + o.puerto_nat + ')' : '') : 'Directo' %></small></td>
+    <td><small class="ayuda"><%= hace(o.ultima_ts) %></small><% if (o.error) { %><br><small style="color:var(--rojo)"><%= o.error %></small><% } %></td>
+    <td class="num"><div class="acciones" style="justify-content:flex-end">
+      <form class="enlinea" method="post" action="/olt/<%= o.id %>/leer"><button class="btn peq" title="Leer ahora"><%- icono('RefreshCw') %></button></form>
+      <% if (puede('olt.gestionar')) { %>
+        <% if (o.acceso === 'nat') { %><form class="enlinea" method="post" action="/olt/<%= o.id %>/acceso"><button class="btn peq" title="Rehacer acceso en el router"><%- icono('Network') %></button></form><% } %>
+        <a class="btn peq" href="/olt?editar=<%= o.id %>" title="Editar"><%- icono('Pencil') %></a><% } %></div></td></tr>
+  <% }) %></tbody></table>
+</div></div>
+<% } %>
+
+<div class="<%= editar ? 'tres' : '' %>">
+<% if (olts.length) { %>
+<div class="tarjeta"><div class="cab"><%- icono('Cable') %><h2>ONU</h2>
+  <form method="get" style="margin-left:auto;display:flex;gap:6px"><input type="hidden" name="filtro" value="<%= filtro %>"><input name="q" value="<%= q %>" placeholder="Buscar nombre, MAC o cliente" style="width:220px"></form></div>
+  <div class="cuerpo" style="padding-bottom:0"><div class="filtros" style="margin:0 0 10px">
+    <% [['todas','Todas'],['caidas','Caídas'],['malas','Señal baja'],['sin_cliente','Sin cliente']].forEach(([k,t]) => { %><a href="?filtro=<%= k %><%= q ? '&q=' + encodeURIComponent(q) : '' %>" class="<%= filtro === k ? 'activo' : '' %>"><%= t %></a><% }) %>
+  </div></div>
+  <div class="cuerpo sin tabla-scroll">
+  <% if (!onus.length) { %><div class="vacio"><%= tot.n ? 'No hay ONU en este filtro' : 'Todavía no se han leído ONU de la OLT.' %></div><% } else { %>
+  <table><thead><tr><th>PON / ONU</th><th>Nombre en la OLT</th><th>Señal Rx</th><th>Estado</th><th>Distancia</th><th>Cliente</th></tr></thead><tbody>
+  <% onus.forEach(u => { const k = calificar(u.rx, u.estado); %><tr>
+    <td><a href="/onus/<%= u.id %>"><strong><%= u.pon %> / <%= u.onu %></strong></a><% if (olts.length > 1) { %><br><small class="ayuda"><%= u.olt %></small><% } %></td>
+    <td><%= u.nombre || '—' %><br><small class="ayuda"><%= u.mac %></small></td>
+    <td><% if (u.rx != null && u.estado === 'en_linea') { %><strong><%= u.rx %></strong> dBm<% } else { %><span class="ayuda">—</span><% } %></td>
+    <td><span class="chip <%= k.clase %>"><%= k.txt %></span><% if (u.estado !== 'en_linea' && u.caida_desde) { %><br><small class="ayuda">hace <%= dur(u.caida_desde) %></small><% } %></td>
+    <td><%= u.distancia ? (u.distancia >= 1000 ? (u.distancia / 1000).toFixed(2) + ' km' : u.distancia + ' m') : '—' %></td>
+    <td><% if (u.cliente) { %><a href="/clientes/<%= u.cliente_id %>"><%= u.cliente %></a><% if (u.estado_cliente === 'suspendido') { %> <span class="chip suspendido">Suspendido</span><% } %>
+      <% } else if (u.sug && puede('olt.gestionar')) { %><form class="enlinea" method="post" action="/onus/<%= u.id %>/cliente"><input type="hidden" name="cliente_id" value="<%= u.sug.id %>"><button class="btn peq" title="Vincular"><%- icono('Link') %><%= u.sug.nombre %>?</button></form>
+      <% } else { %><a class="ayuda" href="/onus/<%= u.id %>">Sin vincular</a><% } %></td></tr>
+  <% }) %></tbody></table><% } %>
+  </div>
+  <div class="cuerpo"><div class="ayuda">Señal Rx en EPON: −24 dBm o mejor = buena · −24 a −27 = regular · −27 a −30 = crítica · peor de −30 = muy crítica. Se lee cada 5 minutos.</div></div>
+</div>
+<% } %>
+
+<% if (editar && puede('olt.gestionar')) { const e = Object.assign({ acceso: 'nat', puerto_snmp: 161, ip: '192.168.0.88', router_id: routers.length === 1 ? routers[0].id : null }, editar); %>
+<div class="tarjeta"><div class="cab"><%- icono(editar.id ? 'Pencil' : 'Plus') %><h2><%= editar.id ? 'Editar OLT' : 'Agregar OLT' %></h2></div><div class="cuerpo">
+  <form method="post" action="/olt">
+    <% if (editar.id) { %><input type="hidden" name="id" value="<%= e.id %>"><% } %>
+    <div class="campos" style="grid-template-columns:1fr 1fr">
+      <div class="campo ancho"><label>Nombre</label><input name="nombre" value="<%= e.nombre || '' %>" required placeholder="Ej.: OLT HiOSO Villa Sombrero"></div>
+      <div class="campo"><label>Marca</label><select name="marca"><option value="hioso">HiOSO (EPON)</option></select></div>
+      <div class="campo"><label>IP de administración</label><input name="ip" value="<%= e.ip || '' %>" required><div class="ayuda">De fábrica: 192.168.0.88</div></div>
+      <div class="campo"><label>Comunidad SNMP <small class="ayuda">(opcional)</small></label><input name="comunidad" value="<%= e.comunidad || '' %>" autocomplete="off" placeholder="public"><div class="ayuda">Si la dejas vacía, prueba las de fábrica (public, SNMPREAD…)</div></div>
+      <div class="campo"><label>Puerto SNMP</label><input name="puerto_snmp" type="number" value="<%= e.puerto_snmp %>"></div>
+      <div class="campo ancho"><label>Cómo llega el sistema a la OLT</label><select name="acceso">
+        <option value="nat" <%= e.acceso !== 'directa' ? 'selected' : '' %>>Por el router (VPN) — recomendado</option>
+        <option value="directa" <%= e.acceso === 'directa' ? 'selected' : '' %>>Directo</option></select>
+        <div class="ayuda">El sistema crea en el router una regla NAT UDP (comentario "AuraNet OLT") para leer la OLT por la VPN. No abre nada a internet.</div></div>
+      <div class="campo ancho"><label>Router donde está conectada</label><select name="router_id"><option value="">— Elegir —</option>
+        <% routers.forEach(r => { %><option value="<%= r.id %>" <%= e.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.conexion !== 'vpn' ? ' (sin VPN)' : '' %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select></div>
+    </div>
+    <div class="aviso" style="margin-top:12px"><%- icono('Info') %><div>El router tiene que alcanzar la IP de la OLT. Si la OLT sigue con la IP de fábrica (192.168.0.88), en Winbox → Terminal pega:<br>
+      <code>/ip address add address=192.168.0.1/24 interface=&lt;puerto donde está la OLT&gt; comment="Gestion OLT"</code><br>
+      y en la web de la OLT activa SNMP (System → SNMP) si está apagado.</div></div>
+    <div class="pie-form"><a class="btn" href="/olt">Cancelar</a><button class="btn prim">Guardar y probar</button></div>
+  </form>
+  <% if (editar.id) { %>
+  <form method="post" action="/olt/<%= e.id %>/eliminar" onsubmit="return confirm('¿Quitar esta OLT del sistema? No se toca nada en la OLT; se borra la regla NAT del router.')" style="border-top:1px solid var(--borde);margin-top:14px;padding-top:12px">
+    <button class="btn rojo peq"><%- icono('Trash2') %>Quitar OLT</button></form>
+  <% } %>
+</div></div>
+<% } %>
+</div>
+<%- include('partials/bottom') %>

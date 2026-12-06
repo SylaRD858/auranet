@@ -14,6 +14,7 @@ const fac = require('./facturacion');
 const pl = require('./planes');
 const ips = require('./ips');
 const ant = require('./antenas');
+const olt = require('./olt');
 
 const app = express();
 if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
@@ -400,7 +401,8 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const antenas = tiene(req, 'antenas.ver') ? db.prepare('SELECT * FROM antenas WHERE cliente_id = ?').all(c.id).map((a) => ({ ...a, d: a.ultima ? JSON.parse(a.ultima) : null, cal: ant.calificar(a.ultima ? JSON.parse(a.ultima).senal : null) })) : [];
   const tipoActual = (c.plan_id && db.prepare('SELECT tipo FROM planes WHERE id = ?').get(c.plan_id) || {}).tipo || 'pppoe';
   const planesPrueba = db.prepare('SELECT * FROM planes WHERE activo = 1 AND id != ? AND tipo = ? ORDER BY precio').all(c.plan_id || 0, tipoActual);
-  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas,
+  const onus = tiene(req, 'olt.ver') ? db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.cliente_id = ?').all(c.id) : [];
+  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, onus, calOnu: olt.calificar,
     metodoPropio: !!c.metodo_id, hoy: sv.hoy() });
 });
 
@@ -675,6 +677,97 @@ app.post('/antenas/:id/eliminar', permiso('antenas.gestionar'), async (req, res)
     flash(req, 'ok', `Antena ${a.nombre} eliminada`);
   }
   res.redirect('/antenas');
+});
+
+// ---------- OLT ----------
+function leerOltForm(b) {
+  return {
+    nombre: String(b.nombre || '').trim(), ip: String(b.ip || '').trim(), comunidad: String(b.comunidad || '').trim(),
+    puerto_snmp: parseInt(b.puerto_snmp, 10) || 161, router_id: b.router_id ? Number(b.router_id) : null,
+    acceso: b.acceso === 'directa' ? 'directa' : 'nat',
+  };
+}
+async function leerOltAviso(req, id, txt) {
+  try {
+    const r = await conTimeout(olt.leerOlt(id), 60000);
+    const en = r.onus.filter((u) => u.estado === 'en_linea').length;
+    flash(req, 'ok', `${txt ? txt + '. ' : ''}Conectó: ${r.sistema.modelo || 'OLT'} con ${r.onus.length} ONU (${en} en línea)`);
+  } catch (e) { flash(req, 'error', `${txt ? txt + ', pero ' : ''}todavía no se pudo leer: ${e.message}`); }
+}
+app.get('/olt', permiso('olt.ver'), (req, res) => {
+  const olts = db.prepare('SELECT o.*, r.nombre router FROM olts o LEFT JOIN routers r ON r.id = o.router_id ORDER BY o.nombre').all();
+  const filtro = ['todas', 'caidas', 'malas', 'sin_cliente'].includes(req.query.filtro) ? req.query.filtro : 'todas';
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const onus = db.prepare(`SELECT u.*, o.nombre olt, c.nombre cliente, c.codigo, c.estado estado_cliente FROM onus u JOIN olts o ON o.id = u.olt_id
+    LEFT JOIN clientes c ON c.id = u.cliente_id ORDER BY o.nombre, u.pon, u.onu`).all()
+    .filter((u) => filtro === 'todas' ? true : filtro === 'caidas' ? u.estado !== 'en_linea' : filtro === 'malas' ? u.estado === 'en_linea' && u.rx != null && u.rx < -27 : !u.cliente_id)
+    .filter((u) => !q || [u.nombre, u.mac, u.cliente, u.codigo].some((x) => String(x || '').toLowerCase().includes(q)))
+    .map((u) => ({ ...u, sug: !u.cliente_id ? olt.sugerirCliente(u) : null }));
+  const tot = db.prepare(`SELECT COUNT(*) n, SUM(estado = 'en_linea') en, SUM(estado = 'caida') caidas, SUM(estado = 'en_linea' AND rx < -27) malas, SUM(cliente_id IS NULL) sin FROM onus`).get();
+  const editar = req.query.editar && tiene(req, 'olt.gestionar') ? olts.find((o) => o.id === Number(req.query.editar)) : (req.query.nueva ? {} : null);
+  res.render('olt', { olts, onus, tot, filtro, q, editar, calificar: olt.calificar,
+    routers: db.prepare('SELECT id, nombre, conexion, simulacion FROM routers ORDER BY nombre').all() });
+});
+app.post('/olt', permiso('olt.gestionar'), async (req, res) => {
+  const b = req.body;
+  const d = leerOltForm(b);
+  try {
+    if (!d.nombre) throw new Error('Ponle un nombre a la OLT');
+    if (!ips.esIp(d.ip)) throw new Error('Pon la IP de administración de la OLT (de fábrica suele ser 192.168.0.88)');
+    if (d.acceso === 'nat' && !d.router_id) throw new Error('Elige el router por el que se llega a la OLT');
+    let id = b.id ? Number(b.id) : null;
+    if (id) {
+      const antes = db.prepare('SELECT * FROM olts WHERE id = ?').get(id);
+      const cambia = antes.router_id !== d.router_id || antes.acceso !== d.acceso || antes.ip !== d.ip || antes.puerto_snmp !== d.puerto_snmp;
+      if (cambia) await olt.quitarAcceso(antes);
+      db.prepare('UPDATE olts SET nombre=@nombre, ip=@ip, comunidad=@comunidad, puerto_snmp=@puerto_snmp, router_id=@router_id, acceso=@acceso WHERE id=@id').run({ ...d, id });
+    } else {
+      id = Number(db.prepare('INSERT INTO olts (nombre, ip, comunidad, puerto_snmp, router_id, acceso) VALUES (@nombre,@ip,@comunidad,@puerto_snmp,@router_id,@acceso)').run(d).lastInsertRowid);
+    }
+    registrar(b.id ? 'OLT editada' : 'OLT agregada', { usuario_id: req.usuario.id, detalle: `${d.nombre} (${d.ip})` });
+    let txt = 'OLT guardada';
+    try { const a = await conTimeout(olt.prepararAcceso(id), 15000); if (d.acceso === 'nat') txt += `. ${a.pasos.join(' · ')}`; }
+    catch (e) { db.prepare('UPDATE olts SET error = ? WHERE id = ?').run(e.message, id); flash(req, 'error', `${txt}, pero falta el acceso: ${e.message}`); return res.redirect('/olt'); }
+    await leerOltAviso(req, id, txt);
+    return res.redirect('/olt');
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(b.id ? `/olt?editar=${b.id}` : '/olt?nueva=1');
+});
+app.post('/olt/:id/leer', permiso('olt.ver'), async (req, res) => { await leerOltAviso(req, Number(req.params.id)); volver(req, res, '/olt'); });
+app.post('/olt/:id/acceso', permiso('olt.gestionar'), async (req, res) => {
+  try { const r = await conTimeout(olt.prepararAcceso(Number(req.params.id)), 15000); await leerOltAviso(req, Number(req.params.id), r.pasos.join(' · ')); }
+  catch (e) { db.prepare('UPDATE olts SET error = ? WHERE id = ?').run(e.message, Number(req.params.id)); flash(req, 'error', e.message); }
+  res.redirect('/olt');
+});
+app.post('/olt/:id/eliminar', permiso('olt.gestionar'), async (req, res) => {
+  const o = db.prepare('SELECT * FROM olts WHERE id = ?').get(req.params.id);
+  if (o) {
+    await olt.quitarAcceso(o);
+    db.prepare('DELETE FROM onu_lecturas WHERE onu_id IN (SELECT id FROM onus WHERE olt_id = ?)').run(o.id);
+    db.prepare('DELETE FROM onus WHERE olt_id = ?').run(o.id);
+    db.prepare('DELETE FROM olts WHERE id = ?').run(o.id);
+    registrar('OLT eliminada', { usuario_id: req.usuario.id, detalle: `${o.nombre} (${o.ip})` });
+    flash(req, 'ok', `OLT ${o.nombre} eliminada`);
+  }
+  res.redirect('/olt');
+});
+app.get('/onus/:id', permiso('olt.ver'), (req, res) => {
+  const u = db.prepare(`SELECT u.*, o.nombre olt, o.modelo, c.nombre cliente, c.codigo, c.pppoe_usuario FROM onus u JOIN olts o ON o.id = u.olt_id
+    LEFT JOIN clientes c ON c.id = u.cliente_id WHERE u.id = ?`).get(req.params.id);
+  if (!u) return res.redirect('/olt');
+  const horas = { '24h': 24, '7d': 168, '30d': 720 }[req.query.rango] || 24;
+  res.render('onu', { u, hist: olt.historial(u.id, horas), rango: req.query.rango || '24h', calificar: olt.calificar, sug: u.cliente_id ? null : olt.sugerirCliente(u),
+    clientes: tiene(req, 'olt.gestionar') ? db.prepare("SELECT id, codigo, nombre, pppoe_usuario FROM clientes WHERE estado != 'retirado' ORDER BY nombre").all() : [] });
+});
+app.post('/onus/:id/cliente', permiso('olt.gestionar'), (req, res) => {
+  const u = db.prepare('SELECT * FROM onus WHERE id = ?').get(req.params.id);
+  if (u) {
+    const cid = req.body.cliente_id ? Number(req.body.cliente_id) : null;
+    db.prepare('UPDATE onus SET cliente_id = ? WHERE id = ?').run(cid, u.id);
+    registrar(cid ? 'ONU vinculada' : 'ONU desvinculada', { usuario_id: req.usuario.id, cliente_id: cid || u.cliente_id, detalle: `${u.nombre || u.mac} (PON ${u.pon} / ONU ${u.onu})` });
+    flash(req, 'ok', cid ? 'ONU vinculada al cliente' : 'ONU desvinculada');
+  }
+  volver(req, res, `/onus/${req.params.id}`);
 });
 
 // ---------- planes de prueba ----------
@@ -1170,6 +1263,7 @@ if (require.main === module) {
   tr.iniciar();
   pl.iniciar();
   ant.iniciar();
+  olt.iniciar();
   app.listen(PORT, () => console.log(`AuraNet en http://localhost:${PORT}`));
 }
 module.exports = app;

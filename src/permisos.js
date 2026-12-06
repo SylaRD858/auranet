@@ -52,6 +52,8 @@ const MODULOS = [
       { clave: 'zonas.gestionar', nombre: 'Crear y editar zonas' },
       { clave: 'antenas.ver', nombre: 'Ver antenas y su señal' },
       { clave: 'antenas.gestionar', nombre: 'Agregar y editar antenas' },
+      { clave: 'olt.ver', nombre: 'Ver OLT y señal de las ONU' },
+      { clave: 'olt.gestionar', nombre: 'Agregar OLT y vincular ONU con clientes' },
     ],
   },
   {
@@ -98,6 +100,7 @@ const MENU = [
       { texto: 'Routers', url: '/routers', icono: 'Router', permiso: 'routers.ver' },
       { texto: 'Zonas', url: '/zonas', icono: 'MapPin', permiso: 'zonas.gestionar' },
       { texto: 'Antenas', url: '/antenas', icono: 'RadioTower', permiso: 'antenas.ver' },
+      { texto: 'OLT', url: '/olt', icono: 'Cable', permiso: 'olt.ver' },
       { texto: 'Planes', url: '/planes', icono: 'Gauge', permiso: 'planes.ver' },
       { texto: 'Facturación', url: '/facturacion', icono: 'CalendarClock', permiso: 'facturacion.gestionar' },
       { texto: 'Plantilla de factura', url: '/facturacion/diseno', icono: 'FileEdit', permiso: 'facturacion.gestionar' },

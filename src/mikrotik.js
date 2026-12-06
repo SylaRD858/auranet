@@ -294,30 +294,31 @@ async function leerPools(router) {
 
 // ---------- antenas: acceso por NAT a través de la VPN ----------
 // El servidor entra a <ip VPN del router>:<puerto> y el router lo pasa a la antena (<ip>:<puerto web>).
-async function natAntena(router, antena) {
-  const com = `AuraNet antena ${antena.id}`;
-  return conRouter(router, [`Simulación: NAT ${router.vpn_ip}:${antena.puerto_nat} → ${antena.ip}:${antena.puerto_web}`], async (api) => {
+// Genérico: abre en el router <ip VPN>:<puerto_nat> hacia <ip>:<puerto> (tcp o udp). Se identifica por el comentario.
+async function natAcceso(router, { comentario, ip, puerto, puerto_nat, protocolo = 'tcp' }) {
+  return conRouter(router, [`Simulación: NAT ${router.vpn_ip}:${puerto_nat}/${protocolo} → ${ip}:${puerto}`], async (api) => {
     const reglas = await consultar(api, '/ip/firewall/nat/print');
-    for (const r of reglas) if (r.comment === com) await api.write('/ip/firewall/nat/remove', [`=.id=${r['.id']}`]);
-    const dst = ['=chain=dstnat', `=dst-address=${router.vpn_ip}`, '=protocol=tcp', `=dst-port=${antena.puerto_nat}`,
-      '=action=dst-nat', `=to-addresses=${antena.ip}`, `=to-ports=${antena.puerto_web}`, `=comment=${com}`];
-    const src = ['=chain=srcnat', '=src-address=10.99.0.1', `=dst-address=${antena.ip}`, '=protocol=tcp', `=dst-port=${antena.puerto_web}`,
-      '=action=masquerade', `=comment=${com}`];
+    for (const r of reglas) if (r.comment === comentario) await api.write('/ip/firewall/nat/remove', [`=.id=${r['.id']}`]);
+    const dst = ['=chain=dstnat', `=dst-address=${router.vpn_ip}`, `=protocol=${protocolo}`, `=dst-port=${puerto_nat}`,
+      '=action=dst-nat', `=to-addresses=${ip}`, `=to-ports=${puerto}`, `=comment=${comentario}`];
+    const src = ['=chain=srcnat', '=src-address=10.99.0.1', `=dst-address=${ip}`, `=protocol=${protocolo}`, `=dst-port=${puerto}`,
+      '=action=masquerade', `=comment=${comentario}`];
     const primera = (await consultar(api, '/ip/firewall/nat/print')).find((r) => r.chain === 'dstnat');
     await api.write('/ip/firewall/nat/add', primera ? [...dst, `=place-before=${primera['.id']}`] : dst);
-    const primeraSrc = (await consultar(api, '/ip/firewall/nat/print')).find((r) => r.chain === 'srcnat' && r.comment !== com);
+    const primeraSrc = (await consultar(api, '/ip/firewall/nat/print')).find((r) => r.chain === 'srcnat' && r.comment !== comentario);
     await api.write('/ip/firewall/nat/add', primeraSrc ? [...src, `=place-before=${primeraSrc['.id']}`] : src);
-    return [`Acceso a ${antena.ip}:${antena.puerto_web} por ${router.vpn_ip}:${antena.puerto_nat}`];
+    return [`Acceso a ${ip}:${puerto}/${protocolo} por ${router.vpn_ip}:${puerto_nat}`];
   });
 }
-async function quitarNatAntena(router, antenaId) {
-  const com = `AuraNet antena ${antenaId}`;
-  return conRouter(router, ['Simulación: quitar NAT de la antena'], async (api) => {
+async function quitarNat(router, comentario) {
+  return conRouter(router, ['Simulación: quitar NAT'], async (api) => {
     let n = 0;
-    for (const r of await consultar(api, '/ip/firewall/nat/print')) if (r.comment === com) { await api.write('/ip/firewall/nat/remove', [`=.id=${r['.id']}`]); n++; }
+    for (const r of await consultar(api, '/ip/firewall/nat/print')) if (r.comment === comentario) { await api.write('/ip/firewall/nat/remove', [`=.id=${r['.id']}`]); n++; }
     return [`${n} regla(s) NAT quitadas`];
   });
 }
+const natAntena = (router, a) => natAcceso(router, { comentario: `AuraNet antena ${a.id}`, ip: a.ip, puerto: a.puerto_web, puerto_nat: a.puerto_nat });
+const quitarNatAntena = (router, id) => quitarNat(router, `AuraNet antena ${id}`);
 
 // Prueba rápida del puerto: ¿acepta, rechaza de inmediato (Available From) o no responde?
 function tocarPuerto(host, port) {
@@ -333,4 +334,4 @@ function tocarPuerto(host, port) {
   });
 }
 
-module.exports = { natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };

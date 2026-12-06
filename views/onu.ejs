@@ -1,0 +1,48 @@
+<%- include('partials/top', { titulo: 'ONU ' + (u.nombre || u.mac) }) %>
+<% const k = calificar(u.rx, u.estado); const fecha = (t) => t ? new Date(t * 1000).toLocaleString('es-DO', { timeZone: 'America/Santo_Domingo' }) : '—'; %>
+<div class="cab-cliente">
+  <span class="avatar"><%- icono('Cable') %></span>
+  <div><h1><%= u.nombre || u.mac %></h1><div class="sub"><%= u.olt %> · PON <%= u.pon %> / ONU <%= u.onu %><% if (u.cliente) { %> · <a href="/clientes/<%= u.cliente_id %>"><%= u.cliente %></a><% } %></div></div>
+  <div class="acciones"><form class="enlinea" method="post" action="/olt/<%= u.olt_id %>/leer"><button class="btn prim"><%- icono('RefreshCw') %>Leer ahora</button></form><a class="btn" href="/olt"><%- icono('ArrowLeft') %>OLT</a></div>
+</div>
+<div class="stats">
+  <div class="stat"><span class="bola b-<%= k.clase === 'activo' ? 'verde' : k.clase === 'atraso' ? 'ambar' : 'rojo' %>"><%- icono('Signal') %></span><div><div class="num"><%= u.rx != null && u.estado === 'en_linea' ? u.rx + ' dBm' : '—' %></div><div class="lbl">Señal Rx · <%= k.txt %></div></div></div>
+  <div class="stat"><span class="bola b-<%= u.estado === 'en_linea' ? 'verde' : 'rojo' %>"><%- icono(u.estado === 'en_linea' ? 'Wifi' : 'WifiOff') %></span><div><div class="num"><%= u.estado === 'en_linea' ? 'En línea' : 'Caída' %></div><div class="lbl"><%= u.estado === 'en_linea' ? 'desde ' + fecha(u.en_linea_desde) : 'desde ' + fecha(u.caida_desde) %></div></div></div>
+  <div class="stat"><span class="bola b-azul"><%- icono('Ruler') %></span><div><div class="num"><%= u.distancia ? (u.distancia >= 1000 ? (u.distancia / 1000).toFixed(2) + ' km' : u.distancia + ' m') : '—' %></div><div class="lbl">Distancia de fibra</div></div></div>
+</div>
+<div class="tres">
+  <div class="tarjeta"><div class="cab"><%- icono('Signal') %><h2>Señal Rx</h2>
+    <div class="rangos"><% [['24h','24 h'],['7d','7 días'],['30d','30 días']].forEach(([x,t]) => { %><a href="?rango=<%= x %>" class="<%= rango === x ? 'activo' : '' %>"><%= t %></a><% }) %></div></div>
+    <div class="cuerpo"><% if (!hist.length) { %><div class="vacio">Sin lecturas todavía. El sistema lee cada 5 minutos.</div><% } else { %><div id="g-rx"></div><% } %>
+      <div class="ayuda" style="margin-top:8px">Los huecos son ratos en que la ONU estuvo caída. Referencia: −24 dBm o mejor = buena · −27 = regular · −30 = crítica.</div></div></div>
+  <div>
+    <div class="tarjeta ficha"><div class="cab"><%- icono('Info') %><h2>Datos</h2></div><div class="cuerpo"><dl>
+      <dt>MAC</dt><dd><%= u.mac || '—' %></dd>
+      <dt>Nombre en la OLT</dt><dd><%= u.nombre || '—' %></dd>
+      <dt>OLT</dt><dd><%= u.olt %><%= u.modelo ? ' (' + u.modelo + ')' : '' %></dd>
+      <dt>Última lectura</dt><dd><%= fecha(u.visto) %></dd>
+      <% if (u.pppoe_usuario) { %><dt>Usuario PPPoE</dt><dd><%= u.pppoe_usuario %></dd><% } %>
+    </dl></div></div>
+    <% if (puede('olt.gestionar')) { %>
+    <div class="tarjeta"><div class="cab"><%- icono('Link') %><h2>Cliente</h2></div><div class="cuerpo">
+      <form method="post" action="/onus/<%= u.id %>/cliente">
+        <div class="campo"><select name="cliente_id"><option value="">— Sin cliente —</option>
+          <% clientes.forEach(c => { %><option value="<%= c.id %>" <%= (u.cliente_id || (sug && sug.id)) == c.id ? 'selected' : '' %>><%= c.nombre %> (<%= c.codigo %><%= c.pppoe_usuario ? ' · ' + c.pppoe_usuario : '' %>)</option><% }) %></select>
+          <% if (sug && !u.cliente_id) { %><div class="ayuda">Sugerido por el nombre de la ONU: <strong><%= sug.nombre %></strong></div><% } %></div>
+        <div class="pie-form"><button class="btn prim"><%- icono('Save') %>Guardar</button></div>
+      </form>
+      <div class="ayuda">Consejo: si en la OLT le pones a cada ONU el usuario PPPoE del cliente como nombre, AuraNet las vincula casi solas.</div>
+    </div></div>
+    <% } %>
+  </div>
+</div>
+<% if (hist.length) { %>
+<script src="/static/graficos.js"></script>
+<script>
+  const G = Grafico, h = <%- json(hist) %>, r = <%- json(rango) %>;
+  G.lineas(document.getElementById('g-rx'), { ts: h.map(x => x.t), alto: 240, area: false, fmtValor: v => v.toFixed(2) + ' dBm',
+    fmtEje: G.tiempo(r === '24h' ? 'hora' : 'dia'), fmtTiempo: G.tiempo('diahora'), negativos: true,
+    series: [{ nombre: 'Rx', color: G.COLORES.bajada, valores: h.map(x => x.en_linea ? x.rx : null) }] });
+</script>
+<% } %>
+<%- include('partials/bottom') %>
