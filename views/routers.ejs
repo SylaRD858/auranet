@@ -5,7 +5,7 @@
   <% if (!routers.length) { %><div class="vacio">Agrega tu primer MikroTik</div><% } else { %>
   <table><thead><tr><th>Router</th><th>Conexión</th><th>Método de corte</th><th class="num">Clientes</th><th></th></tr></thead><tbody>
   <% routers.forEach(r => { const v = r.conexion === 'vpn' && enVpn ? enVpn[r.vpn_usuario] : null; %><tr>
-    <td><strong><%= r.nombre %></strong> <% if (r.simulacion) { %><span class="chip sim">Simulación</span><% } %></td>
+    <td><strong><%= r.nombre %></strong> <% if (r.simulacion) { %><span class="chip sim">Simulación</span><% } %><div class="verif" id="v-<%= r.id %>" hidden></div></td>
     <td><% if (r.conexion === 'vpn') { %>
         <% if (v) { %><span class="chip activo">VPN conectada</span><% } else if (enVpn) { %><span class="chip atraso">VPN sin conectar</span><% } else { %><span class="chip retirado">VPN</span><% } %>
         <br><small class="ayuda"><%= r.vpn_ip %></small>
@@ -14,11 +14,28 @@
     <td class="num"><%= r.clientes %></td>
     <td class="num"><div class="acciones" style="justify-content:flex-end">
       <% if (r.conexion === 'vpn' && puede('routers.gestionar')) { %><a class="btn peq" href="/routers/<%= r.id %>/conectar"><%- icono('Terminal') %>Código</a><% } %>
-      <form class="enlinea" method="post" action="/routers/<%= r.id %>/probar"><button class="btn peq"><%- icono('Activity') %>Probar</button></form>
+      <button class="btn peq verificar" type="button" data-id="<%= r.id %>"><%- icono('Activity') %>Verificar conexión</button>
       <% if (puede('routers.gestionar')) { %><a class="btn peq" href="/routers?editar=<%= r.id %>"><%- icono('Pencil') %></a><% } %>
     </div></td></tr>
   <% }) %></tbody></table><% } %>
 </div></div>
+<script>
+  document.querySelectorAll('.verificar').forEach(b => b.onclick = async () => {
+    const id = b.dataset.id, caja = document.getElementById('v-' + id);
+    b.disabled = true; caja.hidden = false; caja.className = 'verif cargando-v';
+    caja.innerHTML = '<span class="giro"></span> Verificando conexión…';
+    try {
+      const e = await fetch('/routers/' + id + '/estado').then(x => x.json());
+      let ok = false, txt = '';
+      if (e.vpn && !e.vpn.conectado) txt = 'El router no está conectado a la VPN. Pega el código en la terminal de Winbox.';
+      else if (e.api && e.api.ok) { ok = true; txt = '¡Conexión exitosa! El router responde. ' + e.api.detalle + (e.simulacion ? ' (todavía en modo simulación)' : ''); }
+      else txt = (e.vpn ? 'La VPN está conectada, pero ' : '') + ((e.api && e.api.detalle) || 'no responde');
+      caja.className = 'verif ' + (ok ? 'ok' : 'mal');
+      caja.textContent = (ok ? '✓ ' : '✗ ') + txt;
+    } catch { caja.className = 'verif mal'; caja.textContent = '✗ No se pudo verificar'; }
+    b.disabled = false;
+  });
+</script>
 <% if (puede('routers.gestionar')) { const e = editar || { puerto: 8728, metodo_corte: 'address_list', lista_corte: 'morosos', perfil_corte: 'CORTE', simulacion: 1, conexion: vpnDisponible ? 'vpn' : 'directa' }; %>
 <div class="tarjeta"><div class="cab"><%- icono(editar ? 'Pencil' : 'Plus') %><h2><%= editar ? 'Editar router' : 'Agregar router' %></h2></div><div class="cuerpo">
   <form method="post" action="/routers">

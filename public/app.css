@@ -217,3 +217,9 @@ legend { font-weight: 600; padding: 0 6px; }
 @keyframes pulso { 0% { box-shadow: 0 0 0 0 rgba(22,163,74,.5); } 70% { box-shadow: 0 0 0 8px rgba(22,163,74,0); } 100% { box-shadow: 0 0 0 0 rgba(22,163,74,0); } }
 .medidor { height: 6px; background: var(--gris-claro); border-radius: 3px; margin-top: 4px; overflow: hidden; width: 160px; }
 .medidor i { display: block; height: 100%; background: var(--azul); border-radius: 3px; }
+.verif { margin-top: 8px; padding: 8px 10px; border-radius: 8px; font-size: 13px; font-weight: 500; max-width: 420px; }
+.verif.ok { background: var(--verde-claro); color: #14532d; }
+.verif.mal { background: var(--rojo-claro); color: #7f1d1d; }
+.verif.cargando-v { background: var(--gris-claro); color: var(--suave); display: flex; align-items: center; gap: 8px; }
+.giro { width: 14px; height: 14px; border: 2px solid #cbd5e1; border-top-color: var(--azul); border-radius: 50%; animation: giro .8s linear infinite; display: inline-block; }
+@keyframes giro { to { transform: rotate(360deg); } }

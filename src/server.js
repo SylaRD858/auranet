@@ -559,8 +559,17 @@ app.get('/routers/:id/estado', permiso('routers.ver'), async (req, res) => {
   const enVpn = !!(e && e[r.vpn_usuario]);
   let api = null;
   if (r.conexion !== 'vpn' || enVpn) {
-    try { const x = await conTimeout(mk.probar({ ...r, simulacion: 0 }), 8000); api = { ok: true, detalle: x.pasos.join(' · ') }; }
-    catch (err) { api = { ok: false, detalle: err.message }; }
+    const puerto = await mk.tocarPuerto(r.host, r.puerto);
+    if (puerto === 'cerrado_por_router') api = { ok: false, detalle: 'El router cierra la conexión a la API. En Winbox ve a IP → Services → api y en "Available From" agrega 10.99.0.1 (o vuelve a pegar el código, que ya lo hace solo).' };
+    else if (puerto === 'rechazado') api = { ok: false, detalle: `El servicio API está apagado o en otro puerto (no es el ${r.puerto}). En Winbox: IP → Services → api.` };
+    else if (puerto === 'sin_respuesta') api = { ok: false, detalle: 'El router no responde. Revisa que esté encendido y conectado.' };
+    else {
+      try { const x = await conTimeout(mk.probar({ ...r, simulacion: 0 }), 10000); api = { ok: true, detalle: x.pasos.join(' · ') }; }
+      catch (err) {
+        const m = String(err.message || err);
+        api = { ok: false, detalle: /invalid user|password|cannot log/i.test(m) ? 'Usuario o clave de la API incorrectos. Vuelve a pegar el código en Winbox.' : m };
+      }
+    }
   }
   res.json({ simulacion: !!r.simulacion, vpn: r.conexion === 'vpn' ? { conectado: enVpn, desde: enVpn ? e[r.vpn_usuario].desde : null, servidor: e !== null } : null, api });
 });

@@ -86,6 +86,7 @@ function script(r) {
     '/user group add name=auranet policy=read,write,api,test',
     `/user add name=auranet group=auranet password="${q(r.password)}" address=10.99.0.1/32 comment="AuraNet"`,
     '/ip service set api disabled=no',
+    ':local aa [/ip service get [find name=api] address]; :if ([:len $aa] > 0) do={:local s ""; :foreach x in=$aa do={:if ($x != 10.99.0.1/32) do={:set s ($s . $x . ",")}}; /ip service set [find name=api] address=($s . "10.99.0.1/32")}',
     '/ip firewall filter remove [find comment="AuraNet"]',
     ':if ([:len [/ip firewall filter find]] > 0) do={/ip firewall filter add chain=input in-interface=auranet-vpn action=accept comment="AuraNet" place-before=[:pick [/ip firewall filter find] 0]} else={/ip firewall filter add chain=input in-interface=auranet-vpn action=accept comment="AuraNet"}',
     ':put "AuraNet: listo"',

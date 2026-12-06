@@ -199,4 +199,18 @@ async function velocidadAhora(router, interfaz) {
   }
 }
 
-module.exports = { leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+// Prueba rápida del puerto: ¿acepta, rechaza de inmediato (Available From) o no responde?
+function tocarPuerto(host, port) {
+  const net = require('net');
+  return new Promise((ok) => {
+    const s = net.connect({ host, port });
+    let fin = false;
+    const listo = (r) => { if (!fin) { fin = true; s.destroy(); ok(r); } };
+    s.setTimeout(5000, () => listo('sin_respuesta'));
+    s.on('error', (e) => listo(e.code === 'ECONNREFUSED' ? 'rechazado' : 'sin_respuesta'));
+    s.on('connect', () => setTimeout(() => listo('abierto'), 1500));
+    s.on('close', () => listo('cerrado_por_router'));
+  });
+}
+
+module.exports = { tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
