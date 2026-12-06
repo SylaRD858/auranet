@@ -437,7 +437,7 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const planesPrueba = db.prepare('SELECT * FROM planes WHERE activo = 1 AND id != ? AND tipo = ? ORDER BY precio').all(c.plan_id || 0, tipoActual);
   const estCliente = tiene(req, 'antenas.ver') ? db.prepare(`SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?`).all(c.id) : [];
   const onus = tiene(req, 'olt.ver') ? db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.cliente_id = ?').all(c.id) : [];
-  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, onus, calOnu: olt.calificar,
+  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, antLan: ant.leerLan, onus, calOnu: olt.calificar,
     metodoPropio: !!c.metodo_id, hoy: sv.hoy() });
 });
 

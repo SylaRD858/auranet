@@ -41,6 +41,11 @@ CREATE TABLE IF NOT EXISTS estaciones (
 );
 `);
 
+{
+  const cols = db.prepare('PRAGMA table_info(estaciones)').all().map((c) => c.name);
+  if (!cols.includes('lan')) db.exec('ALTER TABLE estaciones ADD COLUMN lan TEXT');
+  if (!cols.includes('modelo')) db.exec('ALTER TABLE estaciones ADD COLUMN modelo TEXT');
+}
 const ahora = () => Math.floor(Date.now() / 1000);
 
 function destino(a) {
@@ -133,18 +138,18 @@ function historial(id, horas = 24) {
 
 // Equipos (CPE) conectados a un AP: se guardan por MAC para poder vincularlos con clientes.
 function guardarEstaciones(antenaId, lista, t) {
-  const up = db.prepare(`INSERT INTO estaciones (antena_id, mac, nombre, ip, senal, senal_remota, ccq, calidad, distancia, tx, rx, conectada, visto)
-    VALUES (@antena_id, @mac, @nombre, @ip, @senal, @senal_remota, @ccq, @calidad, @distancia, @tx, @rx, 1, @visto)
+  const up = db.prepare(`INSERT INTO estaciones (antena_id, mac, nombre, ip, senal, senal_remota, ccq, calidad, distancia, tx, rx, lan, modelo, conectada, visto)
+    VALUES (@antena_id, @mac, @nombre, @ip, @senal, @senal_remota, @ccq, @calidad, @distancia, @tx, @rx, @lan, @modelo, 1, @visto)
     ON CONFLICT(mac) DO UPDATE SET antena_id = excluded.antena_id, nombre = excluded.nombre, ip = COALESCE(NULLIF(excluded.ip, ''), ip),
       senal = excluded.senal, senal_remota = excluded.senal_remota, ccq = excluded.ccq, calidad = excluded.calidad, distancia = excluded.distancia,
-      tx = excluded.tx, rx = excluded.rx, conectada = 1, visto = excluded.visto`);
+      tx = excluded.tx, rx = excluded.rx, lan = COALESCE(excluded.lan, lan), modelo = COALESCE(excluded.modelo, modelo), conectada = 1, visto = excluded.visto`);
   const macs = [];
   for (const e of lista) {
     if (!e.mac) continue;
     const mac = String(e.mac).toUpperCase();
     macs.push(mac);
     up.run({ antena_id: antenaId, mac, nombre: e.nombre || null, ip: e.ip && e.ip !== '0.0.0.0' ? e.ip : null, senal: e.senal, senal_remota: e.senal_remota, ccq: e.ccq,
-      calidad: e.calidad, distancia: e.distancia, tx: e.tx, rx: e.rx, visto: t });
+      calidad: e.calidad, distancia: e.distancia, tx: e.tx, rx: e.rx, lan: e.lan && e.lan.length ? JSON.stringify(e.lan) : null, modelo: e.modelo || null, visto: t });
   }
   db.prepare(`UPDATE estaciones SET conectada = 0 WHERE antena_id = ? AND mac NOT IN (${macs.map(() => '?').join(',') || "''"})`).run(antenaId, ...macs);
 }
@@ -164,8 +169,10 @@ function vincular(estacionId, clienteId) {
 
 function estacionesDe(antenaId) {
   return db.prepare(`SELECT e.*, c.nombre cliente, c.codigo FROM estaciones e LEFT JOIN clientes c ON c.id = e.cliente_id
-    WHERE e.antena_id = ? ORDER BY e.conectada DESC, e.senal IS NULL, e.senal`).all(antenaId).map((e) => ({ ...e, sug: e.cliente_id ? null : sugerirCliente(e) }));
+    WHERE e.antena_id = ? ORDER BY e.conectada DESC, e.senal IS NULL, e.senal`).all(antenaId).map((e) => ({ ...e, lan: leerLan(e.lan), sug: e.cliente_id ? null : sugerirCliente(e) }));
 }
 
+function leerLan(t) { try { return t ? JSON.parse(t) : []; } catch { return []; } }
+
 const crudos = new Map();
-module.exports = { crudos, guardarEstaciones, sugerirCliente, vincular, estacionesDe, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };
+module.exports = { leerLan, crudos, guardarEstaciones, sugerirCliente, vincular, estacionesDe, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };

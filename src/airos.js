@@ -53,6 +53,15 @@ async function sesion(base, usuario, clave) {
   return { g, version: 6 };
 }
 
+// Puertos LAN: velocidad 10/100/1000, dúplex y largo del cable (airOS 8; en airOS 6 sin largo).
+const arr = (v) => { if (Array.isArray(v)) return v; if (typeof v === 'string') { try { const x = JSON.parse(v); return Array.isArray(x) ? x : []; } catch { return []; } } return []; };
+function puertos(lista) {
+  return arr(lista).filter((i) => /^eth/i.test(i.ifname || '')).map((i) => {
+    const st = i.status || i;
+    return { nombre: i.ifname, conectado: !!st.plugged, velocidad: num(st.speed) || null, duplex: st.duplex == null ? null : !!st.duplex, cable: num(st.cable_len) };
+  });
+}
+
 function normalizar(st, estaciones, version) {
   const h = st.host || {}, w = st.wireless || {};
   const modo = String(w.mode || '');
@@ -64,7 +73,15 @@ function normalizar(st, estaciones, version) {
     calidad: s.airmax ? num(s.airmax.quality) : null, capacidad: s.airmax ? num(s.airmax.capacity) : null,
     distancia: num(s.distance), tx: num(s.tx_rate ?? (s.tx_idx != null ? null : s.txrate)), rx: num(s.rx_rate ?? s.rxrate),
     senal_remota: s.remote ? num(s.remote.signal) : null, uptime: num(s.uptime),
-  }));
+    lan: s.remote ? puertos(s.remote.ethlist) : [], modelo: (s.remote && s.remote.platform) || '',
+  })).map((e, i, todos) => {
+    const s = (estaciones && estaciones.length ? estaciones : w.sta || [])[i] || {};
+    const r = s.remote || {};
+    if ((!e.ip || e.ip === '0.0.0.0') && arr(r.ipaddr)[0]) e.ip = arr(r.ipaddr)[0];
+    // Algunos AP mandan en "distance" la distancia configurada (igual para todos); la del equipo remoto es la medida.
+    if (num(r.distance)) e.distancia = num(r.distance);
+    return e;
+  });
   // Señal del enlace: en estación es la del AP (sta[0]); en airOS 6 viene en wireless.signal.
   const senal = num(w.signal) ?? (sta0 ? num(sta0.signal) : null) ?? (esAp && lista.length ? Math.round(lista.reduce((a, s) => a + (s.senal || 0), 0) / lista.length) : null);
   const ccq = w.ccq != null ? (num(w.ccq) > 100 ? num(w.ccq) / 10 : num(w.ccq)) : null;
@@ -90,6 +107,7 @@ function normalizar(st, estaciones, version) {
     tx: num(w.txrate) ?? (sta0 ? num(sta0.tx_rate) : null),
     rx: num(w.rxrate) ?? (sta0 ? num(sta0.rx_rate) : null),
     estaciones: esAp ? lista : [],
+    lan: puertos(st.interfaces),
     remoto: !esAp && lista[0] ? lista[0] : null,
   };
 }

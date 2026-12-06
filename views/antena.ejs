@@ -43,6 +43,7 @@
   <dt>SSID</dt><dd><%= d.ssid || '—' %></dd>
   <dt>Frecuencia</dt><dd><%= d.frecuencia ? d.frecuencia + ' MHz' : '—' %><%= d.ancho ? ' · ' + d.ancho + ' MHz de ancho' : '' %></dd>
   <dt>Potencia</dt><dd><%= d.potencia != null ? d.potencia + ' dBm' : '—' %></dd>
+  <dt>Puerto LAN</dt><dd><%- include('partials/lan', { lan: d.lan, completo: true }) %></dd>
   <dt>Distancia</dt><dd><%= d.distancia != null ? (d.distancia / 1000).toFixed(2) + ' km' : '—' %></dd>
   <% if (d.remoto) { %><dt>Conectada a</dt><dd><%= d.remoto.nombre || d.remoto.mac %><%= d.remoto.senal_remota != null ? ' · la torre la recibe a ' + d.remoto.senal_remota + ' dBm' : '' %></dd><% } %>
   <dt>Encendida</dt><dd><%= d.uptime ? Math.floor(d.uptime / 86400) + ' d ' + Math.floor(d.uptime % 86400 / 3600) + ' h' : '—' %></dd>
