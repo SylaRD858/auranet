@@ -29,7 +29,7 @@
       let ok = false, txt = '';
       if (e.vpn && !e.vpn.conectado) txt = 'El router no está conectado a la VPN. Pega el código en la terminal de Winbox.';
       else if (e.api && e.api.ok) { ok = true; txt = '¡Conexión exitosa! El router responde. ' + e.api.detalle + (e.simulacion ? ' (todavía en modo simulación)' : ''); }
-      else txt = (e.vpn ? 'La VPN está conectada, pero ' : '') + ((e.api && e.api.detalle) || 'no responde');
+      else { const d = (e.api && e.api.detalle) || 'el router no responde'; txt = e.vpn ? 'La VPN está conectada, pero ' + d.charAt(0).toLowerCase() + d.slice(1) : d; }
       caja.className = 'verif ' + (ok ? 'ok' : 'mal');
       caja.textContent = (ok ? '✓ ' : '✗ ') + txt;
     } catch { caja.className = 'verif mal'; caja.textContent = '✗ No se pudo verificar'; }
