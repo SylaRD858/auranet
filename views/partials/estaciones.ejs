@@ -1,4 +1,4 @@
-<% const gestiona = puede('antenas.gestionar') || puede('clientes.editar'); %>
+<% const gestiona = puede('antenas.gestionar') || puede('clientes.editar_servicio'); %>
 <% if (!lista.length) { %><div class="vacio" style="padding:14px">No hay equipos conectados a este AP en la última lectura.</div><% } else { %>
 <table class="tabla-est" data-antena="<%= typeof antenaId !== 'undefined' ? antenaId : '' %>"><thead><tr><th>Equipo</th><th>IP</th><th>Señal</th><th>Enlace</th><th>Consumo</th><th>Puerto LAN</th><th>Distancia</th><th>Cliente</th></tr></thead><tbody>
 <% lista.forEach(e => { const k = calificar(e.senal); %><tr class="<%= e.conectada ? '' : 'apagada' %>">

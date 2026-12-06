@@ -1,17 +1,19 @@
 <%- include('partials/top', { titulo: c.id ? 'Editar cliente' : 'Nuevo cliente' }) %>
 <% if (error) { %><div class="aviso error"><%- icono('AlertCircle') %><div><%= error %></div></div><% } %>
+<% const sinDatos = c.id && !puede('clientes.editar'), sinServ = c.id && !puede('clientes.editar_servicio'); %>
+<% if (sinDatos || sinServ) { %><div class="aviso info"><%- icono('Info') %><div><%= sinDatos ? 'Solo puedes cambiar el servicio de este cliente (plan, zona, router, IP, PPPoE).' : 'Solo puedes cambiar los datos personales de este cliente; el servicio lo ves pero no lo cambias.' %></div></div><% } %>
 <form method="post" action="<%= c.id ? '/clientes/' + c.id : '/clientes' %>">
 <div class="tarjeta"><div class="cab"><%- icono('User') %><h2>Datos del cliente</h2></div><div class="cuerpo"><div class="campos">
-  <div class="campo"><label>Nombre completo *</label><input name="nombre" value="<%= c.nombre || '' %>" required></div>
-  <div class="campo"><label>Cédula</label><input name="cedula" value="<%= c.cedula || '' %>" placeholder="000-0000000-0"></div>
-  <div class="campo"><label>Teléfono</label><input name="telefono" value="<%= c.telefono || '' %>"></div>
-  <div class="campo"><label>Zona</label><select name="zona_id" id="zona_id"><% if (!zonasUsuario) { %><option value="">— Sin zona —</option><% } %>
+  <div class="campo"><label>Nombre completo *</label><input name="nombre" <%= sinDatos ? "disabled" : "" %> value="<%= c.nombre || '' %>" required></div>
+  <div class="campo"><label>Cédula</label><input name="cedula" <%= sinDatos ? "disabled" : "" %> value="<%= c.cedula || '' %>" placeholder="000-0000000-0"></div>
+  <div class="campo"><label>Teléfono</label><input name="telefono" <%= sinDatos ? "disabled" : "" %> value="<%= c.telefono || '' %>"></div>
+  <div class="campo"><label>Zona</label><select name="zona_id" id="zona_id" <%= sinServ ? "disabled" : "" %>><% if (!zonasUsuario) { %><option value="">— Sin zona —</option><% } %>
     <% zonas.filter(z => !zonasUsuario || zonasUsuario.includes(z.id)).forEach(z => { %><option value="<%= z.id %>" data-router="<%= z.router_id || '' %>" data-metodo="<%= z.metodo || '' %>" <%= c.zona_id == z.id ? 'selected' : '' %>><%= z.nombre %><%= z.router ? ' · ' + z.router : '' %></option><% }) %></select>
     <% if (puede('zonas.gestionar')) { %><div class="ayuda"><a href="/zonas">Crear zonas</a></div><% } %></div>
-  <div class="campo ancho"><label>Dirección</label><input name="direccion" value="<%= c.direccion || '' %>"></div>
+  <div class="campo ancho"><label>Dirección</label><input name="direccion" <%= sinDatos ? "disabled" : "" %> value="<%= c.direccion || '' %>"></div>
 </div></div></div>
 
-<div class="tarjeta"><div class="cab"><%- icono('Wifi') %><h2>Servicio</h2></div><div class="cuerpo"><div class="campos">
+<div class="tarjeta"><div class="cab"><%- icono('Wifi') %><h2>Servicio</h2></div><div class="cuerpo"><fieldset style="border:0;padding:0;margin:0;min-width:0" <%= sinServ ? 'disabled' : '' %>><div class="campos">
   <div class="campo"><label>Plan</label><select name="plan_id"><option value="">— Sin plan —</option>
     <% planes.forEach(p => { %><option value="<%= p.id %>" data-tipo="<%= p.tipo %>" <%= c.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= p.tipo === 'cola_simple' ? 'Cola simple' : 'PPPoE' %> · <%= dinero(p.precio) %></option><% }) %></select></div>
   <div class="campo"><label>Router MikroTik</label><select name="router_id"><option value="">— Ninguno —</option>
@@ -42,7 +44,7 @@
   <% if (!c.id) { %><div class="campo"><label>Clave del portal del cliente</label><input name="clave_portal" placeholder="Por defecto: su cédula"></div><% } %>
   <div class="campo ancho"><label>Notas</label><textarea name="notas" rows="2"><%= c.notas || '' %></textarea></div>
   <div class="campo ancho"><label class="check"><input type="checkbox" name="crear_en_router" value="1" <%= c.id ? '' : 'checked' %>> <%= c.id ? 'Actualizar también en el MikroTik (usuario PPPoE o cola simple)' : 'Crear en el MikroTik (usuario PPPoE o cola simple, según el plan)' %></label></div>
-</div></div></div>
+</div></fieldset></div></div>
 <script>
   (function () { const e = document.getElementById('estacion_id'), ip = document.getElementById('ip');
     if (e && ip) e.addEventListener('change', () => { const o = e.selectedOptions[0]; if (o && o.dataset.ip && !ip.value) { ip.value = o.dataset.ip; ip.dispatchEvent(new Event('input')); } }); })();

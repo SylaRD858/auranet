@@ -126,11 +126,25 @@ if (!db.prepare('SELECT COUNT(*) n FROM roles').get().n) {
   const ins = db.prepare('INSERT INTO roles (nombre, permisos, sistema) VALUES (?, ?, ?)');
   ins.run('Administrador', JSON.stringify(TODOS), 1);
   ins.run('Finanzas', JSON.stringify(['dashboard.ver', 'pagos.ver', 'pagos.registrar', 'finanzas.reportes', 'clientes.ver', 'facturas.ver']), 0);
-  ins.run('Técnico', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.activar', 'clientes.ver_pppoe', 'planes.ver', 'planes.probar', 'routers.ver', 'routers.reiniciar', 'trafico.ver', 'antenas.ver', 'antenas.gestionar', 'olt.ver', 'olt.gestionar']), 0);
-  ins.run('Secretaria', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.crear', 'clientes.editar', 'pagos.ver', 'pagos.registrar', 'facturas.ver']), 0);
+  ins.run('Técnico', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.activar', 'clientes.suspender', 'clientes.ver_pppoe', 'planes.ver', 'planes.probar', 'routers.ver', 'routers.reiniciar', 'trafico.ver', 'antenas.ver', 'antenas.gestionar', 'antenas.reiniciar', 'olt.ver', 'olt.gestionar']), 0);
+  ins.run('Secretaria', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.crear', 'clientes.editar', 'clientes.editar_servicio', 'pagos.ver', 'pagos.registrar', 'facturas.ver']), 0);
 }
 // No hay usuario inicial: el administrador se crea en /instalar la primera vez.
 const hayUsuarios = () => db.prepare('SELECT COUNT(*) n FROM usuarios').get().n > 0;
+
+// Permisos divididos (una sola vez): quien tenía el permiso viejo recibe también el nuevo, para que nadie pierda nada.
+function migrarPermisos(clave, pares) {
+  if (db.prepare('SELECT 1 FROM config WHERE clave = ?').get(clave)) return;
+  const sumar = (lista) => { const s = new Set(lista); for (const [viejo, nuevo] of pares) if (s.has(viejo)) s.add(nuevo); return [...s]; };
+  for (const r of db.prepare('SELECT id, permisos FROM roles WHERE sistema = 0').all()) {
+    try { db.prepare('UPDATE roles SET permisos = ? WHERE id = ?').run(JSON.stringify(sumar(JSON.parse(r.permisos))), r.id); } catch { /* rol dañado */ }
+  }
+  const cols = db.prepare('PRAGMA table_info(usuarios)').all().map((c) => c.name);
+  if (cols.includes('permisos_propios')) for (const u of db.prepare('SELECT id, permisos_propios FROM usuarios WHERE permisos_propios IS NOT NULL').all()) {
+    try { db.prepare('UPDATE usuarios SET permisos_propios = ? WHERE id = ?').run(JSON.stringify(sumar(JSON.parse(u.permisos_propios))), u.id); } catch { /* nada */ }
+  }
+  db.prepare('INSERT INTO config (clave, valor) VALUES (?, ?)').run(clave, '1');
+}
 
 // Personalización por usuario: permisos propios (si no, los de su rol) y zonas (si no, todas).
 {
@@ -139,6 +153,7 @@ const hayUsuarios = () => db.prepare('SELECT COUNT(*) n FROM usuarios').get().n 
   if (!cols.includes('zonas')) db.exec('ALTER TABLE usuarios ADD COLUMN zonas TEXT');
   if (!cols.includes('routers')) db.exec('ALTER TABLE usuarios ADD COLUMN routers TEXT');
 }
+migrarPermisos('migr_permisos_2', [['clientes.activar', 'clientes.suspender'], ['clientes.editar', 'clientes.editar_servicio'], ['antenas.gestionar', 'antenas.reiniciar']]);
 
 function permisosDeRol(rol) {
   if (!rol) return [];

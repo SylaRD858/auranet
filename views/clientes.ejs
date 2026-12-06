@@ -25,7 +25,7 @@
         <% if (puede('pagos.registrar') && c.estado !== 'retirado') { %><a class="btn peq" href="/pagos/nuevo?cliente=<%= c.id %>" title="Cobrar"><%- icono('Banknote') %></a><% } %>
         <% if (puede('clientes.activar') && c.estado === 'suspendido') { %>
           <form class="enlinea" method="post" action="/clientes/<%= c.id %>/activar"><button class="btn peq verde" title="Activar"><%- icono('Power') %>Activar</button></form>
-        <% } else if (puede('clientes.activar') && c.estado === 'activo') { %>
+        <% } else if (puede('clientes.suspender') && c.estado === 'activo') { %>
           <form class="enlinea" method="post" action="/clientes/<%= c.id %>/suspender" onsubmit="return confirm('¿Suspender a <%= c.nombre.replace(/'/g, '') %>?')"><button class="btn peq rojo" title="Suspender"><%- icono('PowerOff') %></button></form>
         <% } %>
       </div></td>

@@ -3,16 +3,16 @@
   <span class="avatar"><%= c.nombre.charAt(0).toUpperCase() %></span>
   <div><h1><%= c.nombre %></h1><div class="sub"><%= c.codigo %> · <%- include('partials/chip', { c, hoy }) %><% if (prueba) { %> <span class="chip prueba">Probando <%= prueba.plan %></span><% } %></div></div>
   <div class="acciones">
-    <% if (puede('clientes.activar') && c.estado !== 'retirado') { %>
+    <% if (c.estado !== 'retirado') { %>
       <% if (c.estado === 'suspendido') { %>
-        <form class="enlinea" method="post" action="/clientes/<%= c.id %>/activar"><button class="btn verde"><%- icono('Power') %>Activar servicio</button></form>
+        <% if (puede('clientes.activar')) { %><form class="enlinea" method="post" action="/clientes/<%= c.id %>/activar"><button class="btn verde"><%- icono('Power') %>Activar servicio</button></form><% } %>
       <% } else { %>
-        <form class="enlinea" method="post" action="/clientes/<%= c.id %>/suspender" onsubmit="return confirm('¿Suspender el servicio de este cliente?')"><button class="btn rojo"><%- icono('PowerOff') %>Suspender</button></form>
-        <form class="enlinea" method="post" action="/clientes/<%= c.id %>/activar" title="Quita cualquier corte que haya en el router (también los de WispHub)"><button class="btn"><%- icono('RefreshCw') %>Forzar activación</button></form>
+        <% if (puede('clientes.suspender')) { %><form class="enlinea" method="post" action="/clientes/<%= c.id %>/suspender" onsubmit="return confirm('¿Suspender el servicio de este cliente?')"><button class="btn rojo"><%- icono('PowerOff') %>Suspender</button></form><% } %>
+        <% if (puede('clientes.activar')) { %><form class="enlinea" method="post" action="/clientes/<%= c.id %>/activar" title="Quita cualquier corte que haya en el router (también los de WispHub)"><button class="btn"><%- icono('RefreshCw') %>Forzar activación</button></form><% } %>
       <% } %>
     <% } %>
     <% if (puede('pagos.registrar') && c.estado !== 'retirado') { %><a class="btn prim" href="/pagos/nuevo?cliente=<%= c.id %>"><%- icono('Banknote') %>Registrar pago</a><% } %>
-    <% if (puede('clientes.editar')) { %><a class="btn" href="/clientes/<%= c.id %>/editar"><%- icono('Pencil') %>Editar</a><% } %>
+    <% if (puede('clientes.editar') || puede('clientes.editar_servicio')) { %><a class="btn" href="/clientes/<%= c.id %>/editar"><%- icono('Pencil') %>Editar</a><% } %>
   </div>
 </div>
 
@@ -189,7 +189,7 @@
         <% if (prueba.error) { %><div class="ayuda" style="color:var(--rojo);margin-top:4px">No se pudo devolver la velocidad todavía (se reintenta): <%= prueba.error %></div><% } %>
         <div class="acciones" style="margin-top:10px">
           <% if (puede('planes.probar')) { %><form class="enlinea" method="post" action="/pruebas/<%= prueba.id %>/terminar"><button class="btn peq">Terminar ahora</button></form><% } %>
-          <% if (puede('clientes.editar')) { %><form class="enlinea" method="post" action="/pruebas/<%= prueba.id %>/aceptar" onsubmit="return confirm('¿Cambiarle el plan a <%= prueba.plan.replace(/'/g, '') %>? Se le factura así desde la próxima factura.')"><button class="btn peq verde">Se queda con este plan</button></form><% } %>
+          <% if (puede('clientes.editar_servicio')) { %><form class="enlinea" method="post" action="/pruebas/<%= prueba.id %>/aceptar" onsubmit="return confirm('¿Cambiarle el plan a <%= prueba.plan.replace(/'/g, '') %>? Se le factura así desde la próxima factura.')"><button class="btn peq verde">Se queda con este plan</button></form><% } %>
         </div>
       </div>
     <% } else if (c.estado === 'retirado' || !c.router_id) { %>

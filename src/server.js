@@ -343,7 +343,7 @@ function sugerirUsuario(nombre, excluirId = 0) {
   for (let i = 2; i < 1000; i++) if (!usado.get(base + i, excluirId)) return base + i;
   return base + Date.now() % 10000;
 }
-app.get('/clientes/sugerir-usuario', permiso('clientes.crear', 'clientes.editar'), (req, res) => {
+app.get('/clientes/sugerir-usuario', permiso('clientes.crear', 'clientes.editar_servicio'), (req, res) => {
   const pedido = limpiarUsuario(req.query.usuario);
   const libre = pedido && !db.prepare('SELECT 1 FROM clientes WHERE pppoe_usuario = ? AND id != ?').get(pedido, Number(req.query.cliente) || 0);
   res.json({ sugerido: sugerirUsuario(req.query.nombre, Number(req.query.cliente) || 0), pedido, libre: !!libre });
@@ -463,17 +463,23 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
     metodoPropio: !!c.metodo_id, hoy: sv.hoy() });
 });
 
-app.get('/clientes/:id/editar', permiso('clientes.editar'), (req, res) => {
+app.get('/clientes/:id/editar', permiso('clientes.editar', 'clientes.editar_servicio'), (req, res) => {
   const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
   if (!c) return res.redirect('/clientes');
   res.render('cliente_form', { c, ...opcionesForm(), error: null });
 });
 
-app.post('/clientes/:id', permiso('clientes.editar'), async (req, res) => {
+app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio'), async (req, res) => {
   const id = Number(req.params.id);
   const d = leerCliente(req.body);
   const antes = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
   if (!antes) return res.redirect('/clientes');
+  // Cada parte del cliente solo la cambia quien tiene su permiso; lo que no vino en el formulario se conserva.
+  const PERSONALES = ['nombre', 'cedula', 'telefono', 'direccion'];
+  const SERVICIO = ['zona_id', 'metodo_id', 'plan_id', 'router_id', 'pppoe_usuario', 'pppoe_password', 'ip', 'pagado_hasta', 'notas'];
+  for (const k of PERSONALES) if (!tiene(req, 'clientes.editar') || !(k in req.body)) d[k] = antes[k];
+  for (const k of SERVICIO) if (!tiene(req, 'clientes.editar_servicio') || !(k in req.body)) d[k] = antes[k];
+  if (!tiene(req, 'clientes.editar_servicio')) { delete req.body.crear_en_router; delete req.body.estacion_campo; }
   // Quien no puede ver la clave PPPoE tampoco la borra al guardar.
   if (!tiene(req, 'clientes.ver_pppoe') && !d.pppoe_password) d.pppoe_password = antes.pppoe_password;
   if (!d.nombre) return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: 'El nombre es obligatorio' });
@@ -509,7 +515,7 @@ async function accionServicio(req, res, fn, okTxt) {
   volver(req, res, `/clientes/${req.params.id}`);
 }
 app.post('/clientes/:id/activar', permiso('clientes.activar'), (req, res) => accionServicio(req, res, sv.activarCliente, 'Servicio activado'));
-app.post('/clientes/:id/suspender', permiso('clientes.activar'), (req, res) => accionServicio(req, res, sv.suspenderCliente, 'Servicio suspendido'));
+app.post('/clientes/:id/suspender', permiso('clientes.suspender'), (req, res) => accionServicio(req, res, sv.suspenderCliente, 'Servicio suspendido'));
 
 app.post('/clientes/:id/retirar', permiso('clientes.retirar'), async (req, res) => {
   const id = Number(req.params.id);
@@ -719,7 +725,7 @@ app.get('/antenas/:id', permiso('antenas.ver'), (req, res) => {
 app.get('/antenas/:id/vivo', permiso('antenas.ver'), async (req, res) => {
   try { res.json(await conTimeout(ant.vivo(Number(req.params.id)), 20000)); } catch (e) { res.status(502).json({ error: e.message }); }
 });
-app.post('/estaciones/:id/cliente', permiso('antenas.gestionar', 'clientes.editar'), (req, res) => {
+app.post('/estaciones/:id/cliente', permiso('antenas.gestionar', 'clientes.editar_servicio'), (req, res) => {
   const e = db.prepare('SELECT * FROM estaciones WHERE id = ?').get(req.params.id);
   if (e) {
     const cid = Number(req.body.cliente_id) || null;
@@ -739,6 +745,16 @@ app.post('/routers/:id/reiniciar', permiso('routers.gestionar', 'routers.reinici
     flash(req, x.simulado ? 'error' : 'ok', x.simulado ? `${r.nombre} está en modo simulación: no se le envió nada` : `${r.nombre} se está reiniciando. ${x.pasos.join(' ')}. Vuelve en 1 a 2 minutos; la VPN se reconecta sola.`);
   } catch (e) { flash(req, 'error', `No se pudo reiniciar ${r.nombre}: ${e.message}`); }
   res.redirect('/routers');
+});
+app.post('/antenas/:id/reiniciar', permiso('antenas.reiniciar'), async (req, res) => {
+  const a = db.prepare('SELECT * FROM antenas WHERE id = ?').get(req.params.id);
+  if (!a) return res.redirect('/antenas');
+  try {
+    await conTimeout(ant.reiniciar(a.id), 25000);
+    registrar('Antena reiniciada', { usuario_id: req.usuario.id, cliente_id: a.cliente_id, detalle: `${a.nombre} (${a.ip})` });
+    flash(req, 'ok', `${a.nombre} se está reiniciando. Vuelve a conectar en 1 a 2 minutos.`);
+  } catch (e) { flash(req, 'error', `No se pudo reiniciar ${a.nombre}: ${e.message}`); }
+  volver(req, res, `/antenas/${a.id}`);
 });
 app.get('/antenas/:id/crudo', permiso('antenas.gestionar'), (req, res) => res.json(ant.crudos.get(Number(req.params.id)) || { aviso: 'Pulsa Leer ahora primero' }));
 app.post('/antenas/:id/leer', permiso('antenas.ver'), async (req, res) => {
@@ -873,7 +889,7 @@ app.post('/pruebas/:id/terminar', permiso('planes.probar'), async (req, res) => 
   catch (e) { flash(req, 'error', e.message); }
   volver(req, res, pr ? `/clientes/${pr.cliente_id}` : '/planes');
 });
-app.post('/pruebas/:id/aceptar', permiso('clientes.editar'), (req, res) => {
+app.post('/pruebas/:id/aceptar', permiso('clientes.editar_servicio'), (req, res) => {
   const pr = db.prepare('SELECT * FROM pruebas_plan WHERE id = ?').get(req.params.id);
   try { const p = pl.aceptarPrueba(Number(req.params.id), req.usuario.id); flash(req, 'ok', `Listo: ahora su plan es ${p.nombre}. Se le factura así desde la próxima factura.`); }
   catch (e) { flash(req, 'error', e.message); }
@@ -1126,7 +1142,7 @@ app.get('/routers/:id/pools', permiso('routers.gestionar'), async (req, res) => 
 });
 
 // Próxima IP libre del rango de un router (no usada por otro cliente)
-app.get('/routers/:id/siguiente-ip', permiso('clientes.crear', 'clientes.editar'), (req, res) => {
+app.get('/routers/:id/siguiente-ip', permiso('clientes.crear', 'clientes.editar_servicio'), (req, res) => {
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
   if (!r || !r.rango_ip) return res.json({ ip: null, motivo: 'Ese router no tiene rango de IP para clientes (se pone en Routers → Editar)' });
   const usadas = new Set(db.prepare("SELECT ip FROM clientes WHERE ip IS NOT NULL AND estado != 'retirado' AND id != ?").all(Number(req.query.cliente) || 0).map((c) => c.ip));

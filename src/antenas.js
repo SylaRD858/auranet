@@ -205,6 +205,14 @@ async function vivo(id) {
   return air.muestrear(des, a.usuario, a.clave, 3);
 }
 
+async function reiniciar(id) {
+  const a = db.prepare('SELECT * FROM antenas WHERE id = ?').get(id);
+  if (!a) throw new Error('Antena no encontrada');
+  const des = destino(a);
+  if (!des.proto) des.proto = a.puerto_web === 80 ? 'http' : 'https';
+  return air.reiniciar(des, a.usuario, a.clave);
+}
+
 // Zonas: una antena la ve quien atiende su zona, la zona de su cliente o una de sus "zonas extra" (enlaces compartidos).
 function zonasDe(a) {
   const z = new Set();
@@ -216,4 +224,4 @@ function zonasDe(a) {
 const visible = (a, zonas) => !zonas || [...zonasDe(a)].some((z) => zonas.includes(z));
 
 const crudos = new Map();
-module.exports = { vivo, zonasDe, visible, leerLan, crudos, guardarEstaciones, sugerirCliente, vincular, estacionesDe, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };
+module.exports = { reiniciar, vivo, zonasDe, visible, leerLan, crudos, guardarEstaciones, sugerirCliente, vincular, estacionesDe, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };

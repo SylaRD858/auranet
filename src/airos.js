@@ -176,6 +176,25 @@ async function muestrear(destino, usuario, clave, segundos = 3) {
   };
 }
 
+// Reinicia la antena (airOS 6 y 8): POST /reboot.cgi con reboot=yes dentro de la sesión.
+async function reiniciar(destino, usuario, clave) {
+  const proto = destino.proto || 'https';
+  const base = { proto, host: destino.host, port: destino.port || (proto === 'https' ? 443 : 80) };
+  const { g, csrf } = await sesion(base, usuario, clave);
+  const cuerpo = 'reboot=yes';
+  try {
+    const r = await pedir({ ...base, path: '/reboot.cgi', method: 'POST', body: cuerpo, timeout: 10000,
+      headers: { Cookie: g.texto, 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(cuerpo), ...(csrf ? { 'X-CSRF-ID': csrf } : {}) } });
+    if (r.status === 403 || r.status === 401) throw new Error('La antena no aceptó la orden (sesión o permisos)');
+    if (r.status >= 400) throw new Error(`La antena respondió ${r.status}`);
+    return true;
+  } catch (e) {
+    // Al reiniciar, a veces corta la conexión antes de contestar: eso también es éxito.
+    if (/socket hang up|ECONNRESET|no respondió/.test(e.message)) return true;
+    throw e;
+  }
+}
+
 // Calificación de la señal (dBm)
 function calificar(s) {
   if (s == null) return { txt: 'Sin datos', clase: 'retirado' };
@@ -185,4 +204,4 @@ function calificar(s) {
   return { txt: 'Mala', clase: 'suspendido' };
 }
 
-module.exports = { leer, normalizar, calificar, muestrear, tasa };
+module.exports = { leer, normalizar, calificar, muestrear, tasa, reiniciar };

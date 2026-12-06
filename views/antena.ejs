@@ -6,6 +6,7 @@
   <div class="acciones">
     <button class="btn verde" type="button" id="btn-vivo"><%- icono('Activity') %>En vivo</button>
     <form class="enlinea" method="post" action="/antenas/<%= a.id %>/leer"><button class="btn prim"><%- icono('RefreshCw') %>Leer ahora</button></form>
+    <% if (puede('antenas.reiniciar')) { %><form class="enlinea" method="post" action="/antenas/<%= a.id %>/reiniciar" onsubmit="return confirm('¿Reiniciar <%= a.nombre.replace(/'/g, '') %>? <%= a.tipo === 'cpe' ? 'Ese cliente' : 'Todo lo que cuelga de esta antena' %> se queda sin internet 1 o 2 minutos.')"><button class="btn rojo"><%- icono('Power') %>Reiniciar</button></form><% } %>
     <% if (puede('antenas.gestionar')) { %>
       <% if (a.acceso === 'nat') { %><form class="enlinea" method="post" action="/antenas/<%= a.id %>/acceso"><button class="btn"><%- icono('Network') %>Rehacer acceso</button></form><% } %>
       <a class="btn" href="/antenas?editar=<%= a.id %>"><%- icono('Pencil') %>Editar</a>
