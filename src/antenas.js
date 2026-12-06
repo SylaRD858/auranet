@@ -88,7 +88,7 @@ async function quitarAcceso(a) {
   if (r && r.conexion === 'vpn' && !r.simulacion) await mk.quitarNatAntena(r, a.id).catch(() => {});
 }
 
-async function leerAntena(id) {
+async function leerAntena(id, opciones = {}) {
   const a = db.prepare('SELECT * FROM antenas WHERE id = ?').get(id);
   if (!a) throw new Error('Antena no encontrada');
   try {
@@ -112,17 +112,22 @@ async function leerAntena(id) {
     return d;
   } catch (e) {
     // Muchas antenas tienen la web solo por HTTP (80): si el 443 rechaza y está en "Detectar", se pasa a HTTP/80.
-    if (/rechazó/.test(e.message) && a.puerto_web === 443 && a.protocolo === 'auto') {
+    if (!opciones.sinCambio && /rechazó/.test(e.message) && a.puerto_web === 443 && a.protocolo === 'auto') {
       db.prepare("UPDATE antenas SET puerto_web = 80, protocolo = 'http' WHERE id = ?").run(a.id);
+      let ultimo = e;
       try {
         if (a.acceso === 'nat') await prepararAcceso(a.id);
-        return await leerAntena(a.id);
-      } catch (e2) {
-        db.prepare("UPDATE antenas SET puerto_web = 443, protocolo = 'auto' WHERE id = ?").run(a.id);
-        if (a.acceso === 'nat') await prepararAcceso(a.id).catch(() => {});
-        db.prepare('UPDATE antenas SET error = ?, ultima_ts = ? WHERE id = ?').run(String(e.message || e), ahora(), a.id);
-        throw e;
-      }
+        // El router tarda un momento en aplicar la regla nueva: se reintenta unas veces.
+        for (const espera of [800, 2000, 4000]) {
+          await new Promise((ok) => setTimeout(ok, espera));
+          try { return await leerAntena(a.id, { sinCambio: true }); } catch (e2) { ultimo = e2; if (e2.auth) break; }
+        }
+      } catch (e3) { ultimo = e3; }
+      db.prepare("UPDATE antenas SET puerto_web = 443, protocolo = 'auto' WHERE id = ?").run(a.id);
+      if (a.acceso === 'nat') await prepararAcceso(a.id).catch(() => {});
+      const msg = `No responde por HTTPS (443) ni por HTTP (80): ${ultimo.message || ultimo}`;
+      db.prepare('UPDATE antenas SET error = ?, ultima_ts = ? WHERE id = ?').run(msg, ahora(), a.id);
+      const err = new Error(msg); err.auth = ultimo.auth; throw err;
     }
     db.prepare('UPDATE antenas SET error = ?, ultima_ts = ? WHERE id = ?').run(String(e.message || e), ahora(), a.id);
     throw e;

@@ -25,7 +25,7 @@
   <% }) %></tbody></table><% } %>
 </div></div>
 
-<% if (puede('antenas.gestionar')) { const e = editar || { tipo: 'cpe', puerto_web: 443, protocolo: 'auto', usuario: 'ubnt', acceso: 'nat', cliente_id: clientePre, router_id: routers.length === 1 ? routers[0].id : null }; %>
+<% if (puede('antenas.gestionar')) { const e = editar || { tipo: 'cpe', puerto_web: webComun ? webComun.puerto_web : 443, protocolo: webComun ? webComun.protocolo : 'auto', usuario: 'ubnt', acceso: 'nat', cliente_id: clientePre, router_id: routers.length === 1 ? routers[0].id : null }; %>
 <div class="tarjeta"><div class="cab"><%- icono(editar ? 'Pencil' : 'Plus') %><h2><%= editar ? 'Editar antena' : 'Agregar antena' %></h2></div><div class="cuerpo">
   <form method="post" action="/antenas" id="f-antena">
     <% if (editar) { %><input type="hidden" name="id" value="<%= e.id %>"><% } %>
@@ -49,7 +49,7 @@
         <div style="display:flex;flex-wrap:wrap;gap:4px 14px"><% zonas.forEach(z => { %><label class="check"><input type="checkbox" name="zonas_extra" value="<%= z.id %>" <%= (e.zx || []).includes(z.id) ? 'checked' : '' %>> <%= z.nombre %></label><% }) %></div>
         <div class="ayuda">Para enlaces que alimentan otra zona: el técnico de esa zona también podrá ver esta antena.</div></div><% } %>
       <div class="campo"><label>Web de la antena</label><select name="protocolo"><option value="auto" <%= e.protocolo === 'auto' ? 'selected' : '' %>>Detectar</option><option value="https" <%= e.protocolo === 'https' ? 'selected' : '' %>>HTTPS</option><option value="http" <%= e.protocolo === 'http' ? 'selected' : '' %>>HTTP</option></select></div>
-      <div class="campo"><label>Puerto web</label><input name="puerto_web" type="number" value="<%= e.puerto_web || 443 %>"><div class="ayuda">443 (HTTPS) o 80 (HTTP)</div></div>
+      <div class="campo"><label>Puerto web</label><input name="puerto_web" type="number" value="<%= e.puerto_web || 443 %>"><div class="ayuda">443 (HTTPS) o 80 (HTTP)<%= !editar && webComun ? " · tomado de tus otras antenas" : "" %></div></div>
       <div class="campo ancho"><label>Notas</label><input name="notas" value="<%= e.notas || '' %>"></div>
     </div>
     <div class="pie-form"><% if (editar) { %><a class="btn" href="/antenas">Cancelar</a><% } %><button class="btn prim">Guardar y probar</button></div>

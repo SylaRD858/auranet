@@ -708,6 +708,7 @@ app.get('/antenas', permiso('antenas.ver'), (req, res) => {
     antenas, editar, filtro, calificar: ant.calificar, est, abierta: Number(req.query.abrir) || null,
     routers: db.prepare('SELECT id, nombre, conexion, simulacion FROM routers ORDER BY nombre').all(),
     zonas: db.prepare('SELECT id, nombre FROM zonas ORDER BY nombre').all(),
+    webComun: db.prepare("SELECT protocolo, puerto_web, COUNT(*) n FROM antenas WHERE error IS NULL AND protocolo != 'auto' GROUP BY protocolo, puerto_web ORDER BY n DESC LIMIT 1").get() || null,
     clientes: db.prepare(`SELECT id, codigo, nombre FROM clientes c WHERE estado != 'retirado' ${zonaSql(req)} ORDER BY nombre`).all(),
     clientePre: req.query.cliente ? Number(req.query.cliente) : null,
   });
@@ -737,7 +738,14 @@ app.post('/antenas', permiso('antenas.gestionar'), async (req, res) => {
     try {
       const a = await conTimeout(ant.prepararAcceso(id), 15000);
       if (d.acceso === 'nat') txt += `. ${a.pasos.join(' · ')}`;
-      const l = await conTimeout(ant.leerAntena(id), 20000);
+      let l;
+      try { l = await conTimeout(ant.leerAntena(id), 45000); }
+      catch (e1) {
+        // Regla NAT recién creada: un segundo intento casi siempre entra.
+        if (e1.auth || !/rechazó|no respondió|No se llega/i.test(e1.message)) throw e1;
+        await new Promise((ok) => setTimeout(ok, 2500));
+        l = await conTimeout(ant.leerAntena(id), 45000);
+      }
       txt += `. Conectó: ${l.modelo || 'antena'}${l.senal != null ? ', señal ' + l.senal + ' dBm' : ''}`;
       flash(req, 'ok', txt);
     } catch (e) {
