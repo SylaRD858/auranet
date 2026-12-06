@@ -1,5 +1,18 @@
     </main>
   </div>
 </div>
+<script>
+// Evita guardar dos veces: al enviar un formulario, su botón queda bloqueado hasta que la página responde.
+document.addEventListener('submit', (e) => {
+  const f = e.target;
+  if (e.defaultPrevented || (f.method || '').toLowerCase() !== 'post') return;
+  if (f.dataset.enviando) { e.preventDefault(); return; }
+  f.dataset.enviando = '1';
+  const b = e.submitter || f.querySelector('button:not([type=button])');
+  if (b) { b.disabled = true; b.dataset.txt = b.innerHTML; b.innerHTML = b.innerHTML.replace(/(<\/svg>)?([^<>]*)$/, '$1 Guardando…'); }
+  setTimeout(() => { delete f.dataset.enviando; if (b) { b.disabled = false; b.innerHTML = b.dataset.txt; } }, 60000);
+});
+window.addEventListener('pageshow', () => document.querySelectorAll('form[data-enviando]').forEach((f) => delete f.dataset.enviando));
+</script>
 </body>
 </html>

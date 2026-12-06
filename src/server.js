@@ -717,6 +717,8 @@ app.post('/antenas', permiso('antenas.gestionar'), async (req, res) => {
   const d = leerAntenaForm(b);
   try {
     if (!d.nombre) throw new Error('Ponle un nombre a la antena');
+    const igual = db.prepare('SELECT id, nombre FROM antenas WHERE ip = ? AND COALESCE(router_id, 0) = COALESCE(?, 0) AND id != ?').get(d.ip, d.router_id, Number(b.id) || 0);
+    if (igual) throw new Error(`Ya existe una antena con la IP ${d.ip} en ese router: "${igual.nombre}"`);
     if (!ips.esIp(d.ip)) throw new Error('Pon la IP de la antena en tu red (ej.: 192.168.1.20)');
     if (d.acceso === 'nat' && !d.router_id) throw new Error('Elige el router por el que se llega a la antena');
     let id = b.id ? Number(b.id) : null;
@@ -828,6 +830,7 @@ app.post('/antenas/:id/eliminar', permiso('antenas.gestionar'), async (req, res)
   if (a) {
     await ant.quitarAcceso(a);
     db.prepare('DELETE FROM antena_lecturas WHERE antena_id = ?').run(a.id);
+    db.prepare('DELETE FROM estaciones WHERE antena_id = ?').run(a.id);
     db.prepare('DELETE FROM antenas WHERE id = ?').run(a.id);
     registrar('Antena eliminada', { usuario_id: req.usuario.id, detalle: `${a.nombre} (${a.ip})` });
     flash(req, 'ok', `Antena ${a.nombre} eliminada`);
@@ -869,6 +872,8 @@ app.post('/olt', permiso('olt.gestionar'), async (req, res) => {
   const d = leerOltForm(b);
   try {
     if (!d.nombre) throw new Error('Ponle un nombre a la OLT');
+    const igualOlt = db.prepare('SELECT nombre FROM olts WHERE ip = ? AND COALESCE(router_id, 0) = COALESCE(?, 0) AND id != ?').get(d.ip, d.router_id, Number(b.id) || 0);
+    if (igualOlt) throw new Error(`Ya existe una OLT con la IP ${d.ip} en ese router: "${igualOlt.nombre}"`);
     if (!ips.esIp(d.ip)) throw new Error('Pon la IP de administración de la OLT (de fábrica suele ser 192.168.0.88)');
     if (d.acceso === 'nat' && !d.router_id) throw new Error('Elige el router por el que se llega a la OLT');
     let id = b.id ? Number(b.id) : null;
