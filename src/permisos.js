@@ -31,6 +31,9 @@ const MODULOS = [
       { clave: 'pagos.registrar', nombre: 'Registrar pagos' },
       { clave: 'pagos.anular', nombre: 'Anular pagos' },
       { clave: 'finanzas.reportes', nombre: 'Ver reportes de ingresos' },
+      { clave: 'facturas.ver', nombre: 'Ver facturas' },
+      { clave: 'facturas.anular', nombre: 'Anular facturas' },
+      { clave: 'facturacion.gestionar', nombre: 'Configurar facturación (métodos, zonas, generar facturas)' },
     ],
   },
   {
@@ -75,6 +78,7 @@ const MENU = [
     grupo: 'Finanzas',
     items: [
       { texto: 'Pagos', url: '/pagos', icono: 'Wallet', permiso: 'pagos.ver' },
+      { texto: 'Facturas', url: '/facturas', icono: 'FileText', permiso: 'facturas.ver' },
       { texto: 'Reportes', url: '/reportes', icono: 'BarChart3', permiso: 'finanzas.reportes' },
     ],
   },
@@ -87,7 +91,10 @@ const MENU = [
   },
   {
     grupo: 'Red',
-    items: [{ texto: 'Routers', url: '/routers', icono: 'Router', permiso: 'routers.ver' }],
+    items: [
+      { texto: 'Routers', url: '/routers', icono: 'Router', permiso: 'routers.ver' },
+      { texto: 'Facturación', url: '/facturacion', icono: 'CalendarClock', permiso: 'facturacion.gestionar' },
+    ],
   },
   {
     grupo: 'Administración',

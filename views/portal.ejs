@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mi cuenta · <%= cfg.nombre_empresa %></title><link rel="stylesheet" href="/static/app.css"></head>
+<title>Mi cuenta · <%= cfg.nombre_empresa %></title><link rel="icon" href="/static/favicon.png"><link rel="stylesheet" href="/static/app.css"></head>
 <body>
 <div class="portal-top"><div class="in">
-  <div class="marca"><span class="logo"><%- icono('Wifi') %></span><%= cfg.nombre_empresa %></div>
+  <div class="marca"><img src="/static/icono.png" class="logo-img" alt=""><%= cfg.nombre_empresa %></div>
   <form action="/salir" method="post"><button class="btn peq"><%- icono('LogOut') %>Salir</button></form>
 </div></div>
 <div class="portal">
@@ -19,7 +19,6 @@
     <div class="tarjeta ficha"><div class="cab"><%- icono('Gauge') %><h2>Mi plan</h2></div><div class="cuerpo"><dl>
       <dt>Plan</dt><dd><%= plan ? plan.nombre : '—' %></dd>
       <% if (plan) { %><dt>Velocidad</dt><dd><%= plan.bajada %> / <%= plan.subida %></dd><dt>Mensualidad</dt><dd><%= dinero(plan.precio) %></dd><% } %>
-      <dt>Día de pago</dt><dd><%= c.dia_pago %> de cada mes</dd>
       <dt>Código</dt><dd><%= c.codigo %></dd>
     </dl></div></div>
     <div class="tarjeta"><div class="cab"><%- icono('KeyRound') %><h2>Cambiar mi contraseña</h2></div><div class="cuerpo">
@@ -29,6 +28,12 @@
       </div><div class="pie-form"><button class="btn prim">Cambiar</button></div></form>
     </div></div>
   </div>
+  <div class="tarjeta" style="margin-top:20px"><div class="cab"><%- icono('FileText') %><h2>Mis facturas</h2><% if (deuda.n) { %><span class="chip suspendido">Debes <%= dinero(deuda.t) %></span><% } else { %><span class="chip activo">Al día</span><% } %></div><div class="cuerpo sin">
+    <% if (!facturas.length) { %><div class="vacio">Aún no hay facturas</div><% } else { %>
+    <table><thead><tr><th>Mes</th><th>Fecha límite</th><th class="num">Monto</th><th>Estado</th></tr></thead><tbody>
+    <% facturas.forEach(f => { %><tr><td><%= f.descripcion.replace(/^Internet .* · /, '') %></td><td><%= fecha(f.vence) %></td><td class="num"><%= dinero(f.monto) %></td>
+      <td><span class="chip <%= f.estado === 'pagada' ? 'activo' : f.vence <= hoy ? 'suspendido' : 'atraso' %>"><%= f.estado === 'pagada' ? 'Pagada' : f.vence <= hoy ? 'Vencida' : 'Pendiente' %></span></td></tr><% }) %>
+    </tbody></table><% } %></div></div>
   <div class="tarjeta" style="margin-top:20px"><div class="cab"><%- icono('Activity') %><h2>Mi consumo</h2>
     <div class="rangos" id="c-rangos"><button data-r="24h">24 h</button><button data-r="30d" class="activo">30 días</button></div></div>
     <div class="cuerpo">

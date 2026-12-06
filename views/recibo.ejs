@@ -11,12 +11,14 @@
   <% if (p.cedula) { %><div class="fila"><span>Cédula</span><span><%= p.cedula %></span></div><% } %>
   <div class="fila"><span>Plan</span><span><%= p.plan || '—' %></span></div>
   <hr>
-  <div class="fila"><span>Meses</span><span><%= p.meses %></span></div>
+  <% aplicadas.forEach(a => { %><div class="fila"><span><%= a.numero %> <%= a.descripcion.replace(/^Internet /, '') %></span><span><%= dinero(a.monto) %></span></div><% }) %>
+  <% const resto = p.monto - aplicadas.reduce((t, a) => t + a.monto, 0); if (resto > 0.009 && !p.anulado) { %><div class="fila"><span>A favor</span><span><%= dinero(resto) %></span></div><% } %>
+  <% if (p.meses) { %><div class="fila"><span>Meses</span><span><%= p.meses %></span></div><% } %>
   <div class="fila"><span>Método</span><span><%= p.metodo %></span></div>
   <% if (p.referencia) { %><div class="fila"><span>Referencia</span><span><%= p.referencia %></span></div><% } %>
   <div class="fila" style="font-weight:700;font-size:15px"><span>TOTAL</span><span><%= dinero(p.monto) %></span></div>
   <hr>
-  <div class="fila"><span>Pagado hasta</span><span><%= fecha(p.pagado_hasta) %></span></div>
+  <div class="fila"><span>Debe ahora</span><span><%= deuda.n ? dinero(deuda.t) : 'Al día' %></span></div>
   <div class="fila"><span>Atendido por</span><span><%= p.cobrador || '—' %></span></div>
   <% if (p.anulado) { %><hr><div style="text-align:center;font-weight:700">*** ANULADO ***</div><% } %>
 </div>

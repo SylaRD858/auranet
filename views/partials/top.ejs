@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><%= typeof titulo !== 'undefined' ? titulo + ' · ' : '' %><%= cfg.nombre_empresa %></title>
-<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="/static/favicon.png"><link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 <div class="app">
   <aside class="lateral">
-    <div class="marca"><span class="logo"><%- icono('Wifi') %></span><%= cfg.nombre_empresa %></div>
+    <div class="marca"><img src="/static/icono.png" class="logo-img" alt=""><%= cfg.nombre_empresa %></div>
     <nav>
       <% const exactas = menu.flatMap(g => g.items.map(i => i.url)); %>
       <% menu.forEach(g => { %>

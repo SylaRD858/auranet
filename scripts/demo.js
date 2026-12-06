@@ -45,16 +45,36 @@ nombres.forEach((n, i) => {
   const estado = i % 5 === 0 ? 'suspendido' : 'activo';
   const usuario = n.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]+/g, '.').replace(/\.$/, '');
   const id = insC.run(`C${String(i + 1).padStart(4, '0')}`, n, cedula, `809-555-${String(1000 + i * 37).slice(0, 4)}`, `Calle ${i + 1}`,
-    zonas[i % zonas.length], plan, router, usuario, `pw${1000 + i}`, `10.20.0.${10 + i}`, estado, dia, pagado,
+    zonas[i % zonas.length], plan, router, usuario, `pw${1000 + i}`, `10.20.0.${10 + i}`, estado, dia, null,
     bcrypt.hashSync(cedula, 8)).lastInsertRowid;
-  for (let m = 0; m < 6; m++) {
-    if (estado === 'suspendido' && m < 2) continue;
-    const d = new Date(); d.setMonth(d.getMonth() - m); d.setDate(Math.min(dia + (i % 3), 28));
-    if (d > new Date()) continue;
-    insPago.run(id, precio(plan), 1, ['efectivo', 'transferencia', 'efectivo', 'deposito'][i % 4], cajeros[i % cajeros.length],
-      d.toLocaleDateString('en-CA') + ' 10:' + String(10 + i).slice(-2) + ':00');
-  }
 });
+// ---------- zonas, métodos y facturas de prueba ----------
+const fac = require('../src/facturacion');
+const m15 = db.prepare("INSERT INTO metodos_facturacion (nombre, dia_factura, dia_corte, facturas_corte) VALUES ('Paga el 15', 10, 15, 1)").run().lastInsertRowid;
+const m2 = db.prepare("INSERT INTO metodos_facturacion (nombre, dia_factura, dia_corte, facturas_corte) VALUES ('Corta con 2 facturas', 25, 6, 2)").run().lastInsertRowid;
+const general = fac.metodoGeneral().id;
+zonas.forEach((z, k) => db.prepare('INSERT OR IGNORE INTO zonas (nombre, router_id, metodo_id) VALUES (?, ?, ?)').run(z, router, k === 4 ? m15 : general));
+db.prepare('UPDATE clientes SET zona_id = (SELECT id FROM zonas WHERE nombre = clientes.zona)').run();
+db.prepare("UPDATE clientes SET metodo_id = ? WHERE codigo IN ('C0016', 'C0020')").run(m2);
+const hoyD = new Date();
+for (let k = 5; k >= 0; k--) {
+  for (const dia of [11, 26]) {
+    const d = new Date(hoyD.getFullYear(), hoyD.getMonth() - k, dia);
+    if (d <= hoyD) fac.generar({ fecha: d.toLocaleDateString('en-CA') });
+  }
+}
+const insPg = db.prepare('INSERT INTO pagos (cliente_id, monto, meses, metodo, usuario_id, fecha) VALUES (?,?,0,?,?,?)');
+db.prepare('SELECT * FROM clientes ORDER BY id').all().forEach((c, i) => {
+  const fs = db.prepare("SELECT * FROM facturas WHERE cliente_id = ? ORDER BY periodo").all(c.id);
+  const sinPagar = c.estado === 'suspendido' ? 2 : i % 7 === 0 ? 1 : fs.length && fs[fs.length - 1].vence > hoy() ? 1 : 0;
+  fs.slice(0, Math.max(0, fs.length - sinPagar)).forEach((f, k) => {
+    const d = new Date(f.emision + 'T10:00:00'); d.setDate(d.getDate() + 2 + ((i + k) % 8));
+    const fecha = (d > hoyD ? hoyD : d).toLocaleDateString('en-CA') + ' 10:' + String(10 + i).slice(-2) + ':00';
+    const pid = insPg.run(c.id, f.monto, ['efectivo', 'transferencia', 'efectivo', 'deposito'][i % 4], cajeros[i % cajeros.length], fecha).lastInsertRowid;
+    fac.aplicarPago(pid, c.id, f.monto);
+  });
+});
+
 // ---------- tráfico de prueba (solo demo) ----------
 const tr = require('../src/trafico');
 const ahora = Math.floor(Date.now() / 1000);

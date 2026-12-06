@@ -5,7 +5,9 @@
   <div class="campo"><label>Nombre completo *</label><input name="nombre" value="<%= c.nombre || '' %>" required></div>
   <div class="campo"><label>Cédula</label><input name="cedula" value="<%= c.cedula || '' %>" placeholder="000-0000000-0"></div>
   <div class="campo"><label>Teléfono</label><input name="telefono" value="<%= c.telefono || '' %>"></div>
-  <div class="campo"><label>Zona / sector</label><input name="zona" value="<%= c.zona || '' %>"></div>
+  <div class="campo"><label>Zona</label><select name="zona_id" id="zona_id"><option value="">— Sin zona —</option>
+    <% zonas.forEach(z => { %><option value="<%= z.id %>" data-router="<%= z.router_id || '' %>" data-metodo="<%= z.metodo || '' %>" <%= c.zona_id == z.id ? 'selected' : '' %>><%= z.nombre %><%= z.router ? ' · ' + z.router : '' %></option><% }) %></select>
+    <% if (puede('facturacion.gestionar')) { %><div class="ayuda"><a href="/facturacion#f-zona">Crear zonas</a></div><% } %></div>
   <div class="campo ancho"><label>Dirección</label><input name="direccion" value="<%= c.direccion || '' %>"></div>
 </div></div></div>
 
@@ -17,12 +19,24 @@
   <div class="campo"><label>Usuario PPPoE</label><input name="pppoe_usuario" value="<%= c.pppoe_usuario || '' %>" autocomplete="off"></div>
   <div class="campo"><label>Contraseña PPPoE</label><input name="pppoe_password" value="<%= puede('clientes.ver_pppoe') || !c.id ? (c.pppoe_password || '') : '' %>" autocomplete="off" <%= c.id && !puede('clientes.ver_pppoe') ? 'placeholder=(oculta)' : '' %>></div>
   <div class="campo"><label>IP fija (opcional)</label><input name="ip" value="<%= c.ip || '' %>" placeholder="10.10.0.25"><div class="ayuda">Necesaria para cortar por address-list si no está conectado</div></div>
-  <div class="campo"><label>Día de pago</label><input name="dia_pago" type="number" min="1" max="28" value="<%= c.dia_pago || 1 %>"></div>
-  <div class="campo"><label>Pagado hasta</label><input name="pagado_hasta" type="date" value="<%= c.pagado_hasta || '' %>"></div>
+  <div class="campo"><label>Facturación</label><select name="metodo_id" id="metodo_id">
+    <option value="" id="op-zona">La de su zona</option>
+    <% metodos.forEach(m => { %><option value="<%= m.id %>" <%= c.metodo_id == m.id ? 'selected' : '' %>>Propia: <%= m.nombre %> (factura <%= m.dia_factura %>, corte <%= m.dia_corte %>, <%= m.facturas_corte %> fact.)</option><% }) %></select>
+    <div class="ayuda">Usa "Propia" solo para clientes con un trato distinto al de su zona.</div></div>
+  <div class="campo"><label>Pagado hasta (si viene de otro sistema)</label><input name="pagado_hasta" type="date" value="<%= c.pagado_hasta || '' %>">
+    <div class="ayuda">No se le factura el período que ya tiene pagado.</div></div>
   <% if (!c.id) { %><div class="campo"><label>Clave del portal del cliente</label><input name="clave_portal" placeholder="Por defecto: su cédula"></div><% } %>
   <div class="campo ancho"><label>Notas</label><textarea name="notas" rows="2"><%= c.notas || '' %></textarea></div>
   <div class="campo ancho"><label class="check"><input type="checkbox" name="crear_en_router" value="1" <%= c.id ? '' : 'checked' %>> <%= c.id ? 'Actualizar también el usuario PPPoE en el MikroTik' : 'Crear el usuario PPPoE en el MikroTik' %></label></div>
 </div></div></div>
+<script>
+  (function () {
+    const z = document.getElementById('zona_id'), r = document.querySelector('[name=router_id]'), op = document.getElementById('op-zona');
+    const f = (cambio) => { const o = z.options[z.selectedIndex]; op.textContent = 'La de su zona' + (o && o.dataset.metodo ? ' (' + o.dataset.metodo + ')' : '');
+      if (cambio && o && o.dataset.router && r) r.value = o.dataset.router; };
+    z.addEventListener('change', () => f(true)); f(false);
+  })();
+</script>
 <div class="pie-form"><a class="btn" href="<%= c.id ? '/clientes/' + c.id : '/clientes' %>">Cancelar</a><button class="btn prim"><%- icono('Save') %>Guardar</button></div>
 </form>
 <%- include('partials/bottom') %>

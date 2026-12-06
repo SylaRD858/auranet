@@ -5,8 +5,8 @@
   <div class="campo"><label>Moneda</label><input name="moneda" value="<%= cfg.moneda %>"></div>
 </div></div></div>
 <div class="tarjeta"><div class="cab"><%- icono('Scissors') %><h2>Cortes y reconexión</h2></div><div class="cuerpo"><div class="campos">
-  <div class="campo"><label>Días de gracia después de la fecha de pago</label><input name="dias_gracia" type="number" min="0" value="<%= cfg.dias_gracia %>"></div>
-  <div class="campo ancho"><label class="check"><input type="checkbox" name="corte_automatico" value="1" <%= cfg.corte_automatico === '1' ? 'checked' : '' %>> Cortar automáticamente a los morosos (revisa cada hora)</label></div>
+  <div class="campo ancho"><div class="ayuda">Cuándo se suspende a cada cliente se configura en <a href="/facturacion">Facturación</a> (día de corte y cuántas facturas).</div></div>
+  <div class="campo ancho"><label class="check"><input type="checkbox" name="corte_automatico" value="1" <%= cfg.corte_automatico === '1' ? 'checked' : '' %>> Suspender automáticamente a los morosos según su método de facturación (revisa cada hora)</label></div>
   <div class="campo ancho"><label class="check"><input type="checkbox" name="reconectar_al_pagar" value="1" <%= cfg.reconectar_al_pagar === '1' ? 'checked' : '' %>> Reconectar automáticamente cuando se registra el pago</label></div>
 </div>
 <div class="aviso <%= morosos.length ? 'info' : 'ok' %>" style="margin:16px 0 0"><%- icono('Info') %><div>

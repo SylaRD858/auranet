@@ -1,0 +1,228 @@
+// Facturación: métodos (día de factura, día de corte, cuántas facturas para cortar), zonas y facturas.
+//
+// Cada cliente usa el método de su zona, o uno propio si se lo asignan.
+// Ejemplo del método "General": el 25 se generan las facturas del mes siguiente y el 6 se corta
+// a quien tenga 1 factura vencida sin pagar.
+const { db } = require('./db');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS metodos_facturacion (
+  id INTEGER PRIMARY KEY,
+  nombre TEXT NOT NULL UNIQUE,
+  dia_factura INTEGER NOT NULL DEFAULT 25,
+  dia_corte INTEGER NOT NULL DEFAULT 6,
+  facturas_corte INTEGER NOT NULL DEFAULT 1,
+  activo INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS zonas (
+  id INTEGER PRIMARY KEY,
+  nombre TEXT NOT NULL UNIQUE,
+  router_id INTEGER REFERENCES routers(id),
+  metodo_id INTEGER REFERENCES metodos_facturacion(id)
+);
+CREATE TABLE IF NOT EXISTS facturas (
+  id INTEGER PRIMARY KEY,
+  numero TEXT NOT NULL UNIQUE,
+  cliente_id INTEGER NOT NULL REFERENCES clientes(id),
+  periodo TEXT NOT NULL,
+  descripcion TEXT NOT NULL,
+  monto REAL NOT NULL,
+  pagado REAL NOT NULL DEFAULT 0,
+  emision TEXT NOT NULL,
+  vence TEXT NOT NULL,
+  estado TEXT NOT NULL DEFAULT 'pendiente',   -- pendiente | pagada | anulada
+  creada TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS facturas_cliente_periodo ON facturas (cliente_id, periodo) WHERE estado != 'anulada';
+CREATE INDEX IF NOT EXISTS facturas_estado ON facturas (estado, vence);
+CREATE TABLE IF NOT EXISTS pago_factura (
+  pago_id INTEGER NOT NULL REFERENCES pagos(id),
+  factura_id INTEGER NOT NULL REFERENCES facturas(id),
+  monto REAL NOT NULL
+);
+`);
+const colsCli = db.prepare('PRAGMA table_info(clientes)').all().map((c) => c.name);
+if (!colsCli.includes('zona_id')) db.exec('ALTER TABLE clientes ADD COLUMN zona_id INTEGER REFERENCES zonas(id)');
+if (!colsCli.includes('metodo_id')) db.exec('ALTER TABLE clientes ADD COLUMN metodo_id INTEGER REFERENCES metodos_facturacion(id)');
+if (!colsCli.includes('saldo_favor')) db.exec('ALTER TABLE clientes ADD COLUMN saldo_favor REAL NOT NULL DEFAULT 0');
+
+if (!db.prepare('SELECT COUNT(*) n FROM metodos_facturacion').get().n) {
+  db.prepare("INSERT INTO metodos_facturacion (nombre, dia_factura, dia_corte, facturas_corte) VALUES ('General', 25, 6, 1)").run();
+}
+// Las zonas que antes eran texto libre pasan a ser zonas de verdad.
+for (const { zona } of db.prepare("SELECT DISTINCT zona FROM clientes WHERE zona IS NOT NULL AND zona != '' AND zona_id IS NULL").all()) {
+  db.prepare('INSERT OR IGNORE INTO zonas (nombre, metodo_id) VALUES (?, (SELECT MIN(id) FROM metodos_facturacion))').run(zona);
+  const z = db.prepare('SELECT id FROM zonas WHERE nombre = ?').get(zona);
+  db.prepare('UPDATE clientes SET zona_id = ? WHERE zona = ? AND zona_id IS NULL').run(z.id, zona);
+}
+
+// ---------- fechas ----------
+const hoy = () => new Date().toLocaleDateString('en-CA');
+const dos = (n) => String(n).padStart(2, '0');
+const ultimoDia = (y, m) => new Date(y, m, 0).getDate(); // m: 1-12
+const fechaEn = (y, m, dia) => `${y}-${dos(m)}-${dos(Math.min(dia, ultimoDia(y, m)))}`;
+const mover = (y, m, delta) => { const t = y * 12 + (m - 1) + delta; return [Math.floor(t / 12), (t % 12) + 1]; };
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const nombrePeriodo = (p) => `${MESES[Number(p.slice(5)) - 1]} ${p.slice(0, 4)}`;
+
+// El ciclo vigente de un método en una fecha: la última fecha de facturación (<= fecha)
+// y el corte que le sigue. El período es el mes de ese corte.
+function ciclo(metodo, fecha = hoy()) {
+  let [y, m] = fecha.split('-').map(Number);
+  let emision = fechaEn(y, m, metodo.dia_factura);
+  if (emision > fecha) { [y, m] = mover(y, m, -1); emision = fechaEn(y, m, metodo.dia_factura); }
+  let [vy, vm] = [y, m];
+  let vence = fechaEn(vy, vm, metodo.dia_corte);
+  if (vence <= emision) { [vy, vm] = mover(y, m, 1); vence = fechaEn(vy, vm, metodo.dia_corte); }
+  return { emision, vence, periodo: `${vy}-${dos(vm)}` };
+}
+
+// ---------- métodos de cada cliente ----------
+function metodoGeneral() {
+  return db.prepare('SELECT * FROM metodos_facturacion ORDER BY id LIMIT 1').get();
+}
+function metodoDe(c) {
+  if (c.metodo_id) { const m = db.prepare('SELECT * FROM metodos_facturacion WHERE id = ?').get(c.metodo_id); if (m) return m; }
+  if (c.zona_id) {
+    const m = db.prepare('SELECT m.* FROM zonas z JOIN metodos_facturacion m ON m.id = z.metodo_id WHERE z.id = ?').get(c.zona_id);
+    if (m) return m;
+  }
+  return metodoGeneral();
+}
+
+function siguienteNumero() {
+  const u = db.prepare("SELECT numero FROM facturas ORDER BY id DESC LIMIT 1").get();
+  const n = u ? parseInt(u.numero.replace(/\D/g, ''), 10) + 1 : 1;
+  return `F${String(n).padStart(6, '0')}`;
+}
+
+function transaccion(fn) {
+  db.exec('BEGIN');
+  try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
+// Crea la factura del ciclo vigente para un cliente si no la tiene. Devuelve la factura o null.
+function facturarCliente(c, fecha = hoy()) {
+  if (c.estado === 'retirado') return null;
+  const plan = c.plan_id ? db.prepare('SELECT * FROM planes WHERE id = ?').get(c.plan_id) : null;
+  if (!plan || !(plan.precio > 0)) return null;
+  const met = metodoDe(c);
+  const cic = ciclo(met, fecha);
+  if (db.prepare("SELECT 1 FROM facturas WHERE cliente_id = ? AND periodo = ? AND estado != 'anulada'").get(c.id, cic.periodo)) return null;
+  // Cliente traído de otro sistema sin facturas todavía: si ya tiene pagado ese período, no se le factura.
+  const tieneFacturas = db.prepare("SELECT 1 FROM facturas WHERE cliente_id = ? AND estado != 'anulada'").get(c.id);
+  if (!tieneFacturas && c.pagado_hasta && c.pagado_hasta > cic.vence) return null;
+  const desc = `Internet ${plan.nombre} · ${nombrePeriodo(cic.periodo)}`;
+  const info = db.prepare(`INSERT INTO facturas (numero, cliente_id, periodo, descripcion, monto, emision, vence)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`).run(siguienteNumero(), c.id, cic.periodo, desc, plan.precio, cic.emision, cic.vence);
+  const f = db.prepare('SELECT * FROM facturas WHERE id = ?').get(info.lastInsertRowid);
+  // Saldo a favor del cliente
+  const saldo = db.prepare('SELECT saldo_favor FROM clientes WHERE id = ?').get(c.id).saldo_favor || 0;
+  if (saldo > 0) {
+    const usa = Math.min(saldo, f.monto);
+    db.prepare("UPDATE facturas SET pagado = ?, estado = CASE WHEN ? >= monto - 0.001 THEN 'pagada' ELSE 'pendiente' END WHERE id = ?").run(usa, usa, f.id);
+    db.prepare('UPDATE clientes SET saldo_favor = saldo_favor - ? WHERE id = ?').run(usa, c.id);
+  }
+  actualizarPagadoHasta(c.id);
+  return f;
+}
+
+// Genera las facturas del ciclo vigente de todos (o de una zona). Se puede correr las veces que sea:
+// no repite facturas.
+function generar({ zonaId = null, fecha = hoy() } = {}) {
+  const clientes = db.prepare(`SELECT * FROM clientes WHERE estado != 'retirado' ${zonaId ? 'AND zona_id = ?' : ''}`).all(...(zonaId ? [zonaId] : []));
+  return transaccion(() => clientes.map((c) => facturarCliente(c, fecha)).filter(Boolean));
+}
+
+// Generación automática: solo para clientes cuyo método ya llegó a su día de facturación en el ciclo vigente.
+function generarAutomatico(fecha = hoy()) {
+  const clientes = db.prepare("SELECT * FROM clientes WHERE estado != 'retirado' AND plan_id IS NOT NULL").all();
+  return transaccion(() => clientes.map((c) => {
+    const cic = ciclo(metodoDe(c), fecha);
+    return cic.emision <= fecha ? facturarCliente(c, fecha) : null;
+  }).filter(Boolean));
+}
+
+// "Pagado hasta": vencimiento de la primera factura sin pagar, o el próximo corte si está al día.
+function actualizarPagadoHasta(clienteId) {
+  const pend = db.prepare("SELECT MIN(vence) v FROM facturas WHERE cliente_id = ? AND estado = 'pendiente'").get(clienteId).v;
+  let valor = pend;
+  if (!valor) {
+    const ult = db.prepare("SELECT MAX(periodo) p FROM facturas WHERE cliente_id = ? AND estado = 'pagada'").get(clienteId).p;
+    if (ult) {
+      const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(clienteId);
+      const [y, m] = mover(...ult.split('-').map(Number), 1);
+      valor = fechaEn(y, m, metodoDe(c).dia_corte);
+    }
+  }
+  if (valor) db.prepare('UPDATE clientes SET pagado_hasta = ? WHERE id = ?').run(valor, clienteId);
+}
+
+// Aplica un pago a las facturas pendientes (la más vieja primero). Lo que sobra queda como saldo a favor.
+function aplicarPago(pagoId, clienteId, monto) {
+  let resta = Number(monto);
+  const pend = db.prepare("SELECT * FROM facturas WHERE cliente_id = ? AND estado = 'pendiente' ORDER BY vence, id").all(clienteId);
+  const aplicadas = [];
+  for (const f of pend) {
+    if (resta <= 0.001) break;
+    const falta = f.monto - f.pagado;
+    const usa = Math.min(falta, resta);
+    db.prepare("UPDATE facturas SET pagado = pagado + ?, estado = CASE WHEN pagado + ? >= monto - 0.001 THEN 'pagada' ELSE 'pendiente' END WHERE id = ?").run(usa, usa, f.id);
+    db.prepare('INSERT INTO pago_factura (pago_id, factura_id, monto) VALUES (?, ?, ?)').run(pagoId, f.id, usa);
+    aplicadas.push({ numero: f.numero, monto: usa });
+    resta -= usa;
+  }
+  if (resta > 0.001) db.prepare('UPDATE clientes SET saldo_favor = saldo_favor + ? WHERE id = ?').run(resta, clienteId);
+  actualizarPagadoHasta(clienteId);
+  return { aplicadas, saldo: resta > 0.001 ? resta : 0 };
+}
+
+function revertirPago(pagoId, clienteId, monto) {
+  const ap = db.prepare('SELECT * FROM pago_factura WHERE pago_id = ?').all(pagoId);
+  let usado = 0;
+  for (const a of ap) {
+    db.prepare("UPDATE facturas SET pagado = max(0, pagado - ?), estado = CASE WHEN estado = 'anulada' THEN 'anulada' ELSE 'pendiente' END WHERE id = ?").run(a.monto, a.factura_id);
+    usado += a.monto;
+  }
+  db.prepare('DELETE FROM pago_factura WHERE pago_id = ?').run(pagoId);
+  const sobrante = Number(monto) - usado;
+  if (sobrante > 0.001) db.prepare('UPDATE clientes SET saldo_favor = max(0, saldo_favor - ?) WHERE id = ?').run(sobrante, clienteId);
+  actualizarPagadoHasta(clienteId);
+}
+
+function anularFactura(facturaId) {
+  const f = db.prepare('SELECT * FROM facturas WHERE id = ?').get(facturaId);
+  if (!f || f.estado === 'anulada') throw new Error('Factura no encontrada');
+  if (f.pagado > 0) {
+    db.prepare('UPDATE clientes SET saldo_favor = saldo_favor + ? WHERE id = ?').run(f.pagado, f.cliente_id); // lo pagado pasa a saldo
+  }
+  db.prepare("UPDATE facturas SET estado = 'anulada' WHERE id = ?").run(facturaId);
+  db.prepare('DELETE FROM pago_factura WHERE factura_id = ?').run(facturaId);
+  actualizarPagadoHasta(f.cliente_id);
+  return f;
+}
+
+// Facturas vencidas sin pagar (vence <= fecha)
+function vencidas(clienteId, fecha = hoy()) {
+  return db.prepare("SELECT * FROM facturas WHERE cliente_id = ? AND estado = 'pendiente' AND vence <= ? ORDER BY vence").all(clienteId, fecha);
+}
+
+// Clientes activos que cumplen la regla de corte de su método.
+function paraCorte(fecha = hoy()) {
+  const cands = db.prepare(`SELECT DISTINCT c.* FROM clientes c JOIN facturas f ON f.cliente_id = c.id
+    WHERE c.estado = 'activo' AND f.estado = 'pendiente' AND f.vence <= ?`).all(fecha);
+  return cands.filter((c) => vencidas(c.id, fecha).length >= metodoDe(c).facturas_corte);
+}
+
+function cumpleCorte(c, fecha = hoy()) {
+  return vencidas(c.id, fecha).length >= metodoDe(c).facturas_corte;
+}
+
+function deuda(clienteId) {
+  return db.prepare("SELECT COALESCE(SUM(monto - pagado), 0) t, COUNT(*) n FROM facturas WHERE cliente_id = ? AND estado = 'pendiente'").get(clienteId);
+}
+
+module.exports = {
+  ciclo, metodoDe, metodoGeneral, generar, generarAutomatico, facturarCliente, aplicarPago, revertirPago, anularFactura,
+  vencidas, paraCorte, cumpleCorte, deuda, actualizarPagadoHasta, nombrePeriodo, hoy,
+};

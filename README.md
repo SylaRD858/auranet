@@ -10,7 +10,8 @@ Sistema para manejar clientes, planes, pagos y cortes PPPoE en los MikroTik. Equ
 - **Clientes**: ficha completa, búsqueda, filtros (activos, suspendidos, morosos, retirados) y clave del portal.
 - **Activar y suspender** desde la lista o la ficha. *Forzar activación* quita cualquier corte que haya en el router, también los que dejó WispHub (usuario deshabilitado, perfil cambiado o IP en una lista de morosos).
 - **Tres formas de corte** por router: address-list, deshabilitar el usuario PPPoE o cambiarlo a un perfil de corte.
-- **Pagos**: cobro por meses, recibo imprimible, anulación y reconexión automática al pagar.
+- **Facturación por zonas**: cada router tiene una o varias zonas y cada zona tiene su método de facturación (día en que se genera la factura, día de corte y con cuántas facturas pendientes se suspende). Un cliente puede tener un método propio. Las facturas se generan solas en el día de cada método (se enciende en Facturación) o a mano por zona.
+- **Pagos**: se aplican a las facturas más viejas primero; lo que sobra queda como saldo a favor. Recibo imprimible, anulación y reconexión automática al pagar.
 - **Corte automático** de morosos según los días de gracia. Viene **apagado**; se enciende en Configuración.
 - **Reportes**: ingresos por mes, por método de pago y por quien cobró.
 - **Historial** de todo lo que hace cada usuario.

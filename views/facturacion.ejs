@@ -1,0 +1,72 @@
+<%- include('partials/top', { titulo: 'Facturación' }) %>
+<% const auto = cfg.facturacion_automatica === '1'; %>
+<div class="aviso <%= auto ? 'ok' : 'info' %>"><%- icono(auto ? 'CheckCircle2' : 'Info') %><div style="flex:1">
+  <% if (auto) { %><strong>Facturación automática encendida.</strong> Cada método genera sus facturas solo, en su día de facturación.
+  <% } else { %><strong>Facturación automática apagada.</strong> Revisa los métodos y las zonas, y enciéndela cuando esté todo listo. Mientras tanto puedes generar facturas a mano.<% } %>
+  <% if (cfg.corte_automatico !== '1') { %><br>El corte automático está apagado (se enciende en Configuración): nadie se suspende solo.<% } %>
+</div><form method="post" action="/facturacion/automatica"><input type="hidden" name="activar" value="<%= auto ? '0' : '1' %>"><button class="btn <%= auto ? '' : 'prim' %> peq"><%= auto ? 'Apagar' : 'Encender' %></button></form></div>
+
+<div class="tres">
+<div class="tarjeta"><div class="cab"><%- icono('CalendarClock') %><h2>Métodos de facturación</h2></div><div class="cuerpo sin tabla-scroll">
+  <table><thead><tr><th>Método</th><th>Genera factura</th><th>Suspende</th><th>Ciclo actual</th><th class="num">Usado en</th><th></th></tr></thead><tbody>
+  <% metodos.forEach(m => { const ci = ciclos[m.id]; %><tr>
+    <td><strong><%= m.nombre %></strong></td>
+    <td>El día <strong><%= m.dia_factura %></strong></td>
+    <td>El día <strong><%= m.dia_corte %></strong>, con <strong><%= m.facturas_corte %></strong> factura<%= m.facturas_corte > 1 ? 's' : '' %> sin pagar</td>
+    <td><small class="ayuda">Factura de <%= nombrePeriodo(ci.periodo) %>: emitida <%= fecha(ci.emision) %>, corte <%= fecha(ci.vence) %></small></td>
+    <td class="num"><%= m.zonas %> zona<%= m.zonas === 1 ? '' : 's' %><% if (m.propios) { %><br><small class="ayuda">+<%= m.propios %> cliente<%= m.propios === 1 ? '' : 's' %> con método propio</small><% } %></td>
+    <td class="num"><a class="btn peq" href="/facturacion?metodo=<%= m.id %>#f-metodo"><%- icono('Pencil') %></a></td></tr>
+  <% }) %></tbody></table>
+</div></div>
+<div class="tarjeta" id="f-metodo"><div class="cab"><%- icono(editarMetodo ? 'Pencil' : 'Plus') %><h2><%= editarMetodo ? 'Editar método' : 'Nuevo método' %></h2></div><div class="cuerpo">
+  <% const em = editarMetodo || { dia_factura: 25, dia_corte: 6, facturas_corte: 1 }; %>
+  <form method="post" action="/facturacion/metodos">
+    <% if (editarMetodo) { %><input type="hidden" name="id" value="<%= em.id %>"><% } %>
+    <div class="campos" style="grid-template-columns:1fr 1fr">
+      <div class="campo ancho"><label>Nombre</label><input name="nombre" value="<%= em.nombre || '' %>" required placeholder="Ej.: Paga el 15"></div>
+      <div class="campo"><label>Día que se genera la factura</label><input type="number" name="dia_factura" min="1" max="31" value="<%= em.dia_factura %>"></div>
+      <div class="campo"><label>Día que se suspende</label><input type="number" name="dia_corte" min="1" max="31" value="<%= em.dia_corte %>"></div>
+      <div class="campo ancho"><label>Suspender cuando debe</label><select name="facturas_corte">
+        <% [1,2,3].forEach(n => { %><option value="<%= n %>" <%= em.facturas_corte == n ? 'selected' : '' %>><%= n %> factura<%= n > 1 ? 's' : '' %></option><% }) %></select>
+        <div class="ayuda">Ejemplo: factura el 25 y suspende el 6 = la factura de diciembre sale el 25 de noviembre y se corta el 6 de diciembre si no pagó.</div></div>
+    </div>
+    <div class="pie-form"><% if (editarMetodo) { %><a class="btn" href="/facturacion">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>
+  </form>
+</div></div>
+</div>
+
+<div class="tres" style="margin-top:20px">
+<div class="tarjeta"><div class="cab"><%- icono('MapPin') %><h2>Zonas</h2>
+  <form method="post" action="/facturacion/generar" onsubmit="return confirm('¿Generar las facturas del período actual para todos los clientes que no la tengan?')"><button class="btn peq"><%- icono('FilePlus') %>Generar facturas (todas)</button></form></div>
+  <div class="cuerpo sin tabla-scroll">
+  <% if (!zonas.length) { %><div class="vacio">Crea tu primera zona y asígnale su router y su método</div><% } else { %>
+  <table><thead><tr><th>Zona</th><th>Router</th><th>Método</th><th class="num">Clientes</th><th class="num">Pendiente</th><th></th></tr></thead><tbody>
+  <% zonas.forEach(z => { %><tr>
+    <td><strong><%= z.nombre %></strong></td><td><%= z.router || '—' %></td>
+    <td><%= z.metodo || '—' %><% if (z.propios) { %><br><small class="ayuda"><%= z.propios %> con método propio</small><% } %></td>
+    <td class="num"><a href="/clientes?q=<%= encodeURIComponent(z.nombre) %>"><%= z.clientes %></a></td>
+    <td class="num"><a href="/facturas?zona=<%= z.id %>"><%= dinero(z.pendiente) %></a></td>
+    <td class="num"><div class="acciones" style="justify-content:flex-end">
+      <form class="enlinea" method="post" action="/facturacion/generar" onsubmit="return confirm('¿Generar las facturas del período actual de la zona <%= z.nombre.replace(/'/g, '') %>?')"><input type="hidden" name="zona_id" value="<%= z.id %>"><button class="btn peq" title="Generar facturas de esta zona"><%- icono('FilePlus') %></button></form>
+      <a class="btn peq" href="/facturacion?zona=<%= z.id %>#f-zona"><%- icono('Pencil') %></a></div></td></tr>
+  <% }) %></tbody></table><% } %>
+  </div>
+  <% if (sinZona) { %><div class="cuerpo" style="border-top:1px solid var(--borde)"><span class="ayuda"><%= sinZona %> cliente(s) sin zona: usan el método <strong><%= metodos[0] && metodos[0].nombre %></strong>. Asígnales zona en su ficha.</span></div><% } %>
+</div>
+<div class="tarjeta" id="f-zona"><div class="cab"><%- icono(editarZona ? 'Pencil' : 'Plus') %><h2><%= editarZona ? 'Editar zona' : 'Nueva zona' %></h2></div><div class="cuerpo">
+  <% const ez = editarZona || {}; %>
+  <form method="post" action="/facturacion/zonas">
+    <% if (editarZona) { %><input type="hidden" name="id" value="<%= ez.id %>"><% } %>
+    <div class="campos" style="grid-template-columns:1fr">
+      <div class="campo"><label>Nombre</label><input name="nombre" value="<%= ez.nombre || '' %>" required placeholder="Ej.: Villa Sombrero"></div>
+      <div class="campo"><label>Router que la maneja</label><select name="router_id"><option value="">— Ninguno —</option>
+        <% routers.forEach(r => { %><option value="<%= r.id %>" <%= ez.router_id == r.id ? 'selected' : '' %>><%= r.nombre %></option><% }) %></select></div>
+      <div class="campo"><label>Método de facturación</label><select name="metodo_id">
+        <% metodos.forEach(m => { %><option value="<%= m.id %>" <%= ez.metodo_id == m.id ? 'selected' : '' %>><%= m.nombre %> (factura <%= m.dia_factura %>, corte <%= m.dia_corte %>)</option><% }) %></select></div>
+      <% if (editarZona) { %><div class="campo"><label class="check"><input type="checkbox" name="mover_router" value="1"> Pasar también los clientes de esta zona a ese router</label></div><% } %>
+    </div>
+    <div class="pie-form"><% if (editarZona) { %><a class="btn" href="/facturacion">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>
+  </form>
+</div></div>
+</div>
+<%- include('partials/bottom') %>

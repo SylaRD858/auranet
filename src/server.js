@@ -10,6 +10,7 @@ const sv = require('./servicios');
 const mk = require('./mikrotik');
 const tr = require('./trafico');
 const vpn = require('./vpn');
+const fac = require('./facturacion');
 
 const app = express();
 if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
@@ -184,7 +185,8 @@ app.get('/mi-cuenta', (req, res) => {
   const pagos = db.prepare('SELECT * FROM pagos WHERE cliente_id = ? AND anulado = 0 ORDER BY fecha DESC LIMIT 24').all(c.id);
   const d = new Date();
   const consumoMes = tr.totales(`c:${c.id}`, Math.floor(new Date(d.getFullYear(), d.getMonth(), 1).getTime() / 1000));
-  res.render('portal', { c, plan, pagos, consumoMes, hoy: sv.hoy() });
+  const facturas = db.prepare("SELECT * FROM facturas WHERE cliente_id = ? AND estado != 'anulada' ORDER BY periodo DESC LIMIT 12").all(c.id);
+  res.render('portal', { c, plan, pagos, consumoMes, facturas, deuda: fac.deuda(c.id), hoy: sv.hoy() });
 });
 
 app.post('/mi-cuenta/clave', (req, res) => {
@@ -216,8 +218,7 @@ app.get('/panel', permiso('dashboard.ver'), (req, res) => {
       COALESCE(SUM(CASE WHEN date(fecha) = date('now','localtime') THEN monto END),0) hoy,
       COALESCE(SUM(CASE WHEN strftime('%Y-%m', fecha) = strftime('%Y-%m','now','localtime') THEN monto END),0) mes
       FROM pagos WHERE anulado = 0`).get();
-    d.porCobrar = db.prepare(`SELECT COALESCE(SUM(p.precio),0) t FROM clientes c JOIN planes p ON p.id = c.plan_id
-      WHERE c.estado != 'retirado' AND (c.pagado_hasta IS NULL OR c.pagado_hasta < date('now','localtime'))`).get().t;
+    d.porCobrar = db.prepare("SELECT COALESCE(SUM(monto - pagado),0) t FROM facturas WHERE estado = 'pendiente'").get().t;
   }
   if (tiene(req, 'pagos.ver')) {
     d.ultimosPagos = db.prepare(`SELECT pg.*, c.nombre, c.codigo FROM pagos pg JOIN clientes c ON c.id = pg.cliente_id
@@ -238,15 +239,17 @@ function listaClientes(q, filtro) {
   if (filtro === 'suspendidos') cond.push("c.estado = 'suspendido'");
   if (filtro === 'retirados') cond[0] = "c.estado = 'retirado'";
   if (filtro === 'morosos') {
-    cond.push("c.estado = 'activo' AND c.pagado_hasta IS NOT NULL AND date(c.pagado_hasta, '+' || ? || ' days') < date('now','localtime')");
-    args.push(parseInt(config().dias_gracia, 10) || 0);
+    const ids = fac.paraCorte().map((c) => c.id);
+    cond.push(`c.id IN (${ids.length ? ids.join(',') : 0})`);
   }
+  if (filtro === 'deudores') cond.push("c.id IN (SELECT cliente_id FROM facturas WHERE estado = 'pendiente' AND vence <= date('now','localtime'))");
   if (q) {
-    cond.push('(c.nombre LIKE ? OR c.codigo LIKE ? OR c.cedula LIKE ? OR c.telefono LIKE ? OR c.pppoe_usuario LIKE ? OR c.ip LIKE ? OR c.zona LIKE ?)');
+    cond.push('(c.nombre LIKE ? OR c.codigo LIKE ? OR c.cedula LIKE ? OR c.telefono LIKE ? OR c.pppoe_usuario LIKE ? OR c.ip LIKE ? OR z.nombre LIKE ?)');
     args.push(...Array(7).fill(`%${q}%`));
   }
-  return db.prepare(`SELECT c.*, p.nombre plan, p.precio, r.nombre router FROM clientes c
-    LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN routers r ON r.id = c.router_id
+  return db.prepare(`SELECT c.*, p.nombre plan, p.precio, r.nombre router, z.nombre zona_nombre,
+    (SELECT COALESCE(SUM(monto - pagado),0) FROM facturas f WHERE f.cliente_id = c.id AND f.estado = 'pendiente') deuda
+    FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN routers r ON r.id = c.router_id LEFT JOIN zonas z ON z.id = c.zona_id
     WHERE ${cond.join(' AND ')} ORDER BY c.nombre LIMIT 500`).all(...args);
 }
 
@@ -260,11 +263,14 @@ function opcionesForm() {
   return {
     planes: db.prepare('SELECT * FROM planes WHERE activo = 1 ORDER BY precio').all(),
     routers: db.prepare('SELECT * FROM routers ORDER BY nombre').all(),
+    zonas: db.prepare(`SELECT z.*, r.nombre router, m.nombre metodo FROM zonas z LEFT JOIN routers r ON r.id = z.router_id
+      LEFT JOIN metodos_facturacion m ON m.id = z.metodo_id ORDER BY z.nombre`).all(),
+    metodos: db.prepare('SELECT * FROM metodos_facturacion WHERE activo = 1 ORDER BY id').all(),
   };
 }
 
 app.get('/clientes/nuevo', permiso('clientes.crear'), (req, res) => {
-  res.render('cliente_form', { c: { dia_pago: new Date().getDate() > 28 ? 1 : new Date().getDate() }, ...opcionesForm(), error: null });
+  res.render('cliente_form', { c: {}, ...opcionesForm(), error: null });
 });
 
 function leerCliente(b) {
@@ -273,13 +279,13 @@ function leerCliente(b) {
     cedula: (b.cedula || '').trim() || null,
     telefono: (b.telefono || '').trim() || null,
     direccion: (b.direccion || '').trim() || null,
-    zona: (b.zona || '').trim() || null,
+    zona_id: b.zona_id ? Number(b.zona_id) : null,
+    metodo_id: b.metodo_id ? Number(b.metodo_id) : null,
     plan_id: b.plan_id ? Number(b.plan_id) : null,
     router_id: b.router_id ? Number(b.router_id) : null,
     pppoe_usuario: (b.pppoe_usuario || '').trim() || null,
     pppoe_password: (b.pppoe_password || '').trim() || null,
     ip: (b.ip || '').trim() || null,
-    dia_pago: Math.min(28, Math.max(1, parseInt(b.dia_pago, 10) || 1)),
     pagado_hasta: (b.pagado_hasta || '').trim() || null,
     notas: (b.notas || '').trim() || null,
   };
@@ -288,16 +294,16 @@ function leerCliente(b) {
 app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
   const d = leerCliente(req.body);
   if (!d.nombre) return res.render('cliente_form', { c: d, ...opcionesForm(), error: 'El nombre es obligatorio' });
+  if (!d.router_id && d.zona_id) d.router_id = (db.prepare('SELECT router_id FROM zonas WHERE id = ?').get(d.zona_id) || {}).router_id || null;
   const sig = (db.prepare('SELECT MAX(id) m FROM clientes').get().m || 0) + 1;
   d.codigo = `C${String(sig).padStart(4, '0')}`;
   const clavePortal = (req.body.clave_portal || '').trim() || (d.cedula || '').replace(/\D/g, '') || d.pppoe_password || d.codigo;
   d.portal_password_hash = bcrypt.hashSync(clavePortal, 10);
-  if (!d.pagado_hasta) d.pagado_hasta = sv.hoy();
   try {
-    const info = db.prepare(`INSERT INTO clientes (codigo, nombre, cedula, telefono, direccion, zona, plan_id, router_id,
-      pppoe_usuario, pppoe_password, ip, dia_pago, pagado_hasta, notas, portal_password_hash)
-      VALUES (@codigo, @nombre, @cedula, @telefono, @direccion, @zona, @plan_id, @router_id,
-      @pppoe_usuario, @pppoe_password, @ip, @dia_pago, @pagado_hasta, @notas, @portal_password_hash)`).run(d);
+    const info = db.prepare(`INSERT INTO clientes (codigo, nombre, cedula, telefono, direccion, zona_id, zona, metodo_id, plan_id, router_id,
+      pppoe_usuario, pppoe_password, ip, pagado_hasta, notas, portal_password_hash)
+      VALUES (@codigo, @nombre, @cedula, @telefono, @direccion, @zona_id, (SELECT nombre FROM zonas WHERE id = @zona_id), @metodo_id, @plan_id, @router_id,
+      @pppoe_usuario, @pppoe_password, @ip, @pagado_hasta, @notas, @portal_password_hash)`).run(d);
     const id = info.lastInsertRowid;
     registrar('Cliente creado', { cliente_id: id, usuario_id: req.usuario.id });
     let extra = '';
@@ -314,8 +320,9 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
 });
 
 app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
-  const c = db.prepare(`SELECT c.*, p.nombre plan, p.precio, p.bajada, p.subida, p.perfil_pppoe, r.nombre router
-    FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN routers r ON r.id = c.router_id WHERE c.id = ?`).get(req.params.id);
+  const c = db.prepare(`SELECT c.*, p.nombre plan, p.precio, p.bajada, p.subida, p.perfil_pppoe, r.nombre router, z.nombre zona_nombre
+    FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN routers r ON r.id = c.router_id LEFT JOIN zonas z ON z.id = c.zona_id
+    WHERE c.id = ?`).get(req.params.id);
   if (!c) return res.status(404).render('403', { mensaje: 'Cliente no encontrado' });
   const pagos = tiene(req, 'pagos.ver') ? db.prepare(`SELECT pg.*, u.nombre cobrador FROM pagos pg LEFT JOIN usuarios u ON u.id = pg.usuario_id
     WHERE pg.cliente_id = ? ORDER BY pg.fecha DESC LIMIT 50`).all(c.id) : [];
@@ -340,7 +347,11 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
       plan_bps: velocidad(c.bajada),
     };
   }
-  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, hoy: sv.hoy() });
+  const metodo = fac.metodoDe(c);
+  const facturas = tiene(req, 'facturas.ver') || tiene(req, 'pagos.ver')
+    ? db.prepare('SELECT * FROM facturas WHERE cliente_id = ? ORDER BY periodo DESC, id DESC LIMIT 24').all(c.id) : [];
+  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id),
+    metodoPropio: !!c.metodo_id, hoy: sv.hoy() });
 });
 
 app.get('/clientes/:id/editar', permiso('clientes.editar'), (req, res) => {
@@ -358,9 +369,10 @@ app.post('/clientes/:id', permiso('clientes.editar'), async (req, res) => {
   if (!tiene(req, 'clientes.ver_pppoe') && !d.pppoe_password) d.pppoe_password = antes.pppoe_password;
   if (!d.nombre) return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: 'El nombre es obligatorio' });
   try {
-    db.prepare(`UPDATE clientes SET nombre=@nombre, cedula=@cedula, telefono=@telefono, direccion=@direccion, zona=@zona,
+    db.prepare(`UPDATE clientes SET nombre=@nombre, cedula=@cedula, telefono=@telefono, direccion=@direccion,
+      zona_id=@zona_id, zona=(SELECT nombre FROM zonas WHERE id = @zona_id), metodo_id=@metodo_id,
       plan_id=@plan_id, router_id=@router_id, pppoe_usuario=@pppoe_usuario, pppoe_password=@pppoe_password, ip=@ip,
-      dia_pago=@dia_pago, pagado_hasta=@pagado_hasta, notas=@notas WHERE id=@id`).run({ ...d, id });
+      pagado_hasta=COALESCE(@pagado_hasta, pagado_hasta), notas=@notas WHERE id=@id`).run({ ...d, id });
   } catch (e) {
     const msg = /UNIQUE.*pppoe/.test(e.message) ? 'Ese usuario PPPoE ya está asignado a otro cliente' : e.message;
     return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: msg });
@@ -426,7 +438,8 @@ app.get('/pagos/nuevo', permiso('pagos.registrar'), (req, res) => {
   const c = req.query.cliente ? db.prepare(`SELECT c.*, p.nombre plan, p.precio FROM clientes c
     LEFT JOIN planes p ON p.id = c.plan_id WHERE c.id = ?`).get(req.query.cliente) : null;
   const resultados = !c && q ? listaClientes(q, 'todos').slice(0, 20) : [];
-  res.render('pago_form', { c, q, resultados });
+  const pendientes = c ? db.prepare("SELECT * FROM facturas WHERE cliente_id = ? AND estado = 'pendiente' ORDER BY vence").all(c.id) : [];
+  res.render('pago_form', { c, q, resultados, pendientes });
 });
 
 app.post('/pagos', permiso('pagos.registrar'), async (req, res) => {
@@ -434,8 +447,11 @@ app.post('/pagos', permiso('pagos.registrar'), async (req, res) => {
   if (!cliente_id || !(Number(monto) > 0)) { flash(req, 'error', 'Indica el cliente y un monto válido'); return volver(req, res, '/pagos/nuevo'); }
   try {
     const r = await sv.registrarPago(Number(cliente_id), req.body, req.usuario.id);
-    let txt = `Pago registrado. Pagado hasta ${fmtFecha(r.pagado_hasta)}`;
-    if (r.reconexion) txt += r.reconexion.error ? `. No se pudo reconectar: ${r.reconexion.error}` : '. Servicio reconectado';
+    let txt = 'Pago registrado.';
+    if (r.aplicadas.length) txt += ` Aplicado a ${r.aplicadas.map((a) => a.numero).join(', ')}.`;
+    if (r.saldo) txt += ` Saldo a favor: ${r.saldo.toFixed(2)}.`;
+    txt += r.deuda.n ? ` Todavía debe ${r.deuda.t.toFixed(2)} (${r.deuda.n} factura/s).` : ' Queda al día.';
+    if (r.reconexion) txt += r.reconexion.error ? ` No se pudo reconectar: ${r.reconexion.error}` : ' Servicio reconectado.';
     flash(req, r.reconexion && r.reconexion.error ? 'error' : 'ok', txt);
     res.redirect(`/pagos/${r.pago_id}/recibo`);
   } catch (e) {
@@ -449,7 +465,9 @@ app.get('/pagos/:id/recibo', permiso('pagos.ver'), (req, res) => {
     JOIN clientes c ON c.id = pg.cliente_id LEFT JOIN planes pl ON pl.id = c.plan_id
     LEFT JOIN usuarios u ON u.id = pg.usuario_id WHERE pg.id = ?`).get(req.params.id);
   if (!p) return res.redirect('/pagos');
-  res.render('recibo', { p });
+  const aplicadas = db.prepare(`SELECT f.numero, f.descripcion, pf.monto FROM pago_factura pf JOIN facturas f ON f.id = pf.factura_id
+    WHERE pf.pago_id = ?`).all(p.id);
+  res.render('recibo', { p, aplicadas, deuda: fac.deuda(p.cliente_id) });
 });
 
 app.post('/pagos/:id/anular', permiso('pagos.anular'), (req, res) => {
@@ -495,7 +513,11 @@ app.get('/routers', permiso('routers.ver'), async (req, res) => {
     FROM routers r ORDER BY r.nombre`).all();
   const editar = req.query.editar && tiene(req, 'routers.gestionar') ? db.prepare('SELECT * FROM routers WHERE id = ?').get(req.query.editar) : null;
   const enVpn = routers.some((r) => r.conexion === 'vpn') ? await vpn.estado() : null;
-  res.render('routers', { routers, editar, enVpn, vpnDisponible: vpn.disponible() });
+  const zonasRouter = editar ? db.prepare(`SELECT z.*, m.nombre metodo, m.dia_factura, m.dia_corte, m.facturas_corte,
+    (SELECT COUNT(*) FROM clientes c WHERE c.zona_id = z.id AND c.estado != 'retirado') clientes
+    FROM zonas z LEFT JOIN metodos_facturacion m ON m.id = z.metodo_id WHERE z.router_id = ? ORDER BY z.nombre`).all(editar.id) : [];
+  const metodos = db.prepare('SELECT * FROM metodos_facturacion WHERE activo = 1 ORDER BY id').all();
+  res.render('routers', { routers, editar, enVpn, vpnDisponible: vpn.disponible(), zonasRouter, metodos });
 });
 app.post('/routers', permiso('routers.gestionar'), async (req, res) => {
   const b = req.body;
@@ -664,6 +686,121 @@ app.post('/configuracion', permiso('config.gestionar'), (req, res) => {
   res.redirect('/configuracion');
 });
 
+// ---------- facturación (métodos y zonas) ----------
+app.get('/facturacion', permiso('facturacion.gestionar'), (req, res) => {
+  const metodos = db.prepare(`SELECT m.*, (SELECT COUNT(*) FROM zonas z WHERE z.metodo_id = m.id) zonas,
+    (SELECT COUNT(*) FROM clientes c WHERE c.metodo_id = m.id AND c.estado != 'retirado') propios FROM metodos_facturacion m ORDER BY m.id`).all();
+  const zonas = db.prepare(`SELECT z.*, r.nombre router, m.nombre metodo,
+    (SELECT COUNT(*) FROM clientes c WHERE c.zona_id = z.id AND c.estado != 'retirado') clientes,
+    (SELECT COUNT(*) FROM clientes c WHERE c.zona_id = z.id AND c.estado != 'retirado' AND c.metodo_id IS NOT NULL) propios,
+    (SELECT COALESCE(SUM(f.monto - f.pagado),0) FROM facturas f JOIN clientes c ON c.id = f.cliente_id WHERE c.zona_id = z.id AND f.estado = 'pendiente') pendiente
+    FROM zonas z LEFT JOIN routers r ON r.id = z.router_id LEFT JOIN metodos_facturacion m ON m.id = z.metodo_id ORDER BY z.nombre`).all();
+  const sinZona = db.prepare("SELECT COUNT(*) n FROM clientes WHERE zona_id IS NULL AND estado != 'retirado'").get().n;
+  const routers = db.prepare('SELECT id, nombre FROM routers ORDER BY nombre').all();
+  const editarMetodo = req.query.metodo ? metodos.find((m) => m.id === Number(req.query.metodo)) : null;
+  const editarZona = req.query.zona ? zonas.find((z) => z.id === Number(req.query.zona)) : null;
+  const ciclos = Object.fromEntries(metodos.map((m) => [m.id, fac.ciclo(m)]));
+  res.render('facturacion', { metodos, zonas, sinZona, routers, editarMetodo, editarZona, ciclos, nombrePeriodo: fac.nombrePeriodo });
+});
+
+app.post('/facturacion/metodos', permiso('facturacion.gestionar'), (req, res) => {
+  const b = req.body;
+  const dia = (v, def) => Math.min(31, Math.max(1, parseInt(v, 10) || def));
+  const d = { nombre: String(b.nombre || '').trim(), dia_factura: dia(b.dia_factura, 25), dia_corte: dia(b.dia_corte, 6),
+    facturas_corte: Math.min(12, Math.max(1, parseInt(b.facturas_corte, 10) || 1)) };
+  try {
+    if (!d.nombre) throw new Error('Ponle un nombre al método');
+    if (b.id) db.prepare('UPDATE metodos_facturacion SET nombre=@nombre, dia_factura=@dia_factura, dia_corte=@dia_corte, facturas_corte=@facturas_corte WHERE id=@id').run({ ...d, id: Number(b.id) });
+    else db.prepare('INSERT INTO metodos_facturacion (nombre, dia_factura, dia_corte, facturas_corte) VALUES (@nombre,@dia_factura,@dia_corte,@facturas_corte)').run(d);
+    registrar(b.id ? 'Método de facturación editado' : 'Método de facturación creado', { usuario_id: req.usuario.id,
+      detalle: `${d.nombre}: factura día ${d.dia_factura}, corte día ${d.dia_corte} con ${d.facturas_corte} factura(s)` });
+    flash(req, 'ok', 'Método guardado');
+  } catch (e) { flash(req, 'error', /UNIQUE/.test(e.message) ? 'Ya existe un método con ese nombre' : e.message); }
+  res.redirect('/facturacion');
+});
+
+app.post('/facturacion/zonas', permiso('facturacion.gestionar'), (req, res) => {
+  const b = req.body;
+  const d = { nombre: String(b.nombre || '').trim(), router_id: b.router_id ? Number(b.router_id) : null,
+    metodo_id: b.metodo_id ? Number(b.metodo_id) : fac.metodoGeneral().id };
+  try {
+    if (!d.nombre) throw new Error('Ponle un nombre a la zona');
+    if (b.id) {
+      db.prepare('UPDATE zonas SET nombre=@nombre, router_id=@router_id, metodo_id=@metodo_id WHERE id=@id').run({ ...d, id: Number(b.id) });
+      db.prepare('UPDATE clientes SET zona = ? WHERE zona_id = ?').run(d.nombre, Number(b.id));
+      if (b.mover_router && d.router_id) db.prepare('UPDATE clientes SET router_id = ? WHERE zona_id = ?').run(d.router_id, Number(b.id));
+    } else db.prepare('INSERT INTO zonas (nombre, router_id, metodo_id) VALUES (@nombre,@router_id,@metodo_id)').run(d);
+    registrar(b.id ? 'Zona editada' : 'Zona creada', { usuario_id: req.usuario.id, detalle: d.nombre });
+    flash(req, 'ok', 'Zona guardada');
+  } catch (e) { flash(req, 'error', /UNIQUE/.test(e.message) ? 'Ya existe una zona con ese nombre' : e.message); }
+  res.redirect(b.volver === 'router' && d.router_id ? `/routers?editar=${d.router_id}` : '/facturacion');
+});
+
+// Cambiar solo el método de una zona (desde la edición del router)
+app.post('/facturacion/zonas/:id/metodo', permiso('facturacion.gestionar'), (req, res) => {
+  const z = db.prepare('SELECT * FROM zonas WHERE id = ?').get(req.params.id);
+  if (z && req.body.metodo_id) {
+    db.prepare('UPDATE zonas SET metodo_id = ? WHERE id = ?').run(Number(req.body.metodo_id), z.id);
+    registrar('Zona editada', { usuario_id: req.usuario.id, detalle: `${z.nombre}: cambio de método de facturación` });
+    flash(req, 'ok', `Método de facturación de ${z.nombre} actualizado`);
+  }
+  volver(req, res, '/facturacion');
+});
+
+app.post('/facturacion/generar', permiso('facturacion.gestionar'), (req, res) => {
+  try {
+    const nuevas = fac.generar({ zonaId: req.body.zona_id ? Number(req.body.zona_id) : null });
+    registrar('Facturas generadas', { usuario_id: req.usuario.id, detalle: `${nuevas.length} facturas${req.body.zona_id ? ' (zona ' + req.body.zona_id + ')' : ''}` });
+    flash(req, 'ok', nuevas.length ? `Se generaron ${nuevas.length} facturas` : 'No había facturas por generar: todos tienen la de este período');
+  } catch (e) { flash(req, 'error', e.message); }
+  volver(req, res, '/facturacion');
+});
+
+app.post('/facturacion/automatica', permiso('facturacion.gestionar'), (req, res) => {
+  const on = req.body.activar === '1';
+  db.prepare("UPDATE config SET valor = ? WHERE clave = 'facturacion_automatica'").run(on ? '1' : '0');
+  registrar(on ? 'Facturación automática encendida' : 'Facturación automática apagada', { usuario_id: req.usuario.id });
+  flash(req, 'ok', on ? 'Facturación automática encendida: las facturas se generan solas en el día de cada método' : 'Facturación automática apagada');
+  res.redirect('/facturacion');
+});
+
+app.post('/clientes/:id/facturar', permiso('facturacion.gestionar'), (req, res) => {
+  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
+  const f = c ? fac.facturarCliente({ ...c, pagado_hasta: null }) : null;
+  if (f) registrar('Factura generada', { cliente_id: c.id, usuario_id: req.usuario.id, detalle: `${f.numero} ${f.descripcion}` });
+  flash(req, f ? 'ok' : 'error', f ? `Factura ${f.numero} generada` : 'Ya tiene la factura de este período (o no tiene plan con precio)');
+  volver(req, res);
+});
+
+// ---------- facturas ----------
+app.get('/facturas', permiso('facturas.ver'), (req, res) => {
+  const estado = ['pendientes', 'vencidas', 'pagadas', 'anuladas', 'todas'].includes(req.query.estado) ? req.query.estado : 'pendientes';
+  const q = String(req.query.q || '').trim();
+  const zonaId = req.query.zona ? Number(req.query.zona) : null;
+  const cond = [], args = [];
+  if (estado === 'pendientes') cond.push("f.estado = 'pendiente'");
+  if (estado === 'vencidas') cond.push("f.estado = 'pendiente' AND f.vence <= date('now','localtime')");
+  if (estado === 'pagadas') cond.push("f.estado = 'pagada'");
+  if (estado === 'anuladas') cond.push("f.estado = 'anulada'");
+  if (zonaId) { cond.push('c.zona_id = ?'); args.push(zonaId); }
+  if (q) { cond.push('(c.nombre LIKE ? OR c.codigo LIKE ? OR f.numero LIKE ?)'); args.push(`%${q}%`, `%${q}%`, `%${q}%`); }
+  const facturas = db.prepare(`SELECT f.*, c.nombre, c.codigo, c.estado cliente_estado, z.nombre zona FROM facturas f
+    JOIN clientes c ON c.id = f.cliente_id LEFT JOIN zonas z ON z.id = c.zona_id
+    ${cond.length ? 'WHERE ' + cond.join(' AND ') : ''} ORDER BY f.vence DESC, f.id DESC LIMIT 1000`).all(...args);
+  const total = facturas.filter((f) => f.estado === 'pendiente').reduce((s2, f) => s2 + f.monto - f.pagado, 0);
+  const zonas = db.prepare('SELECT id, nombre FROM zonas ORDER BY nombre').all();
+  res.render('facturas', { facturas, estado, q, zonaId, zonas, total, hoy: sv.hoy() });
+});
+
+app.post('/facturas/:id/anular', permiso('facturas.anular'), (req, res) => {
+  try {
+    const f = fac.anularFactura(Number(req.params.id));
+    registrar('Factura anulada', { cliente_id: f.cliente_id, usuario_id: req.usuario.id, detalle: `${f.numero}${f.pagado ? ' (lo pagado pasó a saldo a favor)' : ''}` });
+    flash(req, 'ok', `Factura ${f.numero} anulada`);
+  } catch (e) { flash(req, 'error', e.message); }
+  volver(req, res, '/facturas');
+});
+
 // ---------- ancho de banda ----------
 app.get('/trafico', permiso('trafico.ver'), (req, res) => {
   const rango = tr.RANGOS[req.query.rango] ? req.query.rango : '24h';
@@ -726,7 +863,8 @@ app.get('/estadisticas', permiso('estadisticas.ver'), (req, res) => {
   const agrupar = (col, join = '') => db.prepare(`SELECT COALESCE(${col}, 'Sin asignar') nombre, COUNT(*) n FROM clientes c ${join}
     WHERE c.estado != 'retirado' GROUP BY 1 ORDER BY n DESC LIMIT 15`).all();
   const activos = db.prepare(`SELECT COUNT(*) n FROM clientes WHERE estado = 'activo'`).get().n;
-  const atrasados = db.prepare(`SELECT COUNT(*) n FROM clientes WHERE estado = 'activo' AND pagado_hasta < date('now','localtime')`).get().n;
+  const atrasados = db.prepare(`SELECT COUNT(DISTINCT c.id) n FROM clientes c JOIN facturas f ON f.cliente_id = c.id
+    WHERE c.estado = 'activo' AND f.estado = 'pendiente' AND f.vence <= date('now','localtime')`).get().n;
   const finanzas = tiene(req, 'finanzas.reportes') ? {
     esperado: db.prepare(`SELECT COALESCE(SUM(p.precio),0) t FROM clientes c JOIN planes p ON p.id = c.plan_id WHERE c.estado != 'retirado'`).get().t,
     ingresos: porMes(db.prepare(`SELECT strftime('%Y-%m', fecha) mes, SUM(monto) n FROM pagos WHERE anulado = 0
@@ -735,7 +873,7 @@ app.get('/estadisticas', permiso('estadisticas.ver'), (req, res) => {
   res.render('estadisticas', {
     estados, meses, altas: porMes(altas), bajas: porMes(bajas), cortes: porMes(cortes),
     porPlan: agrupar('p.nombre', 'LEFT JOIN planes p ON p.id = c.plan_id'),
-    porZona: agrupar('c.zona'),
+    porZona: agrupar('zz.nombre', 'LEFT JOIN zonas zz ON zz.id = c.zona_id'),
     porRouter: agrupar('r.nombre', 'LEFT JOIN routers r ON r.id = c.router_id'),
     activos, atrasados, finanzas,
     caidas: db.prepare(`SELECT c.id, c.nombre, c.codigo, COUNT(*) n FROM conexiones x JOIN clientes c ON c.id = x.cliente_id

@@ -1,0 +1,28 @@
+<%- include('partials/top', { titulo: 'Facturas' }) %>
+<form class="filtros" method="get">
+  <% [['pendientes','Pendientes'],['vencidas','Vencidas'],['pagadas','Pagadas'],['anuladas','Anuladas'],['todas','Todas']].forEach(([k,t]) => { %>
+    <a href="?estado=<%= k %><%= zonaId ? '&zona=' + zonaId : '' %><%= q ? '&q=' + encodeURIComponent(q) : '' %>" class="<%= estado === k ? 'activo' : '' %>"><%= t %></a>
+  <% }) %>
+  <input type="hidden" name="estado" value="<%= estado %>">
+  <select name="zona" onchange="this.form.submit()" style="width:auto"><option value="">Todas las zonas</option>
+    <% zonas.forEach(z => { %><option value="<%= z.id %>" <%= zonaId === z.id ? 'selected' : '' %>><%= z.nombre %></option><% }) %></select>
+  <input name="q" value="<%= q %>" placeholder="Cliente o número" style="width:200px"><button class="btn"><%- icono('Search') %></button>
+</form>
+<div class="stats"><div class="stat"><span class="bola b-ambar"><%- icono('FileText') %></span><div><div class="num"><%= dinero(total) %></div><div class="lbl">Pendiente por cobrar en esta lista</div></div></div></div>
+<div class="tarjeta"><div class="cuerpo sin tabla-scroll">
+<% if (!facturas.length) { %><div class="vacio">No hay facturas aquí</div><% } else { %>
+<table><thead><tr><th>Número</th><th>Cliente</th><th>Zona</th><th>Concepto</th><th>Corte</th><th class="num">Monto</th><th class="num">Debe</th><th>Estado</th><th></th></tr></thead><tbody>
+<% facturas.forEach(f => { const vencida = f.estado === 'pendiente' && f.vence <= hoy; %>
+  <tr style="<%= f.estado === 'anulada' ? 'opacity:.5' : '' %>">
+    <td><%= f.numero %></td>
+    <td><% if (puede('clientes.ver')) { %><a href="/clientes/<%= f.cliente_id %>"><%= f.nombre %></a><% } else { %><%= f.nombre %><% } %> <small class="ayuda"><%= f.codigo %></small></td>
+    <td><%= f.zona || '—' %></td><td><%= f.descripcion %></td><td><%= fecha(f.vence) %></td>
+    <td class="num"><%= dinero(f.monto) %></td><td class="num"><%= f.estado === 'pendiente' ? dinero(f.monto - f.pagado) : '' %></td>
+    <td><span class="chip <%= f.estado === 'pagada' ? 'activo' : f.estado === 'anulada' ? 'retirado' : vencida ? 'suspendido' : 'atraso' %>"><%= f.estado === 'pagada' ? 'Pagada' : f.estado === 'anulada' ? 'Anulada' : vencida ? 'Vencida' : 'Pendiente' %></span></td>
+    <td class="num"><div class="acciones" style="justify-content:flex-end">
+      <% if (f.estado === 'pendiente' && puede('pagos.registrar')) { %><a class="btn peq" href="/pagos/nuevo?cliente=<%= f.cliente_id %>" title="Cobrar"><%- icono('Banknote') %></a><% } %>
+      <% if (f.estado !== 'anulada' && puede('facturas.anular')) { %><form class="enlinea" method="post" action="/facturas/<%= f.id %>/anular" onsubmit="return confirm('¿Anular la factura <%= f.numero %>?<%= f.pagado ? ' Lo pagado pasa a saldo a favor del cliente.' : '' %>')"><button class="btn peq rojo" title="Anular"><%- icono('Ban') %></button></form><% } %>
+    </div></td></tr>
+<% }) %></tbody></table><% } %>
+</div></div>
+<%- include('partials/bottom') %>

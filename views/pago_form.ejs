@@ -11,12 +11,18 @@
 </div>
 <% } else { %>
 <div class="tarjeta"><div class="cab"><%- icono('Banknote') %><h2>Pago de <%= c.nombre %> (<%= c.codigo %>)</h2><span class="chip <%= c.estado %>"><%= c.estado %></span></div><div class="cuerpo">
-  <p style="margin-top:0">Plan: <strong><%= c.plan || '—' %></strong> · Mensualidad <strong><%= dinero(c.precio) %></strong> · Pagado hasta <strong><%= fecha(c.pagado_hasta) %></strong></p>
+  <% const debe = pendientes.reduce((t, f) => t + f.monto - f.pagado, 0); %>
+  <p style="margin-top:0">Plan: <strong><%= c.plan || '—' %></strong> · Mensualidad <strong><%= dinero(c.precio) %></strong><% if (c.saldo_favor > 0) { %> · Saldo a favor <strong><%= dinero(c.saldo_favor) %></strong><% } %></p>
+  <% if (pendientes.length) { %>
+  <table style="margin-bottom:14px;border:1px solid var(--borde);border-radius:8px"><thead><tr><th>Factura</th><th>Concepto</th><th>Corte</th><th class="num">Debe</th></tr></thead><tbody>
+    <% pendientes.forEach(f => { %><tr><td><%= f.numero %></td><td><%= f.descripcion %></td><td><%= fecha(f.vence) %></td><td class="num"><%= dinero(f.monto - f.pagado) %></td></tr><% }) %>
+    <tr><td colspan="3"><strong>Total que debe</strong></td><td class="num"><strong><%= dinero(debe) %></strong></td></tr></tbody></table>
+  <% } else { %><div class="aviso ok" style="margin-bottom:14px"><%- icono('CheckCircle2') %><div>No tiene facturas pendientes. Lo que pague queda como saldo a favor para la próxima factura.</div></div><% } %>
   <form method="post" action="/pagos">
     <input type="hidden" name="cliente_id" value="<%= c.id %>">
     <div class="campos">
-      <div class="campo"><label>Meses que paga</label><input type="number" name="meses" id="meses" min="1" max="24" value="1"></div>
-      <div class="campo"><label>Monto</label><input type="number" step="0.01" name="monto" id="monto" value="<%= c.precio || '' %>" required></div>
+      <div class="campo"><label>Monto</label><input type="number" step="0.01" min="0.01" name="monto" id="monto" value="<%= debe ? debe.toFixed(2) : (c.precio || '') %>" required>
+        <div class="ayuda">Se aplica a las facturas más viejas primero.</div></div>
       <div class="campo"><label>Método</label><select name="metodo"><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option><option value="deposito">Depósito</option><option value="tarjeta">Tarjeta</option></select></div>
       <div class="campo"><label>Referencia</label><input name="referencia" placeholder="No. de transferencia, etc."></div>
       <div class="campo ancho"><label>Nota</label><input name="nota"></div>
@@ -25,9 +31,6 @@
     <div class="pie-form"><a class="btn" href="/pagos/nuevo">Cambiar cliente</a><button class="btn prim"><%- icono('Check') %>Registrar pago</button></div>
   </form>
 </div></div>
-<script>
-  const precio = <%= Number(c.precio || 0) %>;
-  document.getElementById('meses').addEventListener('input', e => { if (precio) document.getElementById('monto').value = (precio * (parseInt(e.target.value) || 1)).toFixed(2); });
-</script>
+
 <% } %>
 <%- include('partials/bottom') %>

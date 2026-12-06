@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Instalar · AuraNet</title>
-<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="/static/favicon.png"><link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 <div class="login">
   <form class="caja" method="post" action="/instalar" style="max-width:420px">
-    <div class="marca"><span class="logo"><%- icono('Wifi') %></span>AuraNet</div>
+    <div class="logo-grande"><img src="/static/logo.png" alt="AuraNet"></div>
     <p class="sub">Primera vez: crea la cuenta del administrador</p>
     <% if (error) { %><div class="aviso error"><%- icono('AlertCircle') %><div><%= error %></div></div><% } %>
     <% if (pideCodigo) { %><div class="campo"><label>Código de instalación</label><input name="codigo" required autocomplete="off"></div><% } %>

@@ -1,6 +1,7 @@
 // Lógica del negocio: activar, suspender, pagos y corte automático.
 const { db, config, registrar } = require('./db');
 const mk = require('./mikrotik');
+const fac = require('./facturacion');
 
 const hoy = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD en hora local
 
@@ -45,47 +46,54 @@ async function sincronizarCliente(id, usuario_id) {
   return r;
 }
 
-async function registrarPago(cliente_id, { monto, meses, metodo, referencia, nota }, usuario_id) {
-  const { c } = datosCliente(cliente_id);
-  meses = Math.max(1, parseInt(meses, 10) || 1);
-  const desde = c.pagado_hasta || hoy();
-  const nuevo = sumarMeses(desde, meses, c.dia_pago);
-  const info = db.prepare('INSERT INTO pagos (cliente_id, monto, meses, metodo, referencia, nota, usuario_id) VALUES (?,?,?,?,?,?,?)')
-    .run(cliente_id, Number(monto), meses, metodo || 'efectivo', referencia || null, nota || null, usuario_id);
-  db.prepare('UPDATE clientes SET pagado_hasta = ? WHERE id = ?').run(nuevo, cliente_id);
-  registrar('Pago registrado', { cliente_id, usuario_id, detalle: `${monto} por ${meses} mes(es). Pagado hasta ${nuevo}` });
+// Registra un pago y lo aplica a las facturas pendientes (la más vieja primero).
+async function registrarPago(cliente_id, { monto, metodo, referencia, nota }, usuario_id) {
+  datosCliente(cliente_id);
+  monto = Math.round(Number(monto) * 100) / 100;
+  if (!(monto > 0)) throw new Error('Monto inválido');
+  const { pago_id, res } = (() => {
+    db.exec('BEGIN');
+    try {
+      const info = db.prepare('INSERT INTO pagos (cliente_id, monto, meses, metodo, referencia, nota, usuario_id) VALUES (?,?,?,?,?,?,?)')
+        .run(cliente_id, monto, 0, metodo || 'efectivo', referencia || null, nota || null, usuario_id);
+      const r = fac.aplicarPago(info.lastInsertRowid, cliente_id, monto);
+      db.exec('COMMIT');
+      return { pago_id: info.lastInsertRowid, res: r };
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  })();
+  const detalle = res.aplicadas.map((a) => `${a.numero}: ${a.monto}`).join(', ') + (res.saldo ? ` · saldo a favor ${res.saldo}` : '');
+  registrar('Pago registrado', { cliente_id, usuario_id, detalle: `${monto}. ${detalle}` });
 
+  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(cliente_id);
   let reconexion = null;
-  if (c.estado === 'suspendido' && config().reconectar_al_pagar === '1' && nuevo >= hoy()) {
+  if (c.estado === 'suspendido' && config().reconectar_al_pagar === '1' && !fac.cumpleCorte(c)) {
     try {
       reconexion = await activarCliente(cliente_id, usuario_id, 'Reconexión por pago');
     } catch (e) {
       reconexion = { error: e.message };
     }
   }
-  return { pago_id: info.lastInsertRowid, pagado_hasta: nuevo, reconexion };
+  return { pago_id, pagado_hasta: c.pagado_hasta, aplicadas: res.aplicadas, saldo: res.saldo, deuda: fac.deuda(cliente_id), reconexion };
 }
 
 function anularPago(pago_id, usuario_id) {
   const p = db.prepare('SELECT * FROM pagos WHERE id = ? AND anulado = 0').get(pago_id);
   if (!p) throw new Error('Pago no encontrado');
-  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(p.cliente_id);
   db.prepare('UPDATE pagos SET anulado = 1 WHERE id = ?').run(pago_id);
-  if (c.pagado_hasta) {
-    const atras = sumarMeses(c.pagado_hasta, -p.meses, c.dia_pago);
-    db.prepare('UPDATE clientes SET pagado_hasta = ? WHERE id = ?').run(atras, c.id);
-  }
-  registrar('Pago anulado', { cliente_id: c.id, usuario_id, detalle: `Pago #${pago_id} de ${p.monto}` });
+  fac.revertirPago(pago_id, p.cliente_id, p.monto);
+  registrar('Pago anulado', { cliente_id: p.cliente_id, usuario_id, detalle: `Pago #${pago_id} de ${p.monto}` });
 }
 
-// Clientes activos cuya fecha pagada + días de gracia ya pasó.
+// Clientes activos que cumplen la regla de corte de su método (facturas vencidas sin pagar).
 function morososParaCorte() {
-  const dias = parseInt(config().dias_gracia, 10) || 0;
-  return db.prepare(`SELECT * FROM clientes WHERE estado = 'activo' AND pagado_hasta IS NOT NULL
-    AND date(pagado_hasta, '+' || ? || ' days') < date('now','localtime')`).all(dias);
+  return fac.paraCorte();
 }
 
 async function corteAutomatico() {
+  if (config().facturacion_automatica === '1') try {
+    const nuevas = fac.generarAutomatico();
+    if (nuevas.length) registrar('Facturas generadas', { detalle: `${nuevas.length} facturas automáticas` });
+  } catch (e) { registrar('Error generando facturas', { detalle: e.message }); }
   if (config().corte_automatico !== '1') return [];
   const res = [];
   for (const c of morososParaCorte()) {
