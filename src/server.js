@@ -8,6 +8,7 @@ const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
 const sv = require('./servicios');
 const mk = require('./mikrotik');
+const tr = require('./trafico');
 
 const app = express();
 if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
@@ -39,6 +40,10 @@ function icono(nombre, clase = 'ic') {
   if (!iconos[nombre]) iconos[nombre] = String(lucide[nombre] || lucide.Circle).replace(/\s+/g, ' ').replace(/width="24" height="24"/, '');
   return iconos[nombre].replace('class="', `class="${clase} `);
 }
+const velocidad = (v) => { // "10M" -> 10000000
+  const m = String(v || '').trim().match(/^([\d.]+)\s*([kKmMgG]?)/);
+  return m ? Number(m[1]) * ({ k: 1e3, m: 1e6, g: 1e9 }[m[2].toLowerCase()] || 1) : 0;
+};
 const fmtFecha = (f) => (f ? f.slice(0, 10).split('-').reverse().join('/') : '—');
 
 app.use((req, res, next) => {
@@ -48,6 +53,9 @@ app.use((req, res, next) => {
   res.locals.fecha = fmtFecha;
   res.locals.dinero = (n) => `${cfg.moneda} ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   res.locals.ruta = req.originalUrl;
+  res.locals.bytes = (n) => { let i = 0; n = Number(n) || 0; const u = ['B', 'KB', 'MB', 'GB', 'TB']; while (n >= 1000 && i < 4) { n /= 1000; i++; } return `${n.toFixed(i ? (n < 10 ? 2 : 1) : 0)} ${u[i]}`; };
+  res.locals.bps = (n) => { let i = 0; n = Number(n) || 0; const u = ['bps', 'Kbps', 'Mbps', 'Gbps']; while (n >= 1000 && i < 3) { n /= 1000; i++; } return `${n.toFixed(i ? (n < 10 ? 2 : 1) : 0)} ${u[i]}`; };
+  res.locals.json = (x) => JSON.stringify(x).replace(/</g, '\\u003c');
   res.locals.flash = req.session.flash || null;
   delete req.session.flash;
   res.locals.usuario = null;
@@ -172,7 +180,9 @@ app.get('/mi-cuenta', (req, res) => {
   const c = req.cliente;
   const plan = c.plan_id ? db.prepare('SELECT * FROM planes WHERE id = ?').get(c.plan_id) : null;
   const pagos = db.prepare('SELECT * FROM pagos WHERE cliente_id = ? AND anulado = 0 ORDER BY fecha DESC LIMIT 24').all(c.id);
-  res.render('portal', { c, plan, pagos, hoy: sv.hoy() });
+  const d = new Date();
+  const consumoMes = tr.totales(`c:${c.id}`, Math.floor(new Date(d.getFullYear(), d.getMonth(), 1).getTime() / 1000));
+  res.render('portal', { c, plan, pagos, consumoMes, hoy: sv.hoy() });
 });
 
 app.post('/mi-cuenta/clave', (req, res) => {
@@ -212,6 +222,10 @@ app.get('/panel', permiso('dashboard.ver'), (req, res) => {
       WHERE pg.anulado = 0 ORDER BY pg.fecha DESC LIMIT 8`).all();
   }
   if (tiene(req, 'routers.ver')) d.routers = db.prepare('SELECT * FROM routers').all();
+  if (tiene(req, 'trafico.ver')) {
+    d.trafico = tr.serieTiempo('red:%', '24h');
+    d.conectados = tr.conectadosAhora();
+  }
   res.render('panel', { d });
 });
 
@@ -310,7 +324,21 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   if (router && c.pppoe_usuario && (tiene(req, 'clientes.activar') || tiene(req, 'routers.ver'))) {
     try { enRouter = await conTimeout(mk.estadoEnRouter(router, c), 5000); } catch (e) { errorRouter = e.message; }
   }
-  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, hoy: sv.hoy() });
+  let consumo = null;
+  if (tiene(req, 'trafico.ver')) {
+    const t = tr.ahora();
+    const hoyIni = tr.inicioDia(t);
+    const d = new Date(); const mesIni = Math.floor(new Date(d.getFullYear(), d.getMonth(), 1).getTime() / 1000);
+    consumo = {
+      hoy: tr.totales(`c:${c.id}`, hoyIni),
+      mes: tr.totales(`c:${c.id}`, mesIni),
+      dia: tr.totales(`c:${c.id}`, t - 86400),
+      sesiones: tr.sesiones(c.id, 15),
+      caidas: tr.caidas(c.id, 7),
+      plan_bps: velocidad(c.bajada),
+    };
+  }
+  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, hoy: sv.hoy() });
 });
 
 app.get('/clientes/:id/editar', permiso('clientes.editar'), (req, res) => {
@@ -575,11 +603,93 @@ app.post('/configuracion', permiso('config.gestionar'), (req, res) => {
   res.redirect('/configuracion');
 });
 
+// ---------- ancho de banda ----------
+app.get('/trafico', permiso('trafico.ver'), (req, res) => {
+  const rango = tr.RANGOS[req.query.rango] ? req.query.rango : '24h';
+  const routers = db.prepare('SELECT r.*, l.ts lectura, l.error FROM routers r LEFT JOIN router_ultima_lectura l ON l.router_id = r.id ORDER BY r.nombre').all();
+  const routerId = routers.some((r) => r.id === Number(req.query.router)) ? Number(req.query.router) : null;
+  const patron = routerId ? `red:${routerId}` : 'red:%';
+  const serie = tr.serieTiempo(patron, rango);
+  const R = tr.RANGOS[rango];
+  const tot = tr.totales(patron, tr.ahora() - R.segundos);
+  const ifaces = routerId ? tr.interfaces(routerId, rango) : [];
+  const iface = ifaces.find((i) => i.nombre === req.query.iface) ? req.query.iface : ifaces[0] && ifaces[0].nombre;
+  res.render('trafico', {
+    rango, R, routers, routerId, serie, tot,
+    picoBajada: Math.max(0, ...serie.pico_tx), picoSubida: Math.max(0, ...serie.pico_rx),
+    top: tr.mayoresConsumos(rango, routerId, 50),
+    ifaces, iface, serieIface: iface ? tr.serieTiempo(`i:${routerId}:${iface}`, rango) : null,
+    salud: tr.salud(routerId, rango),
+    conectados: tr.conectadosAhora(routerId),
+    RANGOS: tr.RANGOS,
+  });
+});
+
+// Datos de una serie para los gráficos del cliente (equipo con permiso o el propio cliente).
+app.get('/trafico/cliente/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const propio = req.cliente && req.cliente.id === id;
+  if (!propio && !tiene(req, 'trafico.ver')) return res.status(403).json({ error: 'Sin acceso' });
+  res.json(tr.serieTiempo(`c:${id}`, req.query.rango));
+});
+
+app.get('/trafico/cliente/:id/vivo', async (req, res) => {
+  const id = Number(req.params.id);
+  const propio = req.cliente && req.cliente.id === id;
+  if (!propio && !tiene(req, 'trafico.ver')) return res.status(403).json({ error: 'Sin acceso' });
+  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
+  const router = c && c.router_id ? db.prepare('SELECT * FROM routers WHERE id = ?').get(c.router_id) : null;
+  if (!c || !router || !c.pppoe_usuario) return res.json({ disponible: false, motivo: 'Sin router o usuario PPPoE' });
+  if (router.simulacion) return res.json({ disponible: false, motivo: 'Router en modo simulación' });
+  try {
+    const v = await conTimeout(mk.velocidadAhora(router, `<pppoe-${c.pppoe_usuario}>`), 4000);
+    res.json({ disponible: true, bajada: v.tx, subida: v.rx });
+  } catch (e) {
+    res.json({ disponible: false, motivo: /no such|not found|input does not match/i.test(e.message) ? 'Desconectado' : e.message });
+  }
+});
+
+// ---------- estadísticas generales ----------
+app.get('/estadisticas', permiso('estadisticas.ver'), (req, res) => {
+  const estados = db.prepare(`SELECT estado, COUNT(*) n FROM clientes GROUP BY estado`).all();
+  const altas = db.prepare(`SELECT strftime('%Y-%m', creado) mes, COUNT(*) n FROM clientes
+    WHERE creado >= date('now','localtime','start of month','-11 months') GROUP BY mes`).all();
+  const bajas = db.prepare(`SELECT strftime('%Y-%m', fecha) mes, COUNT(*) n FROM historial WHERE accion = 'Cliente retirado'
+    AND fecha >= date('now','localtime','start of month','-11 months') GROUP BY mes`).all();
+  const cortes = db.prepare(`SELECT strftime('%Y-%m', fecha) mes, COUNT(*) n FROM historial WHERE accion = 'Servicio suspendido'
+    AND fecha >= date('now','localtime','start of month','-11 months') GROUP BY mes`).all();
+  const meses = [];
+  const d = new Date(); d.setDate(1);
+  for (let i = 11; i >= 0; i--) { const x = new Date(d.getFullYear(), d.getMonth() - i, 1); meses.push(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`); }
+  const porMes = (filas) => meses.map((m) => (filas.find((f) => f.mes === m) || { n: 0 }).n);
+  const agrupar = (col, join = '') => db.prepare(`SELECT COALESCE(${col}, 'Sin asignar') nombre, COUNT(*) n FROM clientes c ${join}
+    WHERE c.estado != 'retirado' GROUP BY 1 ORDER BY n DESC LIMIT 15`).all();
+  const activos = db.prepare(`SELECT COUNT(*) n FROM clientes WHERE estado = 'activo'`).get().n;
+  const atrasados = db.prepare(`SELECT COUNT(*) n FROM clientes WHERE estado = 'activo' AND pagado_hasta < date('now','localtime')`).get().n;
+  const finanzas = tiene(req, 'finanzas.reportes') ? {
+    esperado: db.prepare(`SELECT COALESCE(SUM(p.precio),0) t FROM clientes c JOIN planes p ON p.id = c.plan_id WHERE c.estado != 'retirado'`).get().t,
+    ingresos: porMes(db.prepare(`SELECT strftime('%Y-%m', fecha) mes, SUM(monto) n FROM pagos WHERE anulado = 0
+      AND fecha >= date('now','localtime','start of month','-11 months') GROUP BY mes`).all()),
+  } : null;
+  res.render('estadisticas', {
+    estados, meses, altas: porMes(altas), bajas: porMes(bajas), cortes: porMes(cortes),
+    porPlan: agrupar('p.nombre', 'LEFT JOIN planes p ON p.id = c.plan_id'),
+    porZona: agrupar('c.zona'),
+    porRouter: agrupar('r.nombre', 'LEFT JOIN routers r ON r.id = c.router_id'),
+    activos, atrasados, finanzas,
+    caidas: db.prepare(`SELECT c.id, c.nombre, c.codigo, COUNT(*) n FROM conexiones x JOIN clientes c ON c.id = x.cliente_id
+      WHERE x.fin IS NOT NULL AND x.fin >= ? GROUP BY c.id ORDER BY n DESC LIMIT 10`).all(tr.ahora() - 7 * 86400),
+  });
+});
+
 app.use((req, res) => res.status(404).render('403', { mensaje: 'Página no encontrada' }));
 
 // Corte automático: revisa cada hora (solo actúa si está encendido en Configuración).
 setInterval(() => sv.corteAutomatico().catch((e) => console.error('Corte automático:', e.message)), 60 * 60 * 1000);
 
 const PORT = process.env.PORT || 3000;
-if (require.main === module) app.listen(PORT, () => console.log(`AuraNet en http://localhost:${PORT}`));
+if (require.main === module) {
+  tr.iniciar();
+  app.listen(PORT, () => console.log(`AuraNet en http://localhost:${PORT}`));
+}
 module.exports = app;

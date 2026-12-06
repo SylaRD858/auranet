@@ -1,0 +1,91 @@
+<%- include('partials/top', { titulo: 'Ancho de banda' }) %>
+<% const q = (extra) => { const p = new URLSearchParams({ rango, ...(routerId ? { router: routerId } : {}), ...extra }); return '/trafico?' + p.toString(); };
+   const hayDatos = serie.tx.some(v => v > 0) || serie.rx.some(v => v > 0) || top.length; %>
+<form class="filtros" method="get" action="/trafico">
+  <div class="rangos"><% Object.entries(RANGOS).forEach(([k, r]) => { %><a href="<%= q({ rango: k }) %>" class="<%= k === rango ? 'activo' : '' %>"><%= r.texto.replace('Últimas ', '').replace('Últimos ', '') %></a><% }) %></div>
+  <input type="hidden" name="rango" value="<%= rango %>">
+  <select name="router" onchange="this.form.submit()" style="width:auto">
+    <option value="">Toda la red</option>
+    <% routers.forEach(r => { %><option value="<%= r.id %>" <%= r.id === routerId ? 'selected' : '' %>><%= r.nombre %></option><% }) %>
+  </select>
+</form>
+
+<% routers.filter(r => !r.simulacion && r.error).forEach(r => { %>
+  <div class="aviso error"><%- icono('AlertCircle') %><div><strong><%= r.nombre %>:</strong> no se pudo leer el tráfico (<%= r.error %>)</div></div>
+<% }) %>
+<% if (!hayDatos) { %>
+  <div class="aviso info"><%- icono('Info') %><div>Todavía no hay datos de tráfico en este período. El sistema lee cada router conectado <strong>cada minuto</strong> (los que están en modo simulación no se leen). Las gráficas se van llenando solas.</div></div>
+<% } %>
+
+<div class="stats">
+  <div class="stat"><span class="bola b-azul"><%- icono('ArrowDown') %></span><div><div class="num"><%= bytes(tot.tx) %></div><div class="lbl">Bajada total · <%= R.texto.toLowerCase() %></div></div></div>
+  <div class="stat"><span class="bola b-ambar"><%- icono('ArrowUp') %></span><div><div class="num"><%= bytes(tot.rx) %></div><div class="lbl">Subida total</div></div></div>
+  <div class="stat"><span class="bola b-azul"><%- icono('Gauge') %></span><div><div class="num"><%= bps(picoBajada) %></div><div class="lbl">Pico de bajada (1 min)</div></div></div>
+  <div class="stat"><span class="bola b-verde"><%- icono('Plug') %></span><div><div class="num"><%= conectados %></div><div class="lbl">Clientes conectados ahora</div></div></div>
+</div>
+
+<div class="tarjeta"><div class="cab"><%- icono('Activity') %><h2>Tráfico de <%= routerId ? routers.find(r => r.id === routerId).nombre : 'toda la red' %></h2><span class="ayuda">velocidad promedio · <%= R.texto.toLowerCase() %></span></div>
+  <div class="cuerpo"><div id="g-red"></div></div></div>
+
+<div class="dos" style="margin-bottom:20px">
+  <div class="tarjeta"><div class="cab"><%- icono('Plug') %><h2>Clientes conectados</h2></div><div class="cuerpo"><div id="g-conectados"></div></div></div>
+  <div class="tarjeta"><div class="cab"><%- icono('Cpu') %><h2>CPU y memoria <%= routerId ? 'del router' : '(promedio de los routers)' %></h2></div><div class="cuerpo"><div id="g-salud"></div></div></div>
+</div>
+
+<% if (routerId) { %>
+<div class="tarjeta"><div class="cab"><%- icono('Network') %><h2>Interfaces del router</h2><span class="ayuda">Entrada = lo que recibe el router por esa interfaz · Salida = lo que envía</span></div>
+  <div class="cuerpo sin tabla-scroll">
+  <% if (!ifaces.length) { %><div class="vacio">Sin datos de interfaces todavía</div><% } else { %>
+  <table><thead><tr><th>Interfaz</th><th class="num">Entrada</th><th class="num">Salida</th><th class="num">Pico entrada</th><th class="num">Pico salida</th><th></th></tr></thead><tbody>
+  <% ifaces.forEach(i => { %><tr style="<%= i.nombre === iface ? 'background:var(--azul-claro)' : '' %>">
+    <td><strong><%= i.nombre %></strong></td><td class="num"><%= bytes(i.rx) %></td><td class="num"><%= bytes(i.tx) %></td>
+    <td class="num"><%= bps(i.pico_rx) %></td><td class="num"><%= bps(i.pico_tx) %></td>
+    <td class="num"><a class="btn peq" href="<%= q({ iface: i.nombre }) %>#g-iface">Ver gráfica</a></td></tr>
+  <% }) %></tbody></table><% } %>
+  </div>
+  <% if (serieIface) { %><div class="cuerpo" style="border-top:1px solid var(--borde)"><div class="ayuda" style="margin-bottom:6px">Interfaz <strong><%= iface %></strong></div><div id="g-iface"></div></div><% } %>
+</div>
+<% } %>
+
+<div class="tarjeta"><div class="cab"><%- icono('Trophy') %><h2>Clientes que más consumen</h2><span class="ayuda"><%= R.texto.toLowerCase() %></span></div>
+  <div class="cuerpo sin tabla-scroll">
+  <% if (!top.length) { %><div class="vacio">Sin datos todavía</div><% } else { const totalRed = top.reduce((s, c) => s + c.bajada + c.subida, 0); %>
+  <table><thead><tr><th>#</th><th>Cliente</th><th>Plan</th><th class="num">Bajada</th><th class="num">Subida</th><th class="num">Total</th><th class="num">Pico bajada</th><th class="num">Uso del plan</th></tr></thead><tbody>
+  <% top.forEach((c, i) => { const plan = (() => { const m = String(c.vel || '').match(/^([\d.]+)\s*([kKmMgG]?)/); return m ? Number(m[1]) * ({ k: 1e3, m: 1e6, g: 1e9 }[m[2].toLowerCase()] || 1) : 0; })(); const uso = plan ? Math.min(100, Math.round(c.pico_bajada / plan * 100)) : null; %>
+    <tr><td><%= i + 1 %></td><td><a href="/clientes/<%= c.id %>"><strong><%= c.nombre %></strong></a> <small class="ayuda"><%= c.codigo %></small></td><td><%= c.plan || '—' %></td>
+    <td class="num"><%= bytes(c.bajada) %></td><td class="num"><%= bytes(c.subida) %></td><td class="num"><strong><%= bytes(c.bajada + c.subida) %></strong><br><small class="ayuda"><%= totalRed ? ((c.bajada + c.subida) / totalRed * 100).toFixed(1) : 0 %>%</small></td>
+    <td class="num"><%= bps(c.pico_bajada) %></td>
+    <td class="num"><% if (uso !== null) { %><%= uso %>%<div class="medidor" style="width:80px;margin-left:auto"><i style="width:<%= uso %>%"></i></div><% } else { %>—<% } %></td></tr>
+  <% }) %></tbody></table><% } %>
+  </div></div>
+
+<script src="/static/graficos.js"></script>
+<script>
+  const G = Grafico, C = G.COLORES;
+  const rango = <%- json(rango) %>;
+  const eje = G.tiempo(rango === '24h' ? 'hora' : 'dia');
+  const tip = G.tiempo(rango === '12m' ? 'dia' : 'diahora');
+  const red = <%- json(serie) %>;
+  G.lineas(document.getElementById('g-red'), {
+    ts: red.ts, fmtValor: G.bps, fmtEje: eje, fmtTiempo: tip, alto: 280, titulo: 'Tráfico de la red',
+    series: [{ nombre: 'Bajada', color: C.bajada, valores: red.tx }, { nombre: 'Subida', color: C.subida, valores: red.rx }],
+    extra: (i) => ['Pico bajada ' + G.bps(red.pico_tx[i]), 'Volumen ' + G.bytes(red.vol_tx[i] + red.vol_rx[i])],
+  });
+  const salud = <%- json(salud) %>;
+  G.lineas(document.getElementById('g-conectados'), {
+    ts: salud.map(s => s.t), fmtValor: v => String(Math.round(v)), enteros: true, fmtEje: eje, fmtTiempo: tip, alto: 200, titulo: 'Clientes conectados',
+    series: [{ nombre: 'Conectados', color: C.bajada, valores: salud.map(s => s.conectados || 0) }],
+  });
+  G.lineas(document.getElementById('g-salud'), {
+    ts: salud.map(s => s.t), fmtValor: v => Math.round(v) + '%', fmtEje: eje, fmtTiempo: tip, alto: 200, area: false, titulo: 'CPU y memoria',
+    series: [{ nombre: 'CPU', color: C.bajada, valores: salud.map(s => s.cpu || 0) }, { nombre: 'Memoria', color: C.subida, valores: salud.map(s => s.mem || 0) }],
+  });
+  <% if (serieIface) { %>
+  const itf = <%- json(serieIface) %>;
+  G.lineas(document.getElementById('g-iface'), {
+    ts: itf.ts, fmtValor: G.bps, fmtEje: eje, fmtTiempo: tip, alto: 240, titulo: 'Interfaz',
+    series: [{ nombre: 'Entrada', color: C.bajada, valores: itf.rx }, { nombre: 'Salida', color: C.subida, valores: itf.tx }],
+  });
+  <% } %>
+</script>
+<%- include('partials/bottom') %>

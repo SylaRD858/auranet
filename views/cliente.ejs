@@ -27,6 +27,70 @@
     <% if (c.notas) { %><dt>Notas</dt><dd><%= c.notas %></dd><% } %>
   </dl></div></div>
 
+
+  <% if (consumo) { %>
+  <div class="tarjeta"><div class="cab"><%- icono('Activity') %><h2>Consumo de internet</h2>
+    <div class="rangos" id="c-rangos"><button data-r="24h" class="activo">24 h</button><button data-r="7d">7 días</button><button data-r="30d">30 días</button><button data-r="12m">12 meses</button></div></div>
+    <div class="cuerpo">
+      <div class="vivo" style="margin-bottom:16px">
+        <div><div class="v-lbl"><span class="pulso" id="v-pulso" style="display:none"></span>Ahora · bajada</div><div class="v-num" id="v-bajada">—</div>
+          <% if (consumo.plan_bps) { %><div class="medidor"><i id="v-medidor" style="width:0"></i></div><div class="ayuda">de <%= bps(consumo.plan_bps) %> del plan</div><% } %></div>
+        <div><div class="v-lbl">Ahora · subida</div><div class="v-num" id="v-subida">—</div></div>
+        <div><div class="v-lbl">Hoy</div><div class="v-num"><%= bytes(consumo.hoy.tx + consumo.hoy.rx) %></div><div class="ayuda">↓ <%= bytes(consumo.hoy.tx) %> · ↑ <%= bytes(consumo.hoy.rx) %></div></div>
+        <div><div class="v-lbl">Este mes</div><div class="v-num"><%= bytes(consumo.mes.tx + consumo.mes.rx) %></div><div class="ayuda">↓ <%= bytes(consumo.mes.tx) %> · ↑ <%= bytes(consumo.mes.rx) %></div></div>
+        <div><div class="v-lbl">Pico 24 h</div><div class="v-num"><%= bps(consumo.dia.pico_tx) %></div><div class="ayuda">↑ <%= bps(consumo.dia.pico_rx) %></div></div>
+      </div>
+      <div class="ayuda" id="v-motivo" style="margin:-8px 0 12px"></div>
+      <div id="g-cliente"></div>
+    </div>
+    <div class="cuerpo sin tabla-scroll" style="border-top:1px solid var(--borde)">
+      <div style="padding:12px 18px 0;display:flex;gap:10px;align-items:center"><strong>Conexiones PPPoE</strong>
+        <span class="chip <%= consumo.caidas > 10 ? 'suspendido' : consumo.caidas > 3 ? 'atraso' : 'activo' %>"><%= consumo.caidas %> <%= consumo.caidas === 1 ? 'caída' : 'caídas' %> en 7 días</span></div>
+      <% if (!consumo.sesiones.length) { %><div class="vacio">Sin conexiones registradas todavía</div><% } else { %>
+      <table><thead><tr><th>Inicio</th><th>Fin</th><th>Duración</th><th>IP</th><th>MAC</th></tr></thead><tbody>
+      <% const f = (t) => { const d = new Date(t * 1000); return d.toLocaleDateString('es-DO', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit', hour12: false }); };
+         const dur = (s) => s >= 86400 ? Math.floor(s / 86400) + ' d ' + Math.floor(s % 86400 / 3600) + ' h' : s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min' : Math.max(1, Math.floor(s / 60)) + ' min'; %>
+      <% consumo.sesiones.forEach(x => { %><tr><td><%= f(x.inicio) %></td><td><%= x.fin ? f(x.fin) : '' %><% if (!x.fin) { %><span class="chip activo">Conectado</span><% } %></td>
+        <td><%= dur((x.fin || Math.floor(Date.now() / 1000)) - x.inicio) %></td><td><%= x.ip || '' %></td><td><small><%= x.mac || '' %></small></td></tr><% }) %>
+      </tbody></table><% } %>
+    </div>
+  </div>
+  <script src="/static/graficos.js"></script>
+  <script>
+  (function () {
+    const G = Grafico, C = G.COLORES, id = <%= c.id %>, planBps = <%= consumo.plan_bps %>;
+    const cont = document.getElementById('g-cliente');
+    function cargar(r) {
+      cont.classList.add('cargando');
+      fetch('/trafico/cliente/' + id + '?rango=' + r).then(x => x.json()).then(d => {
+        cont.classList.remove('cargando');
+        G.lineas(cont, { ts: d.ts, fmtValor: G.bps, fmtEje: G.tiempo(r === '24h' ? 'hora' : 'dia'), fmtTiempo: G.tiempo(r === '12m' ? 'dia' : 'diahora'), alto: 240,
+          series: [{ nombre: 'Bajada', color: C.bajada, valores: d.tx }, { nombre: 'Subida', color: C.subida, valores: d.rx }],
+          extra: (i) => ['Pico bajada ' + G.bps(d.pico_tx[i]), 'Consumo ' + G.bytes(d.vol_tx[i] + d.vol_rx[i])] });
+      });
+    }
+    document.querySelectorAll('#c-rangos button').forEach(b => b.onclick = () => {
+      document.querySelectorAll('#c-rangos button').forEach(x => x.classList.toggle('activo', x === b)); cargar(b.dataset.r);
+    });
+    cargar('24h');
+    let fallos = 0;
+    function vivo() {
+      if (document.hidden) return setTimeout(vivo, 3000);
+      fetch('/trafico/cliente/' + id + '/vivo').then(x => x.json()).then(v => {
+        const m = document.getElementById('v-motivo');
+        if (!v.disponible) { m.textContent = 'En vivo: ' + v.motivo; document.getElementById('v-pulso').style.display = 'none'; if (++fallos > 3) return; return setTimeout(vivo, 10000); }
+        fallos = 0; m.textContent = '';
+        document.getElementById('v-pulso').style.display = '';
+        document.getElementById('v-bajada').textContent = G.bps(v.bajada);
+        document.getElementById('v-subida').textContent = G.bps(v.subida);
+        const med = document.getElementById('v-medidor'); if (med && planBps) med.style.width = Math.min(100, v.bajada / planBps * 100) + '%';
+        setTimeout(vivo, 2000);
+      }).catch(() => setTimeout(vivo, 10000));
+    }
+    vivo();
+  })();
+  </script>
+  <% } %>
   <% if (puede('pagos.ver')) { %>
   <div class="tarjeta"><div class="cab"><%- icono('Wallet') %><h2>Pagos</h2></div><div class="cuerpo sin tabla-scroll">
     <% if (!pagos.length) { %><div class="vacio">Sin pagos registrados</div><% } else { %>

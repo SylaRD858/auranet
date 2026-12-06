@@ -11,10 +11,23 @@
   <a class="stat" href="/reportes"><span class="bola b-azul"><%- icono('CalendarDays') %></span><div><div class="num"><%= dinero(d.ingresos.mes) %></div><div class="lbl">Cobrado este mes</div></div></a>
   <a class="stat" href="/clientes?filtro=morosos"><span class="bola b-ambar"><%- icono('Receipt') %></span><div><div class="num"><%= dinero(d.porCobrar) %></div><div class="lbl">Pendiente por cobrar</div></div></a>
   <% } %>
+  <% if (d.trafico) { %>
+  <a class="stat" href="/trafico"><span class="bola b-verde"><%- icono('Plug') %></span><div><div class="num"><%= d.conectados %></div><div class="lbl">Conectados ahora</div></div></a>
+  <% } %>
   <% if (d.routers) { %>
   <a class="stat" href="/routers"><span class="bola b-azul"><%- icono('Router') %></span><div><div class="num"><%= d.routers.length %></div><div class="lbl">Routers MikroTik</div></div></a>
   <% } %>
 </div>
+<% if (d.trafico) { %>
+<div class="tarjeta"><div class="cab"><%- icono('Activity') %><h2>Tráfico de la red · últimas 24 horas</h2><a href="/trafico" class="btn peq">Ver detalle</a></div>
+  <div class="cuerpo"><div id="g-red"></div></div></div>
+<script src="/static/graficos.js"></script>
+<script>
+  (function () { const G = Grafico, r = <%- json(d.trafico) %>;
+    G.lineas(document.getElementById('g-red'), { ts: r.ts, fmtValor: G.bps, fmtEje: G.tiempo('hora'), fmtTiempo: G.tiempo('diahora'), alto: 220, tabla: false,
+      series: [{ nombre: 'Bajada', color: G.COLORES.bajada, valores: r.tx }, { nombre: 'Subida', color: G.COLORES.subida, valores: r.rx }] }); })();
+</script>
+<% } %>
 <div class="dos">
   <% if (d.porVencer) { %>
   <div class="tarjeta"><div class="cab"><%- icono('Clock') %><h2>Vencen en los próximos 5 días</h2></div>

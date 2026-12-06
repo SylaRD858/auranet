@@ -109,7 +109,7 @@ if (!db.prepare('SELECT COUNT(*) n FROM roles').get().n) {
   const ins = db.prepare('INSERT INTO roles (nombre, permisos, sistema) VALUES (?, ?, ?)');
   ins.run('Administrador', JSON.stringify(TODOS), 1);
   ins.run('Finanzas', JSON.stringify(['dashboard.ver', 'pagos.ver', 'pagos.registrar', 'finanzas.reportes', 'clientes.ver']), 0);
-  ins.run('Técnico', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.activar', 'clientes.ver_pppoe', 'planes.ver', 'routers.ver']), 0);
+  ins.run('Técnico', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.activar', 'clientes.ver_pppoe', 'planes.ver', 'routers.ver', 'trafico.ver']), 0);
   ins.run('Secretaria', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.crear', 'clientes.editar', 'pagos.ver', 'pagos.registrar']), 0);
 }
 // No hay usuario inicial: el administrador se crea en /instalar la primera vez.

@@ -34,6 +34,13 @@ const MODULOS = [
     ],
   },
   {
+    modulo: 'Estadísticas',
+    permisos: [
+      { clave: 'estadisticas.ver', nombre: 'Ver estadísticas generales' },
+      { clave: 'trafico.ver', nombre: 'Ver ancho de banda y consumo por cliente' },
+    ],
+  },
+  {
     modulo: 'Red',
     permisos: [
       { clave: 'routers.ver', nombre: 'Ver routers MikroTik' },
@@ -69,6 +76,13 @@ const MENU = [
     items: [
       { texto: 'Pagos', url: '/pagos', icono: 'Wallet', permiso: 'pagos.ver' },
       { texto: 'Reportes', url: '/reportes', icono: 'BarChart3', permiso: 'finanzas.reportes' },
+    ],
+  },
+  {
+    grupo: 'Estadísticas',
+    items: [
+      { texto: 'Ancho de banda', url: '/trafico', icono: 'Activity', permiso: 'trafico.ver' },
+      { texto: 'Estadísticas', url: '/estadisticas', icono: 'PieChart', permiso: 'estadisticas.ver' },
     ],
   },
   {

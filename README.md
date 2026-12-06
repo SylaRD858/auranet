@@ -16,6 +16,13 @@ Sistema para manejar clientes, planes, pagos y cortes PPPoE en los MikroTik. Equ
 - **Historial** de todo lo que hace cada usuario.
 - **Portal del cliente**: estado del servicio, su plan, sus pagos y cambio de contraseña.
 - **Modo simulación** por router: permite probar todo sin tocar la red.
+- **Ancho de banda.** Cada minuto lee cada MikroTik conectado: el tráfico de cada cliente PPPoE, las interfaces del router (WAN, LAN, VLAN), la CPU, la memoria y quién está conectado.
+  - Gráficas de 24 horas, 7 días, 30 días y 12 meses, para toda la red, por router, por interfaz y **por cliente**.
+  - En la ficha del cliente: velocidad **en vivo** (cada 2 segundos), consumo de hoy y del mes, pico y cuánto usa de su plan, más el historial de conexiones con IP, MAC y caídas.
+  - Ranking de los clientes que más consumen.
+  - Se guarda por minuto (3 días), por hora (400 días) y por día (siempre).
+- **Estadísticas generales**: clientes nuevos y retirados por mes, cortes, ingresos, clientes por plan, zona y router, y los clientes que más se desconectan.
+- El **portal del cliente** también le muestra su consumo.
 
 ## Probarlo en tu PC
 

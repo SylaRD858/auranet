@@ -29,6 +29,41 @@
       </div><div class="pie-form"><button class="btn prim">Cambiar</button></div></form>
     </div></div>
   </div>
+  <div class="tarjeta" style="margin-top:20px"><div class="cab"><%- icono('Activity') %><h2>Mi consumo</h2>
+    <div class="rangos" id="c-rangos"><button data-r="24h">24 h</button><button data-r="30d" class="activo">30 días</button></div></div>
+    <div class="cuerpo">
+      <div class="vivo" style="margin-bottom:12px">
+        <div><div class="v-lbl">Este mes</div><div class="v-num"><%= bytes(consumoMes.tx + consumoMes.rx) %></div><div class="ayuda">↓ <%= bytes(consumoMes.tx) %> · ↑ <%= bytes(consumoMes.rx) %></div></div>
+        <div><div class="v-lbl"><span class="pulso" id="v-pulso" style="display:none"></span>Ahora</div><div class="v-num" id="v-bajada">—</div><div class="ayuda" id="v-subida"></div></div>
+      </div>
+      <div id="g-cliente"></div>
+    </div>
+  </div>
+  <script src="/static/graficos.js"></script>
+  <script>
+  (function () {
+    const G = Grafico, C = G.COLORES, id = <%= c.id %>, cont = document.getElementById('g-cliente');
+    function cargar(r) {
+      fetch('/trafico/cliente/' + id + '?rango=' + r).then(x => x.json()).then(d => G.lineas(cont, { ts: d.ts, fmtValor: G.bps, tabla: false, alto: 200,
+        fmtEje: G.tiempo(r === '24h' ? 'hora' : 'dia'), fmtTiempo: G.tiempo('diahora'),
+        series: [{ nombre: 'Bajada', color: C.bajada, valores: d.tx }, { nombre: 'Subida', color: C.subida, valores: d.rx }] }));
+    }
+    document.querySelectorAll('#c-rangos button').forEach(b => b.onclick = () => {
+      document.querySelectorAll('#c-rangos button').forEach(x => x.classList.toggle('activo', x === b)); cargar(b.dataset.r);
+    });
+    cargar('30d');
+    function vivo() {
+      fetch('/trafico/cliente/' + id + '/vivo').then(x => x.json()).then(v => {
+        if (!v.disponible) return;
+        document.getElementById('v-pulso').style.display = '';
+        document.getElementById('v-bajada').textContent = '↓ ' + G.bps(v.bajada);
+        document.getElementById('v-subida').textContent = '↑ ' + G.bps(v.subida);
+        setTimeout(vivo, 3000);
+      }).catch(() => {});
+    }
+    vivo();
+  })();
+  </script>
   <div class="tarjeta" style="margin-top:20px"><div class="cab"><%- icono('Receipt') %><h2>Mis pagos</h2></div><div class="cuerpo sin">
     <% if (!pagos.length) { %><div class="vacio">Aún no hay pagos registrados</div><% } else { %>
     <table><thead><tr><th>Fecha</th><th>Meses</th><th>Método</th><th class="num">Monto</th></tr></thead><tbody>

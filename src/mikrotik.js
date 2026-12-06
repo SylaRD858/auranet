@@ -173,4 +173,30 @@ async function estadoEnRouter(router, cliente) {
   }
 }
 
-module.exports = { probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+// Lectura para estadísticas: interfaces con contadores, sesiones PPPoE activas y recursos.
+async function leerTodo(router) {
+  const api = await conectar(router);
+  try {
+    let interfaces = await consultar(api, '/interface/print');
+    if (interfaces.length && interfaces[0]['rx-byte'] === undefined) interfaces = await consultar(api, '/interface/print', ['=stats=']);
+    const activos = await consultar(api, '/ppp/active/print');
+    const recursos = (await consultar(api, '/system/resource/print'))[0];
+    return { interfaces, activos, recursos };
+  } finally {
+    api.close().catch(() => {});
+  }
+}
+
+// Velocidad en este momento de una interfaz (para un cliente: "<pppoe-usuario>").
+async function velocidadAhora(router, interfaz) {
+  const api = await conectar(router);
+  try {
+    const r = await consultar(api, '/interface/monitor-traffic', [`=interface=${interfaz}`, '=once=']);
+    const x = r[0] || {};
+    return { rx: Number(x['rx-bits-per-second'] || 0), tx: Number(x['tx-bits-per-second'] || 0) };
+  } finally {
+    api.close().catch(() => {});
+  }
+}
+
+module.exports = { leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };

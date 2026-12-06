@@ -55,5 +55,59 @@ nombres.forEach((n, i) => {
       d.toLocaleDateString('en-CA') + ' 10:' + String(10 + i).slice(-2) + ':00');
   }
 });
+// ---------- tráfico de prueba (solo demo) ----------
+const tr = require('../src/trafico');
+const ahora = Math.floor(Date.now() / 1000);
+const curva = (h) => [0.15, 0.1, 0.07, 0.05, 0.05, 0.07, 0.15, 0.25, 0.3, 0.32, 0.33, 0.35, 0.4, 0.38, 0.35, 0.36, 0.4, 0.5, 0.65, 0.8, 0.9, 0.85, 0.6, 0.3][h];
+const ins = db.prepare('INSERT OR REPLACE INTO trafico (serie, nivel, ts, rx, tx, pico_rx, pico_tx) VALUES (?,?,?,?,?,?,?)');
+const clientesT = db.prepare('SELECT c.id, p.bajada FROM clientes c JOIN planes p ON p.id = c.plan_id').all()
+  .map((c, i) => ({ ...c, bps: parseFloat(c.bajada) * 1e6, gusto: 0.2 + ((i * 37) % 10) / 12 }));
+let semilla = 7; const azar = () => (semilla = (semilla * 16807) % 2147483647) / 2147483647;
+db.exec('BEGIN');
+const red = new Map();
+const acum = (k, rx, tx, prx, ptx) => { const x = red.get(k) || [0, 0, 0, 0]; red.set(k, [x[0] + rx, x[1] + tx, x[2] + prx, x[3] + ptx]); };
+for (const c of clientesT) {
+  const gen = (nivel, ts, seg) => {
+    const h = new Date(ts * 1000).getHours();
+    const u = Math.min(0.95, curva(h) * c.gusto * (0.6 + azar() * 0.8));
+    const tx = Math.round((c.bps * u * seg) / 8), rx = Math.round(tx * (0.08 + azar() * 0.07));
+    const ptx = Math.round(c.bps * Math.min(0.98, u * (1.3 + azar()))), prx = Math.round(ptx * 0.15);
+    ins.run(`c:${c.id}`, nivel, ts, rx, tx, prx, ptx); acum(`${nivel}:${ts}`, rx, tx, prx, ptx);
+  };
+  for (let t = Math.floor((ahora - 86400) / 300) * 300; t <= ahora; t += 300) gen('m', t, 300);
+  for (let t = Math.floor((ahora - 30 * 86400) / 3600) * 3600; t <= ahora; t += 3600) gen('h', t, 3600);
+  const d = new Date(tr.inicioDia(ahora - 365 * 86400) * 1000);
+  while (d.getTime() / 1000 <= ahora) {
+    const ts = Math.floor(d.getTime() / 1000);
+    const tx = Math.round((c.bps * 0.33 * c.gusto * (0.7 + azar() * 0.6) * 86400) / 8);
+    ins.run(`c:${c.id}`, 'd', ts, Math.round(tx * 0.11), tx, Math.round(c.bps * 0.1), Math.round(c.bps * 0.8));
+    acum(`d:${ts}`, Math.round(tx * 0.11), tx, Math.round(c.bps * 0.1), Math.round(c.bps * 0.8));
+    d.setDate(d.getDate() + 1);
+  }
+}
+for (const [k, [rx, tx, prx, ptx]] of red) {
+  const [nivel, ts] = k.split(':');
+  ins.run(`red:${router}`, nivel, Number(ts), rx, tx, prx, ptx);
+  ins.run(`i:${router}:ether1-WAN`, nivel, Number(ts), Math.round(tx * 1.04), Math.round(rx * 1.06), ptx, prx);
+  ins.run(`i:${router}:ether2-clientes`, nivel, Number(ts), Math.round(rx * 1.02), Math.round(tx * 1.01), prx, ptx);
+}
+const insS = db.prepare('INSERT OR REPLACE INTO router_salud (router_id, ts, cpu, mem_pct, conectados) VALUES (?,?,?,?,?)');
+for (let t = Math.floor((ahora - 30 * 86400) / 300) * 300; t <= ahora; t += 300) {
+  const h = new Date(t * 1000).getHours();
+  insS.run(router, t, Math.round(8 + curva(h) * 40 + azar() * 6), Math.round(38 + curva(h) * 8), Math.max(0, clientesT.length - 4 - Math.round(azar() * 2 + (h < 6 ? 2 : 0))));
+}
+const insX = db.prepare('INSERT INTO conexiones (cliente_id, router_id, inicio, fin, ip, mac) VALUES (?,?,?,?,?,?)');
+clientesT.forEach((c, i) => {
+  const caidas = i % 6 === 2 ? 14 : i % 4 === 1 ? 4 : 1;
+  let t = ahora - 8 * 86400;
+  for (let k = 0; k < caidas; k++) {
+    const dur = Math.floor((7 * 86400) / caidas * (0.5 + azar()));
+    insX.run(c.id, router, t, Math.min(t + dur, ahora - 3600), `10.20.0.${10 + i}`, `D4:CA:6D:${(16 + i).toString(16).toUpperCase()}:0${k % 10}:4${i % 10}`);
+    t = Math.min(t + dur + 60, ahora - 3000);
+  }
+  if (i % 5 !== 0) insX.run(c.id, router, t + 120, null, `10.20.0.${10 + i}`, `D4:CA:6D:${(16 + i).toString(16).toUpperCase()}:00:4${i % 10}`);
+});
+db.exec('COMMIT');
+
 console.log('Datos de prueba cargados. Usuarios: admin/admin123, finanzas/finanzas123, tecnico/tecnico123, secretaria/secretaria123');
 console.log('Cliente de prueba: usuario = su cédula, clave = su cédula');

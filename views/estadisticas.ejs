@@ -1,0 +1,50 @@
+<%- include('partials/top', { titulo: 'Estadísticas' }) %>
+<% const est = Object.fromEntries(estados.map(e => [e.estado, e.n])); const vigentes = (est.activo || 0) + (est.suspendido || 0);
+   const NOMBRES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+   const etiquetas = meses.map(m => NOMBRES[Number(m.slice(5)) - 1] + ' ' + m.slice(2, 4));
+   const hb = (filas) => { const max = Math.max(1, ...filas.map(f => f.n)); return filas.map(f => ({ ...f, pct: f.n / max * 100 })); }; %>
+<div class="stats">
+  <div class="stat"><span class="bola b-verde"><%- icono('Wifi') %></span><div><div class="num"><%= est.activo || 0 %></div><div class="lbl">Activos</div></div></div>
+  <div class="stat"><span class="bola b-rojo"><%- icono('WifiOff') %></span><div><div class="num"><%= est.suspendido || 0 %></div><div class="lbl">Suspendidos</div></div></div>
+  <div class="stat"><span class="bola b-ambar"><%- icono('Clock') %></span><div><div class="num"><%= activos ? Math.round(atrasados / activos * 100) : 0 %>%</div><div class="lbl">Activos con pago atrasado (<%= atrasados %>)</div></div></div>
+  <div class="stat"><span class="bola b-azul"><%- icono('UserMinus') %></span><div><div class="num"><%= est.retirado || 0 %></div><div class="lbl">Retirados (histórico)</div></div></div>
+  <% if (finanzas) { %>
+  <div class="stat"><span class="bola b-azul"><%- icono('Banknote') %></span><div><div class="num"><%= dinero(vigentes ? finanzas.esperado / vigentes : 0) %></div><div class="lbl">Ingreso promedio por cliente</div></div></div>
+  <% } %>
+</div>
+
+<div class="dos" style="margin-bottom:20px">
+  <div class="tarjeta"><div class="cab"><%- icono('TrendingUp') %><h2>Clientes nuevos y retirados por mes</h2></div><div class="cuerpo"><div id="g-altas"></div></div></div>
+  <div class="tarjeta"><div class="cab"><%- icono('Scissors') %><h2>Cortes de servicio por mes</h2></div><div class="cuerpo"><div id="g-cortes"></div></div></div>
+</div>
+<% if (finanzas) { %>
+<div class="tarjeta"><div class="cab"><%- icono('Banknote') %><h2>Ingresos por mes</h2></div><div class="cuerpo"><div id="g-ingresos"></div></div></div>
+<% } %>
+
+<div class="dos" style="margin-bottom:20px">
+  <% [['Clientes por plan', 'Gauge', porPlan], ['Clientes por zona', 'MapPin', porZona]].forEach(([t, ic, filas]) => { %>
+  <div class="tarjeta"><div class="cab"><%- icono(ic) %><h2><%= t %></h2></div><div class="cuerpo">
+    <% if (!filas.length) { %><div class="vacio">Sin datos</div><% } else { %><div class="hbarras">
+    <% hb(filas).forEach(f => { %><div class="hb-fila"><span class="nom" title="<%= f.nombre %>"><%= f.nombre %></span><div class="hb-pista"><div class="hb-barra" style="width:<%= f.pct %>%"></div></div><span class="val"><%= f.n %></span></div><% }) %>
+    </div><% } %></div></div>
+  <% }) %>
+</div>
+<div class="dos">
+  <div class="tarjeta"><div class="cab"><%- icono('Router') %><h2>Clientes por router</h2></div><div class="cuerpo">
+    <% if (!porRouter.length) { %><div class="vacio">Sin datos</div><% } else { %><div class="hbarras">
+    <% hb(porRouter).forEach(f => { %><div class="hb-fila"><span class="nom"><%= f.nombre %></span><div class="hb-pista"><div class="hb-barra" style="width:<%= f.pct %>%"></div></div><span class="val"><%= f.n %></span></div><% }) %>
+    </div><% } %></div></div>
+  <div class="tarjeta"><div class="cab"><%- icono('ZapOff') %><h2>Más desconexiones (7 días)</h2></div><div class="cuerpo sin">
+    <% if (!caidas.length) { %><div class="vacio">Sin datos de conexiones todavía</div><% } else { %><table><tbody>
+    <% caidas.forEach(c => { %><tr><td><% if (puede('clientes.ver')) { %><a href="/clientes/<%= c.id %>"><%= c.nombre %></a><% } else { %><%= c.nombre %><% } %> <small class="ayuda"><%= c.codigo %></small></td><td class="num"><strong><%= c.n %></strong> <%= c.n === 1 ? 'caída' : 'caídas' %></td></tr><% }) %>
+    </tbody></table><% } %></div></div>
+</div>
+
+<script src="/static/graficos.js"></script>
+<script>
+  const G = Grafico, C = G.COLORES, et = <%- json(etiquetas) %>;
+  G.barras(document.getElementById('g-altas'), { enteros: true, etiquetas: et, series: [{ nombre: 'Nuevos', color: C.bajada, valores: <%- json(altas) %> }, { nombre: 'Retirados', color: C.subida, valores: <%- json(bajas) %> }] });
+  G.barras(document.getElementById('g-cortes'), { enteros: true, etiquetas: et, series: [{ nombre: 'Cortes', color: C.bajada, valores: <%- json(cortes) %> }] });
+  <% if (finanzas) { %>G.barras(document.getElementById('g-ingresos'), { etiquetas: et, fmtValor: v => <%- json(cfg.moneda) %> + ' ' + Math.round(v).toLocaleString('en-US'), series: [{ nombre: 'Ingresos', color: C.bajada, valores: <%- json(finanzas.ingresos) %> }] });<% } %>
+</script>
+<%- include('partials/bottom') %>
