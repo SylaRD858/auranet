@@ -36,7 +36,7 @@ cd $DIR && sudo -u auranet -H npm ci --omit=dev --no-audit --no-fund --loglevel=
 # 3) Claves (se crean una sola vez)
 if [ ! -f $ENVF ]; then
   echo "SESSION_SECRET=$(head -c 32 /dev/urandom | base64 | tr -d '/+=')" > $ENVF
-  echo "SETUP_CODE=$(head -c 6 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 8)" >> $ENVF
+  echo "SETUP_CODE=$(shuf -i 100000-999999 -n 1)" >> $ENVF
   chmod 600 $ENVF
 fi
 
