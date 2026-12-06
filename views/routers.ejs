@@ -61,12 +61,12 @@
   <% if (editar) { %>
   <div style="border-top:1px solid var(--borde);margin-top:18px;padding-top:14px">
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><%- icono('CalendarClock') %><strong style="flex:1">Zonas y facturación de este router</strong>
-      <% if (puede('facturacion.gestionar')) { %><a class="btn peq" href="/facturacion#f-zona">Administrar</a><% } %></div>
-    <% if (!zonasRouter.length) { %><p class="ayuda" style="margin:0">Este router no tiene zonas todavía.<% if (puede('facturacion.gestionar')) { %> Créala en <a href="/facturacion#f-zona">Facturación</a> y elige este router.<% } %></p>
+      <% if (puede('zonas.gestionar')) { %><a class="btn peq" href="/zonas?router=<%= editar.id %>">Administrar zonas</a><% } %></div>
+    <% if (!zonasRouter.length) { %><p class="ayuda" style="margin:0">Este router no tiene zonas todavía.<% if (puede('zonas.gestionar')) { %> <a href="/zonas?router=<%= editar.id %>">Crear una zona para este router</a>.<% } %></p>
     <% } else { zonasRouter.forEach(z => { %>
       <div style="padding:10px 0;border-bottom:1px dashed var(--borde)">
         <div><strong><%= z.nombre %></strong> <small class="ayuda">· <%= z.clientes %> cliente<%= z.clientes === 1 ? '' : 's' %></small></div>
-        <% if (puede('facturacion.gestionar')) { %>
+        <% if (puede('facturacion.gestionar') || puede('zonas.gestionar')) { %>
         <form method="post" action="/facturacion/zonas/<%= z.id %>/metodo" style="display:flex;gap:8px;margin-top:6px">
           <select name="metodo_id"><% metodos.forEach(m => { %><option value="<%= m.id %>" <%= z.metodo_id == m.id ? 'selected' : '' %>><%= m.nombre %> (<%= m.modalidad === 'pospago' ? 'pospago' : 'prepago' %>, factura <%= m.dia_factura %>, corte <%= m.dia_corte %>, <%= m.facturas_corte %> fact.)</option><% }) %></select>
           <button class="btn peq">Cambiar</button></form>

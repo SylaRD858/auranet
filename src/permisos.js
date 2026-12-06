@@ -44,10 +44,11 @@ const MODULOS = [
     ],
   },
   {
-    modulo: 'Red',
+    modulo: 'Ajuste de sistema',
     permisos: [
       { clave: 'routers.ver', nombre: 'Ver routers MikroTik' },
       { clave: 'routers.gestionar', nombre: 'Agregar y editar routers' },
+      { clave: 'zonas.gestionar', nombre: 'Crear y editar zonas' },
     ],
   },
   {
@@ -71,7 +72,6 @@ const MENU = [
     items: [
       { texto: 'Clientes', url: '/clientes', icono: 'Users', permiso: 'clientes.ver' },
       { texto: 'Morosos', url: '/clientes?filtro=morosos', icono: 'AlertTriangle', permiso: 'clientes.ver' },
-      { texto: 'Planes', url: '/planes', icono: 'Gauge', permiso: 'planes.ver' },
     ],
   },
   {
@@ -90,9 +90,11 @@ const MENU = [
     ],
   },
   {
-    grupo: 'Red',
+    grupo: 'Ajuste de sistema',
     items: [
       { texto: 'Routers', url: '/routers', icono: 'Router', permiso: 'routers.ver' },
+      { texto: 'Zonas', url: '/zonas', icono: 'MapPin', permiso: 'zonas.gestionar' },
+      { texto: 'Planes', url: '/planes', icono: 'Gauge', permiso: 'planes.ver' },
       { texto: 'Facturación', url: '/facturacion', icono: 'CalendarClock', permiso: 'facturacion.gestionar' },
     ],
   },

@@ -690,17 +690,57 @@ app.post('/configuracion', permiso('config.gestionar'), (req, res) => {
 app.get('/facturacion', permiso('facturacion.gestionar'), (req, res) => {
   const metodos = db.prepare(`SELECT m.*, (SELECT COUNT(*) FROM zonas z WHERE z.metodo_id = m.id) zonas,
     (SELECT COUNT(*) FROM clientes c WHERE c.metodo_id = m.id AND c.estado != 'retirado') propios FROM metodos_facturacion m ORDER BY m.id`).all();
-  const zonas = db.prepare(`SELECT z.*, r.nombre router, m.nombre metodo,
+  const sinZona = db.prepare("SELECT COUNT(*) n FROM clientes WHERE zona_id IS NULL AND estado != 'retirado'").get().n;
+  const editarMetodo = req.query.metodo ? metodos.find((m) => m.id === Number(req.query.metodo)) : null;
+  const ciclos = Object.fromEntries(metodos.map((m) => [m.id, fac.ciclo(m)]));
+  res.render('facturacion', { metodos, sinZona, editarMetodo, ciclos, nombrePeriodo: fac.nombrePeriodo, rangoPeriodo: fac.rangoPeriodo });
+});
+
+// ---------- zonas ----------
+app.get('/zonas', permiso('zonas.gestionar'), (req, res) => {
+  const zonas = db.prepare(`SELECT z.*, r.nombre router, m.nombre metodo, m.modalidad, m.dia_factura, m.dia_corte, m.facturas_corte,
     (SELECT COUNT(*) FROM clientes c WHERE c.zona_id = z.id AND c.estado != 'retirado') clientes,
+    (SELECT COUNT(*) FROM clientes c WHERE c.zona_id = z.id AND c.estado = 'activo') activos,
+    (SELECT COUNT(*) FROM clientes c WHERE c.zona_id = z.id AND c.estado = 'suspendido') suspendidos,
     (SELECT COUNT(*) FROM clientes c WHERE c.zona_id = z.id AND c.estado != 'retirado' AND c.metodo_id IS NOT NULL) propios,
     (SELECT COALESCE(SUM(f.monto - f.pagado),0) FROM facturas f JOIN clientes c ON c.id = f.cliente_id WHERE c.zona_id = z.id AND f.estado = 'pendiente') pendiente
     FROM zonas z LEFT JOIN routers r ON r.id = z.router_id LEFT JOIN metodos_facturacion m ON m.id = z.metodo_id ORDER BY z.nombre`).all();
   const sinZona = db.prepare("SELECT COUNT(*) n FROM clientes WHERE zona_id IS NULL AND estado != 'retirado'").get().n;
   const routers = db.prepare('SELECT id, nombre FROM routers ORDER BY nombre').all();
-  const editarMetodo = req.query.metodo ? metodos.find((m) => m.id === Number(req.query.metodo)) : null;
-  const editarZona = req.query.zona ? zonas.find((z) => z.id === Number(req.query.zona)) : null;
-  const ciclos = Object.fromEntries(metodos.map((m) => [m.id, fac.ciclo(m)]));
-  res.render('facturacion', { metodos, zonas, sinZona, routers, editarMetodo, editarZona, ciclos, nombrePeriodo: fac.nombrePeriodo, rangoPeriodo: fac.rangoPeriodo });
+  const metodos = db.prepare('SELECT * FROM metodos_facturacion WHERE activo = 1 ORDER BY id').all();
+  const editar = req.query.editar ? zonas.find((z) => z.id === Number(req.query.editar)) : null;
+  const routerSugerido = req.query.router ? Number(req.query.router) : null;
+  res.render('zonas', { zonas, sinZona, routers, metodos, editar, routerSugerido });
+});
+
+app.post('/zonas', permiso('zonas.gestionar'), (req, res) => {
+  const b = req.body;
+  const d = { nombre: String(b.nombre || '').trim(), router_id: b.router_id ? Number(b.router_id) : null,
+    metodo_id: b.metodo_id ? Number(b.metodo_id) : fac.metodoGeneral().id };
+  try {
+    if (!d.nombre) throw new Error('Ponle un nombre a la zona');
+    if (b.id) {
+      db.prepare('UPDATE zonas SET nombre=@nombre, router_id=@router_id, metodo_id=@metodo_id WHERE id=@id').run({ ...d, id: Number(b.id) });
+      db.prepare('UPDATE clientes SET zona = ? WHERE zona_id = ?').run(d.nombre, Number(b.id));
+      if (b.mover_router && d.router_id) db.prepare('UPDATE clientes SET router_id = ? WHERE zona_id = ?').run(d.router_id, Number(b.id));
+    } else db.prepare('INSERT INTO zonas (nombre, router_id, metodo_id) VALUES (@nombre,@router_id,@metodo_id)').run(d);
+    registrar(b.id ? 'Zona editada' : 'Zona creada', { usuario_id: req.usuario.id, detalle: d.nombre });
+    flash(req, 'ok', b.id ? 'Zona guardada' : `Zona ${d.nombre} creada`);
+  } catch (e) { flash(req, 'error', /UNIQUE/.test(e.message) ? 'Ya existe una zona con ese nombre' : e.message); }
+  res.redirect(b.volver === 'router' && d.router_id ? `/routers?editar=${d.router_id}` : '/zonas');
+});
+
+app.post('/zonas/:id/eliminar', permiso('zonas.gestionar'), (req, res) => {
+  const z = db.prepare('SELECT * FROM zonas WHERE id = ?').get(req.params.id);
+  const n = z ? db.prepare("SELECT COUNT(*) n FROM clientes WHERE zona_id = ?").get(z.id).n : 0;
+  if (!z) flash(req, 'error', 'Zona no encontrada');
+  else if (n) flash(req, 'error', `No se puede eliminar ${z.nombre}: tiene ${n} cliente(s). Pásalos a otra zona primero.`);
+  else {
+    db.prepare('DELETE FROM zonas WHERE id = ?').run(z.id);
+    registrar('Zona eliminada', { usuario_id: req.usuario.id, detalle: z.nombre });
+    flash(req, 'ok', `Zona ${z.nombre} eliminada`);
+  }
+  res.redirect('/zonas');
 });
 
 app.post('/facturacion/metodos', permiso('facturacion.gestionar'), (req, res) => {
@@ -719,25 +759,8 @@ app.post('/facturacion/metodos', permiso('facturacion.gestionar'), (req, res) =>
   res.redirect('/facturacion');
 });
 
-app.post('/facturacion/zonas', permiso('facturacion.gestionar'), (req, res) => {
-  const b = req.body;
-  const d = { nombre: String(b.nombre || '').trim(), router_id: b.router_id ? Number(b.router_id) : null,
-    metodo_id: b.metodo_id ? Number(b.metodo_id) : fac.metodoGeneral().id };
-  try {
-    if (!d.nombre) throw new Error('Ponle un nombre a la zona');
-    if (b.id) {
-      db.prepare('UPDATE zonas SET nombre=@nombre, router_id=@router_id, metodo_id=@metodo_id WHERE id=@id').run({ ...d, id: Number(b.id) });
-      db.prepare('UPDATE clientes SET zona = ? WHERE zona_id = ?').run(d.nombre, Number(b.id));
-      if (b.mover_router && d.router_id) db.prepare('UPDATE clientes SET router_id = ? WHERE zona_id = ?').run(d.router_id, Number(b.id));
-    } else db.prepare('INSERT INTO zonas (nombre, router_id, metodo_id) VALUES (@nombre,@router_id,@metodo_id)').run(d);
-    registrar(b.id ? 'Zona editada' : 'Zona creada', { usuario_id: req.usuario.id, detalle: d.nombre });
-    flash(req, 'ok', 'Zona guardada');
-  } catch (e) { flash(req, 'error', /UNIQUE/.test(e.message) ? 'Ya existe una zona con ese nombre' : e.message); }
-  res.redirect(b.volver === 'router' && d.router_id ? `/routers?editar=${d.router_id}` : '/facturacion');
-});
-
 // Cambiar solo el método de una zona (desde la edición del router)
-app.post('/facturacion/zonas/:id/metodo', permiso('facturacion.gestionar'), (req, res) => {
+app.post('/facturacion/zonas/:id/metodo', permiso('facturacion.gestionar', 'zonas.gestionar'), (req, res) => {
   const z = db.prepare('SELECT * FROM zonas WHERE id = ?').get(req.params.id);
   if (z && req.body.metodo_id) {
     db.prepare('UPDATE zonas SET metodo_id = ? WHERE id = ?').run(Number(req.body.metodo_id), z.id);

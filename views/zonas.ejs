@@ -1,0 +1,48 @@
+<%- include('partials/top', { titulo: 'Zonas' }) %>
+<div class="tres">
+<div class="tarjeta"><div class="cab"><%- icono('MapPin') %><h2>Zonas</h2><span class="ayuda">Cada zona tiene su router y su método de facturación</span></div>
+  <div class="cuerpo sin tabla-scroll">
+  <% if (!zonas.length) { %><div class="vacio">Todavía no hay zonas. Crea la primera con el formulario de la derecha.</div><% } else { %>
+  <table><thead><tr><th>Zona</th><th>Router</th><th>Facturación</th><th class="num">Clientes</th><th class="num">Pendiente</th><th></th></tr></thead><tbody>
+  <% zonas.forEach(z => { %><tr style="<%= editar && editar.id === z.id ? 'background:var(--azul-claro)' : '' %>">
+    <td><strong><%= z.nombre %></strong></td>
+    <td><%= z.router || '—' %></td>
+    <td><%= z.metodo || '—' %><% if (z.metodo) { %> <span class="chip <%= z.modalidad === 'pospago' ? 'atraso' : 'activo' %>"><%= z.modalidad === 'pospago' ? 'Pospago' : 'Prepago' %></span><br>
+      <small class="ayuda">Factura el <%= z.dia_factura %> · suspende el <%= z.dia_corte %> con <%= z.facturas_corte %> fact.<%= z.propios ? ' · ' + z.propios + ' con método propio' : '' %></small><% } %></td>
+    <td class="num"><a href="/clientes?q=<%= encodeURIComponent(z.nombre) %>"><%= z.clientes %></a><br><small class="ayuda"><%= z.activos %> activos<%= z.suspendidos ? ' · ' + z.suspendidos + ' susp.' : '' %></small></td>
+    <td class="num"><% if (puede('facturas.ver')) { %><a href="/facturas?zona=<%= z.id %>"><%= dinero(z.pendiente) %></a><% } else { %><%= dinero(z.pendiente) %><% } %></td>
+    <td class="num"><div class="acciones" style="justify-content:flex-end">
+      <% if (puede('facturacion.gestionar')) { %><form class="enlinea" method="post" action="/facturacion/generar" onsubmit="return confirm('¿Generar las facturas del período actual de la zona <%= z.nombre.replace(/'/g, '') %>?')"><input type="hidden" name="zona_id" value="<%= z.id %>"><button class="btn peq" title="Generar facturas de esta zona"><%- icono('FilePlus') %></button></form><% } %>
+      <a class="btn peq" href="/zonas?editar=<%= z.id %>" title="Editar"><%- icono('Pencil') %></a>
+    </div></td></tr>
+  <% }) %></tbody></table><% } %>
+  </div>
+  <% if (sinZona) { %><div class="cuerpo" style="border-top:1px solid var(--borde)"><span class="ayuda"><%= sinZona %> cliente(s) sin zona. Asígnales una desde su ficha (Editar → Zona).</span></div><% } %>
+</div>
+
+<div class="tarjeta"><div class="cab"><%- icono(editar ? 'Pencil' : 'Plus') %><h2><%= editar ? 'Editar zona' : 'Nueva zona' %></h2></div><div class="cuerpo">
+  <% const e = editar || { router_id: routerSugerido, metodo_id: metodos[0] && metodos[0].id }; %>
+  <form method="post" action="/zonas">
+    <% if (editar) { %><input type="hidden" name="id" value="<%= e.id %>"><% } %>
+    <div class="campos" style="grid-template-columns:1fr">
+      <div class="campo"><label>Nombre</label><input name="nombre" value="<%= e.nombre || '' %>" required placeholder="Ej.: Villa Sombrero" autofocus></div>
+      <div class="campo"><label>Router que la maneja</label><select name="router_id"><option value="">— Ninguno —</option>
+        <% routers.forEach(r => { %><option value="<%= r.id %>" <%= e.router_id == r.id ? 'selected' : '' %>><%= r.nombre %></option><% }) %></select>
+        <% if (!routers.length) { %><div class="ayuda">Primero agrega tu router en <a href="/routers">Routers</a>.</div><% } %></div>
+      <div class="campo"><label>Método de facturación</label><select name="metodo_id">
+        <% metodos.forEach(m => { %><option value="<%= m.id %>" <%= e.metodo_id == m.id ? 'selected' : '' %>><%= m.nombre %> (<%= m.modalidad === 'pospago' ? 'pospago' : 'prepago' %>, factura <%= m.dia_factura %>, corte <%= m.dia_corte %>, <%= m.facturas_corte %> fact.)</option><% }) %></select>
+        <% if (puede('facturacion.gestionar')) { %><div class="ayuda">Los métodos se crean en <a href="/facturacion">Facturación</a>.</div><% } %></div>
+      <% if (editar) { %><div class="campo"><label class="check"><input type="checkbox" name="mover_router" value="1"> Pasar también los clientes de esta zona a ese router</label></div><% } %>
+    </div>
+    <% if (routerSugerido && !editar) { %><input type="hidden" name="volver" value="router"><% } %>
+    <div class="pie-form"><% if (editar) { %><a class="btn" href="/zonas">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>
+  </form>
+  <% if (editar) { %>
+  <form method="post" action="/zonas/<%= e.id %>/eliminar" onsubmit="return confirm('¿Eliminar la zona <%= e.nombre.replace(/'/g, '') %>?')" style="border-top:1px solid var(--borde);margin-top:16px;padding-top:12px">
+    <button class="btn rojo peq" <%= e.clientes ? 'disabled title="Tiene clientes"' : '' %>><%- icono('Trash2') %>Eliminar zona</button>
+    <% if (e.clientes) { %><span class="ayuda"> Tiene <%= e.clientes %> cliente(s): pásalos a otra zona para poder eliminarla.</span><% } %>
+  </form>
+  <% } %>
+</div></div>
+</div>
+<%- include('partials/bottom') %>

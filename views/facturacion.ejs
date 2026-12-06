@@ -67,38 +67,7 @@
 </div></div>
 </div>
 
-<div class="tres" style="margin-top:20px">
-<div class="tarjeta"><div class="cab"><%- icono('MapPin') %><h2>Zonas</h2>
-  <form method="post" action="/facturacion/generar" onsubmit="return confirm('¿Generar las facturas del período actual para todos los clientes que no la tengan?')"><button class="btn peq"><%- icono('FilePlus') %>Generar facturas (todas)</button></form></div>
-  <div class="cuerpo sin tabla-scroll">
-  <% if (!zonas.length) { %><div class="vacio">Crea tu primera zona y asígnale su router y su método</div><% } else { %>
-  <table><thead><tr><th>Zona</th><th>Router</th><th>Método</th><th class="num">Clientes</th><th class="num">Pendiente</th><th></th></tr></thead><tbody>
-  <% zonas.forEach(z => { %><tr>
-    <td><strong><%= z.nombre %></strong></td><td><%= z.router || '—' %></td>
-    <td><%= z.metodo || '—' %><% if (z.propios) { %><br><small class="ayuda"><%= z.propios %> con método propio</small><% } %></td>
-    <td class="num"><a href="/clientes?q=<%= encodeURIComponent(z.nombre) %>"><%= z.clientes %></a></td>
-    <td class="num"><a href="/facturas?zona=<%= z.id %>"><%= dinero(z.pendiente) %></a></td>
-    <td class="num"><div class="acciones" style="justify-content:flex-end">
-      <form class="enlinea" method="post" action="/facturacion/generar" onsubmit="return confirm('¿Generar las facturas del período actual de la zona <%= z.nombre.replace(/'/g, '') %>?')"><input type="hidden" name="zona_id" value="<%= z.id %>"><button class="btn peq" title="Generar facturas de esta zona"><%- icono('FilePlus') %></button></form>
-      <a class="btn peq" href="/facturacion?zona=<%= z.id %>#f-zona"><%- icono('Pencil') %></a></div></td></tr>
-  <% }) %></tbody></table><% } %>
-  </div>
-  <% if (sinZona) { %><div class="cuerpo" style="border-top:1px solid var(--borde)"><span class="ayuda"><%= sinZona %> cliente(s) sin zona: usan el método <strong><%= metodos[0] && metodos[0].nombre %></strong>. Asígnales zona en su ficha.</span></div><% } %>
-</div>
-<div class="tarjeta" id="f-zona"><div class="cab"><%- icono(editarZona ? 'Pencil' : 'Plus') %><h2><%= editarZona ? 'Editar zona' : 'Nueva zona' %></h2></div><div class="cuerpo">
-  <% const ez = editarZona || {}; %>
-  <form method="post" action="/facturacion/zonas">
-    <% if (editarZona) { %><input type="hidden" name="id" value="<%= ez.id %>"><% } %>
-    <div class="campos" style="grid-template-columns:1fr">
-      <div class="campo"><label>Nombre</label><input name="nombre" value="<%= ez.nombre || '' %>" required placeholder="Ej.: Villa Sombrero"></div>
-      <div class="campo"><label>Router que la maneja</label><select name="router_id"><option value="">— Ninguno —</option>
-        <% routers.forEach(r => { %><option value="<%= r.id %>" <%= ez.router_id == r.id ? 'selected' : '' %>><%= r.nombre %></option><% }) %></select></div>
-      <div class="campo"><label>Método de facturación</label><select name="metodo_id">
-        <% metodos.forEach(m => { %><option value="<%= m.id %>" <%= ez.metodo_id == m.id ? 'selected' : '' %>><%= m.nombre %> (<%= m.modalidad === 'pospago' ? 'pospago' : 'prepago' %>, factura <%= m.dia_factura %>, corte <%= m.dia_corte %>)</option><% }) %></select></div>
-      <% if (editarZona) { %><div class="campo"><label class="check"><input type="checkbox" name="mover_router" value="1"> Pasar también los clientes de esta zona a ese router</label></div><% } %>
-    </div>
-    <div class="pie-form"><% if (editarZona) { %><a class="btn" href="/facturacion">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>
-  </form>
-</div></div>
-</div>
+<div class="aviso info" style="margin-top:20px"><%- icono('MapPin') %><div style="flex:1">Cada zona usa uno de estos métodos. Las zonas se crean y se editan en <strong>Ajuste de sistema → Zonas</strong>.<% if (sinZona) { %> Hay <strong><%= sinZona %></strong> cliente(s) sin zona: usan el método <strong><%= metodos[0] && metodos[0].nombre %></strong>.<% } %></div>
+  <div class="acciones"><% if (puede('zonas.gestionar')) { %><a class="btn peq" href="/zonas">Ir a Zonas</a><% } %>
+  <form method="post" action="/facturacion/generar" onsubmit="return confirm('¿Generar las facturas del período actual para todos los clientes que no la tengan?')"><button class="btn peq"><%- icono('FilePlus') %>Generar facturas (todas)</button></form></div></div>
 <%- include('partials/bottom') %>
