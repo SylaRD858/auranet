@@ -83,25 +83,26 @@ async function sincronizarSecret(router, cliente, plan) {
   });
 }
 
-async function suspender(router, cliente) {
-  const sim = [`Simulación: cortar ${cliente.pppoe_usuario} (método: ${router && router.metodo_corte})`];
+async function suspender(router, cliente, plan) {
+  const esCola = (plan && plan.tipo === 'cola_simple') || !cliente.pppoe_usuario;
+  const sim = [`Simulación: cortar ${cliente.pppoe_usuario || cliente.ip} (método: ${esCola ? 'address_list' : router && router.metodo_corte})`];
   return conRouter(router, sim, async (api) => {
     const pasos = [];
-    const s = await buscarSecret(api, cliente.pppoe_usuario);
-    if (!s) throw new Error(`No existe el usuario PPPoE "${cliente.pppoe_usuario}" en ${router.nombre}`);
+    const s = esCola ? null : await buscarSecret(api, cliente.pppoe_usuario);
+    if (!esCola && !s) throw new Error(`No existe el usuario PPPoE "${cliente.pppoe_usuario}" en ${router.nombre}`);
 
-    if (router.metodo_corte === 'deshabilitar') {
+    if (!esCola && router.metodo_corte === 'deshabilitar') {
       await api.write('/ppp/secret/set', [`=.id=${s['.id']}`, '=disabled=yes']);
       pasos.push('Usuario PPPoE deshabilitado');
       await sacarSesion(api, cliente.pppoe_usuario, pasos);
-    } else if (router.metodo_corte === 'perfil') {
+    } else if (!esCola && router.metodo_corte === 'perfil') {
       await api.write('/ppp/secret/set', [`=.id=${s['.id']}`, `=profile=${router.perfil_corte}`]);
       pasos.push(`Perfil cambiado a ${router.perfil_corte}`);
       await sacarSesion(api, cliente.pppoe_usuario, pasos);
     } else {
       // address_list: el cliente sigue conectado, pero el firewall lo bloquea / redirige al aviso.
       let ip = cliente.ip;
-      if (!ip) {
+      if (!ip && cliente.pppoe_usuario) {
         const act = await consultar(api, '/ppp/active/print', [`?name=${cliente.pppoe_usuario}`]);
         ip = act[0] && act[0].address;
       }
@@ -118,26 +119,28 @@ async function suspender(router, cliente) {
 
 // Activar revisa las tres formas de corte, así también reconecta clientes que cortó WispHub.
 async function activar(router, cliente, plan) {
-  const sim = [`Simulación: activar ${cliente.pppoe_usuario}`];
+  const esCola = (plan && plan.tipo === 'cola_simple') || !cliente.pppoe_usuario;
+  const sim = [`Simulación: activar ${cliente.pppoe_usuario || cliente.ip}`];
   return conRouter(router, sim, async (api) => {
     const pasos = [];
-    const s = await buscarSecret(api, cliente.pppoe_usuario);
-    if (!s) throw new Error(`No existe el usuario PPPoE "${cliente.pppoe_usuario}" en ${router.nombre}`);
+    const s = esCola ? null : await buscarSecret(api, cliente.pppoe_usuario);
+    if (!esCola && !s) throw new Error(`No existe el usuario PPPoE "${cliente.pppoe_usuario}" en ${router.nombre}`);
     let reiniciar = false;
+    if (esCola && plan) { pasos.push(...(await colaEn(api, cliente, plan))); }
 
-    if (s.disabled === 'true') {
+    if (s && s.disabled === 'true') {
       await api.write('/ppp/secret/set', [`=.id=${s['.id']}`, '=disabled=no']);
       pasos.push('Usuario PPPoE habilitado');
       reiniciar = true;
     }
-    if (plan && s.profile !== plan.perfil_pppoe) {
+    if (s && plan && s.profile !== plan.perfil_pppoe) {
       await api.write('/ppp/secret/set', [`=.id=${s['.id']}`, `=profile=${plan.perfil_pppoe}`]);
       pasos.push(`Perfil devuelto a ${plan.perfil_pppoe}`);
       reiniciar = true;
     }
 
     // Quitar de cualquier lista de corte (la nuestra y las típicas de WispHub).
-    const act = await consultar(api, '/ppp/active/print', [`?name=${cliente.pppoe_usuario}`]);
+    const act = cliente.pppoe_usuario ? await consultar(api, '/ppp/active/print', [`?name=${cliente.pppoe_usuario}`]) : [];
     const ips = new Set([cliente.ip, act[0] && act[0].address].filter(Boolean));
     const listas = await consultar(api, '/ip/firewall/address-list/print');
     for (const e of listas) {
@@ -147,7 +150,7 @@ async function activar(router, cliente, plan) {
         pasos.push(`IP ${e.address} quitada de la lista "${e.list}"`);
       }
     }
-    if (reiniciar) await sacarSesion(api, cliente.pppoe_usuario, pasos);
+    if (reiniciar && cliente.pppoe_usuario) await sacarSesion(api, cliente.pppoe_usuario, pasos);
     if (!pasos.length) pasos.push('No tenía ningún corte en el router');
     return pasos;
   });
@@ -199,6 +202,80 @@ async function velocidadAhora(router, interfaz) {
   }
 }
 
+// ---------- planes: velocidades, ráfagas, perfiles PPPoE y colas simples ----------
+const bps = (v) => { const m = String(v || '').trim().match(/^([\d.]+)\s*([kKmMgG]?)/); return m ? Math.round(Number(m[1]) * ({ k: 1e3, m: 1e6, g: 1e9 }[m[2].toLowerCase()] || 1)) : 0; };
+const k = (n) => `${Math.round(n / 1000)}k`;
+
+// Devuelve los valores de MikroTik de un plan. Orden subida/bajada (desde el router: rx/tx del cliente).
+function limites(plan) {
+  const sub = bps(plan.subida), baj = bps(plan.bajada);
+  const r = { max: `${k(sub)}/${k(baj)}` };
+  if (plan.rafaga && bps(plan.rafaga_bajada) > baj) {
+    // La ráfaga dura más o menos: tiempo × umbral ÷ ráfaga. Despejamos el "burst-time" a partir
+    // de los segundos que el cliente quiere que dure la ráfaga.
+    const rbaj = bps(plan.rafaga_bajada);
+    const rsub = bps(plan.rafaga_subida) > sub ? bps(plan.rafaga_subida) : 0;
+    const u = Math.min(95, Math.max(10, Number(plan.rafaga_umbral) || 75)) / 100;
+    const dur = Math.min(60, Math.max(1, Number(plan.rafaga_duracion) || 5));
+    const t = (r, base) => Math.max(1, Math.min(600, Math.round((dur * r) / (base * u))));
+    r.burst = `${rsub ? k(rsub) : 0}/${k(rbaj)}`;
+    r.umbral = `${rsub ? k(sub * u) : 0}/${k(baj * u)}`;
+    r.tiempo = `${rsub ? t(rsub, sub) : 0}s/${t(rbaj, baj)}s`;
+  }
+  // PPP profile rate-limit: "rx/tx [rx-burst/tx-burst [rx-threshold/tx-threshold [rx-time/tx-time]]]"
+  r.rateLimit = [r.max, r.burst, r.umbral, r.tiempo && r.tiempo.replace(/s/g, '')].filter(Boolean).join(' ');
+  return r;
+}
+
+async function perfilEn(api, plan) {
+  const l = limites(plan);
+  const ex = await consultar(api, '/ppp/profile/print', [`?name=${plan.perfil_pppoe}`]);
+  const datos = [`=rate-limit=${l.rateLimit}`, `=comment=AuraNet: ${plan.nombre}`];
+  if (ex.length) { await api.write('/ppp/profile/set', [`=.id=${ex[0]['.id']}`, ...datos]); return [`Perfil ${plan.perfil_pppoe} actualizado (${l.rateLimit})`]; }
+  await api.write('/ppp/profile/add', [`=name=${plan.perfil_pppoe}`, ...datos]);
+  return [`Perfil ${plan.perfil_pppoe} creado (${l.rateLimit})`];
+}
+
+async function colaEn(api, cliente, plan) {
+  if (!cliente.ip) throw new Error('Para cola simple el cliente necesita una IP');
+  const l = limites(plan);
+  const nombre = `${cliente.codigo} ${cliente.nombre}`.slice(0, 60);
+  const todas = await consultar(api, '/queue/simple/print');
+  const ex = todas.find((q) => q.comment === `AuraNet ${cliente.codigo}`) || todas.find((q) => String(q.target || '').split(',')[0] === `${cliente.ip}/32`);
+  const datos = [`=name=${nombre}`, `=target=${cliente.ip}/32`, `=max-limit=${l.max}`, `=comment=AuraNet ${cliente.codigo}`,
+    `=burst-limit=${l.burst || '0/0'}`, `=burst-threshold=${l.umbral || '0/0'}`, `=burst-time=${l.tiempo || '0s/0s'}`];
+  if (ex) { await api.write('/queue/simple/set', [`=.id=${ex['.id']}`, ...datos]); return [`Cola ${nombre} actualizada a ${plan.bajada}/${plan.subida}`]; }
+  await api.write('/queue/simple/add', datos);
+  return [`Cola ${nombre} creada (${plan.bajada}/${plan.subida})`];
+}
+
+// Crea o actualiza el perfil PPPoE del plan en un router.
+async function aplicarPerfil(router, plan) {
+  return conRouter(router, [`Simulación: perfil ${plan.perfil_pppoe} → ${limites(plan).rateLimit}`], (api) => perfilEn(api, plan));
+}
+async function aplicarCola(router, cliente, plan) {
+  return conRouter(router, [`Simulación: cola de ${cliente.codigo} → ${plan.bajada}/${plan.subida}`], (api) => colaEn(api, cliente, plan));
+}
+// Cambia la velocidad del cliente a otro plan (prueba de plan o cambio): perfil PPPoE o cola simple.
+async function cambiarVelocidad(router, cliente, plan, { respetarCorte = true } = {}) {
+  return conRouter(router, [`Simulación: ${cliente.codigo} pasa a ${plan.nombre}`], async (api) => {
+    if (plan.tipo === 'cola_simple' || !cliente.pppoe_usuario) return colaEn(api, cliente, plan);
+    const pasos = await perfilEn(api, plan);
+    const sec = await buscarSecret(api, cliente.pppoe_usuario);
+    if (!sec) throw new Error(`No existe el usuario PPPoE "${cliente.pppoe_usuario}"`);
+    if (respetarCorte && cliente.estado === 'suspendido' && router.metodo_corte === 'perfil') {
+      pasos.push('Cliente suspendido por perfil: se aplicará al reconectar');
+      return pasos;
+    }
+    if (sec.profile !== plan.perfil_pppoe) {
+      await api.write('/ppp/secret/set', [`=.id=${sec['.id']}`, `=profile=${plan.perfil_pppoe}`]);
+      pasos.push(`Usuario ${cliente.pppoe_usuario} pasa al perfil ${plan.perfil_pppoe}`);
+      await sacarSesion(api, cliente.pppoe_usuario, pasos);
+    }
+    return pasos;
+  });
+}
+
 // Prueba rápida del puerto: ¿acepta, rechaza de inmediato (Available From) o no responde?
 function tocarPuerto(host, port) {
   const net = require('net');
@@ -213,4 +290,4 @@ function tocarPuerto(host, port) {
   });
 }
 
-module.exports = { tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };

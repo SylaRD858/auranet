@@ -2,6 +2,7 @@
 const { db, config, registrar } = require('./db');
 const mk = require('./mikrotik');
 const fac = require('./facturacion');
+const planes = require('./planes');
 
 const hoy = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD en hora local
 
@@ -18,13 +19,13 @@ function datosCliente(id) {
   const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
   if (!c) throw new Error('Cliente no encontrado');
   const router = c.router_id ? db.prepare('SELECT * FROM routers WHERE id = ?').get(c.router_id) : null;
-  const plan = c.plan_id ? db.prepare('SELECT * FROM planes WHERE id = ?').get(c.plan_id) : null;
+  const plan = planes.planEfectivo(c); // el de prueba si tiene una activa
   return { c, router, plan };
 }
 
 async function suspenderCliente(id, usuario_id, motivo = 'manual') {
-  const { c, router } = datosCliente(id);
-  const r = await mk.suspender(router, c);
+  const { c, router, plan } = datosCliente(id);
+  const r = await mk.suspender(router, c, plan);
   db.prepare("UPDATE clientes SET estado = 'suspendido' WHERE id = ?").run(id);
   registrar('Servicio suspendido', { cliente_id: id, usuario_id, detalle: `${motivo}. ${r.pasos.join('. ')}` });
   return r;
@@ -40,8 +41,17 @@ async function activarCliente(id, usuario_id, motivo = 'manual') {
 
 async function sincronizarCliente(id, usuario_id) {
   const { c, router, plan } = datosCliente(id);
-  if (!router || !c.pppoe_usuario) return null;
+  if (!router) return null;
+  if ((plan && plan.tipo === 'cola_simple') || !c.pppoe_usuario) {
+    if (!plan || !c.ip) return null;
+    const r = await mk.aplicarCola(router, c, plan);
+    registrar('Cola simple sincronizada', { cliente_id: id, usuario_id, detalle: r.pasos.join('. ') });
+    return r;
+  }
+  const pasos = [];
+  if (plan) pasos.push(...(await mk.aplicarPerfil(router, plan)).pasos);
   const r = await mk.sincronizarSecret(router, c, plan);
+  r.pasos = [...pasos, ...r.pasos];
   registrar('PPPoE sincronizado', { cliente_id: id, usuario_id, detalle: r.pasos.join('. ') });
   return r;
 }

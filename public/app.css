@@ -230,6 +230,14 @@ legend { font-weight: 600; padding: 0 6px; }
 .burbuja-txt { display: none; position: absolute; z-index: 30; top: 24px; left: 50%; transform: translateX(-50%); width: 310px; max-width: 80vw; background: #0f172a; color: #e2e8f0; font-weight: 400; font-size: 13px; line-height: 1.5; padding: 12px 14px; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.25); text-align: left; }
 .burbuja-txt strong { color: #fff; }
 .burbuja:hover .burbuja-txt, .burbuja:focus .burbuja-txt { display: block; }
-.marca-logo { display: block; margin: 14px 14px 6px; padding: 8px 10px; background: #fff; border-radius: 12px; text-align: center; }
+.marca-logo { display: block; margin: 14px 14px 6px; padding: 4px 6px; text-align: center; }
 .marca-logo img { display: block; width: 100%; max-width: 150px; height: auto; margin: 0 auto; }
 .marca-logo:hover { text-decoration: none; opacity: .95; }
+.opciones-tipo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.op-tipo { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--borde); border-radius: 10px; padding: 10px 12px; cursor: pointer; font-weight: 400; margin: 0; }
+.op-tipo input { margin-top: 3px; }
+.op-tipo strong { display: block; }
+.op-tipo small { color: var(--suave); font-size: 12px; line-height: 1.35; display: block; }
+.op-tipo:has(input:checked) { border-color: var(--azul); background: var(--azul-claro); }
+.chip.prueba { background: #ede9fe; color: #6d28d9; }
+.prueba-caja { border: 1px solid #ddd6fe; background: #f5f3ff; border-radius: 10px; padding: 12px 14px; }

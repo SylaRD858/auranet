@@ -11,6 +11,7 @@ const mk = require('./mikrotik');
 const tr = require('./trafico');
 const vpn = require('./vpn');
 const fac = require('./facturacion');
+const pl = require('./planes');
 
 const app = express();
 if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
@@ -248,7 +249,8 @@ function listaClientes(q, filtro) {
     args.push(...Array(7).fill(`%${q}%`));
   }
   return db.prepare(`SELECT c.*, p.nombre plan, p.precio, r.nombre router, z.nombre zona_nombre,
-    (SELECT COALESCE(SUM(monto - pagado),0) FROM facturas f WHERE f.cliente_id = c.id AND f.estado = 'pendiente') deuda
+    (SELECT COALESCE(SUM(monto - pagado),0) FROM facturas f WHERE f.cliente_id = c.id AND f.estado = 'pendiente') deuda,
+    (SELECT p2.nombre FROM pruebas_plan pr JOIN planes p2 ON p2.id = pr.plan_id WHERE pr.cliente_id = c.id AND pr.estado = 'activa') en_prueba
     FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN routers r ON r.id = c.router_id LEFT JOIN zonas z ON z.id = c.zona_id
     WHERE ${cond.join(' AND ')} ORDER BY c.nombre LIMIT 500`).all(...args);
 }
@@ -294,6 +296,8 @@ function leerCliente(b) {
 app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
   const d = leerCliente(req.body);
   if (!d.nombre) return res.render('cliente_form', { c: d, ...opcionesForm(), error: 'El nombre es obligatorio' });
+  const planElegido = d.plan_id ? db.prepare('SELECT tipo FROM planes WHERE id = ?').get(d.plan_id) : null;
+  if (planElegido && planElegido.tipo === 'cola_simple' && !d.ip) return res.render('cliente_form', { c: d, ...opcionesForm(), error: 'Ese plan es de cola simple: ponle la IP al cliente' });
   if (!d.router_id && d.zona_id) d.router_id = (db.prepare('SELECT router_id FROM zonas WHERE id = ?').get(d.zona_id) || {}).router_id || null;
   const sig = (db.prepare('SELECT MAX(id) m FROM clientes').get().m || 0) + 1;
   d.codigo = `C${String(sig).padStart(4, '0')}`;
@@ -350,7 +354,10 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const metodo = fac.metodoDe(c);
   const facturas = tiene(req, 'facturas.ver') || tiene(req, 'pagos.ver')
     ? db.prepare('SELECT * FROM facturas WHERE cliente_id = ? ORDER BY periodo DESC, id DESC LIMIT 24').all(c.id) : [];
-  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id),
+  const prueba = pl.pruebaActiva(c.id);
+  const tipoActual = (c.plan_id && db.prepare('SELECT tipo FROM planes WHERE id = ?').get(c.plan_id) || {}).tipo || 'pppoe';
+  const planesPrueba = db.prepare('SELECT * FROM planes WHERE activo = 1 AND id != ? AND tipo = ? ORDER BY precio').all(c.plan_id || 0, tipoActual);
+  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba,
     metodoPropio: !!c.metodo_id, hoy: sv.hoy() });
 });
 
@@ -492,19 +499,67 @@ app.get('/reportes', permiso('finanzas.reportes'), (req, res) => {
 
 // ---------- planes ----------
 app.get('/planes', permiso('planes.ver'), (req, res) => {
-  const planes = db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM clientes c WHERE c.plan_id = p.id AND c.estado != 'retirado') clientes
-    FROM planes p ORDER BY p.activo DESC, p.precio`).all();
-  const editar = req.query.editar ? db.prepare('SELECT * FROM planes WHERE id = ?').get(req.query.editar) : null;
-  res.render('planes', { planes, editar });
+  const planes = db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM clientes c WHERE c.plan_id = p.id AND c.estado != 'retirado') clientes,
+    (SELECT COUNT(*) FROM pruebas_plan pr WHERE pr.plan_id = p.id AND pr.estado = 'activa') en_prueba
+    FROM planes p ORDER BY p.activo DESC, p.precio`).all().map((p) => ({ ...p, mk: mk.limites(p) }));
+  const editar = req.query.editar ? planes.find((p) => p.id === Number(req.query.editar)) : null;
+  const pruebas = db.prepare(`SELECT pr.*, c.nombre cliente, c.codigo, p.nombre plan, o.nombre plan_original FROM pruebas_plan pr
+    JOIN clientes c ON c.id = pr.cliente_id JOIN planes p ON p.id = pr.plan_id LEFT JOIN planes o ON o.id = pr.plan_original_id
+    WHERE pr.estado = 'activa' ORDER BY pr.fin`).all();
+  res.render('planes', { planes, editar, pruebas });
 });
-app.post('/planes', permiso('planes.gestionar'), (req, res) => {
+app.post('/planes', permiso('planes.gestionar'), async (req, res) => {
   const b = req.body;
-  const d = { nombre: b.nombre, bajada: b.bajada, subida: b.subida, precio: Number(b.precio) || 0, perfil_pppoe: b.perfil_pppoe, activo: b.activo ? 1 : 0 };
-  if (b.id) db.prepare('UPDATE planes SET nombre=@nombre, bajada=@bajada, subida=@subida, precio=@precio, perfil_pppoe=@perfil_pppoe, activo=@activo WHERE id=@id').run({ ...d, id: b.id });
-  else db.prepare('INSERT INTO planes (nombre, bajada, subida, precio, perfil_pppoe, activo) VALUES (@nombre,@bajada,@subida,@precio,@perfil_pppoe,@activo)').run(d);
-  registrar(b.id ? 'Plan editado' : 'Plan creado', { usuario_id: req.usuario.id, detalle: d.nombre });
-  flash(req, 'ok', 'Plan guardado');
+  const vel = (v) => String(v || '').trim().toUpperCase().replace(/\s+/g, '').replace(/MB$|MBPS$/, 'M').replace(/KB$|KBPS$/, 'K');
+  const tipo = b.tipo === 'cola_simple' ? 'cola_simple' : 'pppoe';
+  const d = {
+    nombre: String(b.nombre || '').trim(), tipo, bajada: vel(b.bajada), subida: vel(b.subida), precio: Number(b.precio) || 0,
+    perfil_pppoe: tipo === 'pppoe' ? String(b.perfil_pppoe || '').trim() : String(b.perfil_pppoe || '').trim(), activo: b.activo ? 1 : 0,
+    rafaga: b.rafaga ? 1 : 0, rafaga_bajada: vel(b.rafaga_bajada) || null, rafaga_subida: vel(b.rafaga_subida) || null,
+    rafaga_duracion: Math.min(60, Math.max(1, parseInt(b.rafaga_duracion, 10) || 5)), rafaga_umbral: Math.min(95, Math.max(10, parseInt(b.rafaga_umbral, 10) || 75)),
+  };
+  try {
+    if (!d.nombre || !/^[\d.]+[KMG]?$/.test(d.bajada) || !/^[\d.]+[KMG]?$/.test(d.subida)) throw new Error('Revisa el nombre y las velocidades (ej.: 10M, 512K)');
+    if (tipo === 'pppoe' && !d.perfil_pppoe) d.perfil_pppoe = `AuraNet-${d.bajada}-${d.subida}`;
+    if (tipo === 'pppoe' && !/^[\w.\-]+$/.test(d.perfil_pppoe)) throw new Error('El perfil PPPoE solo puede tener letras, números, punto, guion y guion bajo');
+    if (d.rafaga && !(mk.limites(d).burst)) throw new Error('La ráfaga de bajada tiene que ser mayor que la velocidad del plan');
+    let id = b.id ? Number(b.id) : null;
+    const cols = 'nombre=@nombre, tipo=@tipo, bajada=@bajada, subida=@subida, precio=@precio, perfil_pppoe=@perfil_pppoe, activo=@activo, rafaga=@rafaga, rafaga_bajada=@rafaga_bajada, rafaga_subida=@rafaga_subida, rafaga_duracion=@rafaga_duracion, rafaga_umbral=@rafaga_umbral';
+    if (id) db.prepare(`UPDATE planes SET ${cols} WHERE id=@id`).run({ ...d, id });
+    else id = Number(db.prepare(`INSERT INTO planes (nombre, tipo, bajada, subida, precio, perfil_pppoe, activo, rafaga, rafaga_bajada, rafaga_subida, rafaga_duracion, rafaga_umbral)
+      VALUES (@nombre,@tipo,@bajada,@subida,@precio,@perfil_pppoe,@activo,@rafaga,@rafaga_bajada,@rafaga_subida,@rafaga_duracion,@rafaga_umbral)`).run(d).lastInsertRowid);
+    registrar(b.id ? 'Plan editado' : 'Plan creado', { usuario_id: req.usuario.id, detalle: `${d.nombre} (${tipo}) ${mk.limites(d).rateLimit}` });
+    let txt = 'Plan guardado';
+    if (b.aplicar) {
+      const r = await conTimeout(pl.aplicarPlan(id), 60000).catch((e) => [{ ok: false, txt: e.message }]);
+      if (r.length) txt += '. En los routers: ' + r.map((x) => (x.ok ? '✓ ' : '✗ ') + x.txt).join(' · ');
+      return flash(req, r.some((x) => !x.ok) ? 'error' : 'ok', txt), res.redirect('/planes');
+    }
+    flash(req, 'ok', txt);
+  } catch (e) { flash(req, 'error', e.message); }
   res.redirect('/planes');
+});
+
+// ---------- planes de prueba ----------
+app.post('/clientes/:id/prueba', permiso('planes.probar'), async (req, res) => {
+  try {
+    const horas = req.body.duracion === 'otro' ? (Number(req.body.dias) || 0) * 24 + (Number(req.body.horas) || 0) : Number(req.body.duracion);
+    const r = await conTimeout(pl.iniciarPrueba(Number(req.params.id), Number(req.body.plan_id), horas, req.usuario.id, req.body.nota), 20000);
+    flash(req, 'ok', `Prueba activada hasta ${r.fin.toLocaleString('es-DO', { dateStyle: 'short', timeStyle: 'short' })}${r.simulado ? ' (modo simulación)' : ''}. La facturación no cambia. ${r.pasos.join(' · ')}`);
+  } catch (e) { flash(req, 'error', `No se pudo activar la prueba: ${e.message}`); }
+  res.redirect(`/clientes/${req.params.id}`);
+});
+app.post('/pruebas/:id/terminar', permiso('planes.probar'), async (req, res) => {
+  const pr = db.prepare('SELECT * FROM pruebas_plan WHERE id = ?').get(req.params.id);
+  try { const r = await conTimeout(pl.terminarPrueba(Number(req.params.id), req.usuario.id, 'Terminada a mano'), 20000); flash(req, 'ok', `Prueba terminada: vuelve a su plan. ${r.pasos.join(' · ')}`); }
+  catch (e) { flash(req, 'error', e.message); }
+  volver(req, res, pr ? `/clientes/${pr.cliente_id}` : '/planes');
+});
+app.post('/pruebas/:id/aceptar', permiso('clientes.editar'), (req, res) => {
+  const pr = db.prepare('SELECT * FROM pruebas_plan WHERE id = ?').get(req.params.id);
+  try { const p = pl.aceptarPrueba(Number(req.params.id), req.usuario.id); flash(req, 'ok', `Listo: ahora su plan es ${p.nombre}. Se le factura así desde la próxima factura.`); }
+  catch (e) { flash(req, 'error', e.message); }
+  volver(req, res, pr ? `/clientes/${pr.cliente_id}` : '/planes');
 });
 
 // ---------- routers ----------
@@ -954,6 +1009,7 @@ setInterval(() => sv.corteAutomatico().catch((e) => console.error('Corte automá
 const PORT = process.env.PORT || 3000;
 if (require.main === module) {
   tr.iniciar();
+  pl.iniciar();
   app.listen(PORT, () => console.log(`AuraNet en http://localhost:${PORT}`));
 }
 module.exports = app;

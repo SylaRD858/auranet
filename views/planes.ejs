@@ -1,28 +1,92 @@
 <%- include('partials/top', { titulo: 'Planes' }) %>
+<% const TIPOS = { pppoe: 'PPPoE', cola_simple: 'Cola simple' }; %>
 <div class="<%= puede('planes.gestionar') ? 'tres' : '' %>">
+<div>
 <div class="tarjeta"><div class="cuerpo sin tabla-scroll">
   <% if (!planes.length) { %><div class="vacio">Aún no hay planes</div><% } else { %>
-  <table><thead><tr><th>Plan</th><th>Velocidad</th><th>Perfil PPPoE</th><th class="num">Precio</th><th class="num">Clientes</th><th></th></tr></thead><tbody>
+  <table><thead><tr><th>Plan</th><th>Tipo</th><th>Velocidad</th><th>Ráfaga</th><th class="num">Precio</th><th class="num">Clientes</th><th></th></tr></thead><tbody>
   <% planes.forEach(p => { %><tr style="<%= p.activo ? '' : 'opacity:.5' %>">
-    <td><strong><%= p.nombre %></strong><% if (!p.activo) { %> <span class="chip retirado">Inactivo</span><% } %></td>
-    <td><%= p.bajada %> / <%= p.subida %></td><td><code><%= p.perfil_pppoe %></code></td><td class="num"><%= dinero(p.precio) %></td><td class="num"><%= p.clientes %></td>
+    <td><strong><%= p.nombre %></strong><% if (!p.activo) { %> <span class="chip retirado">Inactivo</span><% } %>
+      <% if (p.tipo !== 'cola_simple') { %><br><small class="ayuda">Perfil: <code><%= p.perfil_pppoe %></code></small><% } %></td>
+    <td><span class="chip <%= p.tipo === 'cola_simple' ? 'atraso' : 'activo' %>"><%= TIPOS[p.tipo] || 'PPPoE' %></span></td>
+    <td><%= p.bajada %> / <%= p.subida %><br><small class="ayuda">bajada / subida</small></td>
+    <td><% if (p.mk.burst) { %><strong><%= p.rafaga_bajada %></strong> <small class="ayuda">~<%= p.rafaga_duracion %> s</small><% } else { %><span class="ayuda">—</span><% } %></td>
+    <td class="num"><%= dinero(p.precio) %></td>
+    <td class="num"><%= p.clientes %><% if (p.en_prueba) { %><br><small class="ayuda">+<%= p.en_prueba %> probando</small><% } %></td>
     <td class="num"><% if (puede('planes.gestionar')) { %><a class="btn peq" href="/planes?editar=<%= p.id %>"><%- icono('Pencil') %></a><% } %></td></tr>
   <% }) %></tbody></table><% } %>
 </div></div>
-<% if (puede('planes.gestionar')) { const e = editar || { activo: 1 }; %>
+
+<div class="tarjeta"><div class="cab"><%- icono('FlaskConical') %><h2>Clientes probando un plan</h2><span class="ayuda">Vuelven solos a su plan al terminar el tiempo</span></div><div class="cuerpo sin tabla-scroll">
+  <% if (!pruebas.length) { %><div class="vacio">Nadie está probando un plan ahora. La prueba se activa desde la ficha del cliente.</div><% } else { %>
+  <table><thead><tr><th>Cliente</th><th>Paga</th><th>Probando</th><th>Termina</th><th></th></tr></thead><tbody>
+  <% pruebas.forEach(x => { %><tr>
+    <td><a href="/clientes/<%= x.cliente_id %>"><%= x.cliente %></a> <small class="ayuda"><%= x.codigo %></small></td>
+    <td><%= x.plan_original || '—' %></td><td><strong><%= x.plan %></strong></td>
+    <td><%= new Date(x.fin).toLocaleString('es-DO', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Santo_Domingo' }) %><% if (x.error) { %><br><small style="color:var(--rojo)">Reintentando: <%= x.error %></small><% } %></td>
+    <td class="num"><% if (puede('planes.probar')) { %><form class="enlinea" method="post" action="/pruebas/<%= x.id %>/terminar"><button class="btn peq">Terminar</button></form><% } %></td></tr>
+  <% }) %></tbody></table><% } %>
+</div></div>
+</div>
+
+<% if (puede('planes.gestionar')) { const e = editar || { activo: 1, tipo: 'pppoe', rafaga: 0, rafaga_duracion: 5, rafaga_umbral: 75 }; %>
 <div class="tarjeta"><div class="cab"><%- icono(editar ? 'Pencil' : 'Plus') %><h2><%= editar ? 'Editar plan' : 'Nuevo plan' %></h2></div><div class="cuerpo">
-  <form method="post" action="/planes">
+  <form method="post" action="/planes" id="f-plan">
     <% if (editar) { %><input type="hidden" name="id" value="<%= e.id %>"><% } %>
     <div class="campos" style="grid-template-columns:1fr 1fr">
       <div class="campo ancho"><label>Nombre</label><input name="nombre" value="<%= e.nombre || '' %>" required placeholder="Residencial 10 Mb"></div>
+      <div class="campo ancho"><label>Tipo de plan</label>
+        <div class="opciones-tipo">
+          <label class="op-tipo"><input type="radio" name="tipo" value="pppoe" <%= e.tipo !== 'cola_simple' ? 'checked' : '' %>><span><strong>PPPoE</strong><small>El cliente se conecta con usuario y clave. La velocidad va en el perfil PPPoE.</small></span></label>
+          <label class="op-tipo"><input type="radio" name="tipo" value="cola_simple" <%= e.tipo === 'cola_simple' ? 'checked' : '' %>><span><strong>Cola simple</strong><small>Por IP fija, sin usuario. La velocidad va en una cola (Queues → Simple) por cliente.</small></span></label>
+        </div></div>
       <div class="campo"><label>Bajada</label><input name="bajada" value="<%= e.bajada || '' %>" required placeholder="10M"></div>
       <div class="campo"><label>Subida</label><input name="subida" value="<%= e.subida || '' %>" required placeholder="5M"></div>
       <div class="campo"><label>Precio mensual</label><input name="precio" type="number" step="0.01" value="<%= e.precio || '' %>" required></div>
-      <div class="campo"><label>Perfil PPPoE</label><input name="perfil_pppoe" value="<%= e.perfil_pppoe || '' %>" required><div class="ayuda">Nombre exacto del perfil en el MikroTik</div></div>
+      <div class="campo solo-pppoe"><label>Perfil PPPoE</label><input name="perfil_pppoe" value="<%= e.perfil_pppoe || '' %>" placeholder="Se crea solo si lo dejas vacío"></div>
+
+      <div class="campo ancho"><label class="check"><input type="checkbox" name="rafaga" value="1" id="rafaga" <%= e.rafaga ? 'checked' : '' %>> Ráfaga (opcional): velocidad extra por unos segundos</label></div>
+      <div class="campo con-rafaga"><label>Ráfaga de bajada</label><input name="rafaga_bajada" value="<%= e.rafaga_bajada || '' %>" placeholder="15M"></div>
+      <div class="campo con-rafaga"><label>Dura (segundos)</label><input name="rafaga_duracion" type="number" min="1" max="60" value="<%= e.rafaga_duracion || 5 %>"></div>
+      <div class="campo con-rafaga"><label>Ráfaga de subida <small class="ayuda">(opcional)</small></label><input name="rafaga_subida" value="<%= e.rafaga_subida || '' %>" placeholder="Igual que el plan"></div>
+      <div class="campo con-rafaga"><label>Umbral <span class="burbuja" tabindex="0">?<span class="burbuja-txt">La ráfaga vuelve a estar disponible cuando el cliente baja su consumo promedio por debajo de este porcentaje del plan. 75 % funciona bien. Si no sabes, déjalo así.</span></span></label><input name="rafaga_umbral" type="number" min="10" max="95" value="<%= e.rafaga_umbral || 75 %>"></div>
+      <div class="campo ancho"><div class="aviso info" id="explica" style="margin:0;display:block"></div></div>
+
       <div class="campo ancho"><label class="check"><input type="checkbox" name="activo" value="1" <%= e.activo ? 'checked' : '' %>> Disponible para clientes nuevos</label></div>
+      <div class="campo ancho"><label class="check"><input type="checkbox" name="aplicar" value="1" checked> Aplicar en los routers al guardar</label>
+        <div class="ayuda">PPPoE: crea o actualiza el perfil en cada router. Cola simple: actualiza la cola de cada cliente de este plan.</div></div>
     </div>
     <div class="pie-form"><% if (editar) { %><a class="btn" href="/planes">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>
   </form>
+  <script>
+    (function () {
+      const f = document.getElementById('f-plan'), caja = document.getElementById('explica');
+      const n = (v) => { const m = String(v || '').trim().match(/^([\d.]+)\s*([kKmMgG]?)/); return m ? +m[1] * ({ k: 1e3, m: 1e6, g: 1e9 }[m[2].toLowerCase()] || 1) : 0; };
+      const kk = (x) => Math.round(x / 1000) + 'k';
+      function ver() {
+        const pppoe = f.tipo.value !== 'cola_simple', raf = f.rafaga.checked;
+        f.querySelectorAll('.solo-pppoe').forEach(x => x.style.display = pppoe ? '' : 'none');
+        f.querySelectorAll('.con-rafaga').forEach(x => x.style.display = raf ? '' : 'none');
+        const b = n(f.bajada.value), s = n(f.subida.value);
+        caja.textContent = '';
+        if (!b || !s) { caja.textContent = 'Pon la bajada y la subida (ej.: 10M y 5M).'; return; }
+        let txt = 'El cliente navega a ' + f.bajada.value.toUpperCase() + ' de bajada y ' + f.subida.value.toUpperCase() + ' de subida.';
+        let mk = 'max-limit ' + kk(s) + '/' + kk(b);
+        const rb = n(f.rafaga_bajada.value);
+        if (raf) {
+          if (rb > b) {
+            const d = +f.rafaga_duracion.value || 5, u = (+f.rafaga_umbral.value || 75) / 100;
+            txt += ' Al empezar una descarga o abrir una página sube a ' + f.rafaga_bajada.value.toUpperCase() + ' por unos ' + d + ' segundos y vuelve a ' + f.bajada.value.toUpperCase() + '.';
+            mk += ' · burst-limit 0/' + kk(rb) + ' · burst-threshold 0/' + kk(b * u) + ' · burst-time 0s/' + Math.round(d * rb / (b * u)) + 's';
+          } else txt += ' ⚠ La ráfaga tiene que ser mayor que ' + f.bajada.value.toUpperCase() + '.';
+        }
+        const p1 = document.createElement('div'); p1.textContent = txt;
+        const p2 = document.createElement('div'); p2.className = 'ayuda'; p2.style.marginTop = '4px'; p2.textContent = 'En MikroTik (subida/bajada): ' + mk + (pppoe ? ' · en el perfil PPPoE' : ' · en la cola de cada cliente');
+        caja.append(p1, p2);
+      }
+      f.addEventListener('input', ver); f.addEventListener('change', ver); ver();
+    })();
+  </script>
 </div></div>
 <% } %>
 </div>

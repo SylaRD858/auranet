@@ -1,7 +1,7 @@
 <%- include('partials/top', { titulo: 'Cliente ' + c.codigo }) %>
 <div class="cab-cliente">
   <span class="avatar"><%= c.nombre.charAt(0).toUpperCase() %></span>
-  <div><h1><%= c.nombre %></h1><div class="sub"><%= c.codigo %> · <%- include('partials/chip', { c, hoy }) %></div></div>
+  <div><h1><%= c.nombre %></h1><div class="sub"><%= c.codigo %> · <%- include('partials/chip', { c, hoy }) %><% if (prueba) { %> <span class="chip prueba">Probando <%= prueba.plan %></span><% } %></div></div>
   <div class="acciones">
     <% if (puede('clientes.activar') && c.estado !== 'retirado') { %>
       <% if (c.estado === 'suspendido') { %>
@@ -153,6 +153,38 @@
   </div></div>
   <% } %>
 
+  <% if (puede('planes.probar') || prueba) { %>
+  <div class="tarjeta"><div class="cab"><%- icono('FlaskConical') %><h2>Probar otro plan</h2></div><div class="cuerpo">
+    <% if (prueba) { %>
+      <div class="prueba-caja">
+        <div><span class="chip prueba">En prueba</span> <strong><%= prueba.plan %></strong> <small class="ayuda">(<%= prueba.bajada %>/<%= prueba.subida %>)</small></div>
+        <div class="ayuda" style="margin-top:6px">Termina el <strong><%= new Date(prueba.fin).toLocaleString('es-DO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Santo_Domingo' }) %></strong> y vuelve solo a <strong><%= prueba.plan_original || c.plan %></strong>. Se le sigue facturando <%= c.plan %>.</div>
+        <% if (prueba.error) { %><div class="ayuda" style="color:var(--rojo);margin-top:4px">No se pudo devolver la velocidad todavía (se reintenta): <%= prueba.error %></div><% } %>
+        <div class="acciones" style="margin-top:10px">
+          <% if (puede('planes.probar')) { %><form class="enlinea" method="post" action="/pruebas/<%= prueba.id %>/terminar"><button class="btn peq">Terminar ahora</button></form><% } %>
+          <% if (puede('clientes.editar')) { %><form class="enlinea" method="post" action="/pruebas/<%= prueba.id %>/aceptar" onsubmit="return confirm('¿Cambiarle el plan a <%= prueba.plan.replace(/'/g, '') %>? Se le factura así desde la próxima factura.')"><button class="btn peq verde">Se queda con este plan</button></form><% } %>
+        </div>
+      </div>
+    <% } else if (c.estado === 'retirado' || !c.router_id) { %>
+      <p class="ayuda" style="margin:0">Para probar un plan el cliente necesita estar activo y tener router.</p>
+    <% } else { %>
+      <p class="ayuda" style="margin-top:0">Sube la velocidad por un tiempo para que el cliente la pruebe. <strong>No cambia su facturación.</strong> Al terminar vuelve solo a su plan.</p>
+      <form method="post" action="/clientes/<%= c.id %>/prueba" id="f-prueba">
+        <div class="campos" style="grid-template-columns:1fr">
+          <div class="campo"><label>Plan a probar</label><select name="plan_id" required>
+            <% planesPrueba.forEach(p => { %><option value="<%= p.id %>"><%= p.nombre %> · <%= p.bajada %>/<%= p.subida %></option><% }) %></select></div>
+          <div class="campo"><label>Por cuánto tiempo</label><select name="duracion" id="duracion">
+            <option value="24">1 día</option><option value="48">2 días</option><option value="72">3 días</option><option value="168">1 semana</option><option value="otro">Otro…</option></select></div>
+          <div class="campo" id="otro-tiempo" style="display:none"><div style="display:flex;gap:8px;align-items:center">
+            <input type="number" name="dias" min="0" max="30" value="0" style="width:90px"> días <input type="number" name="horas" min="0" max="23" value="6" style="width:90px"> horas</div></div>
+          <div class="campo"><label>Nota <small class="ayuda">(opcional)</small></label><input name="nota" placeholder="Ej.: se queja de lentitud en las noches"></div>
+        </div>
+        <div class="pie-form"><button class="btn prim"><%- icono('FlaskConical') %>Activar prueba</button></div>
+      </form>
+      <script>document.getElementById('duracion').onchange = (e) => { document.getElementById('otro-tiempo').style.display = e.target.value === 'otro' ? '' : 'none'; };</script>
+    <% } %>
+  </div></div>
+  <% } %>
   <% if (puede('clientes.editar') || puede('clientes.retirar')) { %>
   <div class="tarjeta"><div class="cab"><%- icono('KeyRound') %><h2>Portal del cliente</h2></div><div class="cuerpo">
     <p class="ayuda" style="margin-top:0">Entra en la misma página de acceso con su cédula, código o usuario PPPoE.</p>

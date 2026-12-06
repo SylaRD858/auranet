@@ -13,12 +13,12 @@
 
 <div class="tarjeta"><div class="cab"><%- icono('Wifi') %><h2>Servicio</h2></div><div class="cuerpo"><div class="campos">
   <div class="campo"><label>Plan</label><select name="plan_id"><option value="">— Sin plan —</option>
-    <% planes.forEach(p => { %><option value="<%= p.id %>" <%= c.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= dinero(p.precio) %></option><% }) %></select></div>
+    <% planes.forEach(p => { %><option value="<%= p.id %>" <%= c.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= p.tipo === 'cola_simple' ? 'Cola simple' : 'PPPoE' %> · <%= dinero(p.precio) %></option><% }) %></select></div>
   <div class="campo"><label>Router MikroTik</label><select name="router_id"><option value="">— Ninguno —</option>
     <% routers.forEach(r => { %><option value="<%= r.id %>" <%= c.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select></div>
   <div class="campo"><label>Usuario PPPoE</label><input name="pppoe_usuario" value="<%= c.pppoe_usuario || '' %>" autocomplete="off"></div>
   <div class="campo"><label>Contraseña PPPoE</label><input name="pppoe_password" value="<%= puede('clientes.ver_pppoe') || !c.id ? (c.pppoe_password || '') : '' %>" autocomplete="off" <%= c.id && !puede('clientes.ver_pppoe') ? 'placeholder=(oculta)' : '' %>></div>
-  <div class="campo"><label>IP fija (opcional)</label><input name="ip" value="<%= c.ip || '' %>" placeholder="10.10.0.25"><div class="ayuda">Necesaria para cortar por address-list si no está conectado</div></div>
+  <div class="campo"><label>IP fija (opcional)</label><input name="ip" value="<%= c.ip || '' %>" placeholder="10.10.0.25"><div class="ayuda">Obligatoria en planes de cola simple. En PPPoE sirve para cortar por address-list si no está conectado.</div></div>
   <div class="campo"><label>Facturación</label><select name="metodo_id" id="metodo_id">
     <option value="" id="op-zona">La de su zona</option>
     <% metodos.forEach(m => { %><option value="<%= m.id %>" <%= c.metodo_id == m.id ? 'selected' : '' %>>Propia: <%= m.nombre %> (<%= m.modalidad === 'pospago' ? 'pospago' : 'prepago' %>, factura <%= m.dia_factura %>, corte <%= m.dia_corte %>, <%= m.facturas_corte %> fact.)</option><% }) %></select>
@@ -27,7 +27,7 @@
     <div class="ayuda">No se le factura el período que ya tiene pagado.</div></div>
   <% if (!c.id) { %><div class="campo"><label>Clave del portal del cliente</label><input name="clave_portal" placeholder="Por defecto: su cédula"></div><% } %>
   <div class="campo ancho"><label>Notas</label><textarea name="notas" rows="2"><%= c.notas || '' %></textarea></div>
-  <div class="campo ancho"><label class="check"><input type="checkbox" name="crear_en_router" value="1" <%= c.id ? '' : 'checked' %>> <%= c.id ? 'Actualizar también el usuario PPPoE en el MikroTik' : 'Crear el usuario PPPoE en el MikroTik' %></label></div>
+  <div class="campo ancho"><label class="check"><input type="checkbox" name="crear_en_router" value="1" <%= c.id ? '' : 'checked' %>> <%= c.id ? 'Actualizar también en el MikroTik (usuario PPPoE o cola simple)' : 'Crear en el MikroTik (usuario PPPoE o cola simple, según el plan)' %></label></div>
 </div></div></div>
 <script>
   (function () {

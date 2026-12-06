@@ -22,6 +22,7 @@ const MODULOS = [
     permisos: [
       { clave: 'planes.ver', nombre: 'Ver planes' },
       { clave: 'planes.gestionar', nombre: 'Crear y editar planes' },
+      { clave: 'planes.probar', nombre: 'Poner planes de prueba a clientes' },
     ],
   },
   {
