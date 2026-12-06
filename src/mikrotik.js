@@ -334,4 +334,13 @@ function tocarPuerto(host, port) {
   });
 }
 
-module.exports = { natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+// Reinicia el router. La conexión se corta al reiniciar, así que no se espera respuesta.
+async function reiniciar(router) {
+  return conRouter(router, ['Simulación: reiniciar router'], async (api) => {
+    const r = (await consultar(api, '/system/resource/print'))[0] || {};
+    api.write('/system/reboot').catch(() => {});
+    await new Promise((ok) => setTimeout(ok, 1500));
+    return [`Orden de reinicio enviada (estaba encendido ${r.uptime || '—'})`];
+  });
+}
+module.exports = { reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };

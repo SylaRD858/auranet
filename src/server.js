@@ -679,6 +679,16 @@ app.post('/estaciones/:id/cliente', permiso('antenas.gestionar', 'clientes.edita
   }
   volver(req, res, '/antenas');
 });
+app.post('/routers/:id/reiniciar', permiso('routers.gestionar'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r) return res.redirect('/routers');
+  try {
+    const x = await conTimeout(mk.reiniciar(r), 15000);
+    registrar('Router reiniciado', { usuario_id: req.usuario.id, detalle: r.nombre });
+    flash(req, x.simulado ? 'error' : 'ok', x.simulado ? `${r.nombre} está en modo simulación: no se le envió nada` : `${r.nombre} se está reiniciando. ${x.pasos.join(' ')}. Vuelve en 1 a 2 minutos; la VPN se reconecta sola.`);
+  } catch (e) { flash(req, 'error', `No se pudo reiniciar ${r.nombre}: ${e.message}`); }
+  res.redirect('/routers');
+});
 app.get('/antenas/:id/crudo', permiso('antenas.gestionar'), (req, res) => res.json(ant.crudos.get(Number(req.params.id)) || { aviso: 'Pulsa Leer ahora primero' }));
 app.post('/antenas/:id/leer', permiso('antenas.ver'), async (req, res) => {
   try { const l = await conTimeout(ant.leerAntena(Number(req.params.id)), 20000); flash(req, 'ok', `Leída ahora: señal ${l.senal ?? '—'} dBm`); }
