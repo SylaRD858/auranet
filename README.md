@@ -61,7 +61,7 @@ curl -fsSL https://raw.githubusercontent.com/SylaRD858/auranet/main/scripts/inst
 ```
 - Corre como servicio `auranet` en el puerto 3300, detrás de Caddy, con su propia dirección `auranet.<ip>.sslip.io`.
 - **Se actualiza solo**: cada 5 minutos revisa GitHub; si hay cambios, los baja y se reinicia.
-- Respaldo de la base cada hora en `/var/lib/auranet/respaldos` (guarda 7 días).
+- Respaldo de la base cada hora (con temporizadores de systemd) en `/var/lib/auranet/respaldos` (guarda 7 días).
 - Las claves están en `/etc/auranet.env`. El código para /instalar se ve con `sudo grep SETUP_CODE /etc/auranet.env`.
 - Ver si está vivo: `systemctl status auranet` · Registro: `journalctl -u auranet -n 50`.
 

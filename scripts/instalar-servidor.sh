@@ -54,6 +54,7 @@ Environment=PORT=$PORT
 Environment=DB_PATH=$DATA/auranet.db
 Environment=TRUST_PROXY=1
 Environment=NODE_ENV=production
+Environment=TZ=America/Santo_Domingo
 ExecStart=$(command -v node) --disable-warning=ExperimentalWarning --max-old-space-size=150 src/server.js
 Restart=always
 RestartSec=3
@@ -87,13 +88,42 @@ sudo -u auranet sqlite3 $DB ".backup /var/lib/auranet/respaldos/auranet-$(date +
 find /var/lib/auranet/respaldos -name 'auranet-*.db' -mtime +7 -delete
 EOF
 chmod +x /usr/local/bin/auranet-actualizar /usr/local/bin/auranet-respaldo
-cat > /etc/cron.d/auranet <<'EOF'
-*/5 * * * * root /usr/local/bin/auranet-actualizar
-17 * * * * root /usr/local/bin/auranet-respaldo
+# Esta maquina no tiene cron: se usan temporizadores de systemd
+cat > /etc/systemd/system/auranet-actualizar.service <<'EOF'
+[Unit]
+Description=Actualizar AuraNet desde GitHub
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/auranet-actualizar
+EOF
+cat > /etc/systemd/system/auranet-actualizar.timer <<'EOF'
+[Unit]
+Description=Revisar actualizaciones de AuraNet cada 5 minutos
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+[Install]
+WantedBy=timers.target
+EOF
+cat > /etc/systemd/system/auranet-respaldo.service <<'EOF'
+[Unit]
+Description=Respaldo de la base de AuraNet
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/auranet-respaldo
+EOF
+cat > /etc/systemd/system/auranet-respaldo.timer <<'EOF'
+[Unit]
+Description=Respaldo de AuraNet cada hora
+[Timer]
+OnCalendar=*:17
+Persistent=true
+[Install]
+WantedBy=timers.target
 EOF
 
 systemctl daemon-reload
-systemctl enable --now auranet
+systemctl enable --now auranet auranet-actualizar.timer auranet-respaldo.timer
 sleep 3
 curl -fsS http://127.0.0.1:$PORT/api/salud && echo
 
@@ -105,7 +135,7 @@ if ! grep -q "^$DOMINIO" $CF; then
   cp $CF $CF.antes-auranet
   printf '\n%s {\n\treverse_proxy 127.0.0.1:%s\n}\n' "$DOMINIO" "$PORT" >> $CF
   if caddy validate --config $CF --adapter caddyfile >/dev/null 2>&1; then
-    systemctl reload caddy
+    caddy reload --config $CF --adapter caddyfile || systemctl reload caddy
   else
     echo "La configuracion de Caddy no es valida; se restaura la anterior"
     cp $CF.antes-auranet $CF
