@@ -4,6 +4,7 @@
   <span class="avatar"><%- icono('RadioTower') %></span>
   <div><h1><%= a.nombre %></h1><div class="sub"><%= TIPOS[a.tipo] %> · <%= a.ip %><%= a.cliente ? ' · ' : '' %><% if (a.cliente) { %><a href="/clientes/<%= a.cliente_id %>"><%= a.cliente %></a><% } %></div></div>
   <div class="acciones">
+    <button class="btn verde" type="button" id="btn-vivo"><%- icono('Activity') %>En vivo</button>
     <form class="enlinea" method="post" action="/antenas/<%= a.id %>/leer"><button class="btn prim"><%- icono('RefreshCw') %>Leer ahora</button></form>
     <% if (puede('antenas.gestionar')) { %>
       <% if (a.acceso === 'nat') { %><form class="enlinea" method="post" action="/antenas/<%= a.id %>/acceso"><button class="btn"><%- icono('Network') %>Rehacer acceso</button></form><% } %>
@@ -17,8 +18,10 @@
 <div class="stats">
   <div class="stat"><span class="bola b-<%= cal.clase === 'activo' ? 'verde' : cal.clase === 'atraso' ? 'ambar' : 'rojo' %>"><%- icono('Signal') %></span><div><div class="num"><%= d.senal ?? '—' %> dBm</div><div class="lbl">Señal · <%= cal.txt %></div></div></div>
   <div class="stat"><span class="bola b-azul"><%- icono('Waves') %></span><div><div class="num"><%= d.ruido ?? '—' %> dBm</div><div class="lbl">Ruido<%= d.senal != null && d.ruido != null ? ' · SNR ' + (d.senal - d.ruido) + ' dB' : '' %></div></div></div>
-  <div class="stat"><span class="bola b-azul"><%- icono('Gauge') %></span><div><div class="num"><%= d.calidad != null ? d.calidad + '%' : d.ccq != null ? Math.round(d.ccq) + '%' : '—' %></div><div class="lbl"><%= d.calidad != null ? 'Calidad airMAX' : 'CCQ' %><%= d.capacidad != null ? ' · capacidad ' + d.capacidad + '%' : '' %></div></div></div>
-  <div class="stat"><span class="bola b-verde"><%- icono('ArrowDownUp') %></span><div><div class="num"><%= d.tx ?? '—' %> / <%= d.rx ?? '—' %></div><div class="lbl">Velocidad del enlace TX / RX (Mbps)</div></div></div>
+  <% if (d.ccq != null || d.calidad != null) { %><div class="stat"><span class="bola b-azul"><%- icono('Gauge') %></span><div><div class="num"><%= d.calidad != null ? d.calidad + '%' : Math.round(d.ccq) + '%' %></div><div class="lbl"><%= d.calidad != null ? 'Calidad airMAX' : 'CCQ' %><%= d.capacidad != null ? ' · capacidad ' + d.capacidad + '%' : '' %></div></div></div>
+  <% } else if (d.cap_bajada) { %><div class="stat"><span class="bola b-azul"><%- icono('Gauge') %></span><div><div class="num"><%= d.cap_bajada %> / <%= d.cap_subida ?? '—' %></div><div class="lbl">Capacidad airMAX ↓/↑ (Mbps)</div></div></div><% } %>
+  <% if (d.tx || d.rx) { %><div class="stat"><span class="bola b-verde"><%- icono('ArrowDownUp') %></span><div><div class="num" id="v-tasa"><%= d.tx ?? '—' %> / <%= d.rx ?? '—' %></div><div class="lbl">Velocidad del enlace TX / RX (Mbps)</div></div></div><% } %>
+  <div class="stat"><span class="bola b-ambar"><%- icono('Activity') %></span><div><div class="num" id="v-consumo"><%= d.consumo && d.consumo.bajada != null ? bps(d.consumo.bajada) : '—' %></div><div class="lbl" id="v-consumo-l">Consumo ↓<%= d.consumo && d.consumo.subida != null ? ' · ↑ ' + bps(d.consumo.subida) : '' %> (promedio 5 min)</div></div></div>
 </div>
 <% } %>
 
@@ -31,7 +34,7 @@
 
   <% if (a.tipo === 'ap' || (d && d.modo === 'ap')) { %>
   <div class="tarjeta"><div class="cab"><%- icono('Users') %><h2>Conectados a esta antena (<%= estaciones.filter(e => e.conectada).length %>)</h2></div><div class="cuerpo sin tabla-scroll">
-    <%- include('partials/estaciones', { lista: estaciones, calificar, clientes }) %></div></div>
+    <%- include('partials/estaciones', { lista: estaciones, calificar, clientes, antenaId: a.id }) %></div></div>
   <% } %>
 </div>
 <div class="tarjeta ficha"><div class="cab"><%- icono('Info') %><h2>Equipo</h2></div><div class="cuerpo"><dl>
@@ -63,4 +66,29 @@
     series: [{ nombre: 'Señal', color: G.COLORES.bajada, valores: h.map(x => x.senal ?? null) }, { nombre: 'Ruido', color: G.COLORES.subida, valores: h.map(x => x.ruido ?? null) }] });
 </script>
 <% } %>
+<script>
+(function () {
+  const b = document.getElementById('btn-vivo'); if (!b) return;
+  let activo = false, t = null;
+  const f = (n) => { if (n == null) return '—'; const u = ['bps', 'Kbps', 'Mbps', 'Gbps']; let i = 0; while (n >= 1000 && i < 3) { n /= 1000; i++; } return n.toFixed(i ? (n < 10 ? 2 : 1) : 0) + ' ' + u[i]; };
+  async function ciclo() {
+    if (!activo) return;
+    try {
+      const r = await fetch('/antenas/<%= a.id %>/vivo').then(x => x.json());
+      if (r.error) throw new Error(r.error);
+      if (r.antena) { document.getElementById('v-consumo').textContent = f(r.antena.bajada); document.getElementById('v-consumo-l').textContent = 'Consumo ↓ · ↑ ' + f(r.antena.subida) + ' (en vivo)'; }
+      const vt = document.getElementById('v-tasa'); if (vt && (r.tx || r.rx)) vt.textContent = (r.tx ?? '—') + ' / ' + (r.rx ?? '—');
+      for (const e of r.estaciones || []) {
+        const c = document.querySelector('.v-consumo[data-mac="' + String(e.mac).toUpperCase() + '"]');
+        if (c) c.innerHTML = '<small>↓ <strong>' + f(e.bajada) + '</strong><br>↑ ' + f(e.subida) + '</small>';
+        const en = c && c.previousElementSibling;
+        if (en && (e.tx || e.rx)) en.innerHTML = '<small>TX <strong>' + (e.tx ?? '—') + '</strong> / RX <strong>' + (e.rx ?? '—') + '</strong> Mbps</small>' + (e.cap_bajada ? '<br><small class="ayuda">capacidad ' + e.cap_bajada + ' / ' + (e.cap_subida ?? '—') + ' Mbps</small>' : '');
+      }
+      b.innerHTML = b.innerHTML.replace(/En vivo.*$/, 'En vivo · ' + new Date().toLocaleTimeString('es-DO'));
+    } catch (e) { b.title = e.message; }
+    t = setTimeout(ciclo, 1000);
+  }
+  b.onclick = () => { activo = !activo; b.classList.toggle('prim', activo); if (activo) ciclo(); else { clearTimeout(t); b.innerHTML = b.innerHTML.replace(/En vivo.*$/, 'En vivo'); } };
+})();
+</script>
 <%- include('partials/bottom') %>

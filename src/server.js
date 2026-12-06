@@ -118,6 +118,10 @@ const zonaOk = (req, clienteId) => {
 app.use((req, res, next) => {
   if (!req.usuario || !req.zonas) return next();
   let cid = null, m;
+  if ((m = req.path.match(/^\/antenas\/(\d+)/))) {
+    const a = db.prepare('SELECT * FROM antenas WHERE id = ?').get(m[1]);
+    if (a && !ant.visible(a, req.zonas)) return res.status(403).render('403', { mensaje: 'Esa antena es de una zona que no tienes asignada' });
+  }
   if ((m = req.path.match(/^\/(?:clientes|trafico\/cliente)\/(\d+)/))) cid = Number(m[1]);
   else if ((m = req.path.match(/^\/pagos\/(\d+)\//))) cid = (db.prepare('SELECT cliente_id FROM pagos WHERE id = ?').get(m[1]) || {}).cliente_id;
   else if ((m = req.path.match(/^\/facturas\/(\d+)\//))) cid = (db.prepare('SELECT cliente_id FROM facturas WHERE id = ?').get(m[1]) || {}).cliente_id;
@@ -631,13 +635,15 @@ function leerAntenaForm(b) {
     usuario: String(b.usuario || '').trim() || 'ubnt', router_id: b.router_id ? Number(b.router_id) : null,
     acceso: b.acceso === 'directa' ? 'directa' : 'nat', cliente_id: b.cliente_id ? Number(b.cliente_id) : null,
     zona_id: b.zona_id ? Number(b.zona_id) : null, notas: String(b.notas || '').trim() || null,
+    zonas_extra: (() => { const z = [].concat(b.zonas_extra || []).map(Number).filter(Boolean); return z.length ? JSON.stringify(z) : null; })(),
   };
 }
 app.get('/antenas', permiso('antenas.ver'), (req, res) => {
   const antenas = db.prepare(`SELECT a.*, r.nombre router, c.nombre cliente, c.codigo, z.nombre zona FROM antenas a
     LEFT JOIN routers r ON r.id = a.router_id LEFT JOIN clientes c ON c.id = a.cliente_id LEFT JOIN zonas z ON z.id = a.zona_id
     ORDER BY CASE a.tipo WHEN 'ap' THEN 0 WHEN 'ptp' THEN 1 ELSE 2 END, a.nombre`).all()
-    .map((a) => ({ ...a, d: a.ultima ? JSON.parse(a.ultima) : null }));
+    .filter((a) => ant.visible(a, req.zonas))
+    .map((a) => ({ ...a, d: a.ultima ? JSON.parse(a.ultima) : null, zx: (() => { try { return JSON.parse(a.zonas_extra || '[]'); } catch { return []; } })() }));
   const editar = req.query.editar && tiene(req, 'antenas.gestionar') ? antenas.find((a) => a.id === Number(req.query.editar)) : null;
   const filtro = ['todas', 'malas', 'error', 'ap', 'cpe'].includes(req.query.filtro) ? req.query.filtro : 'todas';
   const est = {};
@@ -646,7 +652,7 @@ app.get('/antenas', permiso('antenas.ver'), (req, res) => {
     antenas, editar, filtro, calificar: ant.calificar, est, abierta: Number(req.query.abrir) || null,
     routers: db.prepare('SELECT id, nombre, conexion, simulacion FROM routers ORDER BY nombre').all(),
     zonas: db.prepare('SELECT id, nombre FROM zonas ORDER BY nombre').all(),
-    clientes: db.prepare("SELECT id, codigo, nombre FROM clientes WHERE estado != 'retirado' ORDER BY nombre").all(),
+    clientes: db.prepare(`SELECT id, codigo, nombre FROM clientes c WHERE estado != 'retirado' ${zonaSql(req)} ORDER BY nombre`).all(),
     clientePre: req.query.cliente ? Number(req.query.cliente) : null,
   });
 });
@@ -659,14 +665,14 @@ app.post('/antenas', permiso('antenas.gestionar'), async (req, res) => {
     if (d.acceso === 'nat' && !d.router_id) throw new Error('Elige el router por el que se llega a la antena');
     let id = b.id ? Number(b.id) : null;
     const antes = id ? db.prepare('SELECT * FROM antenas WHERE id = ?').get(id) : null;
-    const cols = 'nombre=@nombre, tipo=@tipo, ip=@ip, puerto_web=@puerto_web, protocolo=@protocolo, usuario=@usuario, router_id=@router_id, acceso=@acceso, cliente_id=@cliente_id, zona_id=@zona_id, notas=@notas';
+    const cols = 'nombre=@nombre, tipo=@tipo, ip=@ip, puerto_web=@puerto_web, protocolo=@protocolo, usuario=@usuario, router_id=@router_id, acceso=@acceso, cliente_id=@cliente_id, zona_id=@zona_id, notas=@notas, zonas_extra=@zonas_extra';
     if (id) {
       if (antes.router_id !== d.router_id || antes.acceso !== d.acceso) await ant.quitarAcceso(antes);
       db.prepare(`UPDATE antenas SET ${cols} WHERE id=@id`).run({ ...d, id });
       if (b.clave) db.prepare('UPDATE antenas SET clave = ? WHERE id = ?').run(b.clave, id);
     } else {
-      id = Number(db.prepare(`INSERT INTO antenas (nombre, tipo, ip, puerto_web, protocolo, usuario, clave, router_id, acceso, cliente_id, zona_id, notas)
-        VALUES (@nombre,@tipo,@ip,@puerto_web,@protocolo,@usuario,@clave,@router_id,@acceso,@cliente_id,@zona_id,@notas)`).run({ ...d, clave: b.clave || '' }).lastInsertRowid);
+      id = Number(db.prepare(`INSERT INTO antenas (nombre, tipo, ip, puerto_web, protocolo, usuario, clave, router_id, acceso, cliente_id, zona_id, notas, zonas_extra)
+        VALUES (@nombre,@tipo,@ip,@puerto_web,@protocolo,@usuario,@clave,@router_id,@acceso,@cliente_id,@zona_id,@notas,@zonas_extra)`).run({ ...d, clave: b.clave || '' }).lastInsertRowid);
     }
     registrar(b.id ? 'Antena editada' : 'Antena agregada', { usuario_id: req.usuario.id, cliente_id: d.cliente_id, detalle: `${d.nombre} (${d.ip})` });
     let txt = 'Antena guardada';
@@ -690,7 +696,10 @@ app.get('/antenas/:id', permiso('antenas.ver'), (req, res) => {
   if (!a) return res.redirect('/antenas');
   const horas = { '24h': 24, '7d': 168, '30d': 720 }[req.query.rango] || 24;
   res.render('antena', { a, d: a.ultima ? JSON.parse(a.ultima) : null, hist: ant.historial(a.id, horas), rango: req.query.rango || '24h', calificar: ant.calificar,
-    estaciones: ant.estacionesDe(a.id), clientes: db.prepare("SELECT id, codigo, nombre FROM clientes WHERE estado != 'retirado' ORDER BY nombre").all() });
+    estaciones: ant.estacionesDe(a.id), clientes: db.prepare(`SELECT id, codigo, nombre FROM clientes c WHERE estado != 'retirado' ${zonaSql(req)} ORDER BY nombre`).all() });
+});
+app.get('/antenas/:id/vivo', permiso('antenas.ver'), async (req, res) => {
+  try { res.json(await conTimeout(ant.vivo(Number(req.params.id)), 20000)); } catch (e) { res.status(502).json({ error: e.message }); }
 });
 app.post('/estaciones/:id/cliente', permiso('antenas.gestionar', 'clientes.editar'), (req, res) => {
   const e = db.prepare('SELECT * FROM estaciones WHERE id = ?').get(req.params.id);

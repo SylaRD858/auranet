@@ -62,6 +62,17 @@ function puertos(lista) {
   });
 }
 
+// Velocidad PHY (Mbps) de airMAX AC a partir del índice MCS, flujos y ancho de canal.
+const VHT = { 20: [6.5, 13, 19.5, 26, 39, 52, 58.5, 65, 78, 86.7], 40: [13.5, 27, 40.5, 54, 81, 108, 121.5, 135, 162, 180], 80: [29.3, 58.5, 87.8, 117, 175.5, 234, 263.3, 292.5, 351, 390] };
+function tasa(idx, nss, ancho) {
+  if (idx == null || idx < 0) return null;
+  const bw = Number(ancho) || 20;
+  const t = VHT[bw] || VHT[20].map((v) => v * bw / 20);
+  const r = t[Math.min(Number(idx), 9)];
+  return r ? Math.round(r * (Number(nss) || 1)) : null;
+}
+const kbpsAMbps = (v) => (num(v) ? Math.round(num(v) / 100) / 10 : null);
+
 function normalizar(st, estaciones, version) {
   const h = st.host || {}, w = st.wireless || {};
   const modo = String(w.mode || '');
@@ -74,12 +85,16 @@ function normalizar(st, estaciones, version) {
     distancia: num(s.distance), tx: num(s.tx_rate ?? (s.tx_idx != null ? null : s.txrate)), rx: num(s.rx_rate ?? s.rxrate),
     senal_remota: s.remote ? num(s.remote.signal) : null, uptime: num(s.uptime),
     lan: s.remote ? puertos(s.remote.ethlist) : [], modelo: (s.remote && s.remote.platform) || '',
+    cap_bajada: s.airmax ? kbpsAMbps(s.airmax.downlink_capacity) : null, cap_subida: s.airmax ? kbpsAMbps(s.airmax.uplink_capacity) : null,
+    bytes_bajada: s.stats ? num(s.stats.tx_bytes) : null, bytes_subida: s.stats ? num(s.stats.rx_bytes) : null,
   })).map((e, i, todos) => {
     const s = (estaciones && estaciones.length ? estaciones : w.sta || [])[i] || {};
     const r = s.remote || {};
     if ((!e.ip || e.ip === '0.0.0.0') && arr(r.ipaddr)[0]) e.ip = arr(r.ipaddr)[0];
     // Algunos AP mandan en "distance" la distancia configurada (igual para todos); la del equipo remoto es la medida.
     if (num(r.distance)) e.distancia = num(r.distance);
+    if (e.tx == null && s.tx_idx != null) e.tx = tasa(s.tx_idx, s.tx_nss, w.chanbw);
+    if (e.rx == null && s.rx_idx != null) e.rx = tasa(s.rx_idx, s.rx_nss, w.chanbw);
     return e;
   });
   // Señal del enlace: en estación es la del AP (sta[0]); en airOS 6 viene en wireless.signal.
@@ -104,8 +119,11 @@ function normalizar(st, estaciones, version) {
     ccq,
     calidad: num(pol.quality),
     capacidad: num(pol.capacity),
-    tx: num(w.txrate) ?? (sta0 ? num(sta0.tx_rate) : null),
-    rx: num(w.rxrate) ?? (sta0 ? num(sta0.rx_rate) : null),
+    tx: num(w.txrate) ?? (sta0 ? num(sta0.tx_rate) ?? tasa(sta0.tx_idx, sta0.tx_nss, w.chanbw) : null),
+    rx: num(w.rxrate) ?? (sta0 ? num(sta0.rx_rate) ?? tasa(sta0.rx_idx, sta0.rx_nss, w.chanbw) : null),
+    cap_bajada: sta0 && sta0.airmax ? kbpsAMbps(esAp ? sta0.airmax.downlink_capacity : sta0.airmax.uplink_capacity) : null,
+    cap_subida: sta0 && sta0.airmax ? kbpsAMbps(esAp ? sta0.airmax.uplink_capacity : sta0.airmax.downlink_capacity) : null,
+    bytes_inal: (() => { const a = arr(st.interfaces).find((i) => /^(ath|wlan)/.test(i.ifname || '')); return a && a.status ? { tx: num(a.status.tx_bytes), rx: num(a.status.rx_bytes) } : null; })(),
     estaciones: esAp ? lista : [],
     lan: puertos(st.interfaces),
     remoto: !esAp && lista[0] ? lista[0] : null,
@@ -135,6 +153,29 @@ async function leer(destino, usuario, clave) {
   throw ultimo || new Error('No se pudo leer la antena');
 }
 
+// Muestra en vivo: lee el estado dos veces con unos segundos de diferencia y calcula el tráfico (bps).
+async function muestrear(destino, usuario, clave, segundos = 3) {
+  const proto = destino.proto || 'https';
+  const base = { proto, host: destino.host, port: destino.port || (proto === 'https' ? 443 : 80) };
+  const { g, version, csrf } = await sesion(base, usuario, clave);
+  const headers = { Cookie: g.texto, ...(csrf ? { 'X-CSRF-ID': csrf } : {}) };
+  const leerSt = async () => { const r = await pedir({ ...base, path: '/status.cgi', headers }); return { t: Date.now(), d: normalizar(jsonSeguro(r.body.replace(/^Content-Type:[^\n]*\n\n/i, '')) || {}, [], version) }; };
+  const a = await leerSt();
+  await new Promise((ok) => setTimeout(ok, segundos * 1000));
+  const b = await leerSt();
+  const dt = (b.t - a.t) / 1000;
+  const bps = (x, y) => (x != null && y != null && y >= x ? Math.round((y - x) * 8 / dt) : null);
+  const ant = a.d.estaciones.reduce((m, e) => (m[e.mac] = e, m), {});
+  const ai = a.d.bytes_inal, bi = b.d.bytes_inal;
+  const esAp = b.d.modo === 'ap';
+  return {
+    antena: ai && bi ? { bajada: bps(esAp ? ai.tx : ai.rx, esAp ? bi.tx : bi.rx), subida: bps(esAp ? ai.rx : ai.tx, esAp ? bi.rx : bi.tx) } : null,
+    estaciones: b.d.estaciones.map((e) => ({ mac: e.mac, senal: e.senal, tx: e.tx, rx: e.rx, cap_bajada: e.cap_bajada, cap_subida: e.cap_subida,
+      bajada: ant[e.mac] ? bps(ant[e.mac].bytes_bajada, e.bytes_bajada) : null, subida: ant[e.mac] ? bps(ant[e.mac].bytes_subida, e.bytes_subida) : null })),
+    tx: b.d.tx, rx: b.d.rx, cap_bajada: b.d.cap_bajada, cap_subida: b.d.cap_subida, senal: b.d.senal,
+  };
+}
+
 // Calificación de la señal (dBm)
 function calificar(s) {
   if (s == null) return { txt: 'Sin datos', clase: 'retirado' };
@@ -144,4 +185,4 @@ function calificar(s) {
   return { txt: 'Mala', clase: 'suspendido' };
 }
 
-module.exports = { leer, normalizar, calificar };
+module.exports = { leer, normalizar, calificar, muestrear, tasa };

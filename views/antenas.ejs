@@ -45,6 +45,9 @@
         <% clientes.forEach(c => { %><option value="<%= c.id %>" <%= e.cliente_id == c.id ? 'selected' : '' %>><%= c.nombre %> (<%= c.codigo %>)</option><% }) %></select></div>
       <div class="campo"><label>Zona</label><select name="zona_id"><option value="">— Ninguna —</option>
         <% zonas.forEach(z => { %><option value="<%= z.id %>" <%= e.zona_id == z.id ? 'selected' : '' %>><%= z.nombre %></option><% }) %></select></div>
+      <% if (zonas.length) { %><div class="campo ancho"><label>También la ven estas zonas <small class="ayuda">(opcional)</small></label>
+        <div style="display:flex;flex-wrap:wrap;gap:4px 14px"><% zonas.forEach(z => { %><label class="check"><input type="checkbox" name="zonas_extra" value="<%= z.id %>" <%= (e.zx || []).includes(z.id) ? 'checked' : '' %>> <%= z.nombre %></label><% }) %></div>
+        <div class="ayuda">Para enlaces que alimentan otra zona: el técnico de esa zona también podrá ver esta antena.</div></div><% } %>
       <div class="campo"><label>Web de la antena</label><select name="protocolo"><option value="auto" <%= e.protocolo === 'auto' ? 'selected' : '' %>>Detectar</option><option value="https" <%= e.protocolo === 'https' ? 'selected' : '' %>>HTTPS</option><option value="http" <%= e.protocolo === 'http' ? 'selected' : '' %>>HTTP</option></select></div>
       <div class="campo"><label>Puerto web</label><input name="puerto_web" type="number" value="<%= e.puerto_web || 443 %>"><div class="ayuda">443 (HTTPS) o 80 (HTTP)</div></div>
       <div class="campo ancho"><label>Notas</label><input name="notas" value="<%= e.notas || '' %>"></div>

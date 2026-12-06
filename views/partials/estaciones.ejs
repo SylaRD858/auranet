@@ -1,10 +1,12 @@
 <% const gestiona = puede('antenas.gestionar') || puede('clientes.editar'); %>
 <% if (!lista.length) { %><div class="vacio" style="padding:14px">No hay equipos conectados a este AP en la última lectura.</div><% } else { %>
-<table class="tabla-est"><thead><tr><th>Equipo</th><th>IP</th><th>Señal</th><th>Puerto LAN</th><th>Distancia</th><th>Cliente</th></tr></thead><tbody>
+<table class="tabla-est" data-antena="<%= typeof antenaId !== 'undefined' ? antenaId : '' %>"><thead><tr><th>Equipo</th><th>IP</th><th>Señal</th><th>Enlace</th><th>Consumo</th><th>Puerto LAN</th><th>Distancia</th><th>Cliente</th></tr></thead><tbody>
 <% lista.forEach(e => { const k = calificar(e.senal); %><tr class="<%= e.conectada ? '' : 'apagada' %>">
   <td><strong><%= e.nombre || '—' %></strong><br><small class="ayuda"><%= e.modelo && e.modelo !== e.nombre ? e.modelo + ' · ' : '' %><%= e.mac %><%= e.conectada ? '' : ' · desconectado' %></small></td>
   <td><%= e.ip || '—' %></td>
   <td><% if (e.conectada && e.senal != null) { %><strong><%= e.senal %></strong> dBm <span class="chip <%= k.clase %>"><%= k.txt %></span><% } else { %><span class="ayuda">—</span><% } %></td>
+  <td class="v-enlace"><% if (e.conectada && (e.tx || e.rx)) { %><small>TX <strong><%= e.tx ?? '—' %></strong> / RX <strong><%= e.rx ?? '—' %></strong> Mbps</small><% if (e.cap_bajada) { %><br><small class="ayuda">capacidad <%= e.cap_bajada %> / <%= e.cap_subida ?? '—' %> Mbps</small><% } %><% } else { %><span class="ayuda">—</span><% } %></td>
+  <td class="v-consumo" data-mac="<%= e.mac %>"><% if (e.conectada && (e.bps_bajada != null || e.bps_subida != null)) { %><small>↓ <strong><%= bps(e.bps_bajada) %></strong><br>↑ <%= bps(e.bps_subida) %></small><% } else { %><span class="ayuda">—</span><% } %></td>
   <td><% if (e.conectada) { %><%- include('lan', { lan: e.lan, completo: true }) %><% } else { %><span class="ayuda">—</span><% } %></td>
   <td><%= e.distancia != null ? (e.distancia >= 1000 ? (e.distancia / 1000).toFixed(2) + ' km' : e.distancia + ' m') : '—' %></td>
   <td><% if (gestiona) { %>

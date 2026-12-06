@@ -45,6 +45,13 @@ CREATE TABLE IF NOT EXISTS estaciones (
   const cols = db.prepare('PRAGMA table_info(estaciones)').all().map((c) => c.name);
   if (!cols.includes('lan')) db.exec('ALTER TABLE estaciones ADD COLUMN lan TEXT');
   if (!cols.includes('modelo')) db.exec('ALTER TABLE estaciones ADD COLUMN modelo TEXT');
+  for (const c of ['cap_bajada REAL', 'cap_subida REAL', 'bytes_bajada INTEGER', 'bytes_subida INTEGER', 'bytes_ts INTEGER', 'bps_bajada INTEGER', 'bps_subida INTEGER']) {
+    if (!cols.includes(c.split(' ')[0])) db.exec(`ALTER TABLE estaciones ADD COLUMN ${c}`);
+  }
+  const ca = db.prepare('PRAGMA table_info(antenas)').all().map((c) => c.name);
+  for (const c of ['zonas_extra TEXT', 'inal_tx INTEGER', 'inal_rx INTEGER', 'inal_ts INTEGER']) {
+    if (!ca.includes(c.split(' ')[0])) db.exec(`ALTER TABLE antenas ADD COLUMN ${c}`);
+  }
 }
 const ahora = () => Math.floor(Date.now() / 1000);
 
@@ -88,6 +95,14 @@ async function leerAntena(id) {
     const d = await air.leer(destino(a), a.usuario, a.clave);
     crudos.set(a.id, { ts: Date.now(), ...d.crudo }); delete d.crudo;
     const t = ahora();
+    if (d.bytes_inal) {
+      const dt = a.inal_ts ? t - a.inal_ts : 0;
+      const bps = (x, y) => (dt > 10 && x != null && y != null && y >= x ? Math.round((y - x) * 8 / dt) : null);
+      const ap = d.modo === 'ap';
+      d.consumo = { bajada: bps(ap ? a.inal_tx : a.inal_rx, ap ? d.bytes_inal.tx : d.bytes_inal.rx), subida: bps(ap ? a.inal_rx : a.inal_tx, ap ? d.bytes_inal.rx : d.bytes_inal.tx) };
+      db.prepare('UPDATE antenas SET inal_tx = ?, inal_rx = ?, inal_ts = ? WHERE id = ?').run(d.bytes_inal.tx, d.bytes_inal.rx, t, a.id);
+      delete d.bytes_inal;
+    }
     db.prepare(`UPDATE antenas SET ultima = ?, ultima_ts = ?, error = NULL, modelo = ?, firmware = ?, nombre_equipo = ?,
       protocolo = CASE WHEN protocolo = 'auto' THEN ? ELSE protocolo END WHERE id = ?`)
       .run(JSON.stringify(d), t, d.modelo || null, d.firmware || null, d.nombre_equipo || null, d.proto, a.id);
@@ -144,12 +159,20 @@ function guardarEstaciones(antenaId, lista, t) {
       senal = excluded.senal, senal_remota = excluded.senal_remota, ccq = excluded.ccq, calidad = excluded.calidad, distancia = excluded.distancia,
       tx = excluded.tx, rx = excluded.rx, lan = COALESCE(excluded.lan, lan), modelo = COALESCE(excluded.modelo, modelo), conectada = 1, visto = excluded.visto`);
   const macs = [];
+  const prev = db.prepare('SELECT bytes_bajada, bytes_subida, bytes_ts FROM estaciones WHERE mac = ?');
+  const tasa = db.prepare('UPDATE estaciones SET cap_bajada = ?, cap_subida = ?, bytes_bajada = ?, bytes_subida = ?, bytes_ts = ?, bps_bajada = ?, bps_subida = ? WHERE mac = ?');
   for (const e of lista) {
     if (!e.mac) continue;
     const mac = String(e.mac).toUpperCase();
     macs.push(mac);
+    const p = prev.get(mac);
+    const dt = p && p.bytes_ts ? t - p.bytes_ts : 0;
+    const bps = (a, b) => (dt > 10 && a != null && b != null && b >= a ? Math.round((b - a) * 8 / dt) : null);
+    e._bps = [p ? bps(p.bytes_bajada, e.bytes_bajada) : null, p ? bps(p.bytes_subida, e.bytes_subida) : null];
     up.run({ antena_id: antenaId, mac, nombre: e.nombre || null, ip: e.ip && e.ip !== '0.0.0.0' ? e.ip : null, senal: e.senal, senal_remota: e.senal_remota, ccq: e.ccq,
       calidad: e.calidad, distancia: e.distancia, tx: e.tx, rx: e.rx, lan: e.lan && e.lan.length ? JSON.stringify(e.lan) : null, modelo: e.modelo || null, visto: t });
+    tasa.run(e.cap_bajada, e.cap_subida, e.bytes_bajada, e.bytes_subida, t, e._bps[0], e._bps[1], mac);
+    delete e._bps;
   }
   db.prepare(`UPDATE estaciones SET conectada = 0 WHERE antena_id = ? AND mac NOT IN (${macs.map(() => '?').join(',') || "''"})`).run(antenaId, ...macs);
 }
@@ -174,5 +197,23 @@ function estacionesDe(antenaId) {
 
 function leerLan(t) { try { return t ? JSON.parse(t) : []; } catch { return []; } }
 
+async function vivo(id) {
+  const a = db.prepare('SELECT * FROM antenas WHERE id = ?').get(id);
+  if (!a) throw new Error('Antena no encontrada');
+  const des = destino(a);
+  if (!des.proto) des.proto = a.puerto_web === 80 ? 'http' : 'https';
+  return air.muestrear(des, a.usuario, a.clave, 3);
+}
+
+// Zonas: una antena la ve quien atiende su zona, la zona de su cliente o una de sus "zonas extra" (enlaces compartidos).
+function zonasDe(a) {
+  const z = new Set();
+  if (a.zona_id) z.add(a.zona_id);
+  try { for (const x of JSON.parse(a.zonas_extra || '[]')) z.add(Number(x)); } catch { /* nada */ }
+  if (a.cliente_id) { const c = db.prepare('SELECT zona_id FROM clientes WHERE id = ?').get(a.cliente_id); if (c && c.zona_id) z.add(c.zona_id); }
+  return z;
+}
+const visible = (a, zonas) => !zonas || [...zonasDe(a)].some((z) => zonas.includes(z));
+
 const crudos = new Map();
-module.exports = { leerLan, crudos, guardarEstaciones, sugerirCliente, vincular, estacionesDe, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };
+module.exports = { vivo, zonasDe, visible, leerLan, crudos, guardarEstaciones, sugerirCliente, vincular, estacionesDe, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };
