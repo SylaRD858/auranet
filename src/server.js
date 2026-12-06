@@ -128,7 +128,8 @@ app.post('/instalar', (req, res) => {
   const b = req.body;
   const v = { nombre: String(b.nombre || '').trim(), usuario: String(b.usuario || '').trim(), empresa: String(b.empresa || '').trim() };
   let error = null;
-  if (process.env.SETUP_CODE && String(b.codigo || '').trim() !== process.env.SETUP_CODE) error = 'El código de instalación no es correcto';
+  const limpio = (x) => String(x || '').replace(/[^A-Za-z0-9]/g, '').toLowerCase();
+  if (process.env.SETUP_CODE && limpio(b.codigo) !== limpio(process.env.SETUP_CODE)) error = 'El código de instalación no es correcto';
   else if (!v.nombre || !v.usuario) error = 'Completa nombre y usuario';
   else if (String(b.clave || '').length < 8) error = 'La contraseña debe tener al menos 8 caracteres';
   else if (b.clave !== b.clave2) error = 'Las contraseñas no coinciden';
