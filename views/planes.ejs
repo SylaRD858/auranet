@@ -37,13 +37,14 @@
       <div class="campo ancho"><label>Nombre</label><input name="nombre" value="<%= e.nombre || '' %>" required placeholder="Residencial 10 Mb"></div>
       <div class="campo ancho"><label>Tipo de plan</label>
         <div class="opciones-tipo">
-          <label class="op-tipo"><input type="radio" name="tipo" value="pppoe" <%= e.tipo !== 'cola_simple' ? 'checked' : '' %>><span><strong>PPPoE</strong><small>El cliente se conecta con usuario y clave. La velocidad va en el perfil PPPoE.</small></span></label>
+          <label class="op-tipo"><input type="radio" name="tipo" value="pppoe" <%= e.tipo !== 'cola_simple' ? 'checked' : '' %>><span><strong>PPPoE</strong><small>El cliente se conecta con usuario y contraseña. La velocidad va en el perfil PPPoE. El usuario y la contraseña se ponen en cada cliente (se sugieren solos al crearlo).</small></span></label>
           <label class="op-tipo"><input type="radio" name="tipo" value="cola_simple" <%= e.tipo === 'cola_simple' ? 'checked' : '' %>><span><strong>Cola simple</strong><small>Por IP fija, sin usuario. La velocidad va en una cola (Queues → Simple) por cliente.</small></span></label>
         </div></div>
       <div class="campo"><label>Bajada</label><input name="bajada" value="<%= e.bajada || '' %>" required placeholder="10M"></div>
       <div class="campo"><label>Subida</label><input name="subida" value="<%= e.subida || '' %>" required placeholder="5M"></div>
       <div class="campo"><label>Precio mensual</label><input name="precio" type="number" step="0.01" value="<%= e.precio || '' %>" required></div>
-      <div class="campo solo-pppoe"><label>Perfil PPPoE</label><input name="perfil_pppoe" value="<%= e.perfil_pppoe || '' %>" placeholder="Se crea solo si lo dejas vacío"></div>
+      <div class="campo solo-pppoe"><label>Perfil PPPoE</label><input name="perfil_pppoe" value="<%= e.perfil_pppoe || '' %>" placeholder="Se crea solo si lo dejas vacío">
+        <div class="ayuda">El usuario y la contraseña de cada cliente van en su ficha.</div></div>
 
       <div class="campo ancho"><label class="check"><input type="checkbox" name="rafaga" value="1" id="rafaga" <%= e.rafaga ? 'checked' : '' %>> Ráfaga (opcional): velocidad extra por unos segundos</label></div>
       <div class="campo con-rafaga"><label>Ráfaga de bajada</label><input name="rafaga_bajada" value="<%= e.rafaga_bajada || '' %>" placeholder="15M"></div>

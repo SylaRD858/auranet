@@ -16,8 +16,12 @@
     <% planes.forEach(p => { %><option value="<%= p.id %>" data-tipo="<%= p.tipo %>" <%= c.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= p.tipo === 'cola_simple' ? 'Cola simple' : 'PPPoE' %> · <%= dinero(p.precio) %></option><% }) %></select></div>
   <div class="campo"><label>Router MikroTik</label><select name="router_id"><option value="">— Ninguno —</option>
     <% routers.forEach(r => { %><option value="<%= r.id %>" data-rango="<%= r.rango_ip || '' %>" <%= c.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select></div>
-  <div class="campo"><label>Usuario PPPoE</label><input name="pppoe_usuario" value="<%= c.pppoe_usuario || '' %>" autocomplete="off"></div>
-  <div class="campo"><label>Contraseña PPPoE</label><input name="pppoe_password" value="<%= puede('clientes.ver_pppoe') || !c.id ? (c.pppoe_password || '') : '' %>" autocomplete="off" <%= c.id && !puede('clientes.ver_pppoe') ? 'placeholder=(oculta)' : '' %>></div>
+  <div class="campo solo-pppoe"><label>Usuario PPPoE</label><input name="pppoe_usuario" id="pppoe_usuario" value="<%= c.pppoe_usuario || '' %>" autocomplete="off" <%= c.id ? '' : 'placeholder="Se sugiere con el nombre"' %>>
+    <% if (!c.id) { %><div class="ayuda">Sugerido con el nombre del cliente. Puedes cambiarlo.</div><% } %></div>
+  <div class="campo solo-pppoe"><label>Contraseña PPPoE</label>
+    <div style="display:flex;gap:6px"><input name="pppoe_password" id="pppoe_password" value="<%= puede('clientes.ver_pppoe') || !c.id ? (c.pppoe_password || '') : '' %>" autocomplete="off" <%= c.id && !puede('clientes.ver_pppoe') ? 'placeholder=(oculta)' : '' %>>
+    <button type="button" class="btn peq" id="gen-clave" title="Generar una contraseña nueva">Generar</button></div>
+    <div class="ayuda"><%= c.id ? 'Si la cambias, marca abajo "Actualizar también en el MikroTik".' : 'Generada al azar. Puedes cambiarla.' %></div></div>
   <div class="campo"><label>IP fija <span id="ip-opcional">(opcional)</span></label>
     <div style="display:flex;gap:6px"><input name="ip" id="ip" value="<%= c.ip || '' %>" placeholder="10.10.0.25"><button type="button" class="btn peq" id="ip-libre" title="Próxima IP libre de la zona">Próxima libre</button></div>
     <div class="ayuda" id="ip-ayuda">Obligatoria en planes de cola simple. En PPPoE sirve para cortar por address-list si no está conectado.</div></div>
@@ -56,6 +60,23 @@
       if (esCola() && !ip.value) libre(true);
     }
     document.getElementById('ip-libre').onclick = () => libre(false);
+
+    // PPPoE: usuario sugerido con el nombre y contraseña al azar (solo al crear); se ocultan en cola simple.
+    const clave = document.getElementById('pppoe_password'), usuario = document.getElementById('pppoe_usuario'), nombre = document.querySelector('[name=nombre]');
+    const generar = () => { const abc = 'abcdefghjkmnpqrstuvwxyz23456789'; const a = new Uint32Array(8); crypto.getRandomValues(a); clave.value = Array.from(a, (n) => abc[n % abc.length]).join(''); };
+    document.getElementById('gen-clave').onclick = generar;
+    <% if (!c.id) { %>
+    if (!clave.value) generar();
+    let usuarioTocado = !!usuario.value;
+    usuario.addEventListener('input', () => { usuarioTocado = true; });
+    nombre.addEventListener('input', () => {
+      if (usuarioTocado) return;
+      const p = nombre.value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, '').trim().split(/\s+/).filter(Boolean);
+      usuario.value = p.length > 1 ? p[0] + '.' + p[p.length > 2 ? 2 : 1] : (p[0] || '');
+    });
+    <% } %>
+    const verPppoe = () => document.querySelectorAll('.solo-pppoe').forEach((x) => { x.style.display = esCola() ? 'none' : ''; });
+    plan.addEventListener('change', verPppoe); verPppoe();
     z.addEventListener('change', pintar); r.addEventListener('change', pintar); plan.addEventListener('change', pintar); pintar();
   })();
 </script>
