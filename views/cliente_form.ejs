@@ -5,8 +5,8 @@
   <div class="campo"><label>Nombre completo *</label><input name="nombre" value="<%= c.nombre || '' %>" required></div>
   <div class="campo"><label>Cédula</label><input name="cedula" value="<%= c.cedula || '' %>" placeholder="000-0000000-0"></div>
   <div class="campo"><label>Teléfono</label><input name="telefono" value="<%= c.telefono || '' %>"></div>
-  <div class="campo"><label>Zona</label><select name="zona_id" id="zona_id"><option value="">— Sin zona —</option>
-    <% zonas.forEach(z => { %><option value="<%= z.id %>" data-router="<%= z.router_id || '' %>" data-metodo="<%= z.metodo || '' %>" <%= c.zona_id == z.id ? 'selected' : '' %>><%= z.nombre %><%= z.router ? ' · ' + z.router : '' %></option><% }) %></select>
+  <div class="campo"><label>Zona</label><select name="zona_id" id="zona_id"><% if (!zonasUsuario) { %><option value="">— Sin zona —</option><% } %>
+    <% zonas.filter(z => !zonasUsuario || zonasUsuario.includes(z.id)).forEach(z => { %><option value="<%= z.id %>" data-router="<%= z.router_id || '' %>" data-metodo="<%= z.metodo || '' %>" <%= c.zona_id == z.id ? 'selected' : '' %>><%= z.nombre %><%= z.router ? ' · ' + z.router : '' %></option><% }) %></select>
     <% if (puede('zonas.gestionar')) { %><div class="ayuda"><a href="/zonas">Crear zonas</a></div><% } %></div>
   <div class="campo ancho"><label>Dirección</label><input name="direccion" value="<%= c.direccion || '' %>"></div>
 </div></div></div>

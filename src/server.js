@@ -69,15 +69,20 @@ app.use((req, res, next) => {
   res.locals.permisos = [];
   res.locals.puede = () => false;
   res.locals.menu = [];
+  res.locals.zonasUsuario = null;
 
   if (req.session.staffId) {
     const u = db.prepare(`SELECT u.*, r.nombre rol, r.permisos rol_permisos, r.sistema FROM usuarios u
       JOIN roles r ON r.id = u.rol_id WHERE u.id = ? AND u.activo = 1`).get(req.session.staffId);
     if (!u) { req.session.destroy(() => {}); return res.redirect('/login'); }
-    const permisos = permisosDeRol({ permisos: u.rol_permisos, sistema: u.sistema });
+    let permisos = permisosDeRol({ permisos: u.rol_permisos, sistema: u.sistema });
+    if (!u.sistema && u.permisos_propios) { try { permisos = JSON.parse(u.permisos_propios).filter((p) => TODOS.includes(p)); } catch { /* usa el rol */ } }
     const set = new Set(permisos);
     req.usuario = u;
     req.permisos = set;
+    req.zonas = null;
+    if (!u.sistema && u.zonas) { try { const z = JSON.parse(u.zonas).map(Number).filter(Boolean); if (z.length) req.zonas = z; } catch { /* todas */ } }
+    res.locals.zonasUsuario = req.zonas;
     res.locals.usuario = u;
     res.locals.permisos = permisos;
     res.locals.puede = (p) => set.has(p);
@@ -103,6 +108,24 @@ const permiso = (...ps) => (req, res, next) => {
   next();
 };
 const tiene = (req, p) => req.permisos && req.permisos.has(p);
+// Zonas: un miembro del equipo limitado a ciertas zonas solo ve y toca clientes de esas zonas.
+const zonaSql = (req, col = 'c.zona_id') => (req.zonas ? ` AND ${col} IN (${req.zonas.join(',')})` : '');
+const zonaOk = (req, clienteId) => {
+  if (!req.zonas || !clienteId) return true;
+  const c = db.prepare('SELECT zona_id FROM clientes WHERE id = ?').get(clienteId);
+  return !c || req.zonas.includes(c.zona_id);
+};
+app.use((req, res, next) => {
+  if (!req.usuario || !req.zonas) return next();
+  let cid = null, m;
+  if ((m = req.path.match(/^\/(?:clientes|trafico\/cliente)\/(\d+)/))) cid = Number(m[1]);
+  else if ((m = req.path.match(/^\/pagos\/(\d+)\//))) cid = (db.prepare('SELECT cliente_id FROM pagos WHERE id = ?').get(m[1]) || {}).cliente_id;
+  else if ((m = req.path.match(/^\/facturas\/(\d+)\//))) cid = (db.prepare('SELECT cliente_id FROM facturas WHERE id = ?').get(m[1]) || {}).cliente_id;
+  else if (req.path === '/pagos/nuevo' && req.query.cliente) cid = Number(req.query.cliente);
+  else if (req.path === '/pagos' && req.method === 'POST' && req.body && req.body.cliente_id) cid = Number(req.body.cliente_id);
+  if (cid && !zonaOk(req, cid)) return res.status(403).render('403', { mensaje: 'Ese cliente es de una zona que no tienes asignada' });
+  next();
+});
 const conTimeout = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('El router no respondió a tiempo')), ms))]);
 
 // ---------- acceso (un solo login para equipo y clientes) ----------
@@ -211,10 +234,10 @@ app.get('/panel', permiso('dashboard.ver'), (req, res) => {
   if (tiene(req, 'clientes.ver')) {
     d.clientes = db.prepare(`SELECT
       SUM(estado != 'retirado') total, SUM(estado = 'activo') activos, SUM(estado = 'suspendido') suspendidos
-      FROM clientes`).get();
-    d.morosos = sv.morososParaCorte().length;
+      FROM clientes c WHERE 1 ${zonaSql(req)}`).get();
+    d.morosos = sv.morososParaCorte().filter((m) => !req.zonas || req.zonas.includes(m.zona_id)).length;
     d.porVencer = db.prepare(`SELECT c.*, p.nombre plan FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id
-      WHERE c.estado = 'activo' AND c.pagado_hasta BETWEEN date('now','localtime') AND date('now','localtime','+5 days')
+      WHERE c.estado = 'activo' AND c.pagado_hasta BETWEEN date('now','localtime') AND date('now','localtime','+5 days') ${zonaSql(req)}
       ORDER BY c.pagado_hasta LIMIT 8`).all();
   }
   if (tiene(req, 'finanzas.reportes')) {
@@ -226,7 +249,7 @@ app.get('/panel', permiso('dashboard.ver'), (req, res) => {
   }
   if (tiene(req, 'pagos.ver')) {
     d.ultimosPagos = db.prepare(`SELECT pg.*, c.nombre, c.codigo FROM pagos pg JOIN clientes c ON c.id = pg.cliente_id
-      WHERE pg.anulado = 0 ORDER BY pg.fecha DESC LIMIT 8`).all();
+      WHERE pg.anulado = 0 ${zonaSql(req)} ORDER BY pg.fecha DESC LIMIT 8`).all();
   }
   if (tiene(req, 'routers.ver')) d.routers = db.prepare('SELECT * FROM routers').all();
   if (tiene(req, 'trafico.ver')) {
@@ -237,8 +260,9 @@ app.get('/panel', permiso('dashboard.ver'), (req, res) => {
 });
 
 // ---------- clientes ----------
-function listaClientes(q, filtro) {
+function listaClientes(q, filtro, req) {
   const cond = ["c.estado != 'retirado'"], args = [];
+  if (req && req.zonas) cond.push(`c.zona_id IN (${req.zonas.join(',')})`);
   if (filtro === 'activos') cond.push("c.estado = 'activo'");
   if (filtro === 'suspendidos') cond.push("c.estado = 'suspendido'");
   if (filtro === 'retirados') cond[0] = "c.estado = 'retirado'";
@@ -261,7 +285,7 @@ function listaClientes(q, filtro) {
 app.get('/clientes', permiso('clientes.ver'), (req, res) => {
   const q = String(req.query.q || '').trim();
   const filtro = req.query.filtro || 'todos';
-  res.render('clientes', { lista: listaClientes(q, filtro), q, filtro, hoy: sv.hoy() });
+  res.render('clientes', { lista: listaClientes(q, filtro, req), q, filtro, hoy: sv.hoy() });
 });
 
 function opcionesForm() {
@@ -348,7 +372,7 @@ function avisoRango(d) {
 app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
   const d = leerCliente(req.body);
   if (!d.nombre) return res.render('cliente_form', { c: d, ...opcionesForm(), error: 'El nombre es obligatorio' });
-  const errIp = validarIp(d, null);
+  const errIp = validarIp(d, null) || (req.zonas && !req.zonas.includes(d.zona_id) ? 'Elige una de tus zonas' : null);
   if (errIp) return res.render('cliente_form', { c: d, ...opcionesForm(), error: errIp });
   if (!d.router_id && d.zona_id) d.router_id = (db.prepare('SELECT router_id FROM zonas WHERE id = ?').get(d.zona_id) || {}).router_id || null;
   const sig = (db.prepare('SELECT MAX(id) m FROM clientes').get().m || 0) + 1;
@@ -431,7 +455,7 @@ app.post('/clientes/:id', permiso('clientes.editar'), async (req, res) => {
   // Quien no puede ver la clave PPPoE tampoco la borra al guardar.
   if (!tiene(req, 'clientes.ver_pppoe') && !d.pppoe_password) d.pppoe_password = antes.pppoe_password;
   if (!d.nombre) return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: 'El nombre es obligatorio' });
-  const errIp = validarIp(d, id, antes);
+  const errIp = validarIp(d, id, antes) || (req.zonas && !req.zonas.includes(d.zona_id) ? 'Elige una de tus zonas' : null);
   if (errIp) return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: errIp });
   try {
     db.prepare(`UPDATE clientes SET nombre=@nombre, cedula=@cedula, telefono=@telefono, direccion=@direccion,
@@ -493,7 +517,7 @@ app.get('/pagos', permiso('pagos.ver'), (req, res) => {
   const q = String(req.query.q || '').trim();
   const pagos = db.prepare(`SELECT pg.*, c.nombre, c.codigo, u.nombre cobrador FROM pagos pg
     JOIN clientes c ON c.id = pg.cliente_id LEFT JOIN usuarios u ON u.id = pg.usuario_id
-    WHERE date(pg.fecha) BETWEEN ? AND ? ${q ? 'AND (c.nombre LIKE ? OR c.codigo LIKE ?)' : ''}
+    WHERE date(pg.fecha) BETWEEN ? AND ? ${zonaSql(req)} ${q ? 'AND (c.nombre LIKE ? OR c.codigo LIKE ?)' : ''}
     ORDER BY pg.fecha DESC LIMIT 1000`).all(desde, hasta, ...(q ? [`%${q}%`, `%${q}%`] : []));
   const total = pagos.filter((p) => !p.anulado).reduce((s, p) => s + p.monto, 0);
   res.render('pagos', { pagos, total, desde, hasta, q });
@@ -503,7 +527,7 @@ app.get('/pagos/nuevo', permiso('pagos.registrar'), (req, res) => {
   const q = String(req.query.q || '').trim();
   const c = req.query.cliente ? db.prepare(`SELECT c.*, p.nombre plan, p.precio FROM clientes c
     LEFT JOIN planes p ON p.id = c.plan_id WHERE c.id = ?`).get(req.query.cliente) : null;
-  const resultados = !c && q ? listaClientes(q, 'todos').slice(0, 20) : [];
+  const resultados = !c && q ? listaClientes(q, 'todos', req).slice(0, 20) : [];
   const pendientes = c ? db.prepare("SELECT * FROM facturas WHERE cliente_id = ? AND estado = 'pendiente' ORDER BY vence").all(c.id) : [];
   res.render('pago_form', { c, q, resultados, pendientes });
 });
@@ -940,7 +964,10 @@ app.get('/equipo', permiso('staff.gestionar'), (req, res) => {
   const usuarios = db.prepare('SELECT u.*, r.nombre rol FROM usuarios u JOIN roles r ON r.id = u.rol_id ORDER BY u.activo DESC, u.nombre').all();
   const roles = db.prepare('SELECT * FROM roles ORDER BY sistema DESC, nombre').all();
   const editar = req.query.editar ? db.prepare('SELECT * FROM usuarios WHERE id = ?').get(req.query.editar) : null;
-  res.render('equipo', { usuarios, roles, editar });
+  const leer = (t) => { try { return t ? JSON.parse(t) : null; } catch { return null; } };
+  res.render('equipo', { usuarios: usuarios.map((u) => ({ ...u, z: leer(u.zonas), pp: leer(u.permisos_propios) })), roles: roles.map((r) => ({ ...r, lista: permisosDeRol(r) })),
+    editar: editar && { ...editar, z: leer(editar.zonas) || [], pp: leer(editar.permisos_propios) }, MODULOS,
+    zonas: db.prepare('SELECT id, nombre FROM zonas ORDER BY nombre').all() });
 });
 app.post('/equipo', permiso('staff.gestionar'), (req, res) => {
   const b = req.body;
@@ -955,6 +982,10 @@ app.post('/equipo', permiso('staff.gestionar'), (req, res) => {
       db.prepare('INSERT INTO usuarios (nombre, usuario, password_hash, rol_id, activo) VALUES (?,?,?,?,?)')
         .run(b.nombre, b.usuario, bcrypt.hashSync(b.clave, 10), b.rol_id, activo);
     }
+    const uid = b.id ? Number(b.id) : Number(db.prepare('SELECT id FROM usuarios WHERE usuario = ?').get(b.usuario).id);
+    const zs = [].concat(b.zonas || []).map(Number).filter(Boolean);
+    const pp = b.personalizar ? [].concat(b.permisos || []).filter((p) => TODOS.includes(p)) : null;
+    db.prepare('UPDATE usuarios SET zonas = ?, permisos_propios = ? WHERE id = ?').run(zs.length ? JSON.stringify(zs) : null, pp ? JSON.stringify(pp) : null, uid);
     const admins = db.prepare('SELECT COUNT(*) n FROM usuarios u JOIN roles r ON r.id=u.rol_id WHERE r.sistema=1 AND u.activo=1').get().n;
     if (!admins) throw new Error('Debe quedar al menos un administrador activo');
     registrar(b.id ? 'Usuario editado' : 'Usuario creado', { usuario_id: req.usuario.id, detalle: b.usuario });
@@ -1150,12 +1181,13 @@ app.get('/facturas', permiso('facturas.ver'), (req, res) => {
   if (estado === 'pagadas') cond.push("f.estado = 'pagada'");
   if (estado === 'anuladas') cond.push("f.estado = 'anulada'");
   if (zonaId) { cond.push('c.zona_id = ?'); args.push(zonaId); }
+  if (req.zonas) cond.push(`c.zona_id IN (${req.zonas.join(',')})`);
   if (q) { cond.push('(c.nombre LIKE ? OR c.codigo LIKE ? OR f.numero LIKE ?)'); args.push(`%${q}%`, `%${q}%`, `%${q}%`); }
   const facturas = db.prepare(`SELECT f.*, c.nombre, c.codigo, c.estado cliente_estado, z.nombre zona FROM facturas f
     JOIN clientes c ON c.id = f.cliente_id LEFT JOIN zonas z ON z.id = c.zona_id
     ${cond.length ? 'WHERE ' + cond.join(' AND ') : ''} ORDER BY f.vence DESC, f.id DESC LIMIT 1000`).all(...args);
   const total = facturas.filter((f) => f.estado === 'pendiente').reduce((s2, f) => s2 + f.monto - f.pagado, 0);
-  const zonas = db.prepare('SELECT id, nombre FROM zonas ORDER BY nombre').all();
+  const zonas = db.prepare('SELECT id, nombre FROM zonas ORDER BY nombre').all().filter((z) => !req.zonas || req.zonas.includes(z.id));
   res.render('facturas', { facturas, estado, q, zonaId, zonas, total, hoy: sv.hoy() });
 });
 

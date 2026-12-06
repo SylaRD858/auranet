@@ -244,3 +244,11 @@ legend { font-weight: 600; padding: 0 6px; }
 .tabla-est { width: 100%; background: #fff; border-radius: 8px; }
 .tabla-est tr.apagada td { opacity: .55; }
 .est-form select { max-width: 220px; padding: 5px 8px; }
+.caja-pers { border: 1px solid var(--borde); border-radius: 10px; padding: 10px 14px 12px; margin: 14px 0 0; }
+.caja-pers > legend { font-weight: 600; padding: 0 6px; display: flex; align-items: center; gap: 6px; }
+.caja-pers > legend svg { width: 16px; height: 16px; }
+.caja-pers .checks { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 6px; }
+#grid-perm input:disabled + * , #grid-perm label:has(input:disabled) { opacity: .7; }
+.caja-pers .radios { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.caja-pers .radios label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.caja-pers .radios input { width: auto; margin: 0; }

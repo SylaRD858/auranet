@@ -1,26 +1,72 @@
 <%- include('partials/top', { titulo: 'Equipo' }) %>
 <div class="tres">
 <div class="tarjeta"><div class="cuerpo sin tabla-scroll"><table>
-  <thead><tr><th>Nombre</th><th>Usuario</th><th>Rol</th><th>Estado</th><th></th></tr></thead><tbody>
-  <% usuarios.forEach(u => { %><tr style="<%= u.activo ? '' : 'opacity:.5' %>">
-    <td><strong><%= u.nombre %></strong></td><td><%= u.usuario %></td><td><%= u.rol %></td>
+  <thead><tr><th>Nombre</th><th>Usuario</th><th>Rol</th><th>Zonas</th><th>Estado</th><th></th></tr></thead><tbody>
+  <% usuarios.forEach(u => { const rol = roles.find(r => r.id === u.rol_id); %><tr style="<%= u.activo ? '' : 'opacity:.5' %>">
+    <td><strong><%= u.nombre %></strong></td><td><%= u.usuario %></td>
+    <td><%= u.rol %><% if (u.pp && !(rol && rol.sistema)) { %><br><small class="ayuda">permisos personalizados (<%= u.pp.length %>)</small><% } %></td>
+    <td><small><%= rol && rol.sistema || !u.z || !u.z.length ? 'Todas' : u.z.map(id => (zonas.find(z => z.id === id) || {}).nombre).filter(Boolean).join(', ') %></small></td>
     <td><span class="chip <%= u.activo ? 'activo' : 'retirado' %>"><%= u.activo ? 'Activo' : 'Inactivo' %></span></td>
-    <td class="num"><a class="btn peq" href="/equipo?editar=<%= u.id %>"><%- icono('Pencil') %></a></td></tr>
+    <td class="num"><a class="btn peq" href="/equipo?editar=<%= u.id %>#form"><%- icono('Pencil') %></a></td></tr>
   <% }) %></tbody></table></div></div>
-<% const e = editar || { activo: 1 }; %>
-<div class="tarjeta"><div class="cab"><%- icono(editar ? 'Pencil' : 'UserPlus') %><h2><%= editar ? 'Editar usuario' : 'Nuevo miembro del equipo' %></h2></div><div class="cuerpo">
+<% const e = editar || { activo: 1, z: [], pp: null }; %>
+<div class="tarjeta" id="form"><div class="cab"><%- icono(editar ? 'Pencil' : 'UserPlus') %><h2><%= editar ? 'Editar: ' + e.nombre : 'Nuevo miembro del equipo' %></h2></div><div class="cuerpo">
   <form method="post" action="/equipo">
     <% if (editar) { %><input type="hidden" name="id" value="<%= e.id %>"><% } %>
     <div class="campos" style="grid-template-columns:1fr">
       <div class="campo"><label>Nombre</label><input name="nombre" value="<%= e.nombre || '' %>" required></div>
       <div class="campo"><label>Usuario para entrar</label><input name="usuario" value="<%= e.usuario || '' %>" required autocomplete="off"></div>
       <div class="campo"><label>Contraseña</label><input name="clave" type="password" autocomplete="new-password" <%= editar ? 'placeholder=(sin cambios)' : 'required minlength=6' %>></div>
-      <div class="campo"><label>Rol</label><select name="rol_id"><% roles.forEach(r => { %><option value="<%= r.id %>" <%= e.rol_id == r.id ? 'selected' : '' %>><%= r.nombre %></option><% }) %></select>
-        <div class="ayuda">Solo verá las secciones que permite su rol.<% if (puede('roles.gestionar')) { %> <a href="/roles">Ver roles</a><% } %></div></div>
+      <div class="campo"><label>Rol</label><select name="rol_id" id="rol_id"><% roles.forEach(r => { %><option value="<%= r.id %>" data-sistema="<%= r.sistema ? 1 : 0 %>" data-permisos="<%= JSON.stringify(r.lista) %>" <%= e.rol_id == r.id ? 'selected' : '' %>><%= r.nombre %></option><% }) %></select>
+        <div class="ayuda">Solo verá las secciones que permite su rol, o las que marques abajo.<% if (puede('roles.gestionar')) { %> <a href="/roles">Ver roles</a><% } %></div></div>
       <div class="campo"><label class="check"><input type="checkbox" name="activo" value="1" <%= e.activo ? 'checked' : '' %>> Puede entrar al sistema</label></div>
     </div>
+
+    <div id="personal">
+      <fieldset class="caja-pers"><legend><%- icono('MapPin') %> Zonas que atiende</legend>
+        <% if (!zonas.length) { %><div class="ayuda">Todavía no hay zonas creadas.</div><% } %>
+        <div class="checks"><% zonas.forEach(z => { %><label class="check"><input type="checkbox" name="zonas" value="<%= z.id %>" <%= e.z.includes(z.id) ? 'checked' : '' %>> <%= z.nombre %></label><% }) %></div>
+        <div class="ayuda">Sin ninguna marcada ve <strong>todas</strong>. Si marcas zonas, solo ve y atiende clientes, pagos y facturas de esas zonas.</div>
+      </fieldset>
+
+      <fieldset class="caja-pers"><legend><%- icono('ShieldCheck') %> Lo que puede hacer</legend>
+        <div class="radios"><label><input type="radio" name="modo" value="rol" <%= e.pp ? '' : 'checked' %>> Lo de su rol</label>
+        <label><input type="radio" name="modo" value="propio" <%= e.pp ? 'checked' : '' %>> Personalizar para esta persona</label></div>
+        <input type="hidden" name="personalizar" id="personalizar" value="<%= e.pp ? '1' : '' %>">
+        <div class="permisos-grid" id="grid-perm" style="margin-top:10px">
+        <% MODULOS.forEach(m => { %>
+          <fieldset><legend><%= m.modulo %></legend>
+            <% m.permisos.forEach(p => { %><label class="check"><input type="checkbox" name="permisos" value="<%= p.clave %>" <%= e.pp && e.pp.includes(p.clave) ? 'checked' : '' %>> <%= p.nombre %></label><% }) %>
+          </fieldset>
+        <% }) %>
+        </div>
+        <div class="ayuda" id="ayuda-perm"></div>
+      </fieldset>
+    </div>
+    <div class="aviso info" id="es-admin" style="display:none"><%- icono('Info') %><div>El Administrador siempre puede todo y ve todas las zonas.</div></div>
+
     <div class="pie-form"><% if (editar) { %><a class="btn" href="/equipo">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>
   </form>
 </div></div>
 </div>
+<script>
+(function () {
+  const rol = document.getElementById('rol_id'), pers = document.getElementById('personal'), adm = document.getElementById('es-admin');
+  const grid = document.getElementById('grid-perm'), hid = document.getElementById('personalizar'), ay = document.getElementById('ayuda-perm');
+  const radios = document.querySelectorAll('[name=modo]');
+  const delRol = () => JSON.parse(rol.selectedOptions[0].dataset.permisos || '[]');
+  function pintar(cargarRol) {
+    const esAdm = rol.selectedOptions[0].dataset.sistema === '1';
+    pers.style.display = esAdm ? 'none' : ''; adm.style.display = esAdm ? '' : 'none';
+    const propio = document.querySelector('[name=modo]:checked').value === 'propio';
+    hid.value = propio ? '1' : '';
+    const lista = delRol();
+    grid.querySelectorAll('input').forEach(i => { if (!propio || cargarRol) i.checked = lista.includes(i.value); i.disabled = !propio; });
+    ay.textContent = propio ? 'Marca o desmarca lo que esta persona puede hacer. Lo que no esté marcado no le aparece.' : 'Tiene exactamente los permisos del rol ' + rol.selectedOptions[0].textContent + '. Elige "Personalizar" para cambiarlos solo a esta persona.';
+  }
+  rol.onchange = () => pintar(document.querySelector('[name=modo]:checked').value === 'propio' && !confirm('¿Cargar los permisos del rol nuevo? (Cancelar = mantener los marcados)') ? false : true);
+  radios.forEach(r => r.onchange = () => pintar(r.value === 'propio' && ![...grid.querySelectorAll('input')].some(i => i.checked)));
+  pintar(false);
+})();
+</script>
 <%- include('partials/bottom') %>

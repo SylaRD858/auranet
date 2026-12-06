@@ -132,6 +132,13 @@ if (!db.prepare('SELECT COUNT(*) n FROM roles').get().n) {
 // No hay usuario inicial: el administrador se crea en /instalar la primera vez.
 const hayUsuarios = () => db.prepare('SELECT COUNT(*) n FROM usuarios').get().n > 0;
 
+// Personalización por usuario: permisos propios (si no, los de su rol) y zonas (si no, todas).
+{
+  const cols = db.prepare('PRAGMA table_info(usuarios)').all().map((c) => c.name);
+  if (!cols.includes('permisos_propios')) db.exec('ALTER TABLE usuarios ADD COLUMN permisos_propios TEXT');
+  if (!cols.includes('zonas')) db.exec('ALTER TABLE usuarios ADD COLUMN zonas TEXT');
+}
+
 function permisosDeRol(rol) {
   if (!rol) return [];
   if (rol.sistema) return TODOS; // el admin siempre recibe permisos nuevos que se agreguen
