@@ -271,7 +271,16 @@ function opcionesForm() {
     zonas: db.prepare(`SELECT z.*, r.nombre router, m.nombre metodo FROM zonas z LEFT JOIN routers r ON r.id = z.router_id
       LEFT JOIN metodos_facturacion m ON m.id = z.metodo_id ORDER BY z.nombre`).all(),
     metodos: db.prepare('SELECT * FROM metodos_facturacion WHERE activo = 1 ORDER BY id').all(),
+    estaciones: db.prepare(`SELECT e.id, e.mac, e.nombre, e.ip, e.senal, e.cliente_id, e.conectada, a.nombre antena FROM estaciones e
+      JOIN antenas a ON a.id = e.antena_id ORDER BY a.nombre, e.conectada DESC, e.nombre`).all(),
   };
+}
+// Guarda el equipo de antena elegido en el formulario del cliente.
+function guardarEstacionCliente(req, clienteId) {
+  if (!req.body.estacion_campo || !tiene(req, 'antenas.ver')) return;
+  const eid = Number(req.body.estacion_id) || null;
+  if (eid) ant.vincular(eid, clienteId);
+  else db.prepare('UPDATE estaciones SET cliente_id = NULL WHERE cliente_id = ?').run(clienteId);
 }
 
 // Usuario PPPoE sugerido: inicial del nombre + primer apellido, solo minúsculas y números (jperez, jperez2…)
@@ -353,6 +362,7 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
       @pppoe_usuario, @pppoe_password, @ip, @pagado_hasta, @notas, @portal_password_hash)`).run(d);
     const id = info.lastInsertRowid;
     registrar('Cliente creado', { cliente_id: id, usuario_id: req.usuario.id });
+    guardarEstacionCliente(req, Number(id));
     let extra = '';
     if (req.body.crear_en_router && d.router_id && d.pppoe_usuario) {
       try { await sv.sincronizarCliente(id, req.usuario.id); extra = ' y creado en el MikroTik'; }
@@ -401,8 +411,9 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const antenas = tiene(req, 'antenas.ver') ? db.prepare('SELECT * FROM antenas WHERE cliente_id = ?').all(c.id).map((a) => ({ ...a, d: a.ultima ? JSON.parse(a.ultima) : null, cal: ant.calificar(a.ultima ? JSON.parse(a.ultima).senal : null) })) : [];
   const tipoActual = (c.plan_id && db.prepare('SELECT tipo FROM planes WHERE id = ?').get(c.plan_id) || {}).tipo || 'pppoe';
   const planesPrueba = db.prepare('SELECT * FROM planes WHERE activo = 1 AND id != ? AND tipo = ? ORDER BY precio').all(c.plan_id || 0, tipoActual);
+  const estCliente = tiene(req, 'antenas.ver') ? db.prepare(`SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?`).all(c.id) : [];
   const onus = tiene(req, 'olt.ver') ? db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.cliente_id = ?').all(c.id) : [];
-  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, onus, calOnu: olt.calificar,
+  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, onus, calOnu: olt.calificar,
     metodoPropio: !!c.metodo_id, hoy: sv.hoy() });
 });
 
@@ -432,6 +443,7 @@ app.post('/clientes/:id', permiso('clientes.editar'), async (req, res) => {
     return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: msg });
   }
   registrar('Cliente editado', { cliente_id: id, usuario_id: req.usuario.id });
+  guardarEstacionCliente(req, id);
   let extra = '';
   if (req.body.crear_en_router) {
     try { await sv.sincronizarCliente(id, req.usuario.id); extra = ' y sincronizado con el MikroTik'; }
@@ -604,8 +616,10 @@ app.get('/antenas', permiso('antenas.ver'), (req, res) => {
     .map((a) => ({ ...a, d: a.ultima ? JSON.parse(a.ultima) : null }));
   const editar = req.query.editar && tiene(req, 'antenas.gestionar') ? antenas.find((a) => a.id === Number(req.query.editar)) : null;
   const filtro = ['todas', 'malas', 'error', 'ap', 'cpe'].includes(req.query.filtro) ? req.query.filtro : 'todas';
+  const est = {};
+  for (const a of antenas) if (a.tipo === 'ap') est[a.id] = ant.estacionesDe(a.id);
   res.render('antenas', {
-    antenas, editar, filtro, calificar: ant.calificar,
+    antenas, editar, filtro, calificar: ant.calificar, est, abierta: Number(req.query.abrir) || null,
     routers: db.prepare('SELECT id, nombre, conexion, simulacion FROM routers ORDER BY nombre').all(),
     zonas: db.prepare('SELECT id, nombre FROM zonas ORDER BY nombre').all(),
     clientes: db.prepare("SELECT id, codigo, nombre FROM clientes WHERE estado != 'retirado' ORDER BY nombre").all(),
@@ -651,7 +665,19 @@ app.get('/antenas/:id', permiso('antenas.ver'), (req, res) => {
     LEFT JOIN routers r ON r.id = a.router_id LEFT JOIN clientes c ON c.id = a.cliente_id LEFT JOIN zonas z ON z.id = a.zona_id WHERE a.id = ?`).get(req.params.id);
   if (!a) return res.redirect('/antenas');
   const horas = { '24h': 24, '7d': 168, '30d': 720 }[req.query.rango] || 24;
-  res.render('antena', { a, d: a.ultima ? JSON.parse(a.ultima) : null, hist: ant.historial(a.id, horas), rango: req.query.rango || '24h', calificar: ant.calificar });
+  res.render('antena', { a, d: a.ultima ? JSON.parse(a.ultima) : null, hist: ant.historial(a.id, horas), rango: req.query.rango || '24h', calificar: ant.calificar,
+    estaciones: ant.estacionesDe(a.id), clientes: db.prepare("SELECT id, codigo, nombre FROM clientes WHERE estado != 'retirado' ORDER BY nombre").all() });
+});
+app.post('/estaciones/:id/cliente', permiso('antenas.gestionar', 'clientes.editar'), (req, res) => {
+  const e = db.prepare('SELECT * FROM estaciones WHERE id = ?').get(req.params.id);
+  if (e) {
+    const cid = Number(req.body.cliente_id) || null;
+    ant.vincular(e.id, cid);
+    const c = cid ? db.prepare('SELECT nombre FROM clientes WHERE id = ?').get(cid) : null;
+    registrar(cid ? 'Equipo de antena vinculado' : 'Equipo de antena desvinculado', { usuario_id: req.usuario.id, cliente_id: cid || e.cliente_id, detalle: `${e.nombre || e.mac} (${e.mac})` });
+    flash(req, 'ok', cid ? `${e.nombre || e.mac} vinculado a ${c ? c.nombre : 'el cliente'}` : `${e.nombre || e.mac} quedó sin cliente`);
+  }
+  volver(req, res, '/antenas');
 });
 app.get('/antenas/:id/crudo', permiso('antenas.gestionar'), (req, res) => res.json(ant.crudos.get(Number(req.params.id)) || { aviso: 'Pulsa Leer ahora primero' }));
 app.post('/antenas/:id/leer', permiso('antenas.ver'), async (req, res) => {

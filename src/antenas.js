@@ -30,6 +30,15 @@ CREATE TABLE IF NOT EXISTS antena_lecturas (
   senal INTEGER, ruido INTEGER, ccq REAL, calidad INTEGER, capacidad INTEGER, tx REAL, rx REAL, estaciones INTEGER,
   PRIMARY KEY (antena_id, ts)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS estaciones (
+  id INTEGER PRIMARY KEY,
+  antena_id INTEGER NOT NULL REFERENCES antenas(id),
+  mac TEXT NOT NULL UNIQUE,
+  nombre TEXT, ip TEXT, senal INTEGER, senal_remota INTEGER, ccq REAL, calidad INTEGER, distancia INTEGER, tx REAL, rx REAL,
+  cliente_id INTEGER REFERENCES clientes(id),
+  conectada INTEGER NOT NULL DEFAULT 1,
+  visto INTEGER
+);
 `);
 
 const ahora = () => Math.floor(Date.now() / 1000);
@@ -77,6 +86,7 @@ async function leerAntena(id) {
     db.prepare(`UPDATE antenas SET ultima = ?, ultima_ts = ?, error = NULL, modelo = ?, firmware = ?, nombre_equipo = ?,
       protocolo = CASE WHEN protocolo = 'auto' THEN ? ELSE protocolo END WHERE id = ?`)
       .run(JSON.stringify(d), t, d.modelo || null, d.firmware || null, d.nombre_equipo || null, d.proto, a.id);
+    if (d.modo === 'ap') guardarEstaciones(a.id, d.estaciones, t);
     db.prepare(`INSERT OR REPLACE INTO antena_lecturas (antena_id, ts, senal, ruido, ccq, calidad, capacidad, tx, rx, estaciones)
       VALUES (?,?,?,?,?,?,?,?,?,?)`).run(a.id, Math.floor(t / 60) * 60, d.senal, d.ruido, d.ccq, d.calidad, d.capacidad, d.tx, d.rx, d.estaciones.length);
     return d;
@@ -121,5 +131,41 @@ function historial(id, horas = 24) {
     FROM antena_lecturas WHERE antena_id = ? AND ts >= ? GROUP BY t ORDER BY t`).all(paso, id, ahora() - horas * 3600);
 }
 
+// Equipos (CPE) conectados a un AP: se guardan por MAC para poder vincularlos con clientes.
+function guardarEstaciones(antenaId, lista, t) {
+  const up = db.prepare(`INSERT INTO estaciones (antena_id, mac, nombre, ip, senal, senal_remota, ccq, calidad, distancia, tx, rx, conectada, visto)
+    VALUES (@antena_id, @mac, @nombre, @ip, @senal, @senal_remota, @ccq, @calidad, @distancia, @tx, @rx, 1, @visto)
+    ON CONFLICT(mac) DO UPDATE SET antena_id = excluded.antena_id, nombre = excluded.nombre, ip = COALESCE(NULLIF(excluded.ip, ''), ip),
+      senal = excluded.senal, senal_remota = excluded.senal_remota, ccq = excluded.ccq, calidad = excluded.calidad, distancia = excluded.distancia,
+      tx = excluded.tx, rx = excluded.rx, conectada = 1, visto = excluded.visto`);
+  const macs = [];
+  for (const e of lista) {
+    if (!e.mac) continue;
+    const mac = String(e.mac).toUpperCase();
+    macs.push(mac);
+    up.run({ antena_id: antenaId, mac, nombre: e.nombre || null, ip: e.ip || null, senal: e.senal, senal_remota: e.senal_remota, ccq: e.ccq,
+      calidad: e.calidad, distancia: e.distancia, tx: e.tx, rx: e.rx, visto: t });
+  }
+  db.prepare(`UPDATE estaciones SET conectada = 0 WHERE antena_id = ? AND mac NOT IN (${macs.map(() => '?').join(',') || "''"})`).run(antenaId, ...macs);
+}
+
+// Sugiere el cliente de un equipo: por IP, por usuario PPPoE o por nombre igual al del equipo.
+function sugerirCliente(e) {
+  const n = String(e.nombre || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+  return db.prepare(`SELECT id, codigo, nombre FROM clientes WHERE estado != 'retirado' AND id NOT IN (SELECT cliente_id FROM estaciones WHERE cliente_id IS NOT NULL)
+    AND ((? != '' AND ip = ?) OR (length(?) >= 3 AND (lower(pppoe_usuario) = ? OR lower(codigo) = ?))) LIMIT 1`).get(e.ip || '', e.ip || '', n, n, n) || null;
+}
+
+// Vincula un equipo con un cliente (un cliente tiene un solo equipo de antena).
+function vincular(estacionId, clienteId) {
+  if (clienteId) db.prepare('UPDATE estaciones SET cliente_id = NULL WHERE cliente_id = ? AND id != ?').run(clienteId, estacionId);
+  db.prepare('UPDATE estaciones SET cliente_id = ? WHERE id = ?').run(clienteId || null, estacionId);
+}
+
+function estacionesDe(antenaId) {
+  return db.prepare(`SELECT e.*, c.nombre cliente, c.codigo FROM estaciones e LEFT JOIN clientes c ON c.id = e.cliente_id
+    WHERE e.antena_id = ? ORDER BY e.conectada DESC, e.senal IS NULL, e.senal`).all(antenaId).map((e) => ({ ...e, sug: e.cliente_id ? null : sugerirCliente(e) }));
+}
+
 const crudos = new Map();
-module.exports = { crudos, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };
+module.exports = { crudos, guardarEstaciones, sugerirCliente, vincular, estacionesDe, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };

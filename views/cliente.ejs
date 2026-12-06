@@ -155,7 +155,13 @@
 
   <% if (puede('antenas.ver')) { %>
   <div class="tarjeta"><div class="cab"><%- icono('RadioTower') %><h2>Antena</h2><% if (puede('antenas.gestionar')) { %><a class="btn peq" href="/antenas?cliente=<%= c.id %>"><%- icono('Plus') %>Agregar</a><% } %></div><div class="cuerpo">
-    <% if (!antenas.length) { %><p class="ayuda" style="margin:0">No tiene antena registrada.</p><% } %>
+    <% if (!antenas.length && !estCliente.length) { %><p class="ayuda" style="margin:0">No tiene antena registrada.</p><% } %>
+    <% estCliente.forEach(e => { %>
+      <div style="display:flex;align-items:center;gap:10px;padding:6px 0">
+        <div style="flex:1"><a href="/antenas/<%= e.antena_id %>"><strong><%= e.nombre || e.mac %></strong></a><br><small class="ayuda">Conectado a <%= e.antena %><%= e.ip ? ' · ' + e.ip : '' %></small></div>
+        <div style="text-align:right"><% if (e.conectada && e.senal != null) { %><strong><%= e.senal %> dBm</strong><br><span class="chip <%= e.senal >= -67 ? 'activo' : e.senal >= -75 ? 'atraso' : 'suspendido' %>"><%= e.senal >= -60 ? 'Excelente' : e.senal >= -67 ? 'Buena' : e.senal >= -75 ? 'Regular' : 'Mala' %></span><% } else { %><span class="chip suspendido">Desconectado</span><% } %></div>
+      </div>
+    <% }) %>
     <% antenas.forEach(a => { %>
       <div style="display:flex;align-items:center;gap:10px;padding:6px 0">
         <div style="flex:1"><a href="/antenas/<%= a.id %>"><strong><%= a.nombre %></strong></a><br><small class="ayuda"><%= a.modelo || a.ip %></small></div>

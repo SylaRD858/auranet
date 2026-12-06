@@ -241,3 +241,6 @@ legend { font-weight: 600; padding: 0 6px; }
 .op-tipo:has(input:checked) { border-color: var(--azul); background: var(--azul-claro); }
 .chip.prueba { background: #ede9fe; color: #6d28d9; }
 .prueba-caja { border: 1px solid #ddd6fe; background: #f5f3ff; border-radius: 10px; padding: 12px 14px; }
+.tabla-est { width: 100%; background: #fff; border-radius: 8px; }
+.tabla-est tr.apagada td { opacity: .55; }
+.est-form select { max-width: 220px; padding: 5px 8px; }

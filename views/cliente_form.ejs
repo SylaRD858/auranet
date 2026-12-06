@@ -25,6 +25,14 @@
   <div class="campo"><label>IP fija <span id="ip-opcional">(opcional)</span></label>
     <div style="display:flex;gap:6px"><input name="ip" id="ip" value="<%= c.ip || '' %>" placeholder="10.10.0.25"><button type="button" class="btn peq" id="ip-libre" title="Próxima IP libre de la zona">Próxima libre</button></div>
     <div class="ayuda" id="ip-ayuda">Obligatoria en planes de cola simple. En PPPoE sirve para cortar por address-list si no está conectado.</div></div>
+  <% if (puede('antenas.ver') && estaciones.length) { const mia = estaciones.find(e => e.cliente_id && e.cliente_id == c.id); %>
+  <div class="campo"><label>Equipo en la antena (AP)</label><input type="hidden" name="estacion_campo" value="1">
+    <select name="estacion_id" id="estacion_id"><option value="">— Ninguno —</option>
+      <% [...new Set(estaciones.map(e => e.antena))].forEach(an => { %><optgroup label="<%= an %>">
+        <% estaciones.filter(e => e.antena === an && (!e.cliente_id || e.cliente_id == c.id)).forEach(e => { %>
+        <option value="<%= e.id %>" data-ip="<%= e.ip || '' %>" <%= (mia && mia.id === e.id) || c.estacion_id == e.id ? 'selected' : '' %>><%= e.nombre || e.mac %><%= e.ip ? ' · ' + e.ip : '' %><%= e.senal != null && e.conectada ? ' · ' + e.senal + ' dBm' : '' %><%= e.conectada ? '' : ' (desconectado)' %></option><% }) %></optgroup><% }) %></select>
+    <div class="ayuda">Los equipos que se ven conectados a tus AP y todavía no tienen cliente. Si la IP fija está vacía, se llena con la del equipo.</div></div>
+  <% } %>
   <div class="campo"><label>Facturación</label><select name="metodo_id" id="metodo_id">
     <option value="" id="op-zona">La de su zona</option>
     <% metodos.forEach(m => { %><option value="<%= m.id %>" <%= c.metodo_id == m.id ? 'selected' : '' %>>Propia: <%= m.nombre %> (<%= m.modalidad === 'pospago' ? 'pospago' : 'prepago' %>, factura <%= m.dia_factura %>, corte <%= m.dia_corte %>, <%= m.facturas_corte %> fact.)</option><% }) %></select>
@@ -36,6 +44,8 @@
   <div class="campo ancho"><label class="check"><input type="checkbox" name="crear_en_router" value="1" <%= c.id ? '' : 'checked' %>> <%= c.id ? 'Actualizar también en el MikroTik (usuario PPPoE o cola simple)' : 'Crear en el MikroTik (usuario PPPoE o cola simple, según el plan)' %></label></div>
 </div></div></div>
 <script>
+  (function () { const e = document.getElementById('estacion_id'), ip = document.getElementById('ip');
+    if (e && ip) e.addEventListener('change', () => { const o = e.selectedOptions[0]; if (o && o.dataset.ip && !ip.value) { ip.value = o.dataset.ip; ip.dispatchEvent(new Event('input')); } }); })();
   (function () {
     const z = document.getElementById('zona_id'), r = document.querySelector('[name=router_id]'), op = document.getElementById('op-zona');
     const f = (cambio) => { const o = z.options[z.selectedIndex]; op.textContent = 'La de su zona' + (o && o.dataset.metodo ? ' (' + o.dataset.metodo + ')' : '');
