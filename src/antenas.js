@@ -49,6 +49,9 @@ CREATE TABLE IF NOT EXISTS estaciones (
     if (!cols.includes(c.split(' ')[0])) db.exec(`ALTER TABLE estaciones ADD COLUMN ${c}`);
   }
   const ca = db.prepare('PRAGMA table_info(antenas)').all().map((c) => c.name);
+  for (const c of ['lat REAL', 'lng REAL', 'enlace_id INTEGER']) {
+    if (!ca.includes(c.split(' ')[0])) db.exec(`ALTER TABLE antenas ADD COLUMN ${c}`);
+  }
   for (const c of ['zonas_extra TEXT', 'inal_tx INTEGER', 'inal_rx INTEGER', 'inal_ts INTEGER']) {
     if (!ca.includes(c.split(' ')[0])) db.exec(`ALTER TABLE antenas ADD COLUMN ${c}`);
   }

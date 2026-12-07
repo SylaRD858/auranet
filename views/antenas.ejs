@@ -50,6 +50,10 @@
         <div class="ayuda">Para enlaces que alimentan otra zona: el técnico de esa zona también podrá ver esta antena.</div></div><% } %>
       <div class="campo"><label>Web de la antena</label><select name="protocolo"><option value="auto" <%= e.protocolo === 'auto' ? 'selected' : '' %>>Detectar</option><option value="https" <%= e.protocolo === 'https' ? 'selected' : '' %>>HTTPS</option><option value="http" <%= e.protocolo === 'http' ? 'selected' : '' %>>HTTP</option></select></div>
       <div class="campo"><label>Puerto web</label><input name="puerto_web" type="number" value="<%= e.puerto_web || 443 %>"><div class="ayuda">443 (HTTPS) o 80 (HTTP)<%= !editar && webComun ? " · tomado de tus otras antenas" : "" %></div></div>
+      <div class="campo ancho" id="campo-enlace"><label>Enlace con <small class="ayuda">(para dibujar el enlace en el mapa)</small></label><select name="enlace_id"><option value="">— Ninguna —</option>
+        <% antenas.filter(x => x.id !== e.id && x.tipo !== 'cpe').forEach(x => { %><option value="<%= x.id %>" <%= e.enlace_id == x.id ? 'selected' : '' %>><%= x.nombre %> (<%= x.ip %>)</option><% }) %></select>
+        <div class="ayuda">En un enlace punto a punto, elige la antena del otro lado. En un AP, el enlace o la torre que le da el internet.</div></div>
+      <%- include('partials/ubicacion', { lat: e.lat, lng: e.lng }) %>
       <div class="campo ancho"><label>Notas</label><input name="notas" value="<%= e.notas || '' %>"></div>
     </div>
     <div class="pie-form"><% if (editar) { %><a class="btn" href="/antenas">Cancelar</a><% } %><button class="btn prim">Guardar y probar</button></div>

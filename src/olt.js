@@ -35,6 +35,12 @@ CREATE TABLE IF NOT EXISTS onu_lecturas (
 ) WITHOUT ROWID;
 `);
 
+{
+  const co = db.prepare('PRAGMA table_info(olts)').all().map((c) => c.name);
+  if (!co.includes('lat')) db.exec('ALTER TABLE olts ADD COLUMN lat REAL');
+  if (!co.includes('lng')) db.exec('ALTER TABLE olts ADD COLUMN lng REAL');
+}
+
 const BASE = '1.3.6.1.4.1.25355.3.2.6';
 const COL = {
   nombre: `${BASE}.3.2.1.37.1`,

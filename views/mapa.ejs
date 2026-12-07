@@ -1,0 +1,210 @@
+<%- include('partials/top', { titulo: 'Mapa de la red' }) %>
+<link rel="stylesheet" href="/static/leaflet/leaflet.css">
+<style>
+  .mapa-cont { display: grid; grid-template-columns: 300px 1fr; gap: 14px; height: calc(100vh - 140px); min-height: 520px; }
+  .mapa-panel { background: #fff; border: 1px solid var(--borde); border-radius: 14px; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+  #mapa { border-radius: 14px; border: 1px solid var(--borde); min-height: 420px; }
+  .mp-sec h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--suave, #667); margin: 0 0 8px; }
+  .mp-capa { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; font-size: 14px; }
+  .mp-capa input { width: auto; margin: 0; }
+  .mp-capa .n { margin-left: auto; color: var(--suave, #667); font-size: 12px; }
+  .bolita { width: 12px; height: 12px; border-radius: 50%; display: inline-block; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.25); flex: none; }
+  .mp-lista { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow: auto; }
+  .mp-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--borde); border-radius: 8px; font-size: 13px; cursor: pointer; background: #fff; text-align: left; }
+  .mp-item:hover { border-color: var(--azul, #1f6feb); }
+  .mp-item small { color: var(--suave, #667); }
+  .mp-aviso { position: absolute; z-index: 800; left: 50%; transform: translateX(-50%); top: 12px; background: #14213d; color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.25); display: none; gap: 10px; align-items: center; }
+  .mp-aviso button { background: #fff; color: #14213d; border: 0; border-radius: 6px; padding: 5px 10px; cursor: pointer; font-weight: 600; }
+  .icono-mapa { display: grid; place-items: center; border-radius: 8px; color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.35); border: 2px solid #fff; }
+  .icono-mapa svg { width: 16px; height: 16px; }
+  .leaflet-popup-content { margin: 12px 14px; font-size: 13px; line-height: 1.45; min-width: 200px; }
+  .pop-t { font-weight: 700; font-size: 14px; margin-bottom: 2px; }
+  .pop-acc { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .pop-acc a, .pop-acc button { font-size: 12px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--borde); background: #fff; color: inherit; text-decoration: none; cursor: pointer; }
+  .mp-btn-panel { display: none; }
+  @media (max-width: 860px) {
+    .mapa-cont { grid-template-columns: 1fr; height: auto; }
+    #mapa { height: 70vh; }
+    .mapa-panel { order: 2; }
+    .mapa-panel.cerrado > :not(.mp-sec-buscar) { display: none; }
+    .mp-btn-panel { display: inline-flex; }
+  }
+</style>
+<div class="mapa-cont">
+  <aside class="mapa-panel" id="panel">
+    <div class="mp-sec mp-sec-buscar"><input id="buscar" placeholder="Buscar cliente, código, antena…" autocomplete="off"><div class="mp-lista" id="resultados" style="margin-top:6px"></div></div>
+    <div class="mp-sec"><h3>Mostrar</h3>
+      <label class="mp-capa"><input type="checkbox" data-capa="activo" checked><span class="bolita" style="background:#2e9e5b"></span>Clientes al día<span class="n" id="n-activo"></span></label>
+      <label class="mp-capa"><input type="checkbox" data-capa="moroso" checked><span class="bolita" style="background:#e0a100"></span>Con facturas vencidas<span class="n" id="n-moroso"></span></label>
+      <label class="mp-capa"><input type="checkbox" data-capa="suspendido" checked><span class="bolita" style="background:#d64545"></span>Suspendidos<span class="n" id="n-suspendido"></span></label>
+      <label class="mp-capa"><input type="checkbox" data-capa="antenas" checked><span class="bolita" style="background:#1f6feb;border-radius:3px"></span>Torres, AP y enlaces<span class="n" id="n-antenas"></span></label>
+      <label class="mp-capa"><input type="checkbox" data-capa="lineas" checked><span style="width:14px;border-top:2px dashed #8a94a6"></span>Cliente → su AP</label>
+      <label class="mp-capa"><input type="checkbox" data-capa="routers" checked><span class="bolita" style="background:#14213d;border-radius:3px"></span>Routers<span class="n" id="n-routers"></span></label>
+      <label class="mp-capa"><input type="checkbox" data-capa="olts" checked><span class="bolita" style="background:#7b4bd1;border-radius:3px"></span>OLT<span class="n" id="n-olts"></span></label>
+    </div>
+    <div class="mp-sec"><h3>Filtrar</h3>
+      <select id="f-zona" style="margin-bottom:6px"><option value="">Todas las zonas</option><% zonas.forEach(z => { %><option value="<%= z.id %>"><%= z.nombre %></option><% }) %></select>
+      <select id="f-router"><option value="">Todos los routers</option><% routers.forEach(r => { %><option value="<%= r.id %>"><%= r.nombre %></option><% }) %></select>
+    </div>
+    <div class="mp-sec" id="sec-sin" style="display:none"><h3>Sin ubicación (<span id="n-sin">0</span>)</h3>
+      <div class="ayuda" style="margin-bottom:6px">Toca uno y luego toca su lugar en el mapa, o usa "Mi ubicación" si estás ahí.</div>
+      <div class="mp-lista" id="sin-ubic"></div>
+    </div>
+  </aside>
+  <div style="position:relative">
+    <div id="mapa" style="height:100%"></div>
+    <div class="mp-aviso" id="aviso"><span id="aviso-txt"></span><button type="button" id="aviso-gps">Mi ubicación</button><button type="button" id="aviso-cancelar">Cancelar</button></div>
+  </div>
+</div>
+<script src="/static/leaflet/leaflet.js"></script>
+<script>
+(function () {
+  const COL = { activo: '#2e9e5b', moroso: '#e0a100', suspendido: '#d64545', antena: '#1f6feb', router: '#14213d', olt: '#7b4bd1', caida: '#8a94a6' };
+  const ICON = { ap: <%- json(icono('RadioTower')) %>, ptp: <%- json(icono('Radio')) %>, cpe: <%- json(icono('Wifi')) %>, router: <%- json(icono('Router')) %>, olt: <%- json(icono('Cable')) %> };
+  const TIPOS = { ap: 'Torre (AP)', ptp: 'Enlace', cpe: 'Antena de cliente' };
+  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const bps = (n) => { if (n == null) return '—'; const u = ['bps', 'Kbps', 'Mbps', 'Gbps']; let i = 0; while (n >= 1000 && i < 3) { n /= 1000; i++; } return n.toFixed(i ? (n < 10 ? 2 : 1) : 0) + ' ' + u[i]; };
+  const foco = <%- json(foco) %>;
+
+  const mapa = L.map('mapa', { zoomControl: true }).setView([18.75, -70.16], 8);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(mapa);
+
+  // Botón "dónde estoy" para el técnico en la calle
+  const Yo = L.Control.extend({ options: { position: 'topleft' }, onAdd() {
+    const b = L.DomUtil.create('a', 'leaflet-bar'); b.href = '#'; b.title = 'Dónde estoy'; b.innerHTML = ICON_LOC; b.style.cssText = 'display:grid;place-items:center;width:34px;height:34px;background:#fff';
+    L.DomEvent.on(b, 'click', (e) => { L.DomEvent.preventDefault(e); mapa.locate({ setView: true, maxZoom: 17, enableHighAccuracy: true }); }); return b; } });
+  const ICON_LOC = <%- json(icono('LocateFixed')) %>;
+  mapa.addControl(new Yo());
+  let yoMarca = null;
+  mapa.on('locationfound', (e) => { if (yoMarca) yoMarca.remove(); yoMarca = L.circleMarker(e.latlng, { radius: 8, color: '#fff', weight: 3, fillColor: '#1f6feb', fillOpacity: 1 }).addTo(mapa).bindTooltip('Tú estás aquí'); });
+  mapa.on('locationerror', () => alert('No se pudo obtener tu ubicación. Revisa el permiso de ubicación del navegador.'));
+
+  const capas = { activo: L.layerGroup(), moroso: L.layerGroup(), suspendido: L.layerGroup(), antenas: L.layerGroup(), lineas: L.layerGroup(), routers: L.layerGroup(), olts: L.layerGroup() };
+  Object.values(capas).forEach((c) => c.addTo(mapa));
+  let datos = null, porClave = {};
+
+  const iconoDe = (tipo, color, svg) => L.divIcon({ className: '', html: '<div class="icono-mapa" style="background:' + color + ';width:30px;height:30px">' + svg + '</div>', iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -14] });
+  const llegar = (o) => '<a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + o.lat + ',' + o.lng + '">Cómo llegar</a>';
+  const mover = (tipo, id) => datos.puedeUbicar ? '<button type="button" data-mover="' + tipo + ':' + id + '">Mover</button>' : '';
+  const estadoCli = (c) => c.estado === 'suspendido' ? 'suspendido' : c.vencidas > 0 ? 'moroso' : 'activo';
+
+  function popCliente(c) {
+    const ap = c.ap && datos.antenas.find((a) => a.id === c.ap);
+    const est = estadoCli(c);
+    return '<div class="pop-t">' + esc(c.nombre) + '</div><div><small>' + esc(c.codigo) + '</small> · <b style="color:' + COL[est] + '">' + (est === 'suspendido' ? 'Suspendido' : est === 'moroso' ? c.vencidas + ' factura(s) vencida(s)' : 'Al día') + '</b></div>'
+      + (c.plan ? '<div>Plan: ' + esc(c.plan) + '</div>' : '') + (c.ip ? '<div>IP: ' + esc(c.ip) + '</div>' : '')
+      + (ap ? '<div>AP: ' + esc(ap.nombre) + (c.senal != null && c.conectada ? ' · <b>' + c.senal + ' dBm</b>' : ' · desconectado') + '</div>' : '')
+      + (c.telefono ? '<div>Tel: <a href="tel:' + esc(c.telefono) + '">' + esc(c.telefono) + '</a></div>' : '') + (c.direccion ? '<div><small>' + esc(c.direccion) + '</small></div>' : '')
+      + '<div class="pop-acc"><a href="/clientes/' + c.id + '">Ver ficha</a>' + llegar(c) + mover('cliente', c.id) + '</div>';
+  }
+  function popAntena(a) {
+    return '<div class="pop-t">' + esc(a.nombre) + '</div><div>' + (TIPOS[a.tipo] || '') + ' · ' + esc(a.ip) + (a.modelo ? ' · ' + esc(a.modelo) : '') + '</div>'
+      + (a.error ? '<div style="color:#d64545">Sin conexión</div>' : (a.senal != null ? '<div>Señal: <b>' + a.senal + ' dBm</b></div>' : ''))
+      + (a.tipo === 'ap' ? '<div>Conectados: <b>' + a.conectados + '</b></div>' : '')
+      + (a.consumo && a.consumo.bajada != null ? '<div>Consumo: ↓ ' + bps(a.consumo.bajada) + ' · ↑ ' + bps(a.consumo.subida) + '</div>' : '')
+      + '<div class="pop-acc"><a href="/antenas/' + a.id + '">Ver antena</a>' + llegar(a) + mover('antena', a.id) + '</div>';
+  }
+  function popRouter(r) { return '<div class="pop-t">' + esc(r.nombre) + '</div><div>Router' + (r.vpn_ip ? ' · VPN ' + esc(r.vpn_ip) : '') + '</div><div class="pop-acc"><a href="/routers/' + r.id + '/ver">Ver router</a>' + llegar(r) + mover('router', r.id) + '</div>'; }
+  function popOlt(o) { return '<div class="pop-t">' + esc(o.nombre) + '</div><div>OLT' + (o.modelo ? ' ' + esc(o.modelo) : '') + ' · ' + o.en_linea + '/' + o.total + ' ONU en línea</div><div class="pop-acc"><a href="/olt">Ver OLT</a>' + llegar(o) + mover('olt', o.id) + '</div>'; }
+
+  const pasaFiltro = (x) => {
+    const z = document.getElementById('f-zona').value, r = document.getElementById('f-router').value;
+    return (!z || String(x.zona_id) === z) && (!r || String(x.router_id) === r);
+  };
+  const conUbic = (x) => x.lat != null && x.lng != null;
+
+  function pintar(ajustar) {
+    Object.values(capas).forEach((c) => c.clearLayers()); porClave = {};
+    const n = { activo: 0, moroso: 0, suspendido: 0, antenas: 0, routers: 0, olts: 0 }, sin = [], puntos = [];
+    const antPorId = new Map(datos.antenas.map((a) => [a.id, a]));
+    for (const c of datos.clientes.filter(pasaFiltro)) {
+      if (!conUbic(c)) { sin.push(['cliente', c]); continue; }
+      const est = estadoCli(c); n[est]++;
+      const m = L.circleMarker([c.lat, c.lng], { radius: 7, color: '#fff', weight: 2, fillColor: COL[est], fillOpacity: 1 }).bindPopup(() => popCliente(c)).bindTooltip(esc(c.nombre));
+      capas[est].addLayer(m); porClave['cliente:' + c.id] = m; puntos.push([c.lat, c.lng]);
+      const ap = c.ap && antPorId.get(c.ap);
+      if (ap && conUbic(ap)) capas.lineas.addLayer(L.polyline([[c.lat, c.lng], [ap.lat, ap.lng]], { color: c.conectada ? '#8a94a6' : '#d64545', weight: 1.5, dashArray: '4 4', opacity: .8 }));
+    }
+    for (const a of datos.antenas.filter(pasaFiltro)) {
+      if (!conUbic(a)) { if (a.tipo !== 'cpe') sin.push(['antena', a]); continue; }
+      n.antenas++;
+      const m = L.marker([a.lat, a.lng], { icon: iconoDe(a.tipo, a.error ? COL.caida : COL.antena, ICON[a.tipo] || ICON.ap), zIndexOffset: 500 }).bindPopup(() => popAntena(a)).bindTooltip(esc(a.nombre));
+      capas.antenas.addLayer(m); porClave['antena:' + a.id] = m; puntos.push([a.lat, a.lng]);
+      const otra = a.enlace_id && antPorId.get(a.enlace_id);
+      if (otra && conUbic(otra) && (a.id < otra.id || otra.enlace_id !== a.id)) capas.antenas.addLayer(L.polyline([[a.lat, a.lng], [otra.lat, otra.lng]], { color: a.error || otra.error ? COL.caida : COL.antena, weight: 4, opacity: .85 }).bindTooltip(esc(a.nombre) + ' ↔ ' + esc(otra.nombre)));
+    }
+    for (const r of datos.routers.filter((r) => !document.getElementById('f-router').value || String(r.id) === document.getElementById('f-router').value)) {
+      if (!conUbic(r)) { sin.push(['router', r]); continue; }
+      n.routers++;
+      const m = L.marker([r.lat, r.lng], { icon: iconoDe('router', COL.router, ICON.router), zIndexOffset: 800 }).bindPopup(() => popRouter(r)).bindTooltip(esc(r.nombre));
+      capas.routers.addLayer(m); porClave['router:' + r.id] = m; puntos.push([r.lat, r.lng]);
+    }
+    for (const o of datos.olts) {
+      if (!conUbic(o)) { sin.push(['olt', o]); continue; }
+      n.olts++;
+      const m = L.marker([o.lat, o.lng], { icon: iconoDe('olt', COL.olt, ICON.olt), zIndexOffset: 700 }).bindPopup(() => popOlt(o)).bindTooltip(esc(o.nombre));
+      capas.olts.addLayer(m); porClave['olt:' + o.id] = m; puntos.push([o.lat, o.lng]);
+    }
+    Object.entries(n).forEach(([k, v]) => { const e = document.getElementById('n-' + k); if (e) e.textContent = v; });
+    // Lista de lo que falta ubicar
+    const secSin = document.getElementById('sec-sin');
+    secSin.style.display = datos.puedeUbicar && sin.length ? '' : 'none';
+    document.getElementById('n-sin').textContent = sin.length;
+    const ETQ = { cliente: 'Cliente', antena: 'Antena', router: 'Router', olt: 'OLT' };
+    document.getElementById('sin-ubic').innerHTML = sin.slice(0, 300).map(([t, x]) => '<button type="button" class="mp-item" data-ubicar="' + t + ':' + x.id + '"><span><b>' + esc(x.nombre) + '</b><br><small>' + ETQ[t] + (x.codigo ? ' · ' + esc(x.codigo) : '') + '</small></span></button>').join('');
+    if (ajustar && puntos.length) mapa.fitBounds(puntos, { padding: [40, 40], maxZoom: 16 });
+  }
+
+  // Ubicar / mover
+  let ubicando = null;
+  const aviso = document.getElementById('aviso');
+  function empezarUbicar(clave) {
+    const [tipo, id] = clave.split(':'); const lista = { cliente: datos.clientes, antena: datos.antenas, router: datos.routers, olt: datos.olts }[tipo];
+    const x = lista.find((y) => String(y.id) === id); if (!x) return;
+    ubicando = { tipo, x }; mapa.closePopup();
+    document.getElementById('aviso-txt').textContent = 'Toca en el mapa dónde está ' + x.nombre;
+    aviso.style.display = 'flex'; mapa.getContainer().style.cursor = 'crosshair';
+    document.getElementById('mapa').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  function terminarUbicar() { ubicando = null; aviso.style.display = 'none'; mapa.getContainer().style.cursor = ''; }
+  async function guardar(lat, lng) {
+    const u = ubicando; terminarUbicar();
+    const r = await fetch('/mapa/ubicar', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ tipo: u.tipo, id: u.x.id, lat, lng }) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo guardar' }));
+    if (r.error) return alert(r.error);
+    u.x.lat = r.lat; u.x.lng = r.lng; pintar(false);
+    const m = porClave[u.tipo + ':' + u.x.id]; if (m) { mapa.setView([r.lat, r.lng], Math.max(mapa.getZoom(), 16)); m.openPopup(); }
+  }
+  mapa.on('click', (e) => { if (ubicando) guardar(e.latlng.lat, e.latlng.lng); });
+  document.getElementById('aviso-cancelar').onclick = terminarUbicar;
+  document.getElementById('aviso-gps').onclick = () => navigator.geolocation ? navigator.geolocation.getCurrentPosition((p) => ubicando && guardar(p.coords.latitude, p.coords.longitude),
+    () => alert('No se pudo obtener tu ubicación. Revisa el permiso del navegador.'), { enableHighAccuracy: true, timeout: 20000 }) : alert('Este navegador no da la ubicación');
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ubicar],[data-mover]'); if (!b) return;
+    empezarUbicar(b.dataset.ubicar || b.dataset.mover);
+  });
+
+  // Capas y filtros
+  document.querySelectorAll('[data-capa]').forEach((c) => c.onchange = () => { const g = capas[c.dataset.capa]; c.checked ? g.addTo(mapa) : g.remove(); });
+  ['f-zona', 'f-router'].forEach((id) => document.getElementById(id).onchange = () => pintar(true));
+
+  // Búsqueda
+  const buscar = document.getElementById('buscar'), res = document.getElementById('resultados');
+  buscar.oninput = () => {
+    const q = buscar.value.trim().toLowerCase(); if (q.length < 2) { res.innerHTML = ''; return; }
+    const items = [...datos.clientes.map((c) => ['cliente', c, c.nombre + ' ' + c.codigo + ' ' + (c.ip || '')]), ...datos.antenas.map((a) => ['antena', a, a.nombre + ' ' + a.ip]), ...datos.routers.map((r) => ['router', r, r.nombre])]
+      .filter(([, , t]) => t.toLowerCase().includes(q)).slice(0, 12);
+    res.innerHTML = items.map(([t, x]) => '<button type="button" class="mp-item" data-ir="' + t + ':' + x.id + '"><span><b>' + esc(x.nombre) + '</b><br><small>' + (conUbic(x) ? 'Ver en el mapa' : 'Sin ubicación' + (datos.puedeUbicar ? ' · tocar para ubicar' : '')) + '</small></span></button>').join('') || '<small class="ayuda">Nada encontrado</small>';
+  };
+  res.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ir]'); if (!b) return;
+    const m = porClave[b.dataset.ir];
+    if (m) { mapa.setView(m.getLatLng(), 17); m.openPopup(); } else if (datos.puedeUbicar) empezarUbicar(b.dataset.ir);
+  });
+
+  fetch('/mapa/datos').then((r) => r.json()).then((d) => {
+    datos = d; pintar(true);
+    if (foco) { const m = porClave[foco.tipo + ':' + foco.id]; if (m) { mapa.setView(m.getLatLng(), 17); m.openPopup(); } else if (d.puedeUbicar) empezarUbicar(foco.tipo + ':' + foco.id); }
+  });
+})();
+</script>
+<%- include('partials/bottom') %>

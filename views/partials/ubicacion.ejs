@@ -1,0 +1,65 @@
+<%# Campo de ubicación reutilizable: GPS del teléfono, tocar en el mapa o pegar un enlace/coordenadas de Google Maps. %>
+<% const uid = 'ub' + Math.random().toString(36).slice(2, 7); const tiene = lat != null && lng != null; %>
+<div class="campo ancho ubicacion" id="<%= uid %>">
+  <label>Ubicación en el mapa <small class="ayuda">(opcional)</small></label>
+  <input type="hidden" name="lat" value="<%= tiene ? lat : '' %>"><input type="hidden" name="lng" value="<%= tiene ? lng : '' %>">
+  <div style="display:flex;gap:6px;flex-wrap:wrap">
+    <input class="ub-texto" value="<%= tiene ? lat + ', ' + lng : '' %>" placeholder="Pega un enlace de Google Maps o 18.4861, -69.9312" style="flex:1;min-width:220px">
+    <button type="button" class="btn peq ub-gps" title="Usar el GPS de este teléfono"><%- icono('LocateFixed') %>Mi ubicación</button>
+    <button type="button" class="btn peq ub-mapa"><%- icono('Map') %>Elegir en el mapa</button>
+  </div>
+  <div class="ayuda ub-ayuda">Estando en el lugar, toca "Mi ubicación". También puedes tocar el punto en el mapa o pegar lo que te manden por WhatsApp desde Google Maps.</div>
+  <div class="ub-caja" style="display:none;height:280px;border-radius:10px;margin-top:8px;border:1px solid var(--borde)"></div>
+</div>
+<script>
+(function () {
+  const raiz = document.getElementById('<%= uid %>');
+  const lat = raiz.querySelector('[name=lat]'), lng = raiz.querySelector('[name=lng]'), txt = raiz.querySelector('.ub-texto'), ay = raiz.querySelector('.ub-ayuda'), caja = raiz.querySelector('.ub-caja');
+  const AYUDA = ay.textContent;
+  let mapa = null, marca = null;
+  function poner(a, b, msg) {
+    a = Math.round(a * 1e6) / 1e6; b = Math.round(b * 1e6) / 1e6;
+    lat.value = a; lng.value = b; txt.value = a + ', ' + b;
+    ay.textContent = msg || '✓ Ubicación lista. Se guarda al guardar el formulario.'; ay.style.color = 'var(--verde)';
+    if (mapa) { if (marca) marca.setLatLng([a, b]); else marca = L.marker([a, b]).addTo(mapa); mapa.setView([a, b], Math.max(mapa.getZoom(), 16)); }
+  }
+  function error(m) { ay.textContent = m; ay.style.color = 'var(--rojo)'; }
+  function leer(v) {
+    v = String(v || '').trim();
+    if (!v) { lat.value = ''; lng.value = ''; ay.textContent = AYUDA; ay.style.color = ''; return; }
+    const pats = [/@(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/, /[?&](?:q|ll|query|center|destination)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i, /^\s*(-?\d{1,2}\.\d+)\s*[, ]\s*(-?\d{1,3}\.\d+)\s*$/];
+    for (const p of pats) { const m = v.match(p); if (m) return poner(Number(m[1]), Number(m[2])); }
+    if (/^https:\/\/(maps\.app\.goo\.gl|goo\.gl)\//.test(v)) {
+      ay.textContent = 'Buscando las coordenadas del enlace…'; ay.style.color = '';
+      return fetch('/mapa/resolver?u=' + encodeURIComponent(v)).then(r => r.json()).then(r => r.error ? error(r.error) : poner(r.lat, r.lng)).catch(() => error('No se pudo abrir el enlace'));
+    }
+    error('No entiendo esa ubicación. Pega un enlace de Google Maps o escribe "latitud, longitud".');
+  }
+  txt.addEventListener('change', () => leer(txt.value));
+  txt.addEventListener('paste', () => setTimeout(() => leer(txt.value), 0));
+  raiz.querySelector('.ub-gps').onclick = () => {
+    if (!navigator.geolocation) return error('Este navegador no da la ubicación');
+    ay.textContent = 'Pidiendo la ubicación al teléfono…'; ay.style.color = '';
+    navigator.geolocation.getCurrentPosition((p) => poner(p.coords.latitude, p.coords.longitude, '✓ Ubicación tomada del GPS (precisión ±' + Math.round(p.coords.accuracy) + ' m). Se guarda al guardar.'),
+      (e) => error(e.code === 1 ? 'No diste permiso de ubicación. Actívalo en el navegador e inténtalo de nuevo.' : 'No se pudo obtener la ubicación. Sal a un lugar abierto e inténtalo otra vez.'),
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  };
+  function cargarLeaflet(fn) {
+    if (window.L) return fn();
+    const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = '/static/leaflet/leaflet.css'; document.head.appendChild(c);
+    const s = document.createElement('script'); s.src = '/static/leaflet/leaflet.js'; s.onload = fn; document.head.appendChild(s);
+  }
+  raiz.querySelector('.ub-mapa').onclick = () => {
+    const abrir = caja.style.display === 'none'; caja.style.display = abrir ? '' : 'none';
+    if (!abrir || mapa) { if (mapa) mapa.invalidateSize(); return; }
+    cargarLeaflet(() => {
+      const a = Number(lat.value), b = Number(lng.value), hay = lat.value !== '';
+      mapa = L.map(caja).setView(hay ? [a, b] : [18.75, -70.16], hay ? 17 : 8);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
+      if (hay) marca = L.marker([a, b]).addTo(mapa);
+      mapa.on('click', (e) => poner(e.latlng.lat, e.latlng.lng));
+      ay.textContent = 'Acerca el mapa y toca el punto exacto.'; ay.style.color = '';
+    });
+  };
+})();
+</script>

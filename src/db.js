@@ -130,7 +130,7 @@ if (!db.prepare('SELECT COUNT(*) n FROM roles').get().n) {
   const ins = db.prepare('INSERT INTO roles (nombre, permisos, sistema) VALUES (?, ?, ?)');
   ins.run('Administrador', JSON.stringify(TODOS), 1);
   ins.run('Finanzas', JSON.stringify(['dashboard.ver', 'pagos.ver', 'pagos.registrar', 'finanzas.reportes', 'clientes.ver', 'facturas.ver']), 0);
-  ins.run('Técnico', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.activar', 'clientes.suspender', 'clientes.ver_pppoe', 'planes.ver', 'planes.probar', 'routers.ver', 'routers.reiniciar', 'trafico.ver', 'antenas.ver', 'antenas.gestionar', 'antenas.reiniciar', 'olt.ver', 'olt.gestionar']), 0);
+  ins.run('Técnico', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.activar', 'clientes.suspender', 'clientes.ver_pppoe', 'mapa.ver', 'mapa.ubicar', 'planes.ver', 'planes.probar', 'routers.ver', 'routers.reiniciar', 'trafico.ver', 'antenas.ver', 'antenas.gestionar', 'antenas.reiniciar', 'olt.ver', 'olt.gestionar']), 0);
   ins.run('Secretaria', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.crear', 'clientes.editar', 'clientes.editar_servicio', 'pagos.ver', 'pagos.registrar', 'facturas.ver']), 0);
 }
 // No hay usuario inicial: el administrador se crea en /instalar la primera vez.
@@ -162,6 +162,12 @@ function migrarPermisos(clave, pares) {
   }
   if (!cc.includes('mac')) db.exec('ALTER TABLE clientes ADD COLUMN mac TEXT');
   if (!cc.includes('amarre')) db.exec("ALTER TABLE clientes ADD COLUMN amarre TEXT NOT NULL DEFAULT 'router'");
+  // Ubicación en el mapa
+  for (const t of ['clientes', 'routers']) {
+    const cs = db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+    if (!cs.includes('lat')) db.exec(`ALTER TABLE ${t} ADD COLUMN lat REAL`);
+    if (!cs.includes('lng')) db.exec(`ALTER TABLE ${t} ADD COLUMN lng REAL`);
+  }
 }
 
 // Personalización por usuario: permisos propios (si no, los de su rol) y zonas (si no, todas).
@@ -172,6 +178,7 @@ function migrarPermisos(clave, pares) {
   if (!cols.includes('routers')) db.exec('ALTER TABLE usuarios ADD COLUMN routers TEXT');
 }
 migrarPermisos('migr_permisos_2', [['clientes.activar', 'clientes.suspender'], ['clientes.editar', 'clientes.editar_servicio'], ['antenas.gestionar', 'antenas.reiniciar']]);
+migrarPermisos('migr_permisos_3', [['clientes.ver', 'mapa.ver'], ['clientes.editar_servicio', 'mapa.ubicar'], ['antenas.gestionar', 'mapa.ubicar']]);
 
 function permisosDeRol(rol) {
   if (!rol) return [];

@@ -17,6 +17,8 @@ const MODULOS = [
       { clave: 'clientes.suspender', nombre: 'Suspender servicio' },
       { clave: 'clientes.ver_pppoe', nombre: 'Ver contraseña PPPoE' },
       { clave: 'clientes.retirar', nombre: 'Retirar clientes' },
+      { clave: 'mapa.ver', nombre: 'Ver el mapa de la red' },
+      { clave: 'mapa.ubicar', nombre: 'Poner o cambiar ubicaciones en el mapa' },
     ],
   },
   {
@@ -81,6 +83,7 @@ const MENU = [
     items: [
       { texto: 'Clientes', url: '/clientes', icono: 'Users', permiso: 'clientes.ver' },
       { texto: 'Morosos', url: '/clientes?filtro=morosos', icono: 'AlertTriangle', permiso: 'clientes.ver' },
+      { texto: 'Mapa', url: '/mapa', icono: 'Map', permiso: 'mapa.ver' },
     ],
   },
   {

@@ -75,6 +75,7 @@
         <% Object.entries(cortes).forEach(([k,t]) => { %><option value="<%= k %>" <%= e.metodo_corte === k ? 'selected' : '' %>><%= t %></option><% }) %></select></div>
       <div class="campo"><label>Address-list de corte</label><input name="lista_corte" value="<%= e.lista_corte %>"></div>
       <div class="campo"><label>Perfil de corte</label><input name="perfil_corte" value="<%= e.perfil_corte %>"></div>
+      <%- include('partials/ubicacion', { lat: e.lat, lng: e.lng }) %>
       <div class="campo ancho"><label class="check"><input type="checkbox" name="simulacion" value="1" <%= e.simulacion ? 'checked' : '' %>> Modo simulación (no envía nada al router)</label></div>
     </div>
     <div class="pie-form"><% if (editar) { %><a class="btn" href="/routers">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>

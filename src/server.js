@@ -23,6 +23,7 @@ app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, '..', 'views'));
 app.use(express.urlencoded({ extended: true }));
 app.use('/static', express.static(path.join(__dirname, '..', 'public')));
+app.use('/static/leaflet', express.static(path.join(__dirname, '..', 'node_modules', 'leaflet', 'dist')));
 app.get('/api/salud', (req, res) => res.json({ ok: true }));
 app.use(session({
   store: new AlmacenSesiones(),
@@ -403,7 +404,14 @@ function leerCliente(b) {
     conexion: b.conexion === 'cola' ? 'cola' : b.conexion === 'pppoe' ? 'pppoe' : null,
     mac: (() => { const h = String(b.mac || '').replace(/[^0-9a-f]/gi, '').toUpperCase(); return h ? (h.length === 12 ? h.match(/../g).join(':') : '!' + String(b.mac).trim()) : null; })(),
     amarre: ['router', 'ninguno', 'arp', 'dhcp'].includes(b.amarre) ? b.amarre : 'router',
+    ...coords(b),
   };
+}
+// Coordenadas del formulario (lat/lng); vacías = sin ubicación.
+function coords(b) {
+  const lat = Number(b.lat), lng = Number(b.lng);
+  return b.lat !== '' && b.lat != null && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng)
+    ? { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 } : { lat: null, lng: null };
 }
 // La forma de conexión la manda el router; en routers "mixto" se elige por cliente.
 function ajustarConexion(d) {
@@ -454,9 +462,9 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
   d.portal_password_hash = bcrypt.hashSync(clavePortal, 10);
   try {
     const info = db.prepare(`INSERT INTO clientes (codigo, nombre, cedula, telefono, direccion, zona_id, zona, metodo_id, plan_id, router_id,
-      pppoe_usuario, pppoe_password, ip, pagado_hasta, notas, portal_password_hash, conexion, mac, amarre)
+      pppoe_usuario, pppoe_password, ip, pagado_hasta, notas, portal_password_hash, conexion, mac, amarre, lat, lng)
       VALUES (@codigo, @nombre, @cedula, @telefono, @direccion, @zona_id, (SELECT nombre FROM zonas WHERE id = @zona_id), @metodo_id, @plan_id, @router_id,
-      @pppoe_usuario, @pppoe_password, @ip, @pagado_hasta, @notas, @portal_password_hash, @conexion, @mac, @amarre)`).run(d);
+      @pppoe_usuario, @pppoe_password, @ip, @pagado_hasta, @notas, @portal_password_hash, @conexion, @mac, @amarre, @lat, @lng)`).run(d);
     const id = info.lastInsertRowid;
     registrar('Cliente creado', { cliente_id: id, usuario_id: req.usuario.id });
     guardarEstacionCliente(req, Number(id));
@@ -527,7 +535,7 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
   if (!antes) return res.redirect('/clientes');
   // Cada parte del cliente solo la cambia quien tiene su permiso; lo que no vino en el formulario se conserva.
   const PERSONALES = ['nombre', 'cedula', 'telefono', 'direccion'];
-  const SERVICIO = ['zona_id', 'metodo_id', 'plan_id', 'router_id', 'pppoe_usuario', 'pppoe_password', 'ip', 'pagado_hasta', 'notas', 'conexion', 'mac', 'amarre'];
+  const SERVICIO = ['zona_id', 'metodo_id', 'plan_id', 'router_id', 'pppoe_usuario', 'pppoe_password', 'ip', 'pagado_hasta', 'notas', 'conexion', 'mac', 'amarre', 'lat', 'lng'];
   for (const k of PERSONALES) if (!tiene(req, 'clientes.editar') || !(k in req.body)) d[k] = antes[k];
   for (const k of SERVICIO) if (!tiene(req, 'clientes.editar_servicio') || !(k in req.body)) d[k] = antes[k];
   if (!tiene(req, 'clientes.editar_servicio')) { delete req.body.crear_en_router; delete req.body.estacion_campo; }
@@ -540,7 +548,7 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
     db.prepare(`UPDATE clientes SET nombre=@nombre, cedula=@cedula, telefono=@telefono, direccion=@direccion,
       zona_id=@zona_id, zona=(SELECT nombre FROM zonas WHERE id = @zona_id), metodo_id=@metodo_id,
       plan_id=@plan_id, router_id=@router_id, pppoe_usuario=@pppoe_usuario, pppoe_password=@pppoe_password, ip=@ip,
-      pagado_hasta=COALESCE(@pagado_hasta, pagado_hasta), notas=@notas, conexion=@conexion, mac=@mac, amarre=@amarre WHERE id=@id`).run({ ...d, id });
+      pagado_hasta=COALESCE(@pagado_hasta, pagado_hasta), notas=@notas, conexion=@conexion, mac=@mac, amarre=@amarre, lat=@lat, lng=@lng WHERE id=@id`).run({ ...d, id });
   } catch (e) {
     const msg = /UNIQUE.*pppoe/.test(e.message) ? 'Ese usuario PPPoE ya está asignado a otro cliente' : e.message;
     return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: msg });
@@ -711,6 +719,8 @@ function leerAntenaForm(b) {
     acceso: b.acceso === 'directa' ? 'directa' : 'nat', cliente_id: b.cliente_id ? Number(b.cliente_id) : null,
     zona_id: b.zona_id ? Number(b.zona_id) : null, notas: String(b.notas || '').trim() || null,
     zonas_extra: (() => { const z = [].concat(b.zonas_extra || []).map(Number).filter(Boolean); return z.length ? JSON.stringify(z) : null; })(),
+    enlace_id: b.enlace_id ? Number(b.enlace_id) : null,
+    ...coords(b),
   };
 }
 app.get('/antenas', permiso('antenas.ver'), (req, res) => {
@@ -743,14 +753,14 @@ app.post('/antenas', permiso('antenas.gestionar'), async (req, res) => {
     if (d.acceso === 'nat' && !d.router_id) throw new Error('Elige el router por el que se llega a la antena');
     let id = b.id ? Number(b.id) : null;
     const antes = id ? db.prepare('SELECT * FROM antenas WHERE id = ?').get(id) : null;
-    const cols = 'nombre=@nombre, tipo=@tipo, ip=@ip, puerto_web=@puerto_web, protocolo=@protocolo, usuario=@usuario, router_id=@router_id, acceso=@acceso, cliente_id=@cliente_id, zona_id=@zona_id, notas=@notas, zonas_extra=@zonas_extra';
+    const cols = 'nombre=@nombre, tipo=@tipo, ip=@ip, puerto_web=@puerto_web, protocolo=@protocolo, usuario=@usuario, router_id=@router_id, acceso=@acceso, cliente_id=@cliente_id, zona_id=@zona_id, notas=@notas, zonas_extra=@zonas_extra, enlace_id=@enlace_id, lat=@lat, lng=@lng';
     if (id) {
       if (antes.router_id !== d.router_id || antes.acceso !== d.acceso) await ant.quitarAcceso(antes);
       db.prepare(`UPDATE antenas SET ${cols} WHERE id=@id`).run({ ...d, id });
       if (b.clave) db.prepare('UPDATE antenas SET clave = ? WHERE id = ?').run(b.clave, id);
     } else {
-      id = Number(db.prepare(`INSERT INTO antenas (nombre, tipo, ip, puerto_web, protocolo, usuario, clave, router_id, acceso, cliente_id, zona_id, notas, zonas_extra)
-        VALUES (@nombre,@tipo,@ip,@puerto_web,@protocolo,@usuario,@clave,@router_id,@acceso,@cliente_id,@zona_id,@notas,@zonas_extra)`).run({ ...d, clave: b.clave || '' }).lastInsertRowid);
+      id = Number(db.prepare(`INSERT INTO antenas (nombre, tipo, ip, puerto_web, protocolo, usuario, clave, router_id, acceso, cliente_id, zona_id, notas, zonas_extra, enlace_id, lat, lng)
+        VALUES (@nombre,@tipo,@ip,@puerto_web,@protocolo,@usuario,@clave,@router_id,@acceso,@cliente_id,@zona_id,@notas,@zonas_extra,@enlace_id,@lat,@lng)`).run({ ...d, clave: b.clave || '' }).lastInsertRowid);
     }
     registrar(b.id ? 'Antena editada' : 'Antena agregada', { usuario_id: req.usuario.id, cliente_id: d.cliente_id, detalle: `${d.nombre} (${d.ip})` });
     let txt = 'Antena guardada';
@@ -865,12 +875,74 @@ app.post('/antenas/:id/eliminar', permiso('antenas.gestionar'), async (req, res)
   res.redirect('/antenas');
 });
 
+// ---------- mapa ----------
+app.get('/mapa', permiso('mapa.ver'), (req, res) => {
+  res.render('mapa', {
+    zonas: db.prepare('SELECT id, nombre FROM zonas ORDER BY nombre').all().filter((z) => !req.zonas || req.zonas.includes(z.id)),
+    routers: db.prepare('SELECT id, nombre FROM routers ORDER BY nombre').all().filter((r) => routerOk(req, r.id)),
+    foco: req.query.tipo && req.query.id ? { tipo: req.query.tipo, id: Number(req.query.id) } : null,
+  });
+});
+app.get('/mapa/datos', permiso('mapa.ver'), (req, res) => {
+  const hoy = sv.hoy();
+  const clientes = db.prepare(`SELECT c.id, c.codigo, c.nombre, c.estado, c.lat, c.lng, c.zona_id, c.router_id, c.ip, c.telefono, c.direccion,
+      p.nombre plan, (SELECT COUNT(*) FROM facturas f WHERE f.cliente_id = c.id AND f.estado = 'pendiente' AND f.vence < ?) vencidas,
+      e.antena_id ap, e.senal, e.conectada
+    FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN estaciones e ON e.cliente_id = c.id
+    WHERE c.estado != 'retirado' ${zonaSql(req)}`).all(hoy);
+  const antenas = db.prepare(`SELECT a.id, a.nombre, a.tipo, a.ip, a.lat, a.lng, a.zona_id, a.router_id, a.cliente_id, a.enlace_id, a.error, a.zonas_extra, a.modelo,
+      (SELECT COUNT(*) FROM estaciones s WHERE s.antena_id = a.id AND s.conectada = 1) conectados, a.ultima FROM antenas a`).all()
+    .filter((a) => ant.visible(a, req.zonas))
+    .map((a) => { let d = {}; try { d = JSON.parse(a.ultima || '{}'); } catch { /* nada */ } delete a.ultima; delete a.zonas_extra;
+      return { ...a, senal: d.senal ?? null, consumo: d.consumo || null }; });
+  const routers = db.prepare('SELECT id, nombre, lat, lng, vpn_ip, simulacion FROM routers').all().filter((r) => routerOk(req, r.id));
+  const olts = tiene(req, 'olt.ver') ? db.prepare(`SELECT o.id, o.nombre, o.lat, o.lng, o.router_id, o.modelo,
+      (SELECT COUNT(*) FROM onus u WHERE u.olt_id = o.id AND u.estado = 'en_linea') en_linea, (SELECT COUNT(*) FROM onus u WHERE u.olt_id = o.id) total FROM olts o`).all()
+    .filter((o) => !o.router_id || routerOk(req, o.router_id)) : [];
+  res.json({ clientes, antenas, routers, olts, puedeUbicar: tiene(req, 'mapa.ubicar') });
+});
+const TABLAS_MAPA = { cliente: 'clientes', antena: 'antenas', router: 'routers', olt: 'olts' };
+app.post('/mapa/ubicar', permiso('mapa.ubicar'), (req, res) => {
+  const tabla = TABLAS_MAPA[req.body.tipo], id = Number(req.body.id);
+  if (!tabla || !id) return res.status(400).json({ error: 'Datos incompletos' });
+  const fila = db.prepare(`SELECT * FROM ${tabla} WHERE id = ?`).get(id);
+  if (!fila) return res.status(404).json({ error: 'No existe' });
+  const permitido = tabla === 'clientes' ? zonaOk(req, id) : tabla === 'antenas' ? ant.visible(fila, req.zonas) : tabla === 'routers' ? routerOk(req, id) : (!fila.router_id || routerOk(req, fila.router_id));
+  if (!permitido) return res.status(403).json({ error: 'No tienes acceso' });
+  const k = req.body.quitar ? { lat: null, lng: null } : coords(req.body);
+  if (!req.body.quitar && k.lat == null) return res.status(400).json({ error: 'Coordenadas no válidas' });
+  db.prepare(`UPDATE ${tabla} SET lat = ?, lng = ? WHERE id = ?`).run(k.lat, k.lng, id);
+  registrar(k.lat == null ? 'Ubicación quitada' : 'Ubicación guardada', { usuario_id: req.usuario.id, cliente_id: tabla === 'clientes' ? id : null,
+    detalle: `${fila.nombre || fila.codigo}${k.lat != null ? ` (${k.lat}, ${k.lng})` : ''}` });
+  res.json({ ok: true, ...k });
+});
+// Enlaces cortos de Google Maps (maps.app.goo.gl): se sigue la redirección para sacar las coordenadas.
+app.get('/mapa/resolver', permiso('mapa.ver'), async (req, res) => {
+  let u;
+  try { u = new URL(String(req.query.u || '')); } catch { return res.json({ error: 'Enlace no válido' }); }
+  if (u.protocol !== 'https:' || !/^(maps\.app\.goo\.gl|goo\.gl|maps\.google\.com|www\.google\.com|google\.com)$/.test(u.hostname)) return res.json({ error: 'Solo enlaces de Google Maps' });
+  try {
+    let url = u.toString();
+    for (let i = 0; i < 4; i++) {
+      const r = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(6000) });
+      const sig = r.headers.get('location');
+      if (!sig) break;
+      url = new URL(sig, url).toString();
+      if (!/google\.com|goo\.gl/.test(new URL(url).hostname)) break;
+    }
+    const m = url.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || url.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || decodeURIComponent(url).match(/[?&](?:q|ll|query|center)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/);
+    if (!m) return res.json({ error: 'No encontré coordenadas en ese enlace' });
+    res.json({ lat: Number(m[1]), lng: Number(m[2]) });
+  } catch (e) { res.json({ error: 'No se pudo abrir el enlace' }); }
+});
+
 // ---------- OLT ----------
 function leerOltForm(b) {
   return {
     nombre: String(b.nombre || '').trim(), ip: String(b.ip || '').trim(), comunidad: String(b.comunidad || '').trim(),
     puerto_snmp: parseInt(b.puerto_snmp, 10) || 161, router_id: b.router_id ? Number(b.router_id) : null,
     acceso: b.acceso === 'directa' ? 'directa' : 'nat',
+    ...coords(b),
   };
 }
 async function leerOltAviso(req, id, txt) {
@@ -908,9 +980,9 @@ app.post('/olt', permiso('olt.gestionar'), async (req, res) => {
       const antes = db.prepare('SELECT * FROM olts WHERE id = ?').get(id);
       const cambia = antes.router_id !== d.router_id || antes.acceso !== d.acceso || antes.ip !== d.ip || antes.puerto_snmp !== d.puerto_snmp;
       if (cambia) await olt.quitarAcceso(antes);
-      db.prepare('UPDATE olts SET nombre=@nombre, ip=@ip, comunidad=@comunidad, puerto_snmp=@puerto_snmp, router_id=@router_id, acceso=@acceso WHERE id=@id').run({ ...d, id });
+      db.prepare('UPDATE olts SET nombre=@nombre, ip=@ip, comunidad=@comunidad, puerto_snmp=@puerto_snmp, router_id=@router_id, acceso=@acceso, lat=@lat, lng=@lng WHERE id=@id').run({ ...d, id });
     } else {
-      id = Number(db.prepare('INSERT INTO olts (nombre, ip, comunidad, puerto_snmp, router_id, acceso) VALUES (@nombre,@ip,@comunidad,@puerto_snmp,@router_id,@acceso)').run(d).lastInsertRowid);
+      id = Number(db.prepare('INSERT INTO olts (nombre, ip, comunidad, puerto_snmp, router_id, acceso, lat, lng) VALUES (@nombre,@ip,@comunidad,@puerto_snmp,@router_id,@acceso,@lat,@lng)').run(d).lastInsertRowid);
     }
     registrar(b.id ? 'OLT editada' : 'OLT agregada', { usuario_id: req.usuario.id, detalle: `${d.nombre} (${d.ip})` });
     let txt = 'OLT guardada';
@@ -1026,6 +1098,7 @@ app.post('/routers', permiso('routers.gestionar'), async (req, res) => {
       .run({ ...d, ...(conVpn ? { host: '', puerto: 8728, usuario: 'auranet' } : directa), password: conVpn ? '' : (b.password || '') }).lastInsertRowid);
     db.prepare('UPDATE routers SET rango_ip = ?, pool = ?, servicio = ?, amarre = ? WHERE id = ?').run(rango_ip, String(b.pool || '').trim() || null, d.servicio, d.amarre, id);
   }
+  { const k = coords(b); db.prepare('UPDATE routers SET lat = ?, lng = ? WHERE id = ?').run(k.lat, k.lng, id); }
   registrar(b.id ? 'Router editado' : 'Router agregado', { usuario_id: req.usuario.id, detalle: d.nombre });
   if (conVpn) {
     const antes = db.prepare('SELECT * FROM routers WHERE id = ?').get(id);

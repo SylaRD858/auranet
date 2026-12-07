@@ -47,6 +47,7 @@
         <option value="<%= e.id %>" data-ip="<%= e.ip || '' %>" <%= (mia && mia.id === e.id) || c.estacion_id == e.id ? 'selected' : '' %>><%= e.nombre || e.mac %><%= e.ip ? ' · ' + e.ip : '' %><%= e.senal != null && e.conectada ? ' · ' + e.senal + ' dBm' : '' %><%= e.conectada ? '' : ' (desconectado)' %></option><% }) %></optgroup><% }) %></select>
     <div class="ayuda">Los equipos que se ven conectados a tus AP y todavía no tienen cliente. Si la IP fija está vacía, se llena con la del equipo.</div></div>
   <% } %>
+  <%- include('partials/ubicacion', { lat: c.lat, lng: c.lng }) %>
   <div class="campo"><label>Facturación</label><select name="metodo_id" id="metodo_id">
     <option value="" id="op-zona">La de su zona</option>
     <% metodos.forEach(m => { %><option value="<%= m.id %>" <%= c.metodo_id == m.id ? 'selected' : '' %>>Propia: <%= m.nombre %> (<%= m.modalidad === 'pospago' ? 'pospago' : 'prepago' %>, factura <%= m.dia_factura %>, corte <%= m.dia_corte %>, <%= m.facturas_corte %> fact.)</option><% }) %></select>
