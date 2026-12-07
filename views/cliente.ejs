@@ -151,7 +151,7 @@
       <div class="estado-router"><span class="punto <%= enRouter.cortado ? 'off' : enRouter.conectado ? 'on' : 'off' %>"></span><strong><%= enRouter.cortado ? 'Cortado (en la lista ' + router.lista_corte + ')' : enRouter.conectado ? 'En línea' : 'Sin actividad ahora' %></strong></div>
       <div class="ficha" style="margin-top:10px"><dl>
         <dt>Cola</dt><dd><%= enRouter.nombre %><%= enRouter.deshabilitado ? ' (deshabilitada)' : '' %></dd>
-        <dt>Velocidad</dt><dd><%= String(enRouter.maxLimit || '').split('/').reverse().join(' ↓ / ↑ ') %></dd>
+        <% const ml = String(enRouter.maxLimit || '0/0').split('/'); %><dt>Velocidad</dt><dd>↓ <%= bps(ml[1]) %> · ↑ <%= bps(ml[0]) %></dd>
         <dt>Usando ahora</dt><dd>↓ <%= bps(enRouter.bajada) %> · ↑ <%= bps(enRouter.subida) %></dd>
         <dt>MAC en el router</dt><dd style="font-family:ui-monospace,monospace"><%= enRouter.arpMac || '—' %><% if (enRouter.arpMac) { %> <small class="ayuda">· <%= enRouter.arpFijo ? 'ARP fijo' : 'ARP dinámico' %></small><% } %>
           <% if (c.mac && enRouter.arpMac && enRouter.arpMac.toUpperCase() !== c.mac.toUpperCase()) { %><br><small style="color:var(--rojo)">No coincide con la MAC registrada (<%= c.mac %>)</small><% } %></dd>
