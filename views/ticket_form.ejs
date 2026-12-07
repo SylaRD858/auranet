@@ -10,6 +10,14 @@
           <div class="ayuda" id="cli-datos"><%= c ? [c.telefono, c.direccion, c.ip].filter(Boolean).join(' · ') : '' %></div></div>
         <button type="button" class="btn peq" id="cli-cambiar">Cambiar</button>
       </div>
+      <div class="campo" style="margin-top:12px"><label>¿Quién reporta?</label><div id="quien" class="quien"></div></div>
+      <div id="otro-reporta" hidden><div class="campos" style="grid-template-columns:1fr 1fr">
+        <div class="campo"><label>Nombre</label><input name="r_nombre" value="<%= d.reporta_nombre || '' %>" placeholder="Alberto"></div>
+        <div class="campo"><label>Relación</label><input name="r_relacion" value="<%= d.reporta_relacion || '' %>" list="relaciones-t" placeholder="Nieto, esposo…"></div>
+        <div class="campo"><label>Teléfono</label><input name="r_telefono" value="<%= d.reporta_telefono || '' %>" inputmode="tel"></div>
+        <div class="campo"><label class="check" style="margin-top:26px"><input type="checkbox" name="guardar_contacto" value="1" checked> Guardarlo como autorizado del cliente</label></div>
+      </div></div>
+      <datalist id="relaciones-t"><option value="Esposo"><option value="Esposa"><option value="Hijo"><option value="Hija"><option value="Nieto"><option value="Nieta"><option value="Hermano"><option value="Hermana"><option value="Inquilino"><option value="Encargado"><option value="Vecino"></datalist>
     </div>
     <div id="cli-buscar" <%= c ? 'hidden' : '' %>>
       <div class="tabs-modo"><button type="button" class="activo" data-modo="cliente"><%- icono('User') %>Un cliente</button><button type="button" data-modo="general"><%- icono('RadioTower') %>Avería general (zona, torre, router)</button></div>
@@ -72,8 +80,19 @@
     box.style.display = ''; document.getElementById('afecta-txt').textContent = r.n ? 'Afecta a ' + r.n + ' cliente(s) (' + r.conTelefono + ' con teléfono). Quedan guardados en el ticket para poder avisarles.' : 'No hay clientes registrados con esa combinación.';
   }
   document.querySelectorAll('.afecta').forEach((s) => s.onchange = afecta); afecta();
+  // Quién reporta: el titular, sus autorizados u otra persona
+  const quien = document.getElementById('quien'), otro = document.getElementById('otro-reporta');
+  function pintarQuien(c) {
+    const ops = [['titular', 'El titular' + (c.nombre ? ' (' + c.nombre + ')' : '')], ...(c.contactos || []).map((k) => [String(k.id), k.nombre + (k.relacion ? ' · ' + k.relacion : '') + (k.telefono ? ' · ' + k.telefono : '')]), ['otro', 'Otra persona']];
+    const previo = <%- json(String((d && (d.contacto_id || (d.reporta_nombre ? 'otro' : ''))) || 'titular')) %>;
+    quien.innerHTML = ops.map(([v, t], i) => '<label class="cat-op"><input type="radio" name="reporta" value="' + v + '"' + ((v === previo || (!ops.some((o) => o[0] === previo) && i === 0)) ? ' checked' : '') + '><span>' + esc(t) + '</span></label>').join('');
+    const f = () => { otro.hidden = (quien.querySelector('input:checked') || {}).value !== 'otro'; };
+    quien.querySelectorAll('input').forEach((x) => x.onchange = f); f();
+  }
+  <% if (c) { %>pintarQuien(<%- json({ nombre: c.nombre, contactos: c.contactos || [] }) %>);<% } %>
   res.addEventListener('click', (e) => {
     const b = e.target.closest('[data-i]'); if (!b) return; const c = datos[b.dataset.i];
+    pintarQuien(c);
     hid.value = c.id; document.getElementById('cli-nombre').textContent = c.nombre; document.getElementById('cli-codigo').textContent = c.codigo;
     document.getElementById('cli-datos').textContent = [c.telefono, c.direccion, c.ip].filter(Boolean).join(' · ');
     document.getElementById('cli-elegido').hidden = false; document.getElementById('cli-buscar').hidden = true;
@@ -86,6 +105,7 @@
   .cat-op { display: flex; gap: 8px; align-items: center; border: 1px solid var(--borde); border-radius: 10px; padding: 9px 10px; cursor: pointer; font-size: 14px; }
   .cat-op input { width: auto; margin: 0; }
   .cat-op:has(input:checked) { border-color: var(--azul, #1f6feb); background: var(--azul-claro, #eef4ff); }
+  .quien { display: flex; flex-direction: column; gap: 6px; }
   .lista-busqueda { display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow: auto; }
   .tabs-modo { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
   .tabs-modo button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--borde); background: #fff; cursor: pointer; font: inherit; font-size: 13px; }

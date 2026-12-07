@@ -162,6 +162,16 @@ function migrarPermisos(clave, pares) {
   }
   if (!cc.includes('mac')) db.exec('ALTER TABLE clientes ADD COLUMN mac TEXT');
   if (!cc.includes('amarre')) db.exec("ALTER TABLE clientes ADD COLUMN amarre TEXT NOT NULL DEFAULT 'router'");
+  for (const c of ['email TEXT', 'telefono2 TEXT', 'referencia TEXT']) if (!cc.includes(c.split(' ')[0])) db.exec(`ALTER TABLE clientes ADD COLUMN ${c}`);
+  // Familiares y personas autorizadas de cada cliente
+  db.exec(`CREATE TABLE IF NOT EXISTS contactos_cliente (
+    id INTEGER PRIMARY KEY,
+    cliente_id INTEGER NOT NULL REFERENCES clientes(id),
+    nombre TEXT NOT NULL, relacion TEXT, telefono TEXT,
+    puede_reportar INTEGER NOT NULL DEFAULT 1, puede_consultar INTEGER NOT NULL DEFAULT 0,
+    notas TEXT, creado TEXT NOT NULL DEFAULT (datetime('now','localtime')), creado_por INTEGER
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS contactos_cliente_c ON contactos_cliente (cliente_id)');
   // Ubicación en el mapa
   for (const t of ['clientes', 'routers']) {
     const cs = db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);

@@ -335,8 +335,9 @@ function listaClientes(q, filtro, req) {
   }
   if (filtro === 'deudores') cond.push("c.id IN (SELECT cliente_id FROM facturas WHERE estado = 'pendiente' AND vence <= date('now','localtime'))");
   if (q) {
-    cond.push('(c.nombre LIKE ? OR c.codigo LIKE ? OR c.cedula LIKE ? OR c.telefono LIKE ? OR c.pppoe_usuario LIKE ? OR c.ip LIKE ? OR z.nombre LIKE ?)');
-    args.push(...Array(7).fill(`%${q}%`));
+    cond.push(`(c.nombre LIKE ? OR c.codigo LIKE ? OR c.cedula LIKE ? OR c.telefono LIKE ? OR c.pppoe_usuario LIKE ? OR c.ip LIKE ? OR z.nombre LIKE ?
+      OR c.telefono2 LIKE ? OR c.email LIKE ? OR c.id IN (SELECT cliente_id FROM contactos_cliente WHERE nombre LIKE ? OR telefono LIKE ?))`);
+    args.push(...Array(11).fill(`%${q}%`));
   }
   return db.prepare(`SELECT c.*, p.nombre plan, p.precio, r.nombre router, z.nombre zona_nombre,
     (SELECT COALESCE(SUM(monto - pagado),0) FROM facturas f WHERE f.cliente_id = c.id AND f.estado = 'pendiente') deuda,
@@ -399,6 +400,9 @@ function leerCliente(b) {
     nombre: String(b.nombre || '').trim(),
     cedula: (b.cedula || '').trim() || null,
     telefono: (b.telefono || '').trim() || null,
+    telefono2: (b.telefono2 || '').trim() || null,
+    email: (b.email || '').trim().toLowerCase() || null,
+    referencia: (b.referencia || '').trim() || null,
     direccion: (b.direccion || '').trim() || null,
     zona_id: b.zona_id ? Number(b.zona_id) : null,
     metodo_id: b.metodo_id ? Number(b.metodo_id) : null,
@@ -433,6 +437,7 @@ function ajustarConexion(d) {
 // IP del cliente: válida, no repetida, y obligatoria en planes de cola simple.
 function validarIp(d, id, antes = null) {
   const r = ajustarConexion(d);
+  if (d.email && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(d.email)) return `"${d.email}" no parece un correo válido`;
   // Usuarios viejos (por ejemplo traídos de WispHub) se respetan si no se cambian.
   const cambio = !antes || antes.pppoe_usuario !== d.pppoe_usuario;
   if (cambio && d.pppoe_usuario && !/^[a-z0-9]{2,32}$/.test(d.pppoe_usuario)) return 'El usuario PPPoE solo puede tener letras minúsculas y números, sin espacios, guiones ni puntos (ej.: jperez)';
@@ -469,9 +474,9 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
   const clavePortal = (req.body.clave_portal || '').trim() || (d.cedula || '').replace(/\D/g, '') || d.pppoe_password || d.codigo;
   d.portal_password_hash = bcrypt.hashSync(clavePortal, 10);
   try {
-    const info = db.prepare(`INSERT INTO clientes (codigo, nombre, cedula, telefono, direccion, zona_id, zona, metodo_id, plan_id, router_id,
+    const info = db.prepare(`INSERT INTO clientes (codigo, nombre, cedula, telefono, telefono2, email, referencia, direccion, zona_id, zona, metodo_id, plan_id, router_id,
       pppoe_usuario, pppoe_password, ip, pagado_hasta, notas, portal_password_hash, conexion, mac, amarre, lat, lng)
-      VALUES (@codigo, @nombre, @cedula, @telefono, @direccion, @zona_id, (SELECT nombre FROM zonas WHERE id = @zona_id), @metodo_id, @plan_id, @router_id,
+      VALUES (@codigo, @nombre, @cedula, @telefono, @telefono2, @email, @referencia, @direccion, @zona_id, (SELECT nombre FROM zonas WHERE id = @zona_id), @metodo_id, @plan_id, @router_id,
       @pppoe_usuario, @pppoe_password, @ip, @pagado_hasta, @notas, @portal_password_hash, @conexion, @mac, @amarre, @lat, @lng)`).run(d);
     const id = info.lastInsertRowid;
     registrar('Cliente creado', { cliente_id: id, usuario_id: req.usuario.id });
@@ -527,8 +532,42 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const estCliente = tiene(req, 'antenas.ver') ? db.prepare(`SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?`).all(c.id) : [];
   const onus = tiene(req, 'olt.ver') ? db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.cliente_id = ?').all(c.id) : [];
   res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
+    contactos: db.prepare('SELECT * FROM contactos_cliente WHERE cliente_id = ? ORDER BY nombre').all(c.id),
     ticketsCli: tiene(req, 'tickets.ver') || tiene(req, 'tickets.atender') || tiene(req, 'tickets.crear') ? db.prepare('SELECT * FROM tickets WHERE cliente_id = ? ORDER BY creado DESC LIMIT 10').all(c.id) : null, calOnu: olt.calificar,
     metodoPropio: !!c.metodo_id, hoy: sv.hoy() });
+});
+
+// ---------- familiares y personas autorizadas ----------
+const telLimpio = (t) => String(t || '').replace(/[^\d+]/g, '');
+function guardarContacto(clienteId, b, usuarioId, id = null) {
+  const d = { nombre: String(b.c_nombre || '').trim(), relacion: String(b.c_relacion || '').trim() || null, telefono: String(b.c_telefono || '').trim() || null,
+    puede_reportar: b.c_reportar ? 1 : 0, puede_consultar: b.c_consultar ? 1 : 0, notas: String(b.c_notas || '').trim() || null };
+  if (!d.nombre) throw new Error('Pon el nombre del contacto');
+  if (d.telefono && telLimpio(d.telefono).length < 7) throw new Error('Ese teléfono parece incompleto');
+  if (id) db.prepare('UPDATE contactos_cliente SET nombre=@nombre, relacion=@relacion, telefono=@telefono, puede_reportar=@puede_reportar, puede_consultar=@puede_consultar, notas=@notas WHERE id=@id AND cliente_id=@cliente_id')
+    .run({ ...d, id, cliente_id: clienteId });
+  else id = Number(db.prepare('INSERT INTO contactos_cliente (cliente_id, nombre, relacion, telefono, puede_reportar, puede_consultar, notas, creado_por) VALUES (?,?,?,?,?,?,?,?)')
+    .run(clienteId, d.nombre, d.relacion, d.telefono, d.puede_reportar, d.puede_consultar, d.notas, usuarioId).lastInsertRowid);
+  const permisosTxt = [d.puede_reportar && 'reportar averías', d.puede_consultar && 'consultar pagos y datos'].filter(Boolean).join(' y ') || 'sin permisos';
+  registrar(b.cid || b.editar ? 'Contacto autorizado editado' : 'Contacto autorizado agregado', { cliente_id: clienteId, usuario_id: usuarioId,
+    detalle: `${d.nombre}${d.relacion ? ' (' + d.relacion + ')' : ''}${d.telefono ? ' · ' + d.telefono : ''} · puede ${permisosTxt}` });
+  return id;
+}
+app.post('/clientes/:id/contactos', permiso('clientes.editar', 'tickets.crear'), (req, res) => {
+  const id = Number(req.params.id);
+  try { guardarContacto(id, req.body, req.usuario.id, Number(req.body.cid) || null); flash(req, 'ok', 'Contacto guardado'); } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(`/clientes/${id}#contactos`);
+});
+app.post('/clientes/:id/contactos/:cid/quitar', permiso('clientes.editar'), (req, res) => {
+  const id = Number(req.params.id);
+  const k = db.prepare('SELECT * FROM contactos_cliente WHERE id = ? AND cliente_id = ?').get(req.params.cid, id);
+  if (k) {
+    db.prepare('UPDATE tickets SET contacto_id = NULL WHERE contacto_id = ?').run(k.id);
+    db.prepare('DELETE FROM contactos_cliente WHERE id = ?').run(k.id);
+    registrar('Contacto autorizado quitado', { cliente_id: id, usuario_id: req.usuario.id, detalle: `${k.nombre}${k.relacion ? ' (' + k.relacion + ')' : ''}` });
+    flash(req, 'ok', `${k.nombre} ya no es contacto autorizado`);
+  }
+  res.redirect(`/clientes/${id}#contactos`);
 });
 
 app.get('/clientes/:id/editar', permiso('clientes.editar', 'clientes.editar_servicio'), (req, res) => {
@@ -543,7 +582,7 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
   const antes = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
   if (!antes) return res.redirect('/clientes');
   // Cada parte del cliente solo la cambia quien tiene su permiso; lo que no vino en el formulario se conserva.
-  const PERSONALES = ['nombre', 'cedula', 'telefono', 'direccion'];
+  const PERSONALES = ['nombre', 'cedula', 'telefono', 'telefono2', 'email', 'referencia', 'direccion'];
   const SERVICIO = ['zona_id', 'metodo_id', 'plan_id', 'router_id', 'pppoe_usuario', 'pppoe_password', 'ip', 'pagado_hasta', 'notas', 'conexion', 'mac', 'amarre', 'lat', 'lng'];
   for (const k of PERSONALES) if (!tiene(req, 'clientes.editar') || !(k in req.body)) d[k] = antes[k];
   for (const k of SERVICIO) if (!tiene(req, 'clientes.editar_servicio') || !(k in req.body)) d[k] = antes[k];
@@ -554,7 +593,7 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
   const errIp = validarIp(d, id, antes) || (req.zonas && !req.zonas.includes(d.zona_id) ? 'Elige una de tus zonas' : null);
   if (errIp) return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: errIp });
   try {
-    db.prepare(`UPDATE clientes SET nombre=@nombre, cedula=@cedula, telefono=@telefono, direccion=@direccion,
+    db.prepare(`UPDATE clientes SET nombre=@nombre, cedula=@cedula, telefono=@telefono, telefono2=@telefono2, email=@email, referencia=@referencia, direccion=@direccion,
       zona_id=@zona_id, zona=(SELECT nombre FROM zonas WHERE id = @zona_id), metodo_id=@metodo_id,
       plan_id=@plan_id, router_id=@router_id, pppoe_usuario=@pppoe_usuario, pppoe_password=@pppoe_password, ip=@ip,
       pagado_hasta=COALESCE(@pagado_hasta, pagado_hasta), notas=@notas, conexion=@conexion, mac=@mac, amarre=@amarre, lat=@lat, lng=@lng WHERE id=@id`).run({ ...d, id });
@@ -920,9 +959,19 @@ app.get('/tickets', permiso('tickets.ver', 'tickets.atender', 'tickets.crear'), 
 });
 app.get('/tickets/nuevo', permiso('tickets.crear'), (req, res) => {
   const c = req.query.cliente ? db.prepare(`SELECT c.id, c.codigo, c.nombre, c.telefono, c.direccion, c.ip, c.estado, p.nombre plan FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id WHERE c.id = ?`).get(req.query.cliente) : null;
+  if (c) c.contactos = db.prepare('SELECT id, nombre, relacion, telefono FROM contactos_cliente WHERE cliente_id = ? AND puede_reportar = 1 ORDER BY nombre').all(c.id);
   if (c && !zonaOk(req, c.id)) return res.status(403).render('403', { mensaje: 'Ese cliente es de una zona que no tienes asignada' });
   res.render('ticket_form', { c, d: {}, T: tk, equipo: tiene(req, 'tickets.asignar') ? equipoAtiende() : [], error: null, ...opcionesTicket(req) });
 });
+// Quién reporta la avería: el titular, un contacto autorizado o otra persona.
+function quienReporta(b) {
+  if (/^\d+$/.test(String(b.reporta || ''))) {
+    const k = db.prepare('SELECT * FROM contactos_cliente WHERE id = ?').get(Number(b.reporta));
+    if (k) return { contacto_id: k.id, reporta_nombre: k.nombre, reporta_relacion: k.relacion, reporta_telefono: k.telefono };
+  }
+  if (b.reporta === 'otro') return { reporta_nombre: String(b.r_nombre || '').trim() || null, reporta_relacion: String(b.r_relacion || '').trim() || null, reporta_telefono: String(b.r_telefono || '').trim() || null };
+  return {};
+}
 function opcionesTicket(req) {
   return {
     zonasT: db.prepare('SELECT id, nombre FROM zonas ORDER BY nombre').all().filter((z) => !req.zonas || req.zonas.includes(z.id)),
@@ -938,20 +987,28 @@ app.get('/tickets/afectados', permiso('tickets.crear', 'tickets.ver', 'tickets.a
 });
 app.get('/tickets/buscar-cliente', permiso('tickets.crear'), (req, res) => {
   const q = String(req.query.q || '').trim();
-  res.json(listaClientes(q, 'todos', req).slice(0, q ? 12 : 8).map((c) => ({ id: c.id, codigo: c.codigo, nombre: c.nombre, telefono: c.telefono, direccion: c.direccion, ip: c.ip, estado: c.estado, plan: c.plan })));
+  res.json(listaClientes(q, 'todos', req).slice(0, q ? 12 : 8).map((c) => ({ id: c.id, codigo: c.codigo, nombre: c.nombre, telefono: c.telefono, direccion: c.direccion, ip: c.ip, estado: c.estado, plan: c.plan,
+    contactos: db.prepare('SELECT id, nombre, relacion, telefono FROM contactos_cliente WHERE cliente_id = ? AND puede_reportar = 1 ORDER BY nombre').all(c.id) })));
 });
 app.post('/tickets', permiso('tickets.crear'), (req, res) => {
   const b = req.body;
   const d = { cliente_id: Number(b.cliente_id) || null, categoria: b.categoria, prioridad: b.prioridad, descripcion: b.descripcion, lugar: b.lugar,
     zona_id: Number(b.zona_id) || null, antena_id: Number(b.antena_id) || null, router_id: Number(b.router_id) || null,
+    ...quienReporta(b),
     asignado_id: tiene(req, 'tickets.asignar') && Number(b.asignado_id) ? Number(b.asignado_id) : (b.tomar && tiene(req, 'tickets.atender') ? req.usuario.id : null) };
   try {
     if (d.cliente_id && !zonaOk(req, d.cliente_id)) throw new Error('Ese cliente es de una zona que no tienes asignada');
+    if (d.cliente_id && b.reporta === 'otro' && !d.reporta_nombre) throw new Error('Escribe el nombre de quien reporta');
+    if (d.cliente_id && b.reporta === 'otro' && b.guardar_contacto) {
+      d.contacto_id = guardarContacto(d.cliente_id, { c_nombre: d.reporta_nombre, c_relacion: d.reporta_relacion, c_telefono: d.reporta_telefono, c_reportar: 1 }, req.usuario.id);
+    }
+    if (d.contacto_id && !db.prepare('SELECT 1 FROM contactos_cliente WHERE id = ? AND cliente_id = ?').get(d.contacto_id, d.cliente_id)) d.contacto_id = null;
     const t = tk.crear(d, req.usuario.id);
     flash(req, 'ok', `Ticket ${t.numero} creado${t.asignado ? ' y asignado a ' + t.asignado : '. Se avisó a los técnicos'}`);
     res.redirect(`/tickets/${t.id}`);
   } catch (e) {
     const c = d.cliente_id ? db.prepare('SELECT c.id, c.codigo, c.nombre, c.telefono, c.direccion, c.ip, c.estado FROM clientes c WHERE id = ?').get(d.cliente_id) : null;
+    if (c) c.contactos = db.prepare('SELECT id, nombre, relacion, telefono FROM contactos_cliente WHERE cliente_id = ? AND puede_reportar = 1 ORDER BY nombre').all(c.id);
     res.render('ticket_form', { c, d, T: tk, equipo: tiene(req, 'tickets.asignar') ? equipoAtiende() : [], error: e.message, ...opcionesTicket(req) });
   }
 });

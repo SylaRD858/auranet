@@ -1,0 +1,9 @@
+<div class="campos" style="grid-template-columns:1fr 1fr;margin-top:8px">
+  <div class="campo"><label>Nombre</label><input name="c_nombre" value="<%= k.nombre || '' %>" required placeholder="Alberto"></div>
+  <div class="campo"><label>Relación</label><input name="c_relacion" value="<%= k.relacion || '' %>" list="relaciones" placeholder="Nieto, esposo, hija…"></div>
+  <div class="campo"><label>Teléfono / WhatsApp</label><input name="c_telefono" value="<%= k.telefono || '' %>" inputmode="tel" placeholder="829-000-0000"></div>
+  <div class="campo"><label>Notas</label><input name="c_notas" value="<%= k.notas || '' %>" placeholder="Opcional"></div>
+  <div class="campo ancho"><label class="check"><input type="checkbox" name="c_reportar" value="1" <%= k.puede_reportar ? 'checked' : '' %>> Puede reportar averías</label>
+    <label class="check"><input type="checkbox" name="c_consultar" value="1" <%= k.puede_consultar ? 'checked' : '' %>> Puede consultar pagos, deuda y datos del servicio</label></div>
+</div>
+<datalist id="relaciones"><option value="Esposo"><option value="Esposa"><option value="Hijo"><option value="Hija"><option value="Nieto"><option value="Nieta"><option value="Hermano"><option value="Hermana"><option value="Padre"><option value="Madre"><option value="Inquilino"><option value="Encargado"><option value="Vecino"></datalist>

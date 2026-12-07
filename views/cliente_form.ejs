@@ -6,11 +6,15 @@
 <div class="tarjeta"><div class="cab"><%- icono('User') %><h2>Datos del cliente</h2></div><div class="cuerpo"><div class="campos">
   <div class="campo"><label>Nombre completo *</label><input name="nombre" <%= sinDatos ? "disabled" : "" %> value="<%= c.nombre || '' %>" required></div>
   <div class="campo"><label>Cédula</label><input name="cedula" <%= sinDatos ? "disabled" : "" %> value="<%= c.cedula || '' %>" placeholder="000-0000000-0"></div>
-  <div class="campo"><label>Teléfono</label><input name="telefono" <%= sinDatos ? "disabled" : "" %> value="<%= c.telefono || '' %>"></div>
+  <div class="campo"><label>Teléfono / WhatsApp</label><input name="telefono" <%= sinDatos ? "disabled" : "" %> value="<%= c.telefono || '' %>" placeholder="809-000-0000" inputmode="tel"></div>
+  <div class="campo"><label>Teléfono alternativo</label><input name="telefono2" <%= sinDatos ? "disabled" : "" %> value="<%= c.telefono2 || '' %>" inputmode="tel"></div>
+  <div class="campo"><label>Correo</label><input name="email" type="email" <%= sinDatos ? "disabled" : "" %> value="<%= c.email || '' %>" placeholder="nombre@correo.com"></div>
   <div class="campo"><label>Zona</label><select name="zona_id" id="zona_id" <%= sinServ ? "disabled" : "" %>><% if (!zonasUsuario) { %><option value="">— Sin zona —</option><% } %>
     <% zonas.filter(z => !zonasUsuario || zonasUsuario.includes(z.id)).forEach(z => { %><option value="<%= z.id %>" data-router="<%= z.router_id || '' %>" data-metodo="<%= z.metodo || '' %>" <%= c.zona_id == z.id ? 'selected' : '' %>><%= z.nombre %><%= z.router ? ' · ' + z.router : '' %></option><% }) %></select>
     <% if (puede('zonas.gestionar')) { %><div class="ayuda"><a href="/zonas">Crear zonas</a></div><% } %></div>
   <div class="campo ancho"><label>Dirección</label><input name="direccion" <%= sinDatos ? "disabled" : "" %> value="<%= c.direccion || '' %>"></div>
+  <div class="campo ancho"><label>Referencia de la casa</label><input name="referencia" <%= sinDatos ? "disabled" : "" %> value="<%= c.referencia || '' %>" placeholder="Ej.: casa verde de dos pisos, frente al colmado"></div>
+  <% if (!c.id) { %><div class="campo ancho"><div class="ayuda"><%- icono('Users') %> Los familiares o personas autorizadas (esposo, hijos, nietos…) se agregan en la ficha del cliente después de guardarlo.</div></div><% } %>
 </div></div></div>
 
 <div class="tarjeta"><div class="cab"><%- icono('Wifi') %><h2>Servicio</h2></div><div class="cuerpo"><fieldset style="border:0;padding:0;margin:0;min-width:0" <%= sinServ ? 'disabled' : '' %>><div class="campos">

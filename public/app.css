@@ -278,3 +278,8 @@ legend { font-weight: 600; padding: 0 6px; }
 .bh-b { background: var(--fondo, #f3f5f9); border-radius: 4px; height: 10px; overflow: hidden; }
 .bh-b span { display: block; height: 10px; background: #f47230; border-radius: 4px; }
 .bh-v { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.contacto { display: flex; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--borde); }
+.contacto:last-of-type { border-bottom: 0; }
+.form-contacto { background: #f7f9fc; border: 1px solid var(--borde); border-radius: 10px; padding: 4px 12px 10px; margin: 6px 0; }
+summary.enlace { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+summary.enlace svg { width: 15px; height: 15px; }

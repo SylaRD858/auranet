@@ -21,12 +21,36 @@
 <div>
   <div class="tarjeta ficha"><div class="cab"><%- icono('User') %><h2>Datos</h2></div><div class="cuerpo"><dl>
     <dt>Cédula</dt><dd><%= c.cedula || '—' %></dd>
-    <dt>Teléfono</dt><dd><%= c.telefono || '—' %></dd>
-    <dt>Dirección</dt><dd><%= c.direccion || '—' %></dd>
+    <dt>Teléfono</dt><dd><% if (c.telefono) { %><a href="tel:<%= c.telefono %>"><%= c.telefono %></a> · <a target="_blank" rel="noopener" href="https://wa.me/<%= (d => d.length === 10 ? '1' + d : d)(String(c.telefono).replace(/\D/g, '')) %>">WhatsApp</a><% } else { %>—<% } %></dd>
+    <% if (c.telefono2) { %><dt>Tel. alternativo</dt><dd><a href="tel:<%= c.telefono2 %>"><%= c.telefono2 %></a></dd><% } %>
+    <dt>Correo</dt><dd><%= c.email ? '' : '—' %><% if (c.email) { %><a href="mailto:<%= c.email %>"><%= c.email %></a><% } %></dd>
+    <dt>Dirección</dt><dd><%= c.direccion || '—' %><% if (c.referencia) { %><br><small class="ayuda"><%= c.referencia %></small><% } %></dd>
     <dt>Zona</dt><dd><%= c.zona_nombre || '—' %></dd>
     <dt>Cliente desde</dt><dd><%= fecha(c.creado) %></dd>
     <% if (c.notas) { %><dt>Notas</dt><dd><%= c.notas %></dd><% } %>
   </dl></div></div>
+  <div class="tarjeta" id="contactos"><div class="cab"><%- icono('Users') %><h2>Familiares y autorizados</h2></div><div class="cuerpo">
+    <% if (!contactos.length) { %><p class="ayuda" style="margin:0 0 8px">Nadie más registrado. Agrega aquí a quien suele escribir o llamar por este servicio (esposo, hijos, nietos, encargado…).</p><% } %>
+    <% contactos.forEach(k => { %>
+    <div class="contacto">
+      <div style="flex:1"><strong><%= k.nombre %></strong><% if (k.relacion) { %> <small class="ayuda">· <%= k.relacion %></small><% } %>
+        <% if (k.telefono) { %><br><a href="tel:<%= k.telefono %>"><%= k.telefono %></a> · <a target="_blank" rel="noopener" href="https://wa.me/<%= (d => d.length === 10 ? '1' + d : d)(String(k.telefono).replace(/\D/g, '')) %>">WhatsApp</a><% } %>
+        <div style="margin-top:3px"><% if (k.puede_reportar) { %><span class="chip activo">Reporta averías</span><% } %> <% if (k.puede_consultar) { %><span class="chip atraso">Consulta pagos y datos</span><% } %><% if (!k.puede_reportar && !k.puede_consultar) { %><span class="chip retirado">Sin permisos</span><% } %></div>
+        <% if (k.notas) { %><small class="ayuda"><%= k.notas %></small><% } %></div>
+      <% if (puede('clientes.editar')) { %>
+      <div style="display:flex;gap:4px;align-items:flex-start">
+        <button type="button" class="btn peq" onclick="this.closest('.contacto').nextElementSibling.hidden=!this.closest('.contacto').nextElementSibling.hidden" title="Editar"><%- icono('Pencil') %></button>
+        <form class="enlinea" method="post" action="/clientes/<%= c.id %>/contactos/<%= k.id %>/quitar" onsubmit="return confirm('¿Quitar a <%= k.nombre.replace(/'/g, '') %> de los autorizados?')"><button class="btn peq" title="Quitar"><%- icono('Trash2') %></button></form>
+      </div><% } %>
+    </div>
+    <% if (puede('clientes.editar')) { %><form method="post" action="/clientes/<%= c.id %>/contactos" class="form-contacto" hidden><input type="hidden" name="cid" value="<%= k.id %>">
+      <%- include('partials/form_contacto', { k }) %><div class="pie-form"><button class="btn peq prim">Guardar</button></div></form><% } %>
+    <% }) %>
+    <% if (puede('clientes.editar')) { %>
+    <details style="margin-top:8px" <%= contactos.length ? '' : 'open' %>><summary class="enlace"><%- icono('UserPlus') %> Agregar familiar o autorizado</summary>
+      <form method="post" action="/clientes/<%= c.id %>/contactos" class="form-contacto"><%- include('partials/form_contacto', { k: { puede_reportar: 1 } }) %><div class="pie-form"><button class="btn peq prim">Agregar</button></div></form>
+    </details><% } %>
+  </div></div>
 
 
   <% if (consumo) { %>

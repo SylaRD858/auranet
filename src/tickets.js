@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS push_suscripciones (
 
 {
   const ct = db.prepare('PRAGMA table_info(tickets)').all().map((c) => c.name);
-  for (const c of ['zona_id INTEGER', 'antena_id INTEGER', 'router_id INTEGER']) if (!ct.includes(c.split(' ')[0])) db.exec(`ALTER TABLE tickets ADD COLUMN ${c}`);
+  for (const c of ['zona_id INTEGER', 'antena_id INTEGER', 'router_id INTEGER', 'reporta_nombre TEXT', 'reporta_relacion TEXT', 'reporta_telefono TEXT', 'contacto_id INTEGER']) if (!ct.includes(c.split(' ')[0])) db.exec(`ALTER TABLE tickets ADD COLUMN ${c}`);
 }
 
 // Clientes afectados por una avería general (zona, torre/AP o router). Sirve para avisarles más adelante (bot de WhatsApp).
@@ -180,7 +180,8 @@ function crear(d, usuarioId) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(d.cliente_id || null, d.categoria, PRIORIDADES[d.prioridad] ? d.prioridad : 'normal',
     d.asignado_id ? 'en_proceso' : 'abierto', String(d.descripcion || '').trim() || null, String(d.lugar || '').trim() || null,
     d.asignado_id || null, usuarioId, t, t, general ? d.zona_id || null : null, general ? d.antena_id || null : null, general ? d.router_id || null : null).lastInsertRowid);
-  db.prepare('UPDATE tickets SET numero = ? WHERE id = ?').run(`T-${String(id).padStart(5, '0')}`, id);
+  db.prepare('UPDATE tickets SET numero = ?, reporta_nombre = ?, reporta_relacion = ?, reporta_telefono = ?, contacto_id = ? WHERE id = ?')
+    .run(`T-${String(id).padStart(5, '0')}`, d.reporta_nombre || null, d.reporta_relacion || null, d.reporta_telefono || null, d.contacto_id || null, id);
   evento(id, usuarioId, 'creado', d.asignado_id ? 'Creado y asignado' : 'Creado');
   const tk = obtener(id);
   registrar('Ticket creado', { usuario_id: usuarioId, cliente_id: tk.cliente_id, detalle: titulo(tk) });

@@ -16,6 +16,9 @@
 
 <div class="tres">
   <div>
+    <% if (t.reporta_nombre) { %><div class="aviso info"><%- icono('UserRound') %><div><strong>Reportado por <%= t.reporta_nombre %></strong><%= t.reporta_relacion ? ' (' + t.reporta_relacion + ')' : '' %>
+      <% if (t.reporta_telefono) { %> · <a href="tel:<%= t.reporta_telefono %>"><%= t.reporta_telefono %></a> · <a target="_blank" rel="noopener" href="https://wa.me/<%= (d => d.length === 10 ? '1' + d : d)(String(t.reporta_telefono).replace(/\D/g, '')) %>">WhatsApp</a><% } %>
+      <% if (!t.contacto_id && t.cliente_id) { %><br><small>No está registrado como autorizado de este cliente.</small><% } %></div></div><% } %>
     <% if (t.descripcion) { %><div class="tarjeta"><div class="cab"><%- icono('FileText') %><h2>Detalle</h2></div><div class="cuerpo" style="white-space:pre-wrap"><%= t.descripcion %></div></div><% } %>
     <% if (t.solucion) { %><div class="aviso ok"><%- icono('CheckCircle2') %><div><strong>Solución:</strong> <%= t.solucion %></div></div><% } %>
 
