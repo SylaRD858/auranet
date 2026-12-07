@@ -70,7 +70,17 @@
     </tbody></table></div></div>
     <% } %>
     <% } else { %>
-    <div class="tarjeta"><div class="cab"><%- icono('MapPin') %><h2>Lugar</h2></div><div class="cuerpo"><%= t.lugar || 'Avería general' %></div></div>
+    <div class="tarjeta ficha"><div class="cab"><%- icono('RadioTower') %><h2>Avería general</h2></div><div class="cuerpo"><dl>
+      <% if (t.zona_afectada) { %><dt>Zona</dt><dd><%= t.zona_afectada %></dd><% } %>
+      <% if (t.antena_afectada) { %><dt>Torre / AP</dt><dd><a href="/antenas/<%= t.antena_id %>"><%= t.antena_afectada %></a></dd><% } %>
+      <% if (t.router_afectado) { %><dt>Router</dt><dd><a href="/routers/<%= t.router_id %>/ver"><%= t.router_afectado %></a></dd><% } %>
+      <% if (t.lugar) { %><dt>Lugar</dt><dd><%= t.lugar %></dd><% } %>
+      <dt>Clientes afectados</dt><dd><strong><%= afect.length %></strong> <small class="ayuda">(<%= afect.filter(x => x.telefono).length %> con teléfono)</small></dd>
+    </dl>
+    <% if (afect.length) { %><details style="margin-top:8px"><summary class="enlace">Ver la lista</summary><div style="max-height:260px;overflow:auto;margin-top:6px">
+      <% afect.forEach(x => { %><div style="padding:3px 0"><a href="/clientes/<%= x.id %>"><%= x.nombre %></a> <small class="ayuda"><%= x.codigo %><%= x.telefono ? ' · ' + x.telefono : '' %></small></div><% }) %></div></details><% } %>
+    <div class="ayuda" style="margin-top:8px">Cuando conectemos el bot de WhatsApp, desde aquí se les podrá avisar de la avería y de cuando se resuelva.</div>
+    </div></div>
     <% } %>
 
     <div class="tarjeta"><div class="cab"><%- icono('Settings2') %><h2>Asignación</h2></div><div class="cuerpo">

@@ -52,6 +52,25 @@ CREATE TABLE IF NOT EXISTS push_suscripciones (
 );
 `);
 
+{
+  const ct = db.prepare('PRAGMA table_info(tickets)').all().map((c) => c.name);
+  for (const c of ['zona_id INTEGER', 'antena_id INTEGER', 'router_id INTEGER']) if (!ct.includes(c.split(' ')[0])) db.exec(`ALTER TABLE tickets ADD COLUMN ${c}`);
+}
+
+// Clientes afectados por una avería general (zona, torre/AP o router). Sirve para avisarles más adelante (bot de WhatsApp).
+function afectados({ zona_id, antena_id, router_id }) {
+  const cond = [], args = [];
+  if (zona_id) { cond.push('c.zona_id = ?'); args.push(zona_id); }
+  if (router_id) { cond.push('c.router_id = ?'); args.push(router_id); }
+  if (antena_id) {
+    // El AP y lo que cuelga de él: los equipos conectados a ese AP y a los AP que enlazan con él.
+    const ids = [Number(antena_id), ...db.prepare('SELECT id FROM antenas WHERE enlace_id = ?').all(antena_id).map((x) => x.id)];
+    cond.push(`c.id IN (SELECT cliente_id FROM estaciones WHERE cliente_id IS NOT NULL AND antena_id IN (${ids.join(',')}) UNION SELECT cliente_id FROM antenas WHERE cliente_id IS NOT NULL AND id IN (${ids.join(',')}))`);
+  }
+  if (!cond.length) return [];
+  return db.prepare(`SELECT c.id, c.codigo, c.nombre, c.telefono, c.estado FROM clientes c WHERE c.estado != 'retirado' AND ${cond.join(' AND ')} ORDER BY c.nombre`).all(...args);
+}
+
 const CATEGORIAS = {
   sin_internet: 'Sin internet',
   lento: 'Internet lento',
@@ -127,7 +146,7 @@ function avisar(usuarioIds, { ticketId, titulo, texto, url, urgente }) {
 // Técnicos que deben enterarse de un ticket: el asignado; si no hay, todos los que atienden tickets en esa zona.
 function destinatarios(ticket, excepto) {
   if (ticket.asignado_id) return ticket.asignado_id === excepto ? [] : [ticket.asignado_id];
-  const zona = ticket.cliente_id ? (db.prepare('SELECT zona_id FROM clientes WHERE id = ?').get(ticket.cliente_id) || {}).zona_id : null;
+  const zona = ticket.cliente_id ? (db.prepare('SELECT zona_id FROM clientes WHERE id = ?').get(ticket.cliente_id) || {}).zona_id : ticket.zona_id || null;
   const { permisosDeRol } = require('./db');
   return db.prepare('SELECT u.*, r.permisos rol_permisos, r.sistema FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1').all()
     .filter((u) => {
@@ -146,25 +165,27 @@ function evento(ticketId, usuarioId, tipo, texto) {
   db.prepare('INSERT INTO ticket_eventos (ticket_id, usuario_id, tipo, texto, fecha) VALUES (?, ?, ?, ?, ?)').run(ticketId, usuarioId || null, tipo, texto || null, ahora());
   db.prepare('UPDATE tickets SET actualizado = ? WHERE id = ?').run(ahora(), ticketId);
 }
-const obtener = (id) => db.prepare(`SELECT t.*, c.nombre cliente, c.codigo, c.telefono, c.direccion, c.ip, c.zona_id, c.lat, c.lng, c.estado cliente_estado,
+const obtener = (id) => db.prepare(`SELECT t.*, (SELECT nombre FROM zonas WHERE id = t.zona_id) zona_afectada, (SELECT nombre FROM antenas WHERE id = t.antena_id) antena_afectada,
+  (SELECT nombre FROM routers WHERE id = t.router_id) router_afectado, c.nombre cliente, c.codigo, c.telefono, c.direccion, c.ip, c.zona_id, c.lat, c.lng, c.estado cliente_estado,
   a.nombre asignado, cr.nombre creador FROM tickets t LEFT JOIN clientes c ON c.id = t.cliente_id
   LEFT JOIN usuarios a ON a.id = t.asignado_id LEFT JOIN usuarios cr ON cr.id = t.creado_por WHERE t.id = ?`).get(id);
 const titulo = (t) => `${t.numero} · ${CATEGORIAS[t.categoria] || t.categoria}${t.cliente ? ' · ' + t.cliente : ''}`;
 
 function crear(d, usuarioId) {
   if (!CATEGORIAS[d.categoria]) throw new Error('Elige qué tipo de avería es');
-  if (!d.cliente_id && !String(d.lugar || '').trim()) throw new Error('Elige el cliente, o escribe el lugar si es una avería general (torre, enlace)');
+  if (!d.cliente_id && !String(d.lugar || '').trim() && !d.zona_id && !d.antena_id && !d.router_id) throw new Error('Elige el cliente, o la zona, torre o router afectado si es una avería general');
   const t = ahora();
-  const id = Number(db.prepare(`INSERT INTO tickets (cliente_id, categoria, prioridad, estado, descripcion, lugar, asignado_id, creado_por, creado, actualizado)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(d.cliente_id || null, d.categoria, PRIORIDADES[d.prioridad] ? d.prioridad : 'normal',
+  const general = !d.cliente_id;
+  const id = Number(db.prepare(`INSERT INTO tickets (cliente_id, categoria, prioridad, estado, descripcion, lugar, asignado_id, creado_por, creado, actualizado, zona_id, antena_id, router_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(d.cliente_id || null, d.categoria, PRIORIDADES[d.prioridad] ? d.prioridad : 'normal',
     d.asignado_id ? 'en_proceso' : 'abierto', String(d.descripcion || '').trim() || null, String(d.lugar || '').trim() || null,
-    d.asignado_id || null, usuarioId, t, t).lastInsertRowid);
+    d.asignado_id || null, usuarioId, t, t, general ? d.zona_id || null : null, general ? d.antena_id || null : null, general ? d.router_id || null : null).lastInsertRowid);
   db.prepare('UPDATE tickets SET numero = ? WHERE id = ?').run(`T-${String(id).padStart(5, '0')}`, id);
   evento(id, usuarioId, 'creado', d.asignado_id ? 'Creado y asignado' : 'Creado');
   const tk = obtener(id);
   registrar('Ticket creado', { usuario_id: usuarioId, cliente_id: tk.cliente_id, detalle: titulo(tk) });
   avisar(destinatarios(tk, usuarioId), { ticketId: id, titulo: `${tk.prioridad === 'urgente' ? '🔴 URGENTE · ' : ''}Ticket nuevo ${tk.numero}`,
-    texto: `${CATEGORIAS[tk.categoria]}${tk.cliente ? ' · ' + tk.cliente : tk.lugar ? ' · ' + tk.lugar : ''}${tk.descripcion ? ' — ' + tk.descripcion.slice(0, 90) : ''}`,
+    texto: `${CATEGORIAS[tk.categoria]}${tk.cliente ? ' · ' + tk.cliente : ' · ' + [tk.zona_afectada && 'zona ' + tk.zona_afectada, tk.antena_afectada, tk.router_afectado, tk.lugar].filter(Boolean).join(' · ')}${tk.descripcion ? ' — ' + tk.descripcion.slice(0, 90) : ''}`,
     url: `/tickets/${id}`, urgente: ['alta', 'urgente'].includes(tk.prioridad) });
   return tk;
 }
@@ -239,5 +260,5 @@ function estadisticas(filtroSql = '', dias = 30) {
   return { ...r, serie: { ts, creados, resueltos }, porCategoria };
 }
 
-module.exports = { CATEGORIAS, PRIORIDADES, ESTADOS, ABIERTOS, crear, asignar, cambiarEstado, nota, cambiarPrioridad, obtener, estadisticas,
+module.exports = { afectados, CATEGORIAS, PRIORIDADES, ESTADOS, ABIERTOS, crear, asignar, cambiarEstado, nota, cambiarPrioridad, obtener, estadisticas,
   avisar, suscribir, desuscribir, clavePublica, enviarPush, titulo };

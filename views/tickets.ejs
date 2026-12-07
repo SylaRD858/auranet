@@ -30,7 +30,7 @@
   <% lista.forEach(t => { const abierto = T.ABIERTOS.includes(t.estado); %><tr onclick="location.href='/tickets/<%= t.id %>'" style="cursor:pointer">
     <td style="padding:0;background:<%= PCOL[t.prioridad] %>" title="Prioridad <%= T.PRIORIDADES[t.prioridad] %>"></td>
     <td><a href="/tickets/<%= t.id %>"><strong><%= t.numero %></strong></a><br><small class="ayuda"><%= T.PRIORIDADES[t.prioridad] %></small></td>
-    <td><% if (t.cliente) { %><%= t.cliente %><br><small class="ayuda"><%= t.codigo %><%= t.zona ? ' · ' + t.zona : '' %></small><% } else { %><span class="ayuda"><%= t.lugar || 'General' %></span><% } %></td>
+    <td><% if (t.cliente) { %><%= t.cliente %><br><small class="ayuda"><%= t.codigo %><%= t.zona ? ' · ' + t.zona : '' %></small><% } else { %><span class="ayuda">General<%= t.zona ? ' · zona ' + t.zona : '' %><%= t.lugar ? ': ' + t.lugar : '' %></span><% } %></td>
     <td><%= T.CATEGORIAS[t.categoria] %><% if (t.descripcion) { %><br><small class="ayuda"><%= t.descripcion.slice(0, 60) %><%= t.descripcion.length > 60 ? '…' : '' %></small><% } %></td>
     <td><span class="chip <%= CHIP[t.estado] %>"><%= T.ESTADOS[t.estado] %></span></td>
     <td><%= t.asignado || '' %><% if (!t.asignado && abierto) { %><span class="ayuda">Sin asignar</span><% } %></td>

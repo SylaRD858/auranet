@@ -911,7 +911,7 @@ app.get('/tickets', permiso('tickets.ver', 'tickets.atender', 'tickets.crear'), 
   if (req.query.categoria && tk.CATEGORIAS[req.query.categoria]) { cond.push('t.categoria = ?'); args.push(req.query.categoria); }
   if (q) { cond.push('(t.numero LIKE ? OR c.nombre LIKE ? OR c.codigo LIKE ? OR t.descripcion LIKE ? OR t.lugar LIKE ?)'); args.push(...Array(5).fill(`%${q}%`)); }
   const lista = db.prepare(`SELECT t.*, c.nombre cliente, c.codigo, c.telefono, z.nombre zona, a.nombre asignado FROM tickets t
-    LEFT JOIN clientes c ON c.id = t.cliente_id LEFT JOIN zonas z ON z.id = c.zona_id LEFT JOIN usuarios a ON a.id = t.asignado_id
+    LEFT JOIN clientes c ON c.id = t.cliente_id LEFT JOIN zonas z ON z.id = COALESCE(c.zona_id, t.zona_id) LEFT JOIN usuarios a ON a.id = t.asignado_id
     WHERE 1 ${ticketsSql(req)} ${cond.length ? 'AND ' + cond.join(' AND ') : ''}
     ORDER BY CASE WHEN t.estado IN ('abierto','en_proceso','en_espera') THEN 0 ELSE 1 END,
       CASE t.prioridad WHEN 'urgente' THEN 0 WHEN 'alta' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.creado ${filtro === 'resueltos' || filtro === 'todos' ? 'DESC' : 'ASC'} LIMIT 300`).all(...args);
@@ -921,16 +921,29 @@ app.get('/tickets', permiso('tickets.ver', 'tickets.atender', 'tickets.crear'), 
 app.get('/tickets/nuevo', permiso('tickets.crear'), (req, res) => {
   const c = req.query.cliente ? db.prepare(`SELECT c.id, c.codigo, c.nombre, c.telefono, c.direccion, c.ip, c.estado, p.nombre plan FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id WHERE c.id = ?`).get(req.query.cliente) : null;
   if (c && !zonaOk(req, c.id)) return res.status(403).render('403', { mensaje: 'Ese cliente es de una zona que no tienes asignada' });
-  res.render('ticket_form', { c, d: {}, T: tk, equipo: tiene(req, 'tickets.asignar') ? equipoAtiende() : [], error: null });
+  res.render('ticket_form', { c, d: {}, T: tk, equipo: tiene(req, 'tickets.asignar') ? equipoAtiende() : [], error: null, ...opcionesTicket(req) });
+});
+function opcionesTicket(req) {
+  return {
+    zonasT: db.prepare('SELECT id, nombre FROM zonas ORDER BY nombre').all().filter((z) => !req.zonas || req.zonas.includes(z.id)),
+    antenasT: db.prepare("SELECT * FROM antenas WHERE tipo != 'cpe' ORDER BY nombre").all().filter((a) => ant.visible(a, req.zonas)).map((a) => ({ id: a.id, nombre: a.nombre })),
+    routersT: db.prepare('SELECT id, nombre FROM routers ORDER BY nombre').all().filter((r) => routerOk(req, r.id)),
+    totalClientes: db.prepare(`SELECT COUNT(*) n FROM clientes c WHERE estado != 'retirado' ${zonaSql(req)}`).get().n,
+  };
+}
+app.get('/tickets/afectados', permiso('tickets.crear', 'tickets.ver', 'tickets.atender'), (req, res) => {
+  const l = tk.afectados({ zona_id: Number(req.query.zona) || null, antena_id: Number(req.query.antena) || null, router_id: Number(req.query.router) || null })
+    .filter((c) => zonaOk(req, c.id));
+  res.json({ n: l.length, conTelefono: l.filter((c) => c.telefono).length });
 });
 app.get('/tickets/buscar-cliente', permiso('tickets.crear'), (req, res) => {
   const q = String(req.query.q || '').trim();
-  if (q.length < 2) return res.json([]);
-  res.json(listaClientes(q, 'todos', req).slice(0, 10).map((c) => ({ id: c.id, codigo: c.codigo, nombre: c.nombre, telefono: c.telefono, direccion: c.direccion, ip: c.ip, estado: c.estado, plan: c.plan })));
+  res.json(listaClientes(q, 'todos', req).slice(0, q ? 12 : 8).map((c) => ({ id: c.id, codigo: c.codigo, nombre: c.nombre, telefono: c.telefono, direccion: c.direccion, ip: c.ip, estado: c.estado, plan: c.plan })));
 });
 app.post('/tickets', permiso('tickets.crear'), (req, res) => {
   const b = req.body;
   const d = { cliente_id: Number(b.cliente_id) || null, categoria: b.categoria, prioridad: b.prioridad, descripcion: b.descripcion, lugar: b.lugar,
+    zona_id: Number(b.zona_id) || null, antena_id: Number(b.antena_id) || null, router_id: Number(b.router_id) || null,
     asignado_id: tiene(req, 'tickets.asignar') && Number(b.asignado_id) ? Number(b.asignado_id) : (b.tomar && tiene(req, 'tickets.atender') ? req.usuario.id : null) };
   try {
     if (d.cliente_id && !zonaOk(req, d.cliente_id)) throw new Error('Ese cliente es de una zona que no tienes asignada');
@@ -939,7 +952,7 @@ app.post('/tickets', permiso('tickets.crear'), (req, res) => {
     res.redirect(`/tickets/${t.id}`);
   } catch (e) {
     const c = d.cliente_id ? db.prepare('SELECT c.id, c.codigo, c.nombre, c.telefono, c.direccion, c.ip, c.estado FROM clientes c WHERE id = ?').get(d.cliente_id) : null;
-    res.render('ticket_form', { c, d, T: tk, equipo: tiene(req, 'tickets.asignar') ? equipoAtiende() : [], error: e.message });
+    res.render('ticket_form', { c, d, T: tk, equipo: tiene(req, 'tickets.asignar') ? equipoAtiende() : [], error: e.message, ...opcionesTicket(req) });
   }
 });
 app.get('/tickets/:id', permiso('tickets.ver', 'tickets.atender', 'tickets.crear'), (req, res) => {
@@ -952,7 +965,8 @@ app.get('/tickets/:id', permiso('tickets.ver', 'tickets.atender', 'tickets.crear
   const est = cli ? db.prepare('SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?').get(cli.id) : null;
   const previos = cli ? db.prepare('SELECT id, numero, categoria, estado, creado FROM tickets WHERE cliente_id = ? AND id != ? ORDER BY creado DESC LIMIT 5').all(cli.id, id) : [];
   const deuda = cli ? fac.deuda(cli.id) : null;
-  res.render('ticket', { t, eventos, cli, est, previos, deuda, T: tk, equipo: tiene(req, 'tickets.asignar') ? equipoAtiende() : [],
+  const afect = !cli ? tk.afectados(t).filter((c) => zonaOk(req, c.id)) : [];
+  res.render('ticket', { afect, t, eventos, cli, est, previos, deuda, T: tk, equipo: tiene(req, 'tickets.asignar') ? equipoAtiende() : [],
     puedeAtender: tiene(req, 'tickets.atender') && (!t.asignado_id || t.asignado_id === req.usuario.id || tiene(req, 'tickets.asignar')) });
 });
 function accionTicket(fn) {
