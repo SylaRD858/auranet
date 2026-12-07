@@ -16,6 +16,7 @@
       <% if (r.conexion === 'vpn' && puede('routers.gestionar')) { %><a class="btn peq" href="/routers/<%= r.id %>/conectar"><%- icono('Terminal') %>Código</a><% } %>
       <button class="btn peq verificar" type="button" data-id="<%= r.id %>"><%- icono('Activity') %>Verificar conexión</button>
       <% if (puede('routers.gestionar') || puede('routers.reiniciar')) { %><form class="enlinea" method="post" action="/routers/<%= r.id %>/reiniciar" onsubmit="return confirm('¿Reiniciar <%= r.nombre.replace(/'/g, '') %>? Todos los clientes de ese router se quedan sin internet 1 o 2 minutos mientras arranca.')"><button class="btn peq rojo" title="Reiniciar router"><%- icono('Power') %>Reiniciar</button></form><% } %>
+      <% if (puede('routers.gestionar')) { %><a class="btn peq" href="/routers/<%= r.id %>/corte" title="Reglas de suspensión"><%- icono('ShieldBan') %>Reglas de suspensión</a><% } %>
       <% if (puede('routers.gestionar')) { %><a class="btn peq" href="/routers?editar=<%= r.id %>"><%- icono('Pencil') %></a><% } %>
     </div></td></tr>
   <% }) %></tbody></table><% } %>

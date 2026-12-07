@@ -875,6 +875,41 @@ app.get('/routers/:id/vivo', permiso('routers.ver'), async (req, res) => {
   try { res.json(await conTimeout(mk.vivoRouter(r), 8000)); }
   catch (e) { res.json({ error: e.message || (e.errno === -111 ? 'El router rechazó la conexión al API (revisa la VPN o el servicio api)' : e.errno === -110 || e.errno === -113 ? 'No se llega al router' : 'No se pudo leer el router') }); }
 });
+// ---------- reglas de suspensión en el router ----------
+async function destinoAviso(req) {
+  const host = String(process.env.DOMINIO || req.get('host') || '').replace(/:\d+$/, '');
+  const { address } = await require('dns').promises.lookup(host, { family: 4 });
+  return { host, ip: address };
+}
+app.get('/routers/:id/corte', permiso('routers.gestionar'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r) return res.redirect('/routers');
+  let destino = null, estado = null, error = null;
+  try { destino = await destinoAviso(req); } catch (e) { error = `No se pudo averiguar la IP del servidor: ${e.message}`; }
+  if (!r.simulacion) { try { estado = await conTimeout(mk.revisarCorte(r), 10000); } catch (e) { error = e.message || 'No se pudo leer el router'; } }
+  res.render('router_corte', { r, destino, estado, error, script: destino ? mk.scriptCorte(r, destino) : '' });
+});
+app.post('/routers/:id/corte/instalar', permiso('routers.gestionar'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r) return res.redirect('/routers');
+  try {
+    const x = await conTimeout(mk.instalarCorte(r, await destinoAviso(req)), 30000);
+    registrar('Reglas de suspensión instaladas', { usuario_id: req.usuario.id, detalle: `${r.nombre}: ${x.pasos.join('. ')}` });
+    flash(req, x.simulado ? 'error' : 'ok', x.simulado ? `${r.nombre} está en modo simulación: no se instaló nada` : `Reglas instaladas en ${r.nombre}. ${x.pasos.join('. ')}`);
+  } catch (e) { flash(req, 'error', `No se pudieron instalar: ${e.message}`); }
+  res.redirect(`/routers/${r.id}/corte`);
+});
+app.post('/routers/:id/corte/quitar', permiso('routers.gestionar'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r) return res.redirect('/routers');
+  try {
+    const x = await conTimeout(mk.quitarCorte(r), 20000);
+    registrar('Reglas de suspensión quitadas', { usuario_id: req.usuario.id, detalle: `${r.nombre}: ${x.pasos.join('. ')}` });
+    flash(req, 'ok', x.pasos.join('. '));
+  } catch (e) { flash(req, 'error', `No se pudieron quitar: ${e.message}`); }
+  res.redirect(`/routers/${r.id}/corte`);
+});
+
 app.post('/routers/:id/reiniciar', permiso('routers.gestionar', 'routers.reiniciar'), async (req, res) => {
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
   if (!r) return res.redirect('/routers');

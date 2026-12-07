@@ -1,0 +1,59 @@
+<%- include('partials/top', { titulo: 'Reglas de suspensión · ' + r.nombre }) %>
+<div class="cab-cliente">
+  <span class="avatar"><%- icono('ShieldBan') %></span>
+  <div><h1>Reglas de suspensión</h1><div class="sub"><%= r.nombre %> · corte por <strong><%= r.metodo_corte === 'address_list' ? 'address-list "' + r.lista_corte + '"' : r.metodo_corte === 'perfil' ? 'perfil "' + r.perfil_corte + '"' : 'deshabilitar usuario PPPoE' %></strong></div></div>
+  <div class="acciones"><a class="btn" href="/routers/<%= r.id %>/ver"><%- icono('ArrowLeft') %>Router</a></div>
+</div>
+<% if (error) { %><div class="aviso error"><%- icono('AlertCircle') %><div><%= error %></div></div><% } %>
+<% if (r.simulacion) { %><div class="aviso info"><%- icono('Info') %><div>Este router está en <strong>modo simulación</strong>: no se le instala nada. Ponlo en modo real para usar este botón.</div></div><% } %>
+<% if (r.metodo_corte === 'deshabilitar') { %>
+<div class="aviso info"><%- icono('Info') %><div>Este router corta <strong>deshabilitando el usuario PPPoE</strong>: el cliente se queda sin conexión y no hace falta ninguna regla, pero tampoco verá la página de aviso. Si quieres que la vea, cambia el método de corte a "Address-list" en Editar router.</div></div>
+<% } %>
+
+<div class="tres">
+<div>
+  <div class="tarjeta"><div class="cab"><%- icono('Info') %><h2>Qué hacen estas reglas</h2></div><div class="cuerpo">
+    <p style="margin-top:0">Cuando un cliente entra en la lista <strong>"<%= r.lista_corte %>"</strong> (al suspenderlo):</p>
+    <ul style="margin:0;padding-left:18px;line-height:1.7">
+      <li>Se le <strong>bloquea todo internet</strong>, menos el DNS y tu página de aviso.</li>
+      <li>Al abrir cualquier página <strong>http</strong>, el router lo manda a <strong><%= destino ? destino.host + '/aviso' : 'la página de aviso' %></strong>, donde ve cuánto debe y cómo pagar. Los celulares además muestran el aviso de "Inicia sesión en la red".</li>
+      <li>Las páginas <strong>https</strong> (Google, Facebook…) no se pueden redirigir: simplemente no cargan.</li>
+      <li>Al pagar y activarlo, sale de la lista y vuelve a navegar normal. No hay que tocar nada más.</li>
+    </ul>
+    <p class="ayuda" style="margin-bottom:0">Todas llevan el comentario <strong>"AuraNet corte"</strong>, así las reconoces en Winbox y se pueden quitar con un clic. Se ponen arriba del todo para que ninguna otra regla las salte.</p>
+  </div></div>
+
+  <div class="tarjeta"><div class="cab"><%- icono('Terminal') %><h2>Las reglas</h2><button type="button" class="btn peq" onclick="navigator.clipboard.writeText(document.getElementById('script').textContent);this.textContent='Copiado ✓'">Copiar</button></div>
+    <div class="cuerpo"><pre id="script" class="codigo" style="white-space:pre-wrap;font-size:12px;margin:0"><%= script %></pre>
+    <div class="ayuda" style="margin-top:8px">El botón de la derecha las instala por la VPN. También puedes copiarlas y pegarlas tú en Winbox → New Terminal.</div></div></div>
+</div>
+
+<div>
+  <div class="tarjeta"><div class="cab"><%- icono('Router') %><h2>Estado en el router</h2></div><div class="cuerpo">
+    <% if (!estado) { %><p class="ayuda" style="margin:0"><%= r.simulacion ? 'Sin datos (simulación).' : 'No se pudo leer el router.' %></p>
+    <% } else { %>
+      <div class="estado-router"><span class="punto <%= estado.instaladas ? 'on' : 'off' %>"></span><strong><%= estado.instaladas ? 'Reglas de AuraNet instaladas (' + estado.instaladas + ')' : 'Reglas de AuraNet sin instalar' %></strong></div>
+      <div class="ficha" style="margin-top:10px"><dl>
+        <dt>En la lista "<%= r.lista_corte %>"</dt><dd><%= estado.enLista %> IP</dd>
+        <dt>Proxy del router</dt><dd><%= estado.proxy.activo ? 'Activo (puerto ' + estado.proxy.puerto + ')' : 'Apagado' %></dd>
+        <% const otrasListas = Object.entries(estado.listas).filter(([k]) => k !== r.lista_corte && /moro|cort|suspend|aviso/i.test(k)); %>
+        <% if (otrasListas.length) { %><dt>Otras listas de corte</dt><dd><%= otrasListas.map(([k, n]) => k + ' (' + n + ')').join(', ') %></dd><% } %>
+      </dl></div>
+      <% if (estado.enLista && !estado.instaladas) { %>
+      <div class="aviso error" style="margin-top:12px"><%- icono('AlertTriangle') %><div><strong>Ojo: ya hay <%= estado.enLista %> IP en la lista "<%= r.lista_corte %>".</strong> Al instalar, esas IP se quedan sin internet al momento. Si alguna es de un cliente que ya pagó (por ejemplo, una que dejó WispHub), actívalo antes desde su ficha o sácala de la lista en Winbox.</div></div>
+      <% } %>
+      <% if (estado.otras.length) { %>
+      <div class="aviso" style="margin-top:12px"><%- icono('AlertTriangle') %><div><strong>Este router ya tiene <%= estado.otras.length %> regla(s) de corte de antes</strong> (posiblemente de WispHub). No se tocan: revísalas en Winbox y quítalas cuando ya no las uses.
+        <div style="margin-top:6px;font-size:12px"><% estado.otras.slice(0, 8).forEach(o => { %><div>· <%= o.tabla %>/<%= o.chain %> → <%= o.accion %> lista "<%= o.lista %>"<%= o.comentario ? ' — ' + o.comentario : '' %><%= o.deshabilitada ? ' (deshabilitada)' : '' %></div><% }) %></div></div></div>
+      <% } %>
+    <% } %>
+    <% if (!r.simulacion && r.metodo_corte !== 'deshabilitar') { %>
+    <div class="pie-form" style="margin-top:14px;flex-wrap:wrap">
+      <% if (estado && estado.instaladas) { %><form class="enlinea" method="post" action="/routers/<%= r.id %>/corte/quitar" onsubmit="return confirm('¿Quitar las reglas de AuraNet? Los suspendidos volverán a navegar si no hay otras reglas de corte.')"><button class="btn"><%- icono('Trash2') %>Quitar reglas</button></form><% } %>
+      <form class="enlinea" method="post" action="/routers/<%= r.id %>/corte/instalar" onsubmit="return confirm('Se van a agregar estas reglas al firewall de <%= r.nombre.replace(/'/g, '') %>. Solo afectan a las IP que estén en la lista &quot;<%= r.lista_corte %>&quot; (ahora <%= estado ? estado.enLista : '?' %>). ¿Instalar?')"><button class="btn prim"><%- icono('ShieldBan') %><%= estado && estado.instaladas ? 'Reinstalar reglas' : 'Instalar reglas de suspensión' %></button></form>
+    </div>
+    <% } %>
+  </div></div>
+</div>
+</div>
+<%- include('partials/bottom') %>

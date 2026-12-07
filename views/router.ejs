@@ -9,7 +9,7 @@
   <div class="acciones">
     <% if (!r.simulacion) { %><button class="btn verde" type="button" id="btn-vivo"><%- icono('Activity') %>En vivo</button><% } %>
     <% if (puede('routers.gestionar') || puede('routers.reiniciar')) { %><form class="enlinea" method="post" action="/routers/<%= r.id %>/reiniciar" onsubmit="return confirm('¿Reiniciar <%= r.nombre.replace(/'/g, '') %>? Todos sus clientes se quedan sin internet 1 o 2 minutos.')"><button class="btn rojo"><%- icono('Power') %>Reiniciar</button></form><% } %>
-    <% if (puede('routers.gestionar')) { %><a class="btn" href="/routers?editar=<%= r.id %>"><%- icono('Pencil') %>Editar</a><% } %>
+    <% if (puede('routers.gestionar')) { %><a class="btn" href="/routers/<%= r.id %>/corte"><%- icono('ShieldBan') %>Reglas de suspensión</a><a class="btn" href="/routers?editar=<%= r.id %>"><%- icono('Pencil') %>Editar</a><% } %>
     <a class="btn" href="/routers"><%- icono('ArrowLeft') %>Routers</a>
   </div>
 </div>

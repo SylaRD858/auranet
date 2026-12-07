@@ -301,6 +301,101 @@ async function velocidadCola(router, cliente) {
   }
 }
 
+// ---------- reglas de suspensión (address-list) ----------
+// Los clientes en la lista de corte solo pueden resolver DNS y abrir la página de aviso; todo lo demás se bloquea,
+// y las páginas http se redirigen al aviso con el proxy del router.
+const COM_CORTE = 'AuraNet corte';
+function reglasCorte(router, { host, ip, puertoProxy = 8099 }) {
+  const lista = router.lista_corte || 'morosos';
+  return {
+    proxy: { set: ['=enabled=yes', `=port=${puertoProxy}`] },
+    acceso: [
+      ['=action=allow', `=dst-host=${host}`, `=comment=${COM_CORTE}`],
+      ['=action=deny', `=redirect-to=${host}/aviso`, `=comment=${COM_CORTE}`],
+    ],
+    nat: [['=chain=dstnat', `=src-address-list=${lista}`, '=protocol=tcp', '=dst-port=80', `=dst-address=!${ip}`, '=action=redirect', `=to-ports=${puertoProxy}`, `=comment=${COM_CORTE}`]],
+    filtro: [
+      ['=chain=forward', `=src-address-list=${lista}`, '=protocol=udp', '=dst-port=53', '=action=accept', `=comment=${COM_CORTE}: DNS`],
+      ['=chain=forward', `=src-address-list=${lista}`, '=protocol=tcp', '=dst-port=53', '=action=accept', `=comment=${COM_CORTE}: DNS`],
+      ['=chain=forward', `=src-address-list=${lista}`, `=dst-address=${ip}`, '=action=accept', `=comment=${COM_CORTE}: pagina de aviso`],
+      ['=chain=forward', `=src-address-list=${lista}`, '=action=drop', `=comment=${COM_CORTE}: bloquear lo demas`],
+      // El proxy del router solo lo pueden usar los suspendidos (nunca desde internet).
+      ['=chain=input', '=protocol=tcp', `=dst-port=${puertoProxy}`, `=src-address-list=!${lista}`, '=action=drop', `=comment=${COM_CORTE}: proteger proxy`],
+    ],
+  };
+}
+// Texto para Winbox (para verlas o pegarlas a mano).
+function scriptCorte(router, opts) {
+  const r = reglasCorte(router, opts);
+  const l = (args) => args.map((a) => a.slice(1)).map((a) => (/\s|:/.test(a.split('=').slice(1).join('=')) ? a.replace(/=(.*)$/, '="$1"') : a)).join(' ');
+  return [
+    `/ip proxy set ${l(r.proxy.set)}`,
+    ...r.acceso.map((a) => `/ip proxy access add ${l(a)}`),
+    ...r.nat.map((a) => `/ip firewall nat add ${l(a)} place-before=0`),
+    ...r.filtro.slice().reverse().map((a) => `/ip firewall filter add ${l(a)} place-before=0`),
+  ].join('\n');
+}
+// Lo que ya hay en el router relacionado con cortes (reglas de WispHub u otras), para no chocar.
+async function revisarCorte(router) {
+  const api = await conectar(router);
+  try {
+    const lista = router.lista_corte || 'morosos';
+    const filtro = await consultar(api, '/ip/firewall/filter/print');
+    const nat = await consultar(api, '/ip/firewall/nat/print');
+    const proxy = (await consultar(api, '/ip/proxy/print'))[0] || {};
+    const listas = await consultar(api, '/ip/firewall/address-list/print');
+    const relacionada = (x) => x['src-address-list'] || x['dst-address-list'];
+    const res = (x, tabla) => ({ tabla, chain: x.chain, accion: x.action, lista: x['src-address-list'] || x['dst-address-list'], comentario: x.comment || '', deshabilitada: x.disabled === 'true', nuestra: String(x.comment || '').startsWith(COM_CORTE) });
+    const porLista = {};
+    for (const a of listas) porLista[a.list] = (porLista[a.list] || 0) + 1;
+    return {
+      instaladas: [...filtro, ...nat].filter((x) => String(x.comment || '').startsWith(COM_CORTE)).length,
+      otras: [...filtro.filter(relacionada).map((x) => res(x, 'filter')), ...nat.filter(relacionada).map((x) => res(x, 'nat'))].filter((x) => !x.nuestra),
+      proxy: { activo: proxy.enabled === 'true', puerto: proxy.port },
+      enLista: porLista[lista] || 0, listas: porLista,
+    };
+  } finally {
+    api.close().catch(() => {});
+  }
+}
+async function quitarCorteEn(api) {
+  let n = 0;
+  for (const [ruta, lista] of [['/ip/firewall/filter', null], ['/ip/firewall/nat', null], ['/ip/proxy/access', null]]) {
+    void lista;
+    for (const x of await consultar(api, `${ruta}/print`)) if (String(x.comment || '').startsWith(COM_CORTE)) { await api.write(`${ruta}/remove`, [`=.id=${x['.id']}`]); n++; }
+  }
+  return n;
+}
+async function instalarCorte(router, opts) {
+  return conRouter(router, ['Simulación: instalar reglas de suspensión'], async (api) => {
+    const r = reglasCorte(router, opts), pasos = [];
+    const viejas = await quitarCorteEn(api);
+    if (viejas) pasos.push(`${viejas} regla(s) anteriores de AuraNet reemplazadas`);
+    await api.write('/ip/proxy/set', r.proxy.set);
+    for (const a of r.acceso) await api.write('/ip/proxy/access/add', a);
+    pasos.push(`Proxy del router activo en el puerto ${opts.puertoProxy || 8099} → redirige a ${opts.host}/aviso`);
+    const primeraNat = (await consultar(api, '/ip/firewall/nat/print')).find((x) => x.chain === 'dstnat');
+    for (const a of r.nat) await api.write('/ip/firewall/nat/add', primeraNat ? [...a, `=place-before=${primeraNat['.id']}`] : a);
+    pasos.push('Regla NAT: las páginas http de los suspendidos van al aviso');
+    // Filtro: arriba del todo de su cadena, en orden.
+    for (const a of r.filtro) {
+      const cadena = a[0].split('=')[2];
+      const ya = (await consultar(api, '/ip/firewall/filter/print')).filter((x) => x.chain === cadena);
+      const nuestras = ya.filter((x) => String(x.comment || '').startsWith(COM_CORTE));
+      const ancla = nuestras.length ? ya[ya.indexOf(nuestras[nuestras.length - 1]) + 1] : ya[0];
+      await api.write('/ip/firewall/filter/add', ancla ? [...a, `=place-before=${ancla['.id']}`] : a);
+    }
+    pasos.push(`Reglas de filtro: los de la lista "${router.lista_corte || 'morosos'}" solo tienen DNS y la página de aviso`, 'Proxy protegido: nadie fuera de la lista puede usarlo');
+    return pasos;
+  });
+}
+async function quitarCorte(router) {
+  return conRouter(router, ['Simulación: quitar reglas de suspensión'], async (api) => {
+    const n = await quitarCorteEn(api);
+    return [`${n} regla(s) de AuraNet quitadas. El proxy del router se dejó como estaba.`];
+  });
+}
+
 // ---------- planes: velocidades, ráfagas, perfiles PPPoE y colas simples ----------
 const bps = (v) => { const m = String(v || '').trim().match(/^([\d.]+)\s*([kKmMgG]?)/); return m ? Math.round(Number(m[1]) * ({ k: 1e3, m: 1e6, g: 1e9 }[m[2].toLowerCase()] || 1)) : 0; };
 const k = (n) => `${Math.round(n / 1000)}k`;
@@ -442,4 +537,4 @@ async function reiniciar(router) {
     return [`Orden de reinicio enviada (estaba encendido ${r.uptime || '—'})`];
   });
 }
-module.exports = { velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
