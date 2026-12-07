@@ -43,6 +43,7 @@
       <div class="ayuda" id="v-motivo" style="margin:-8px 0 12px"></div>
       <div id="g-cliente"></div>
     </div>
+    <% if (c.conexion ? c.conexion !== 'cola' : !!c.pppoe_usuario) { %>
     <div class="cuerpo sin tabla-scroll" style="border-top:1px solid var(--borde)">
       <div style="padding:12px 18px 0;display:flex;gap:10px;align-items:center"><strong>Conexiones PPPoE</strong>
         <span class="chip <%= consumo.caidas > 10 ? 'suspendido' : consumo.caidas > 3 ? 'atraso' : 'activo' %>"><%= consumo.caidas %> <%= consumo.caidas === 1 ? 'caída' : 'caídas' %> en 7 días</span></div>
@@ -54,6 +55,7 @@
         <td><%= dur((x.fin || Math.floor(Date.now() / 1000)) - x.inicio) %></td><td><%= x.ip || '' %></td><td><small><%= x.mac || '' %></small></td></tr><% }) %>
       </tbody></table><% } %>
     </div>
+    <% } %>
   </div>
   <script src="/static/graficos.js"></script>
   <script>
@@ -144,6 +146,16 @@
   <div class="tarjeta"><div class="cab"><%- icono('Router') %><h2>En el MikroTik</h2><% if (router.simulacion) { %><span class="chip sim">Simulación</span><% } %></div><div class="cuerpo">
     <% if (router.simulacion) { %><p class="ayuda" style="margin:0">Este router está en modo simulación: las acciones se registran pero no se envían. Desactívalo en Routers cuando lo conectes.</p>
     <% } else if (errorRouter) { %><div class="aviso error" style="margin:0"><%- icono('AlertCircle') %><div><%= errorRouter %></div></div>
+    <% } else if (enRouter && enRouter.cola && !enRouter.existe) { %><div class="aviso error" style="margin:0"><%- icono('AlertCircle') %><div><%= enRouter.motivo || 'No existe la cola simple de este cliente en el router' %>. <% if (puede('clientes.editar_servicio')) { %>Edita el cliente y marca "Actualizar también en el MikroTik" para crearla.<% } %></div></div>
+    <% } else if (enRouter && enRouter.cola) { %>
+      <div class="estado-router"><span class="punto <%= enRouter.cortado ? 'off' : enRouter.conectado ? 'on' : 'off' %>"></span><strong><%= enRouter.cortado ? 'Cortado (en la lista ' + router.lista_corte + ')' : enRouter.conectado ? 'En línea' : 'Sin actividad ahora' %></strong></div>
+      <div class="ficha" style="margin-top:10px"><dl>
+        <dt>Cola</dt><dd><%= enRouter.nombre %><%= enRouter.deshabilitado ? ' (deshabilitada)' : '' %></dd>
+        <dt>Velocidad</dt><dd><%= String(enRouter.maxLimit || '').split('/').reverse().join(' ↓ / ↑ ') %></dd>
+        <dt>Usando ahora</dt><dd>↓ <%= bps(enRouter.bajada) %> · ↑ <%= bps(enRouter.subida) %></dd>
+        <dt>MAC en el router</dt><dd style="font-family:ui-monospace,monospace"><%= enRouter.arpMac || '—' %><% if (enRouter.arpMac) { %> <small class="ayuda">· <%= enRouter.arpFijo ? 'ARP fijo' : 'ARP dinámico' %></small><% } %>
+          <% if (c.mac && enRouter.arpMac && enRouter.arpMac.toUpperCase() !== c.mac.toUpperCase()) { %><br><small style="color:var(--rojo)">No coincide con la MAC registrada (<%= c.mac %>)</small><% } %></dd>
+      </dl></div>
     <% } else if (enRouter && !enRouter.existe) { %><div class="aviso error" style="margin:0"><%- icono('AlertCircle') %><div>El usuario PPPoE no existe en el router</div></div>
     <% } else if (enRouter) { %>
       <div class="estado-router"><span class="punto <%= enRouter.conectado ? 'on' : 'off' %>"></span><strong><%= enRouter.conectado ? 'Conectado' : 'Desconectado' %></strong></div>

@@ -1415,10 +1415,11 @@ app.get('/trafico/cliente/:id/vivo', async (req, res) => {
   if (!propio && !tiene(req, 'trafico.ver')) return res.status(403).json({ error: 'Sin acceso' });
   const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
   const router = c && c.router_id ? db.prepare('SELECT * FROM routers WHERE id = ?').get(c.router_id) : null;
-  if (!c || !router || !c.pppoe_usuario) return res.json({ disponible: false, motivo: 'Sin router o usuario PPPoE' });
+  const cola = c && mk.esColaC(c, null);
+  if (!c || !router || (cola ? !c.ip : !c.pppoe_usuario)) return res.json({ disponible: false, motivo: cola ? 'Sin router o sin IP' : 'Sin router o usuario PPPoE' });
   if (router.simulacion) return res.json({ disponible: false, motivo: 'Router en modo simulación' });
   try {
-    const v = await conTimeout(mk.velocidadAhora(router, `<pppoe-${c.pppoe_usuario}>`), 4000);
+    const v = await conTimeout(cola ? mk.velocidadCola(router, c) : mk.velocidadAhora(router, `<pppoe-${c.pppoe_usuario}>`), 4000);
     res.json({ disponible: true, bajada: v.tx, subida: v.rx });
   } catch (e) {
     res.json({ disponible: false, motivo: /no such|not found|input does not match/i.test(e.message) ? 'Desconectado' : e.message });

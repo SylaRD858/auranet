@@ -67,8 +67,10 @@ const anteriores = new Map(); // routerId -> { t, contadores: Map(nombreInterfaz
 async function leerRouter(router) {
   const t = ahora();
   const datos = await mk.leerTodo(router);
-  const clientes = db.prepare("SELECT id, pppoe_usuario FROM clientes WHERE router_id = ? AND pppoe_usuario IS NOT NULL").all(router.id);
-  const porUsuario = new Map(clientes.map((c) => [c.pppoe_usuario, c.id]));
+  const clientes = db.prepare("SELECT id, codigo, pppoe_usuario, ip, conexion FROM clientes WHERE router_id = ? AND estado != 'retirado'").all(router.id);
+  const porUsuario = new Map(clientes.filter((c) => c.pppoe_usuario && c.conexion !== 'cola').map((c) => [c.pppoe_usuario, c.id]));
+  const colaCli = clientes.filter((c) => c.ip && (c.conexion === 'cola' || !c.pppoe_usuario));
+  const porIp = new Map(colaCli.map((c) => [`${c.ip}/32`, c.id])), porCom = new Map(colaCli.map((c) => [`AuraNet ${c.codigo}`, c.id]));
   const previo = anteriores.get(router.id);
   const contadores = new Map();
 
@@ -94,6 +96,22 @@ async function leerRouter(router) {
       } else {
         sumar(`i:${router.id}:${itf.name}`, t, drx, dtx, dt);
       }
+    }
+    // Colas simples: contador "bytes" = subida/bajada del cliente. Solo colas de un equipo (/32), sin las colas padre.
+    for (const q of datos.colas || []) {
+      const objetivo = String(q.target || '').split(',')[0];
+      if (!/\/32$/.test(objetivo) || q.disabled === 'true') continue;
+      const [up, down] = String(q.bytes || '0/0').split('/').map(Number);
+      const clave = `q:${q['.id']}`;
+      contadores.set(clave, { rx: up || 0, tx: down || 0 });
+      if (!previo || dt > 600) continue;
+      const ant = previo.contadores.get(clave);
+      if (!ant) continue;
+      const drx = up >= ant.rx ? up - ant.rx : up, dtx = down >= ant.tx ? down - ant.tx : down;
+      if (!drx && !dtx) continue;
+      redRx += drx; redTx += dtx;
+      const cid = porCom.get(q.comment) || porIp.get(objetivo);
+      if (cid) sumar(`c:${cid}`, t, drx, dtx, dt);
     }
     if (previo && dt <= 600) sumar(`red:${router.id}`, t, redRx, redTx, dt);
 
@@ -244,4 +262,4 @@ function caidas(clienteId, dias = 7) {
   return db.prepare('SELECT COUNT(*) n FROM conexiones WHERE cliente_id = ? AND fin IS NOT NULL AND fin >= ?').get(clienteId, ahora() - dias * 86400).n;
 }
 
-module.exports = { iniciar, recolectar, sumar, inicioDia, serieTiempo, totales, mayoresConsumos, interfaces, salud, conectadosAhora, sesiones, caidas, segundosUptime, RANGOS, ahora };
+module.exports = { leerRouter, iniciar, recolectar, sumar, inicioDia, serieTiempo, totales, mayoresConsumos, interfaces, salud, conectadosAhora, sesiones, caidas, segundosUptime, RANGOS, ahora };

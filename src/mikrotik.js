@@ -204,6 +204,19 @@ async function estadoEnRouter(router, cliente) {
   if (!router || router.simulacion) return null;
   const api = await conectar(router);
   try {
+    if (esColaC(cliente, null)) {
+      // Cola simple: la cola, si está en la lista de corte y el amarre de MAC.
+      if (!cliente.ip) return { cola: true, existe: false, motivo: 'El cliente no tiene IP' };
+      const q = (await consultar(api, '/queue/simple/print')).find((x) => x.comment === `AuraNet ${cliente.codigo}` || String(x.target || '').split(',')[0] === `${cliente.ip}/32`);
+      const lista = router.lista_corte ? await consultar(api, '/ip/firewall/address-list/print', [`?address=${cliente.ip}`, `?list=${router.lista_corte}`]) : [];
+      const arp = (await consultar(api, '/ip/arp/print', [`?address=${cliente.ip}`]))[0];
+      const [up, down] = String((q && q.rate) || '0/0').split('/').map(Number);
+      return {
+        cola: true, existe: !!q, nombre: q && q.name, maxLimit: q && q['max-limit'], deshabilitado: q && q.disabled === 'true',
+        cortado: lista.length > 0, arpMac: arp && arp['mac-address'], arpFijo: arp && arp.dynamic !== 'true',
+        conectado: !!(arp && arp['mac-address'] && arp.complete !== 'false') || up + down > 0, bajada: down, subida: up,
+      };
+    }
     const s = await buscarSecret(api, cliente.pppoe_usuario);
     const act = await consultar(api, '/ppp/active/print', [`?name=${cliente.pppoe_usuario}`]);
     return {
@@ -227,7 +240,9 @@ async function leerTodo(router) {
     if (interfaces.length && interfaces[0]['rx-byte'] === undefined) interfaces = await consultar(api, '/interface/print', ['=stats=']);
     const activos = await consultar(api, '/ppp/active/print');
     const recursos = (await consultar(api, '/system/resource/print'))[0];
-    return { interfaces, activos, recursos };
+    let colas = [];
+    try { colas = await consultar(api, '/queue/simple/print'); } catch { /* sin colas */ }
+    return { interfaces, activos, recursos, colas };
   } finally {
     api.close().catch(() => {});
   }
@@ -268,6 +283,19 @@ async function vivoRouter(router) {
       interfaces: ifs.map((i) => { const t = porNombre.get(i.name) || {}; return { nombre: i.name, tipo: i.type, activa: i.running === 'true', comentario: i.comment || '',
         rx: Number(t['rx-bits-per-second'] || 0), tx: Number(t['tx-bits-per-second'] || 0) }; }),
     };
+  } finally {
+    api.close().catch(() => {});
+  }
+}
+
+// Velocidad en este momento de la cola simple de una IP (upload/download desde el cliente).
+async function velocidadCola(router, cliente) {
+  const api = await conectar(router);
+  try {
+    const q = (await consultar(api, '/queue/simple/print')).find((x) => x.comment === `AuraNet ${cliente.codigo}` || String(x.target || '').split(',')[0] === `${cliente.ip}/32`);
+    if (!q) throw new Error('No existe la cola del cliente en el router');
+    const [up, down] = String(q.rate || '0/0').split('/').map(Number);
+    return { rx: up || 0, tx: down || 0 };
   } finally {
     api.close().catch(() => {});
   }
@@ -414,4 +442,4 @@ async function reiniciar(router) {
     return [`Orden de reinicio enviada (estaba encendido ${r.uptime || '—'})`];
   });
 }
-module.exports = { esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
