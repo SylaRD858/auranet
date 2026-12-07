@@ -113,17 +113,18 @@ function iniciar() {
 async function aplicarPlan(planId) {
   const plan = db.prepare('SELECT * FROM planes WHERE id = ?').get(planId);
   const res = [];
-  if (plan.tipo === 'cola_simple') {
-    const clientes = db.prepare(`SELECT * FROM clientes WHERE estado != 'retirado' AND router_id IS NOT NULL AND
-      (plan_id = ? AND id NOT IN (SELECT cliente_id FROM pruebas_plan WHERE estado = 'activa')
-       OR id IN (SELECT cliente_id FROM pruebas_plan WHERE estado = 'activa' AND plan_id = ?))`).all(plan.id, plan.id);
-    for (const c of clientes) {
-      const router = db.prepare('SELECT * FROM routers WHERE id = ?').get(c.router_id);
-      try { const r = await mk.aplicarCola(router, c, plan); res.push({ ok: true, txt: `${c.codigo}: ${r.pasos.join(', ')}` }); }
-      catch (e) { res.push({ ok: false, txt: `${c.codigo}: ${e.message}` }); }
-    }
-  } else {
-    for (const router of db.prepare('SELECT * FROM routers').all()) {
+  // Clientes por cola simple con este plan (o probándolo): se actualiza su cola.
+  const clientes = db.prepare(`SELECT * FROM clientes WHERE estado != 'retirado' AND router_id IS NOT NULL AND
+    (plan_id = ? AND id NOT IN (SELECT cliente_id FROM pruebas_plan WHERE estado = 'activa')
+     OR id IN (SELECT cliente_id FROM pruebas_plan WHERE estado = 'activa' AND plan_id = ?))`).all(plan.id, plan.id).filter((c) => mk.esColaC(c, plan));
+  for (const c of clientes) {
+    const router = db.prepare('SELECT * FROM routers WHERE id = ?').get(c.router_id);
+    try { const r = await mk.aplicarCola(router, c, plan); res.push({ ok: true, txt: `${c.codigo}: ${r.pasos.join(', ')}` }); }
+    catch (e) { res.push({ ok: false, txt: `${c.codigo}: ${e.message}` }); }
+  }
+  // Routers con PPPoE: se actualiza el perfil del plan.
+  if (plan.perfil_pppoe) {
+    for (const router of db.prepare("SELECT * FROM routers WHERE servicio != 'cola'").all()) {
       try { const r = await mk.aplicarPerfil(router, plan); res.push({ ok: true, txt: `${router.nombre}: ${r.pasos.join(', ')}` }); }
       catch (e) { res.push({ ok: false, txt: `${router.nombre}: ${e.message}` }); }
     }

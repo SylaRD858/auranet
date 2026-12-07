@@ -42,9 +42,9 @@ async function activarCliente(id, usuario_id, motivo = 'manual') {
 async function sincronizarCliente(id, usuario_id) {
   const { c, router, plan } = datosCliente(id);
   if (!router) return null;
-  if ((plan && plan.tipo === 'cola_simple') || !c.pppoe_usuario) {
+  if (mk.esColaC(c, plan)) {
     if (!plan || !c.ip) return null;
-    const r = await mk.aplicarCola(router, c, plan);
+    const r = await mk.sincronizarCola(router, c, plan);
     registrar('Cola simple sincronizada', { cliente_id: id, usuario_id, detalle: r.pasos.join('. ') });
     return r;
   }

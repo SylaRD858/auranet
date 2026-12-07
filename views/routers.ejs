@@ -41,7 +41,7 @@
     b.disabled = false;
   });
 </script>
-<% if (puede('routers.gestionar')) { const e = editar || { puerto: 8728, metodo_corte: 'address_list', lista_corte: 'morosos', perfil_corte: 'CORTE', simulacion: 1, conexion: vpnDisponible ? 'vpn' : 'directa' }; %>
+<% if (puede('routers.gestionar')) { const e = editar || { puerto: 8728, metodo_corte: 'address_list', lista_corte: 'morosos', perfil_corte: 'CORTE', simulacion: 1, conexion: vpnDisponible ? 'vpn' : 'directa', servicio: 'pppoe', amarre: 'ninguno' }; %>
 <div class="tarjeta"><div class="cab"><%- icono(editar ? 'Pencil' : 'Plus') %><h2><%= editar ? 'Editar router' : 'Agregar router' %></h2></div><div class="cuerpo">
   <form method="post" action="/routers">
     <% if (editar) { %><input type="hidden" name="id" value="<%= e.id %>"><% } %>
@@ -55,6 +55,16 @@
       <div class="campo directa"><label>Puerto API</label><input name="puerto" type="number" value="<%= e.puerto %>"></div>
       <div class="campo directa"><label>Usuario API</label><input name="usuario" value="<%= e.conexion === 'vpn' ? '' : (e.usuario || '') %>" autocomplete="off"></div>
       <div class="campo directa"><label>Contraseña</label><input name="password" type="password" autocomplete="new-password" <%= editar ? 'placeholder=(sin cambios)' : '' %>></div>
+      <div class="campo ancho"><label>Cómo se conectan los clientes de este router</label>
+        <div class="opciones-serv">
+          <% [['pppoe', 'PPPoE', 'Usuario y contraseña en el equipo del cliente'], ['cola', 'IP fija con cola simple', 'Cada cliente con su IP; la velocidad va en una cola'], ['mixto', 'Ambos', 'Al crear cada cliente se elige']].forEach(([k, t, a]) => { %>
+          <label class="opcion-serv"><input type="radio" name="servicio" value="<%= k %>" <%= (e.servicio || 'pppoe') === k ? 'checked' : '' %>><span><strong><%= t %></strong><small><%= a %></small></span></label><% }) %>
+        </div></div>
+      <div class="campo ancho"><label>Amarre de MAC</label><select name="amarre">
+        <option value="ninguno" <%= e.amarre === 'ninguno' ? 'selected' : '' %>>Sin amarre</option>
+        <option value="arp" <%= e.amarre === 'arp' ? 'selected' : '' %>>ARP fijo (IP + MAC)</option>
+        <option value="dhcp" <%= e.amarre === 'dhcp' ? 'selected' : '' %>>Reserva DHCP (IP + MAC)</option></select>
+        <div class="ayuda">Si eliges amarre, al crear un cliente se pide la MAC de su equipo. En cola simple el sistema crea el ARP fijo o la reserva DHCP; en PPPoE amarra el usuario a esa MAC (solo entra desde ese equipo). Para que el ARP fijo bloquee de verdad, la interfaz de clientes debe tener ARP en "reply-only".</div></div>
       <div class="campo ancho"><label>Rango de IP de los clientes <small class="ayuda">(opcional)</small></label>
         <div style="display:flex;gap:6px"><input name="rango_ip" id="rango_ip" value="<%= e.rango_ip || '' %>" placeholder="10.20.1.0/24 o 10.20.1.2-10.20.1.254">
         <% if (editar) { %><button type="button" class="btn peq" id="traer-pools" data-id="<%= e.id %>">Traer del router</button><% } %></div>

@@ -58,6 +58,47 @@ async function probar(router) {
   });
 }
 
+// Cola simple o PPPoE: lo decide la conexión del cliente (si no tiene, el plan o si tiene usuario PPPoE).
+function esColaC(cliente, plan) {
+  if (cliente && cliente.conexion) return cliente.conexion === 'cola';
+  return (plan && plan.tipo === 'cola_simple') || !(cliente && cliente.pppoe_usuario);
+}
+// Amarre de MAC que aplica al cliente: el suyo o el del router.
+function amarreDe(router, cliente) {
+  const a = cliente.amarre && cliente.amarre !== 'router' ? cliente.amarre : (router && router.amarre) || 'ninguno';
+  return cliente.mac ? a : 'ninguno';
+}
+// Cola simple: ARP estático o reserva DHCP con la MAC del cliente (se marcan "AuraNet <código>").
+async function amarreEn(api, router, cliente) {
+  const tipo = amarreDe(router, cliente), com = `AuraNet ${cliente.codigo}`, pasos = [];
+  for (const r of await consultar(api, '/ip/arp/print')) if (r.comment === com) await api.write('/ip/arp/remove', [`=.id=${r['.id']}`]);
+  for (const r of await consultar(api, '/ip/dhcp-server/lease/print')) if (r.comment === com) await api.write('/ip/dhcp-server/lease/remove', [`=.id=${r['.id']}`]);
+  if (tipo === 'ninguno' || !cliente.ip) return pasos;
+  const mac = cliente.mac.toUpperCase();
+  if (tipo === 'arp') {
+    // La interfaz es la que tiene la red de la IP del cliente.
+    const ipNum = (x) => x.split('.').reduce((a, b) => a * 256 + Number(b), 0);
+    let interfaz = null;
+    for (const a of await consultar(api, '/ip/address/print')) {
+      const [red, bits] = String(a.address || '').split('/'); const m = 2 ** 32 - 2 ** (32 - Number(bits));
+      if (bits && Math.floor(ipNum(red) / 2 ** (32 - bits)) === Math.floor(ipNum(cliente.ip) / 2 ** (32 - bits)) && m) { interfaz = a.interface; break; }
+    }
+    if (!interfaz) throw new Error(`No encontré en ${router.nombre} la interfaz de la red ${cliente.ip} para el ARP`);
+    for (const r of await consultar(api, '/ip/arp/print', [`?address=${cliente.ip}`])) if (r.dynamic !== 'true') await api.write('/ip/arp/remove', [`=.id=${r['.id']}`]);
+    await api.write('/ip/arp/add', [`=address=${cliente.ip}`, `=mac-address=${mac}`, `=interface=${interfaz}`, `=comment=${com}`]);
+    pasos.push(`ARP fijo ${cliente.ip} → ${mac} en ${interfaz}`);
+  } else if (tipo === 'dhcp') {
+    for (const r of await consultar(api, '/ip/dhcp-server/lease/print', [`?address=${cliente.ip}`])) if (r.comment !== com) await api.write('/ip/dhcp-server/lease/remove', [`=.id=${r['.id']}`]);
+    await api.write('/ip/dhcp-server/lease/add', [`=address=${cliente.ip}`, `=mac-address=${mac}`, `=comment=${com}`]);
+    pasos.push(`Reserva DHCP ${cliente.ip} → ${mac}`);
+  }
+  return pasos;
+}
+async function sincronizarCola(router, cliente, plan) {
+  return conRouter(router, [`Simulación: cola de ${cliente.codigo} → ${plan.bajada}/${plan.subida}${amarreDe(router, cliente) !== 'ninguno' ? ' + amarre ' + amarreDe(router, cliente) + ' ' + cliente.mac : ''}`],
+    async (api) => [...(await colaEn(api, cliente, plan)), ...(await amarreEn(api, router, cliente))]);
+}
+
 // Crea o actualiza el usuario PPPoE del cliente con el perfil de su plan.
 async function sincronizarSecret(router, cliente, plan) {
   const perfil = plan ? plan.perfil_pppoe : 'default';
@@ -72,6 +113,8 @@ async function sincronizarSecret(router, cliente, plan) {
     // Si está suspendido por perfil, no le devolvemos el perfil del plan al editar.
     if (!(cliente.estado === 'suspendido' && router.metodo_corte === 'perfil')) datos.push(`=profile=${perfil}`);
     if (cliente.ip) datos.push(`=remote-address=${cliente.ip}`);
+    // Amarre de MAC en PPPoE: solo entra desde ese equipo (caller-id).
+    datos.push(`=caller-id=${amarreDe(router, cliente) !== 'ninguno' ? cliente.mac.toUpperCase() : ''}`);
     if (s) {
       await api.write('/ppp/secret/set', [`=.id=${s['.id']}`, ...datos]);
       pasos.push(`Secret ${cliente.pppoe_usuario} actualizado`);
@@ -84,7 +127,7 @@ async function sincronizarSecret(router, cliente, plan) {
 }
 
 async function suspender(router, cliente, plan) {
-  const esCola = (plan && plan.tipo === 'cola_simple') || !cliente.pppoe_usuario;
+  const esCola = esColaC(cliente, plan);
   const sim = [`Simulación: cortar ${cliente.pppoe_usuario || cliente.ip} (método: ${esCola ? 'address_list' : router && router.metodo_corte})`];
   return conRouter(router, sim, async (api) => {
     const pasos = [];
@@ -119,7 +162,7 @@ async function suspender(router, cliente, plan) {
 
 // Activar revisa las tres formas de corte, así también reconecta clientes que cortó WispHub.
 async function activar(router, cliente, plan) {
-  const esCola = (plan && plan.tipo === 'cola_simple') || !cliente.pppoe_usuario;
+  const esCola = esColaC(cliente, plan);
   const sim = [`Simulación: activar ${cliente.pppoe_usuario || cliente.ip}`];
   return conRouter(router, sim, async (api) => {
     const pasos = [];
@@ -287,7 +330,7 @@ async function aplicarCola(router, cliente, plan) {
 // Cambia la velocidad del cliente a otro plan (prueba de plan o cambio): perfil PPPoE o cola simple.
 async function cambiarVelocidad(router, cliente, plan, { respetarCorte = true } = {}) {
   return conRouter(router, [`Simulación: ${cliente.codigo} pasa a ${plan.nombre}`], async (api) => {
-    if (plan.tipo === 'cola_simple' || !cliente.pppoe_usuario) return colaEn(api, cliente, plan);
+    if (esColaC(cliente, plan)) return colaEn(api, cliente, plan);
     const pasos = await perfilEn(api, plan);
     const sec = await buscarSecret(api, cliente.pppoe_usuario);
     if (!sec) throw new Error(`No existe el usuario PPPoE "${cliente.pppoe_usuario}"`);
@@ -371,4 +414,4 @@ async function reiniciar(router) {
     return [`Orden de reinicio enviada (estaba encendido ${r.uptime || '—'})`];
   });
 }
-module.exports = { vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };

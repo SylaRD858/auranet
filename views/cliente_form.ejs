@@ -15,9 +15,13 @@
 
 <div class="tarjeta"><div class="cab"><%- icono('Wifi') %><h2>Servicio</h2></div><div class="cuerpo"><fieldset style="border:0;padding:0;margin:0;min-width:0" <%= sinServ ? 'disabled' : '' %>><div class="campos">
   <div class="campo"><label>Plan</label><select name="plan_id"><option value="">— Sin plan —</option>
-    <% planes.forEach(p => { %><option value="<%= p.id %>" data-tipo="<%= p.tipo %>" <%= c.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= p.tipo === 'cola_simple' ? 'Cola simple' : 'PPPoE' %> · <%= dinero(p.precio) %></option><% }) %></select></div>
+    <% planes.forEach(p => { %><option value="<%= p.id %>" data-tipo="<%= p.tipo %>" <%= c.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= dinero(p.precio) %></option><% }) %></select></div>
   <div class="campo"><label>Router MikroTik</label><select name="router_id"><option value="">— Ninguno —</option>
-    <% routers.filter(r => !routersUsuario || routersUsuario.includes(r.id)).forEach(r => { %><option value="<%= r.id %>" data-rango="<%= r.rango_ip || '' %>" <%= c.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select></div>
+    <% routers.filter(r => !routersUsuario || routersUsuario.includes(r.id)).forEach(r => { %><option value="<%= r.id %>" data-rango="<%= r.rango_ip || '' %>" data-servicio="<%= r.servicio || 'mixto' %>" data-amarre="<%= r.amarre || 'ninguno' %>" <%= c.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select>
+    <div class="ayuda" id="router-ayuda"></div></div>
+  <div class="campo" id="campo-conexion"><label>Cómo se conecta</label><select name="conexion" id="conexion">
+    <option value="pppoe" <%= (c.conexion || (c.id && !c.pppoe_usuario ? 'cola' : 'pppoe')) === 'pppoe' ? 'selected' : '' %>>PPPoE</option>
+    <option value="cola" <%= (c.conexion || (c.id && !c.pppoe_usuario ? 'cola' : 'pppoe')) === 'cola' ? 'selected' : '' %>>IP fija con cola simple</option></select></div>
   <div class="campo solo-pppoe"><label>Usuario PPPoE</label><input name="pppoe_usuario" id="pppoe_usuario" value="<%= c.pppoe_usuario || '' %>" autocomplete="off" <%= c.id ? '' : 'placeholder="jperez"' %>>
     <div class="ayuda" id="usuario-ayuda">Solo minúsculas y números, sin espacios, guiones ni puntos (ej.: jperez).<%= c.id ? '' : ' Se sugiere con el nombre; puedes cambiarlo.' %></div></div>
   <div class="campo solo-pppoe"><label>Contraseña PPPoE</label>
@@ -27,6 +31,14 @@
   <div class="campo"><label>IP fija <span id="ip-opcional">(opcional)</span></label>
     <div style="display:flex;gap:6px"><input name="ip" id="ip" value="<%= c.ip || '' %>" placeholder="10.10.0.25"><button type="button" class="btn peq" id="ip-libre" title="Próxima IP libre de la zona">Próxima libre</button></div>
     <div class="ayuda" id="ip-ayuda">Obligatoria en planes de cola simple. En PPPoE sirve para cortar por address-list si no está conectado.</div></div>
+  <div class="campo" id="campo-mac"><label>MAC del equipo del cliente <span id="mac-oblig"></span></label>
+    <input name="mac" id="mac" value="<%= c.mac && !String(c.mac).startsWith('!') ? c.mac : '' %>" placeholder="24:5A:4C:0F:F1:0F" autocomplete="off" style="font-family:ui-monospace,monospace">
+    <div class="ayuda" id="mac-ayuda"></div></div>
+  <div class="campo" id="campo-amarre"><label>Amarre de MAC</label><select name="amarre" id="amarre">
+    <option value="router" <%= !c.amarre || c.amarre === 'router' ? 'selected' : '' %> id="op-amarre-router">El del router</option>
+    <option value="ninguno" <%= c.amarre === 'ninguno' ? 'selected' : '' %>>Sin amarre</option>
+    <option value="arp" <%= c.amarre === 'arp' ? 'selected' : '' %>>ARP fijo (IP + MAC)</option>
+    <option value="dhcp" <%= c.amarre === 'dhcp' ? 'selected' : '' %>>Reserva DHCP (IP + MAC)</option></select></div>
   <% if (puede('antenas.ver') && estaciones.length) { const mia = estaciones.find(e => e.cliente_id && e.cliente_id == c.id); %>
   <div class="campo"><label>Equipo en la antena (AP)</label><input type="hidden" name="estacion_campo" value="1">
     <select name="estacion_id" id="estacion_id"><option value="">— Ninguno —</option>
@@ -43,7 +55,7 @@
     <div class="ayuda">No se le factura el período que ya tiene pagado.</div></div>
   <% if (!c.id) { %><div class="campo"><label>Clave del portal del cliente</label><input name="clave_portal" placeholder="Por defecto: su cédula"></div><% } %>
   <div class="campo ancho"><label>Notas</label><textarea name="notas" rows="2"><%= c.notas || '' %></textarea></div>
-  <div class="campo ancho"><label class="check"><input type="checkbox" name="crear_en_router" value="1" <%= c.id ? '' : 'checked' %>> <%= c.id ? 'Actualizar también en el MikroTik (usuario PPPoE o cola simple)' : 'Crear en el MikroTik (usuario PPPoE o cola simple, según el plan)' %></label></div>
+  <div class="campo ancho"><label class="check"><input type="checkbox" name="crear_en_router" value="1" <%= c.id ? '' : 'checked' %>> <%= c.id ? 'Actualizar también en el MikroTik' : 'Crear en el MikroTik' %></label></div>
 </div></fieldset></div></div>
 <script>
   (function () { const e = document.getElementById('estacion_id'), ip = document.getElementById('ip');
@@ -56,7 +68,28 @@
 
     // IP: rango de la zona, próxima libre, obligatoria en cola simple
     const ip = document.getElementById('ip'), ayuda = document.getElementById('ip-ayuda'), plan = document.querySelector('[name=plan_id]');
-    const esCola = () => { const o = plan.options[plan.selectedIndex]; return o && o.dataset.tipo === 'cola_simple'; };
+    const conx = document.getElementById('conexion'), cConx = document.getElementById('campo-conexion'), rAy = document.getElementById('router-ayuda');
+    const amarreSel = document.getElementById('amarre'), opAm = document.getElementById('op-amarre-router'), mac = document.getElementById('mac');
+    const NOMBRES = { pppoe: 'PPPoE', cola: 'IP fija con cola simple', mixto: 'PPPoE o IP fija' }, AM = { ninguno: 'sin amarre', arp: 'ARP fijo', dhcp: 'reserva DHCP' };
+    const servRouter = () => { const o = r.options[r.selectedIndex]; return o && o.value ? o.dataset.servicio : 'mixto'; };
+    const amRouter = () => { const o = r.options[r.selectedIndex]; return o && o.value ? o.dataset.amarre : 'ninguno'; };
+    const esCola = () => { const sv = servRouter(); return sv === 'mixto' ? conx.value === 'cola' : sv === 'cola'; };
+    function pintarConexion() {
+      const sv = servRouter();
+      cConx.style.display = sv === 'mixto' ? '' : 'none';
+      if (sv !== 'mixto') conx.value = sv;
+      const o = r.options[r.selectedIndex];
+      rAy.textContent = o && o.value ? 'Clientes por ' + NOMBRES[sv] + ' · amarre: ' + AM[amRouter()] + '.' : '';
+      opAm.textContent = 'El del router (' + AM[amRouter()] + ')';
+      const am = amarreSel.value === 'router' ? amRouter() : amarreSel.value;
+      document.getElementById('mac-oblig').textContent = am !== 'ninguno' ? '(obligatoria: va con amarre)' : '(opcional)';
+      mac.required = am !== 'ninguno';
+      document.getElementById('mac-ayuda').textContent = am === 'ninguno' ? 'Opcional. Sirve para identificar su equipo.' : esCola()
+        ? (am === 'arp' ? 'Se crea un ARP fijo con su IP y esta MAC.' : 'Se crea una reserva DHCP con su IP y esta MAC.')
+        : 'El usuario PPPoE solo podrá entrar desde este equipo.';
+      if (!esCola() && !clave.value) generar();
+    }
+    mac.addEventListener('input', () => { const h = mac.value.replace(/[^0-9a-f]/gi, '').toUpperCase().slice(0, 12); if (h.length === 12) mac.value = h.match(/../g).join(':'); });
     async function libre(silencio) {
       const o = r.options[r.selectedIndex];
       if (!o || !o.value) { if (!silencio) ayuda.textContent = 'Elige primero el router (o la zona).'; return; }
@@ -66,7 +99,7 @@
     }
     function pintar() {
       const o = r.options[r.selectedIndex], rango = o && o.dataset.rango;
-      document.getElementById('ip-opcional').textContent = esCola() ? '(obligatoria: plan de cola simple)' : '(opcional)';
+      document.getElementById('ip-opcional').textContent = esCola() ? '(obligatoria: va por IP fija)' : '(opcional)';
       ip.required = esCola();
       if (rango) ayuda.textContent = 'Rango del router: ' + rango + '.';
       if (esCola() && !ip.value) libre(true);
@@ -78,7 +111,6 @@
     const generar = () => { const abc = 'abcdefghjkmnpqrstuvwxyz23456789'; const a = new Uint32Array(8); crypto.getRandomValues(a); clave.value = Array.from(a, (n) => abc[n % abc.length]).join(''); };
     document.getElementById('gen-clave').onclick = generar;
     <% if (!c.id) { %>
-    if (!clave.value) generar();
     let usuarioTocado = !!usuario.value, espera;
     usuario.addEventListener('input', () => { usuarioTocado = true; });
     nombre.addEventListener('input', () => {
@@ -104,9 +136,11 @@
         ayudaU.style.color = r.libre ? 'var(--verde)' : 'var(--rojo)';
       }, 300);
     });
-    const verPppoe = () => document.querySelectorAll('.solo-pppoe').forEach((x) => { x.style.display = esCola() ? 'none' : ''; });
-    plan.addEventListener('change', verPppoe); verPppoe();
-    z.addEventListener('change', pintar); r.addEventListener('change', pintar); plan.addEventListener('change', pintar); pintar();
+    const verPppoe = () => { pintarConexion(); document.querySelectorAll('.solo-pppoe').forEach((x) => { x.style.display = esCola() ? 'none' : ''; x.querySelectorAll('input').forEach((i) => (i.required = !esCola() && !!r.value && (i.name === 'pppoe_usuario' || <%= c.id ? 'false' : 'true' %>))); }); };
+    [r, conx, amarreSel, plan].forEach((el) => el.addEventListener('change', verPppoe));
+    z.addEventListener('change', () => setTimeout(verPppoe, 0));
+    verPppoe();
+    z.addEventListener('change', pintar); r.addEventListener('change', pintar); conx.addEventListener('change', pintar); pintar();
   })();
 </script>
 <div class="pie-form"><a class="btn" href="<%= c.id ? '/clientes/' + c.id : '/clientes' %>">Cancelar</a><button class="btn prim"><%- icono('Save') %>Guardar</button></div>

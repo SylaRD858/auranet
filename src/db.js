@@ -150,6 +150,20 @@ function migrarPermisos(clave, pares) {
   db.prepare('INSERT INTO config (clave, valor) VALUES (?, ?)').run(clave, '1');
 }
 
+// Forma de conexión: el router dice cómo entran sus clientes; cada cliente guarda la suya y su amarre de MAC.
+{
+  const cr = db.prepare('PRAGMA table_info(routers)').all().map((c) => c.name);
+  if (!cr.includes('servicio')) db.exec("ALTER TABLE routers ADD COLUMN servicio TEXT NOT NULL DEFAULT 'mixto'");
+  if (!cr.includes('amarre')) db.exec("ALTER TABLE routers ADD COLUMN amarre TEXT NOT NULL DEFAULT 'ninguno'");
+  const cc = db.prepare('PRAGMA table_info(clientes)').all().map((c) => c.name);
+  if (!cc.includes('conexion')) {
+    db.exec('ALTER TABLE clientes ADD COLUMN conexion TEXT');
+    db.exec("UPDATE clientes SET conexion = CASE WHEN pppoe_usuario IS NOT NULL AND pppoe_usuario != '' THEN 'pppoe' ELSE 'cola' END");
+  }
+  if (!cc.includes('mac')) db.exec('ALTER TABLE clientes ADD COLUMN mac TEXT');
+  if (!cc.includes('amarre')) db.exec("ALTER TABLE clientes ADD COLUMN amarre TEXT NOT NULL DEFAULT 'router'");
+}
+
 // Personalización por usuario: permisos propios (si no, los de su rol) y zonas (si no, todas).
 {
   const cols = db.prepare('PRAGMA table_info(usuarios)').all().map((c) => c.name);

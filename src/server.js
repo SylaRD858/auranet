@@ -400,11 +400,23 @@ function leerCliente(b) {
     ip: (b.ip || '').trim() || null,
     pagado_hasta: (b.pagado_hasta || '').trim() || null,
     notas: (b.notas || '').trim() || null,
+    conexion: b.conexion === 'cola' ? 'cola' : b.conexion === 'pppoe' ? 'pppoe' : null,
+    mac: (() => { const h = String(b.mac || '').replace(/[^0-9a-f]/gi, '').toUpperCase(); return h ? (h.length === 12 ? h.match(/../g).join(':') : '!' + String(b.mac).trim()) : null; })(),
+    amarre: ['router', 'ninguno', 'arp', 'dhcp'].includes(b.amarre) ? b.amarre : 'router',
   };
+}
+// La forma de conexión la manda el router; en routers "mixto" se elige por cliente.
+function ajustarConexion(d) {
+  const r = d.router_id ? db.prepare('SELECT servicio, amarre FROM routers WHERE id = ?').get(d.router_id) : null;
+  if (r && r.servicio !== 'mixto') d.conexion = r.servicio;
+  if (!d.conexion) d.conexion = d.pppoe_usuario ? 'pppoe' : 'cola';
+  if (d.conexion === 'cola') { d.pppoe_usuario = null; d.pppoe_password = null; }
+  return r;
 }
 
 // IP del cliente: válida, no repetida, y obligatoria en planes de cola simple.
 function validarIp(d, id, antes = null) {
+  const r = ajustarConexion(d);
   // Usuarios viejos (por ejemplo traídos de WispHub) se respetan si no se cambian.
   const cambio = !antes || antes.pppoe_usuario !== d.pppoe_usuario;
   if (cambio && d.pppoe_usuario && !/^[a-z0-9]{2,32}$/.test(d.pppoe_usuario)) return 'El usuario PPPoE solo puede tener letras minúsculas y números, sin espacios, guiones ni puntos (ej.: jperez)';
@@ -413,8 +425,15 @@ function validarIp(d, id, antes = null) {
     const otro = db.prepare("SELECT codigo, nombre FROM clientes WHERE ip = ? AND estado != 'retirado' AND id != ?").get(d.ip, id || 0);
     if (otro) return `La IP ${d.ip} ya la tiene ${otro.nombre} (${otro.codigo})`;
   }
-  const plan = d.plan_id ? db.prepare('SELECT tipo FROM planes WHERE id = ?').get(d.plan_id) : null;
-  if (plan && plan.tipo === 'cola_simple' && !d.ip) return 'Ese plan es de cola simple: ponle la IP al cliente';
+  if (d.conexion === 'cola' && !d.ip) return 'Este cliente va por IP fija (cola simple): ponle la IP';
+  if (d.conexion === 'pppoe' && d.router_id && !d.pppoe_usuario) return 'Este cliente va por PPPoE: ponle usuario y contraseña';
+  if (d.mac && d.mac.startsWith('!')) return `"${d.mac.slice(1)}" no es una MAC válida (ej.: 24:5A:4C:0F:F1:0F)`;
+  const amarre = d.amarre === 'router' ? (r ? r.amarre : 'ninguno') : d.amarre;
+  if (amarre !== 'ninguno' && !d.mac) return 'Este cliente va con amarre de MAC: pon la MAC de su equipo';
+  if (d.mac) {
+    const otro = db.prepare("SELECT codigo, nombre FROM clientes WHERE mac = ? AND estado != 'retirado' AND id != ?").get(d.mac, id || 0);
+    if (otro) return `La MAC ${d.mac} ya la tiene ${otro.nombre} (${otro.codigo})`;
+  }
   return null;
 }
 function avisoRango(d) {
@@ -435,15 +454,15 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
   d.portal_password_hash = bcrypt.hashSync(clavePortal, 10);
   try {
     const info = db.prepare(`INSERT INTO clientes (codigo, nombre, cedula, telefono, direccion, zona_id, zona, metodo_id, plan_id, router_id,
-      pppoe_usuario, pppoe_password, ip, pagado_hasta, notas, portal_password_hash)
+      pppoe_usuario, pppoe_password, ip, pagado_hasta, notas, portal_password_hash, conexion, mac, amarre)
       VALUES (@codigo, @nombre, @cedula, @telefono, @direccion, @zona_id, (SELECT nombre FROM zonas WHERE id = @zona_id), @metodo_id, @plan_id, @router_id,
-      @pppoe_usuario, @pppoe_password, @ip, @pagado_hasta, @notas, @portal_password_hash)`).run(d);
+      @pppoe_usuario, @pppoe_password, @ip, @pagado_hasta, @notas, @portal_password_hash, @conexion, @mac, @amarre)`).run(d);
     const id = info.lastInsertRowid;
     registrar('Cliente creado', { cliente_id: id, usuario_id: req.usuario.id });
     guardarEstacionCliente(req, Number(id));
     let extra = '';
-    if (req.body.crear_en_router && d.router_id && d.pppoe_usuario) {
-      try { await sv.sincronizarCliente(id, req.usuario.id); extra = ' y creado en el MikroTik'; }
+    if (req.body.crear_en_router && d.router_id && (d.pppoe_usuario || d.ip)) {
+      try { const sr = await sv.sincronizarCliente(id, req.usuario.id); extra = sr ? ` y creado en el MikroTik (${sr.pasos.join(' · ')})` : '. No se creó en el MikroTik: ponle un plan'; }
       catch (e) { extra = `. Ojo: no se pudo crear en el MikroTik (${e.message})`; }
     }
     flash(req, 'ok', `Cliente ${d.codigo} creado${extra}. Clave del portal: ${clavePortal}${avisoRango(d)}`);
@@ -508,7 +527,7 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
   if (!antes) return res.redirect('/clientes');
   // Cada parte del cliente solo la cambia quien tiene su permiso; lo que no vino en el formulario se conserva.
   const PERSONALES = ['nombre', 'cedula', 'telefono', 'direccion'];
-  const SERVICIO = ['zona_id', 'metodo_id', 'plan_id', 'router_id', 'pppoe_usuario', 'pppoe_password', 'ip', 'pagado_hasta', 'notas'];
+  const SERVICIO = ['zona_id', 'metodo_id', 'plan_id', 'router_id', 'pppoe_usuario', 'pppoe_password', 'ip', 'pagado_hasta', 'notas', 'conexion', 'mac', 'amarre'];
   for (const k of PERSONALES) if (!tiene(req, 'clientes.editar') || !(k in req.body)) d[k] = antes[k];
   for (const k of SERVICIO) if (!tiene(req, 'clientes.editar_servicio') || !(k in req.body)) d[k] = antes[k];
   if (!tiene(req, 'clientes.editar_servicio')) { delete req.body.crear_en_router; delete req.body.estacion_campo; }
@@ -521,7 +540,7 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
     db.prepare(`UPDATE clientes SET nombre=@nombre, cedula=@cedula, telefono=@telefono, direccion=@direccion,
       zona_id=@zona_id, zona=(SELECT nombre FROM zonas WHERE id = @zona_id), metodo_id=@metodo_id,
       plan_id=@plan_id, router_id=@router_id, pppoe_usuario=@pppoe_usuario, pppoe_password=@pppoe_password, ip=@ip,
-      pagado_hasta=COALESCE(@pagado_hasta, pagado_hasta), notas=@notas WHERE id=@id`).run({ ...d, id });
+      pagado_hasta=COALESCE(@pagado_hasta, pagado_hasta), notas=@notas, conexion=@conexion, mac=@mac, amarre=@amarre WHERE id=@id`).run({ ...d, id });
   } catch (e) {
     const msg = /UNIQUE.*pppoe/.test(e.message) ? 'Ese usuario PPPoE ya está asignado a otro cliente' : e.message;
     return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: msg });
@@ -530,7 +549,7 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
   guardarEstacionCliente(req, id);
   let extra = '';
   if (req.body.crear_en_router) {
-    try { await sv.sincronizarCliente(id, req.usuario.id); extra = ' y sincronizado con el MikroTik'; }
+    try { const sr = await sv.sincronizarCliente(id, req.usuario.id); extra = sr ? ` y sincronizado con el MikroTik (${sr.pasos.join(' · ')})` : '. No se tocó el MikroTik: falta plan, IP o router'; }
     catch (e) { extra = `. Ojo: no se pudo sincronizar con el MikroTik (${e.message})`; }
   }
   flash(req, 'ok', `Cliente guardado${extra}${avisoRango(d)}`);
@@ -982,6 +1001,8 @@ app.post('/routers', permiso('routers.gestionar'), async (req, res) => {
     nombre: String(b.nombre || '').trim() || 'Router',
     metodo_corte: ['address_list', 'deshabilitar', 'perfil'].includes(b.metodo_corte) ? b.metodo_corte : 'address_list',
     lista_corte: b.lista_corte || 'morosos', perfil_corte: b.perfil_corte || 'CORTE', simulacion: b.simulacion ? 1 : 0,
+    servicio: ['pppoe', 'cola', 'mixto'].includes(b.servicio) ? b.servicio : 'mixto',
+    amarre: ['ninguno', 'arp', 'dhcp'].includes(b.amarre) ? b.amarre : 'ninguno',
   };
   const directa = { host: String(b.host || '').trim(), puerto: parseInt(b.puerto, 10) || 8728, usuario: String(b.usuario || '').trim() };
   if (conVpn && !vpn.disponible()) { flash(req, 'error', 'La VPN todavía no está instalada en el servidor'); return res.redirect('/routers'); }
@@ -991,7 +1012,7 @@ app.post('/routers', permiso('routers.gestionar'), async (req, res) => {
   let id = b.id ? Number(b.id) : null;
   if (id) {
     db.prepare(`UPDATE routers SET nombre=@nombre, metodo_corte=@metodo_corte, lista_corte=@lista_corte, perfil_corte=@perfil_corte,
-      simulacion=@simulacion WHERE id=@id`).run({ ...d, id });
+      simulacion=@simulacion, servicio=@servicio, amarre=@amarre WHERE id=@id`).run({ ...d, id });
     db.prepare('UPDATE routers SET rango_ip = ?, pool = ? WHERE id = ?').run(rango_ip, String(b.pool || '').trim() || null, id);
     if (!conVpn) {
       const antes = db.prepare('SELECT * FROM routers WHERE id = ?').get(id);
@@ -1003,7 +1024,7 @@ app.post('/routers', permiso('routers.gestionar'), async (req, res) => {
     id = Number(db.prepare(`INSERT INTO routers (nombre, host, puerto, usuario, password, metodo_corte, lista_corte, perfil_corte, simulacion)
       VALUES (@nombre,@host,@puerto,@usuario,@password,@metodo_corte,@lista_corte,@perfil_corte,@simulacion)`)
       .run({ ...d, ...(conVpn ? { host: '', puerto: 8728, usuario: 'auranet' } : directa), password: conVpn ? '' : (b.password || '') }).lastInsertRowid);
-    db.prepare('UPDATE routers SET rango_ip = ?, pool = ? WHERE id = ?').run(rango_ip, String(b.pool || '').trim() || null, id);
+    db.prepare('UPDATE routers SET rango_ip = ?, pool = ?, servicio = ?, amarre = ? WHERE id = ?').run(rango_ip, String(b.pool || '').trim() || null, d.servicio, d.amarre, id);
   }
   registrar(b.id ? 'Router editado' : 'Router agregado', { usuario_id: req.usuario.id, detalle: d.nombre });
   if (conVpn) {
