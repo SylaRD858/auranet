@@ -484,7 +484,7 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
     WHERE h.cliente_id = ? ORDER BY h.id DESC LIMIT 30`).all(c.id);
   let enRouter = null, errorRouter = null;
   const router = c.router_id ? db.prepare('SELECT * FROM routers WHERE id = ?').get(c.router_id) : null;
-  if (router && c.pppoe_usuario && (tiene(req, 'clientes.activar') || tiene(req, 'routers.ver'))) {
+  if (router && (c.pppoe_usuario || c.ip) && (tiene(req, 'clientes.activar') || tiene(req, 'routers.ver'))) {
     try { enRouter = await conTimeout(mk.estadoEnRouter(router, c), 5000); } catch (e) { errorRouter = e.message; }
   }
   let consumo = null;
