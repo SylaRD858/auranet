@@ -57,6 +57,7 @@
   </div>
 </div>
 <script src="/static/leaflet/leaflet.js"></script>
+<script src="/static/mapa-fondos.js"></script>
 <script>
 (function () {
   const COL = { activo: '#2e9e5b', moroso: '#e0a100', suspendido: '#d64545', antena: '#1f6feb', router: '#14213d', olt: '#7b4bd1', caida: '#8a94a6' };
@@ -67,7 +68,7 @@
   const foco = <%- json(foco) %>;
 
   const mapa = L.map('mapa', { zoomControl: true }).setView([18.75, -70.16], 8);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(mapa);
+  fondosMapa(mapa);
 
   // Botón "dónde estoy" para el técnico en la calle
   const Yo = L.Control.extend({ options: { position: 'topleft' }, onAdd() {

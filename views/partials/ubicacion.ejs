@@ -47,7 +47,7 @@
   function cargarLeaflet(fn) {
     if (window.L) return fn();
     const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = '/static/leaflet/leaflet.css'; document.head.appendChild(c);
-    const s = document.createElement('script'); s.src = '/static/leaflet/leaflet.js'; s.onload = fn; document.head.appendChild(s);
+    const s = document.createElement('script'); s.src = '/static/leaflet/leaflet.js'; s.onload = () => { const f = document.createElement('script'); f.src = '/static/mapa-fondos.js'; f.onload = fn; document.head.appendChild(f); }; document.head.appendChild(s);
   }
   raiz.querySelector('.ub-mapa').onclick = () => {
     const abrir = caja.style.display === 'none'; caja.style.display = abrir ? '' : 'none';
@@ -55,7 +55,7 @@
     cargarLeaflet(() => {
       const a = Number(lat.value), b = Number(lng.value), hay = lat.value !== '';
       mapa = L.map(caja).setView(hay ? [a, b] : [18.75, -70.16], hay ? 17 : 8);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
+      fondosMapa(mapa);
       if (hay) marca = L.marker([a, b]).addTo(mapa);
       mapa.on('click', (e) => poner(e.latlng.lat, e.latlng.lng));
       ay.textContent = 'Acerca el mapa y toca el punto exacto.'; ay.style.color = '';
