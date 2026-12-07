@@ -309,9 +309,10 @@ function reglasCorte(router, { host, ip, puertoProxy = 8099 }) {
   const lista = router.lista_corte || 'morosos';
   return {
     proxy: { set: ['=enabled=yes', `=port=${puertoProxy}`] },
+    // local-port: solo afectan lo que entra por nuestro puerto; lo de WispHub u otros (otro puerto) no se toca.
     acceso: [
-      ['=action=allow', `=dst-host=${host}`, `=comment=${COM_CORTE}`],
-      ['=action=deny', `=redirect-to=${host}/aviso`, `=comment=${COM_CORTE}`],
+      ['=action=allow', `=local-port=${puertoProxy}`, `=dst-host=${host}`, `=comment=${COM_CORTE}`],
+      ['=action=deny', `=local-port=${puertoProxy}`, `=redirect-to=${host}/aviso`, `=comment=${COM_CORTE}`],
     ],
     nat: [['=chain=dstnat', `=src-address-list=${lista}`, '=protocol=tcp', '=dst-port=80', `=dst-address=!${ip}`, '=action=redirect', `=to-ports=${puertoProxy}`, `=comment=${COM_CORTE}`]],
     filtro: [
@@ -329,8 +330,9 @@ function scriptCorte(router, opts) {
   const r = reglasCorte(router, opts);
   const l = (args) => args.map((a) => a.slice(1)).map((a) => (/\s|:/.test(a.split('=').slice(1).join('=')) ? a.replace(/=(.*)$/, '="$1"') : a)).join(' ');
   return [
+    `# Si el proxy ya está activo con otro puerto (WispHub usa 999), agrega el ${opts.puertoProxy || 8099} a la lista: port=999,${opts.puertoProxy || 8099}`,
     `/ip proxy set ${l(r.proxy.set)}`,
-    ...r.acceso.map((a) => `/ip proxy access add ${l(a)}`),
+    ...r.acceso.slice().reverse().map((a) => `/ip proxy access add ${l(a)} place-before=0`),
     ...r.nat.map((a) => `/ip firewall nat add ${l(a)} place-before=0`),
     ...r.filtro.slice().reverse().map((a) => `/ip firewall filter add ${l(a)} place-before=0`),
   ].join('\n');
@@ -371,9 +373,15 @@ async function instalarCorte(router, opts) {
     const r = reglasCorte(router, opts), pasos = [];
     const viejas = await quitarCorteEn(api);
     if (viejas) pasos.push(`${viejas} regla(s) anteriores de AuraNet reemplazadas`);
-    await api.write('/ip/proxy/set', r.proxy.set);
-    for (const a of r.acceso) await api.write('/ip/proxy/access/add', a);
-    pasos.push(`Proxy del router activo en el puerto ${opts.puertoProxy || 8099} → redirige a ${opts.host}/aviso`);
+    const puerto = String(opts.puertoProxy || 8099);
+    const proxy = (await consultar(api, '/ip/proxy/print'))[0] || {};
+    const puertos = proxy.enabled === 'true' ? String(proxy.port || '').split(',').map((x) => x.trim()).filter(Boolean) : [];
+    if (!puertos.includes(puerto)) puertos.push(puerto);
+    await api.write('/ip/proxy/set', ['=enabled=yes', `=port=${puertos.join(',')}`]);
+    // Arriba de las reglas de acceso existentes, pero solo para nuestro puerto.
+    const primeraAcc = (await consultar(api, '/ip/proxy/access/print'))[0];
+    for (const a of r.acceso) await api.write('/ip/proxy/access/add', primeraAcc ? [...a, `=place-before=${primeraAcc['.id']}`] : a);
+    pasos.push(`Proxy del router en ${puertos.length > 1 ? 'los puertos ' + puertos.join(', ') + ' (los que ya tenía se respetan)' : 'el puerto ' + puerto} → los suspendidos van a ${opts.host}/aviso`);
     const primeraNat = (await consultar(api, '/ip/firewall/nat/print')).find((x) => x.chain === 'dstnat');
     for (const a of r.nat) await api.write('/ip/firewall/nat/add', primeraNat ? [...a, `=place-before=${primeraNat['.id']}`] : a);
     pasos.push('Regla NAT: las páginas http de los suspendidos van al aviso');
@@ -392,7 +400,10 @@ async function instalarCorte(router, opts) {
 async function quitarCorte(router) {
   return conRouter(router, ['Simulación: quitar reglas de suspensión'], async (api) => {
     const n = await quitarCorteEn(api);
-    return [`${n} regla(s) de AuraNet quitadas. El proxy del router se dejó como estaba.`];
+    const proxy = (await consultar(api, '/ip/proxy/print'))[0] || {};
+    const resto = String(proxy.port || '').split(',').map((x) => x.trim()).filter((x) => x && x !== '8099');
+    if (resto.length && resto.length < String(proxy.port || '').split(',').length) await api.write('/ip/proxy/set', [`=port=${resto.join(',')}`]);
+    return [`${n} regla(s) de AuraNet quitadas${resto.length ? '. El proxy queda con el puerto ' + resto.join(',') + ' como estaba' : ''}`];
   });
 }
 
