@@ -22,6 +22,15 @@ const MODULOS = [
     ],
   },
   {
+    modulo: 'Tickets (averías)',
+    permisos: [
+      { clave: 'tickets.ver', nombre: 'Ver todos los tickets (si no, solo los suyos y los libres de sus zonas)' },
+      { clave: 'tickets.crear', nombre: 'Crear tickets' },
+      { clave: 'tickets.atender', nombre: 'Atender tickets: tomarlos, cambiar su estado y recibir avisos' },
+      { clave: 'tickets.asignar', nombre: 'Asignar tickets a otros' },
+    ],
+  },
+  {
     modulo: 'Planes',
     permisos: [
       { clave: 'planes.ver', nombre: 'Ver planes' },
@@ -83,6 +92,7 @@ const MENU = [
     items: [
       { texto: 'Clientes', url: '/clientes', icono: 'Users', permiso: 'clientes.ver' },
       { texto: 'Morosos', url: '/clientes?filtro=morosos', icono: 'AlertTriangle', permiso: 'clientes.ver' },
+      { texto: 'Tickets', url: '/tickets', icono: 'LifeBuoy', permiso: ['tickets.ver', 'tickets.atender', 'tickets.crear'] },
       { texto: 'Mapa', url: '/mapa', icono: 'Map', permiso: 'mapa.ver' },
     ],
   },
@@ -126,7 +136,7 @@ const MENU = [
 
 function menuPara(permisos) {
   const set = new Set(permisos);
-  return MENU.map((g) => ({ ...g, items: g.items.filter((i) => set.has(i.permiso)) })).filter((g) => g.items.length);
+  return MENU.map((g) => ({ ...g, items: g.items.filter((i) => [].concat(i.permiso).some((p) => set.has(p))) })).filter((g) => g.items.length);
 }
 
 // Primera página a la que puede entrar (para que nadie caiga en una página sin acceso).

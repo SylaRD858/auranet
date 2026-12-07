@@ -22,6 +22,7 @@
       <td><%= fecha(c.pagado_hasta) %></td>
       <td><%- include('partials/chip', { c, hoy }) %></td>
       <td class="num"><div class="acciones" style="justify-content:flex-end">
+        <% if (puede('tickets.crear') && c.estado !== 'retirado') { %><a class="btn peq" href="/tickets/nuevo?cliente=<%= c.id %>" title="Reportar avería"><%- icono('LifeBuoy') %></a><% } %>
         <% if (puede('pagos.registrar') && c.estado !== 'retirado') { %><a class="btn peq" href="/pagos/nuevo?cliente=<%= c.id %>" title="Cobrar"><%- icono('Banknote') %></a><% } %>
         <% if (puede('clientes.activar') && c.estado === 'suspendido') { %>
           <form class="enlinea" method="post" action="/clientes/<%= c.id %>/activar"><button class="btn peq verde" title="Activar"><%- icono('Power') %>Activar</button></form>

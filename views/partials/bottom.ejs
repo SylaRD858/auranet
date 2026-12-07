@@ -2,6 +2,60 @@
   </div>
 </div>
 <script>
+// Avisos: campana con los tickets nuevos y notificaciones en el teléfono (push).
+(function () {
+  const btn = document.getElementById('btn-campana'); if (!btn) return;
+  const caja = document.getElementById('caja-avisos'), globo = document.getElementById('globo'), lista = document.getElementById('lista-avisos'), pie = document.getElementById('ca-push');
+  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const hace = (t) => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? 'ahora' : m < 60 ? 'hace ' + m + ' min' : m < 1440 ? 'hace ' + Math.round(m / 60) + ' h' : 'hace ' + Math.round(m / 1440) + ' d'; };
+  let ultimoMax = Number(sessionStorage.getItem('avisoMax') || 0), conPush = false;
+  async function estado() {
+    const d = await fetch('/avisos/estado').then((r) => r.ok ? r.json() : null).catch(() => null); if (!d) return;
+    globo.hidden = !d.n; globo.textContent = d.n > 9 ? '9+' : d.n;
+    lista.innerHTML = d.ultimos.length ? d.ultimos.map((a) => '<a class="aviso-item' + (a.leido ? '' : ' nuevo') + '" href="' + esc(a.url || '#') + '"><strong>' + esc(a.titulo) + '</strong><span>' + esc(a.texto || '') + '</span><small>' + hace(a.fecha) + '</small></a>').join('') : '<div class="vacio" style="padding:14px">Sin avisos</div>';
+    // Si este equipo no tiene notificaciones push, al menos avisa mientras la página esté abierta.
+    if (ultimoMax && d.max > ultimoMax && !conPush && window.Notification && Notification.permission === 'granted') {
+      const a = d.ultimos[0]; const n = new Notification(a.titulo, { body: a.texto || '', icon: '/static/icono-192.png', tag: 'aviso-' + a.id });
+      n.onclick = () => { window.focus(); location.href = a.url || '/tickets'; };
+    }
+    ultimoMax = d.max; sessionStorage.setItem('avisoMax', d.max);
+  }
+  btn.onclick = (e) => { e.stopPropagation(); caja.hidden = !caja.hidden; if (!caja.hidden) pintarPush(); };
+  document.addEventListener('click', (e) => { if (!caja.hidden && !caja.contains(e.target)) caja.hidden = true; });
+  document.getElementById('marcar-leidos').onclick = async () => { await fetch('/avisos/leidos', { method: 'POST' }); estado(); };
+
+  // ---- push ----
+  const soporta = 'serviceWorker' in navigator && 'PushManager' in window && window.Notification;
+  const b64 = (s) => { const p = '='.repeat((4 - (s.length % 4)) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
+  async function registro() { return navigator.serviceWorker.register('/sw.js', { scope: '/' }); }
+  async function pintarPush() {
+    if (!soporta) { pie.innerHTML = /iPhone|iPad/.test(navigator.userAgent) ? '<small>En iPhone: toca Compartir → "Agregar a pantalla de inicio", abre AuraNet desde ese icono y activa aquí las notificaciones.</small>' : '<small>Este navegador no permite notificaciones.</small>'; return; }
+    const reg = await registro(); const sus = await reg.pushManager.getSubscription(); conPush = !!sus;
+    if (Notification.permission === 'denied') { pie.innerHTML = '<small>Las notificaciones están bloqueadas para este sitio. Actívalas en los ajustes del navegador.</small>'; return; }
+    pie.innerHTML = sus ? '<small>✓ Este equipo recibe notificaciones.</small> <button type="button" class="enlace" id="push-probar">Probar</button> · <button type="button" class="enlace" id="push-quitar">Quitar</button>'
+      : '<button type="button" class="btn peq prim" id="push-activar">Activar notificaciones en este equipo</button>';
+    const act = document.getElementById('push-activar');
+    if (act) act.onclick = async () => {
+      act.disabled = true;
+      try {
+        if (await Notification.requestPermission() !== 'granted') throw new Error('No diste permiso');
+        const { clave } = await fetch('/push/clave').then((r) => r.json());
+        const s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(clave) });
+        await fetch('/push/suscribir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sus: s.toJSON() }) });
+        await fetch('/push/probar', { method: 'POST' });
+      } catch (e) { alert('No se pudieron activar: ' + e.message); }
+      pintarPush();
+    };
+    const q = document.getElementById('push-quitar');
+    if (q) q.onclick = async () => { await fetch('/push/quitar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sus.endpoint }) }); await sus.unsubscribe(); pintarPush(); };
+    const pr = document.getElementById('push-probar');
+    if (pr) pr.onclick = () => fetch('/push/probar', { method: 'POST' });
+  }
+  if (soporta) registro().then((r) => r.pushManager.getSubscription()).then((s) => { conPush = !!s; }).catch(() => {});
+  estado(); setInterval(() => { if (!document.hidden) estado(); }, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) estado(); });
+})();
+
 // Evita guardar dos veces: al enviar un formulario, su botón queda bloqueado hasta que la página responde.
 document.addEventListener('submit', (e) => {
   const f = e.target;

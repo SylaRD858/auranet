@@ -130,8 +130,8 @@ if (!db.prepare('SELECT COUNT(*) n FROM roles').get().n) {
   const ins = db.prepare('INSERT INTO roles (nombre, permisos, sistema) VALUES (?, ?, ?)');
   ins.run('Administrador', JSON.stringify(TODOS), 1);
   ins.run('Finanzas', JSON.stringify(['dashboard.ver', 'pagos.ver', 'pagos.registrar', 'finanzas.reportes', 'clientes.ver', 'facturas.ver']), 0);
-  ins.run('Técnico', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.activar', 'clientes.suspender', 'clientes.ver_pppoe', 'mapa.ver', 'mapa.ubicar', 'planes.ver', 'planes.probar', 'routers.ver', 'routers.reiniciar', 'trafico.ver', 'antenas.ver', 'antenas.gestionar', 'antenas.reiniciar', 'olt.ver', 'olt.gestionar']), 0);
-  ins.run('Secretaria', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.crear', 'clientes.editar', 'clientes.editar_servicio', 'pagos.ver', 'pagos.registrar', 'facturas.ver']), 0);
+  ins.run('Técnico', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.activar', 'clientes.suspender', 'clientes.ver_pppoe', 'mapa.ver', 'mapa.ubicar', 'tickets.ver', 'tickets.crear', 'tickets.atender', 'planes.ver', 'planes.probar', 'routers.ver', 'routers.reiniciar', 'trafico.ver', 'antenas.ver', 'antenas.gestionar', 'antenas.reiniciar', 'olt.ver', 'olt.gestionar']), 0);
+  ins.run('Secretaria', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.crear', 'clientes.editar', 'clientes.editar_servicio', 'tickets.crear', 'tickets.ver', 'pagos.ver', 'pagos.registrar', 'facturas.ver']), 0);
 }
 // No hay usuario inicial: el administrador se crea en /instalar la primera vez.
 const hayUsuarios = () => db.prepare('SELECT COUNT(*) n FROM usuarios').get().n > 0;
@@ -178,6 +178,7 @@ function migrarPermisos(clave, pares) {
   if (!cols.includes('routers')) db.exec('ALTER TABLE usuarios ADD COLUMN routers TEXT');
 }
 migrarPermisos('migr_permisos_2', [['clientes.activar', 'clientes.suspender'], ['clientes.editar', 'clientes.editar_servicio'], ['antenas.gestionar', 'antenas.reiniciar']]);
+migrarPermisos('migr_permisos_4', [['antenas.ver', 'tickets.atender'], ['antenas.ver', 'tickets.ver'], ['clientes.crear', 'tickets.crear'], ['clientes.crear', 'tickets.ver']]);
 migrarPermisos('migr_permisos_3', [['clientes.ver', 'mapa.ver'], ['clientes.editar_servicio', 'mapa.ubicar'], ['antenas.gestionar', 'mapa.ubicar']]);
 
 function permisosDeRol(rol) {

@@ -1,0 +1,41 @@
+<%- include('partials/top', { titulo: 'Tickets' }) %>
+<% const hace = (t) => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 60 ? Math.max(1, m) + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + ' d'; };
+   const horas = (s) => s == null ? '—' : s < 3600 ? Math.round(s / 60) + ' min' : s < 86400 ? (s / 3600).toFixed(1) + ' h' : (s / 86400).toFixed(1) + ' d';
+   const CHIP = { abierto: 'atraso', en_proceso: 'activo', en_espera: 'sim', resuelto: 'retirado', cancelado: 'retirado' };
+   const PCOL = { urgente: '#d64545', alta: '#e07a1f', normal: '#8a94a6', baja: '#c5cbd6' }; %>
+<div class="stats">
+  <a class="stat" href="/tickets?filtro=abiertos"><span class="bola b-ambar"><%- icono('LifeBuoy') %></span><div><div class="num"><%= (est.abiertos || 0) + (est.en_proceso || 0) + (est.en_espera || 0) %></div><div class="lbl">Abiertos · <%= est.en_proceso || 0 %> en proceso</div></div></a>
+  <a class="stat" href="/tickets?filtro=urgentes"><span class="bola b-rojo"><%- icono('Siren') %></span><div><div class="num"><%= est.urgentes || 0 %></div><div class="lbl">Urgentes o de prioridad alta</div></div></a>
+  <a class="stat" href="/tickets?filtro=sin_asignar"><span class="bola b-azul"><%- icono('UserX') %></span><div><div class="num"><%= est.sin_asignar || 0 %></div><div class="lbl">Sin técnico asignado</div></div></a>
+  <a class="stat" href="/tickets?filtro=resueltos"><span class="bola b-verde"><%- icono('CheckCircle2') %></span><div><div class="num"><%= est.resueltos_hoy || 0 %></div><div class="lbl">Resueltos hoy · <%= est.resueltos_7d || 0 %> en 7 días · promedio <%= horas(est.prom_seg) %></div></div></a>
+</div>
+
+<div class="tarjeta">
+  <div class="cab"><%- icono('LifeBuoy') %><h2>Tickets</h2>
+    <% if (puede('tickets.crear')) { %><a class="btn prim peq" href="/tickets/nuevo"><%- icono('Plus') %>Nuevo ticket</a><% } %></div>
+  <div class="cuerpo" style="padding-bottom:0">
+    <div class="filtros" style="margin:0 0 10px;flex-wrap:wrap">
+      <% [['abiertos', 'Abiertos'], ['mios', 'Míos' + (mios ? ' (' + mios + ')' : '')], ['sin_asignar', 'Sin asignar'], ['urgentes', 'Urgentes'], ['resueltos', 'Resueltos'], ['todos', 'Todos']].forEach(([k, t]) => { %>
+        <a href="?filtro=<%= k %><%= q ? '&q=' + encodeURIComponent(q) : '' %><%= categoria ? '&categoria=' + categoria : '' %>" class="<%= filtro === k ? 'activo' : '' %>"><%= t %></a><% }) %>
+    </div>
+    <form method="get" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+      <input type="hidden" name="filtro" value="<%= filtro %>">
+      <input name="q" value="<%= q %>" placeholder="Buscar número, cliente, código o texto" style="flex:1;min-width:200px">
+      <select name="categoria" onchange="this.form.submit()" style="width:auto"><option value="">Todos los tipos</option><% Object.entries(T.CATEGORIAS).forEach(([k, v]) => { %><option value="<%= k %>" <%= categoria === k ? 'selected' : '' %>><%= v %></option><% }) %></select>
+    </form>
+  </div>
+  <div class="cuerpo sin tabla-scroll">
+  <% if (!lista.length) { %><div class="vacio"><%= filtro === 'abiertos' ? '¡Sin averías abiertas!' : 'No hay tickets en este filtro' %></div><% } else { %>
+  <table><thead><tr><th style="width:6px;padding:0"></th><th>Ticket</th><th>Cliente</th><th>Tipo</th><th>Estado</th><th>Técnico</th><th class="num">Abierto hace</th></tr></thead><tbody>
+  <% lista.forEach(t => { const abierto = T.ABIERTOS.includes(t.estado); %><tr onclick="location.href='/tickets/<%= t.id %>'" style="cursor:pointer">
+    <td style="padding:0;background:<%= PCOL[t.prioridad] %>" title="Prioridad <%= T.PRIORIDADES[t.prioridad] %>"></td>
+    <td><a href="/tickets/<%= t.id %>"><strong><%= t.numero %></strong></a><br><small class="ayuda"><%= T.PRIORIDADES[t.prioridad] %></small></td>
+    <td><% if (t.cliente) { %><%= t.cliente %><br><small class="ayuda"><%= t.codigo %><%= t.zona ? ' · ' + t.zona : '' %></small><% } else { %><span class="ayuda"><%= t.lugar || 'General' %></span><% } %></td>
+    <td><%= T.CATEGORIAS[t.categoria] %><% if (t.descripcion) { %><br><small class="ayuda"><%= t.descripcion.slice(0, 60) %><%= t.descripcion.length > 60 ? '…' : '' %></small><% } %></td>
+    <td><span class="chip <%= CHIP[t.estado] %>"><%= T.ESTADOS[t.estado] %></span></td>
+    <td><%= t.asignado || '' %><% if (!t.asignado && abierto) { %><span class="ayuda">Sin asignar</span><% } %></td>
+    <td class="num"><%= abierto ? hace(t.creado) : (t.resuelto ? new Date(t.resuelto * 1000).toLocaleDateString('es-DO', { timeZone: 'America/Santo_Domingo' }) : '') %></td></tr>
+  <% }) %></tbody></table><% } %>
+  </div>
+</div>
+<%- include('partials/bottom') %>

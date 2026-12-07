@@ -11,6 +11,7 @@
         <% if (puede('clientes.activar')) { %><form class="enlinea" method="post" action="/clientes/<%= c.id %>/activar" title="Quita cualquier corte que haya en el router (también los de WispHub)"><button class="btn"><%- icono('RefreshCw') %>Forzar activación</button></form><% } %>
       <% } %>
     <% } %>
+    <% if (puede('tickets.crear') && c.estado !== 'retirado') { %><a class="btn" href="/tickets/nuevo?cliente=<%= c.id %>"><%- icono('LifeBuoy') %>Reportar avería</a><% } %>
     <% if (puede('pagos.registrar') && c.estado !== 'retirado') { %><a class="btn prim" href="/pagos/nuevo?cliente=<%= c.id %>"><%- icono('Banknote') %>Registrar pago</a><% } %>
     <% if (puede('clientes.editar') || puede('clientes.editar_servicio')) { %><a class="btn" href="/clientes/<%= c.id %>/editar"><%- icono('Pencil') %>Editar</a><% } %>
   </div>
@@ -92,6 +93,13 @@
     vivo();
   })();
   </script>
+  <% } %>
+  <% if (ticketsCli) { %>
+  <div class="tarjeta"><div class="cab"><%- icono('LifeBuoy') %><h2>Tickets</h2><% if (puede('tickets.crear') && c.estado !== 'retirado') { %><a class="btn peq" href="/tickets/nuevo?cliente=<%= c.id %>"><%- icono('Plus') %>Reportar avería</a><% } %></div>
+    <div class="cuerpo sin tabla-scroll"><% if (!ticketsCli.length) { %><div class="vacio">Sin averías reportadas</div><% } else { %>
+    <table><tbody><% ticketsCli.forEach(x => { %><tr><td><a href="/tickets/<%= x.id %>"><strong><%= x.numero %></strong></a> · <%= TK.CATEGORIAS[x.categoria] %><% if (x.solucion) { %><br><small class="ayuda"><%= x.solucion.slice(0, 80) %></small><% } %></td>
+      <td><span class="chip <%= TK.ABIERTOS.includes(x.estado) ? 'atraso' : 'retirado' %>"><%= TK.ESTADOS[x.estado] %></span></td><td class="num"><small><%= new Date(x.creado * 1000).toLocaleDateString('es-DO') %></small></td></tr><% }) %></tbody></table><% } %>
+    </div></div>
   <% } %>
   <% if (puede('facturas.ver') || puede('pagos.ver')) { %>
   <div class="tarjeta"><div class="cab"><%- icono('FileText') %><h2>Facturas</h2>

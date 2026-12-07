@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><%= typeof titulo !== 'undefined' ? titulo + ' · ' : '' %><%= cfg.nombre_empresa %></title>
 <link rel="icon" href="/static/favicon.png"><link rel="stylesheet" href="/static/app.css">
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0f1b3d"><link rel="apple-touch-icon" href="/static/icono-192.png">
 </head>
 <body>
 <div class="app">
@@ -30,6 +31,14 @@
       <% if (puede('clientes.ver')) { %>
       <form class="busqueda" action="/clientes" method="get"><%- icono('Search') %><input name="q" placeholder="Buscar cliente, cédula, PPPoE, IP…"></form>
       <% } %>
+      <div class="campana" id="campana">
+        <button type="button" class="btn peq" id="btn-campana" title="Avisos" aria-label="Avisos"><%- icono('Bell') %><span class="globo" id="globo" hidden>0</span></button>
+        <div class="caja-avisos" id="caja-avisos" hidden>
+          <div class="ca-cab"><strong>Avisos</strong><button type="button" class="enlace" id="marcar-leidos">Marcar leídos</button></div>
+          <div id="lista-avisos"><div class="vacio" style="padding:14px">Sin avisos</div></div>
+          <div class="ca-pie" id="ca-push"></div>
+        </div>
+      </div>
       <div class="perfil">
         <span class="avatar"><%= usuario.nombre.charAt(0).toUpperCase() %></span>
         <div><%= usuario.nombre %><small><%= usuario.rol %></small></div>

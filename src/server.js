@@ -15,6 +15,7 @@ const pl = require('./planes');
 const ips = require('./ips');
 const ant = require('./antenas');
 const olt = require('./olt');
+const tk = require('./tickets');
 
 const app = express();
 if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
@@ -307,11 +308,18 @@ app.get('/panel', permiso('dashboard.ver'), (req, res) => {
       WHERE pg.anulado = 0 ${zonaSql(req)} ORDER BY pg.fecha DESC LIMIT 8`).all();
   }
   if (tiene(req, 'routers.ver')) d.routers = db.prepare('SELECT * FROM routers').all().filter((r) => routerOk(req, r.id));
+  if (tiene(req, 'tickets.ver') || tiene(req, 'tickets.atender') || tiene(req, 'tickets.crear')) {
+    d.tickets = tk.estadisticas(ticketsSql(req));
+    d.ticketsAbiertos = db.prepare(`SELECT t.*, c.nombre cliente, a.nombre asignado FROM tickets t LEFT JOIN clientes c ON c.id = t.cliente_id LEFT JOIN usuarios a ON a.id = t.asignado_id
+      WHERE t.estado IN ('abierto','en_proceso','en_espera') ${ticketsSql(req)}
+      ORDER BY CASE t.prioridad WHEN 'urgente' THEN 0 WHEN 'alta' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.creado LIMIT 8`).all();
+    d.misTickets = db.prepare("SELECT COUNT(*) n FROM tickets WHERE asignado_id = ? AND estado IN ('abierto','en_proceso','en_espera')").get(req.usuario.id).n;
+  }
   if (tiene(req, 'trafico.ver')) {
     d.trafico = tr.serieTiempo('red:%', '24h');
     d.conectados = tr.conectadosAhora();
   }
-  res.render('panel', { d });
+  res.render('panel', { d, TK: tk });
 });
 
 // ---------- clientes ----------
@@ -518,7 +526,8 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const planesPrueba = db.prepare('SELECT * FROM planes WHERE activo = 1 AND id != ? AND tipo = ? ORDER BY precio').all(c.plan_id || 0, tipoActual);
   const estCliente = tiene(req, 'antenas.ver') ? db.prepare(`SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?`).all(c.id) : [];
   const onus = tiene(req, 'olt.ver') ? db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.cliente_id = ?').all(c.id) : [];
-  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, antLan: ant.leerLan, onus, calOnu: olt.calificar,
+  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
+    ticketsCli: tiene(req, 'tickets.ver') || tiene(req, 'tickets.atender') || tiene(req, 'tickets.crear') ? db.prepare('SELECT * FROM tickets WHERE cliente_id = ? ORDER BY creado DESC LIMIT 10').all(c.id) : null, calOnu: olt.calificar,
     metodoPropio: !!c.metodo_id, hoy: sv.hoy() });
 });
 
@@ -874,6 +883,137 @@ app.post('/antenas/:id/eliminar', permiso('antenas.gestionar'), async (req, res)
   }
   res.redirect('/antenas');
 });
+
+// ---------- tickets (averías) ----------
+// Qué tickets ve cada quien: todos (según sus zonas), o solo los suyos y los libres de sus zonas.
+function ticketsSql(req) {
+  const z = req.zonas ? ` AND (t.cliente_id IS NULL OR c.zona_id IN (${req.zonas.join(',')}))` : '';
+  if (tiene(req, 'tickets.ver')) return z;
+  const me = Number(req.usuario.id);
+  if (tiene(req, 'tickets.atender')) return ` AND (t.asignado_id = ${me} OR t.creado_por = ${me} OR (t.asignado_id IS NULL${z}))`;
+  return ` AND t.creado_por = ${me}`;
+}
+function ticketVisible(req, id) {
+  return !!db.prepare(`SELECT t.id FROM tickets t LEFT JOIN clientes c ON c.id = t.cliente_id WHERE t.id = ? ${ticketsSql(req)}`).get(id);
+}
+const equipoAtiende = () => db.prepare('SELECT u.id, u.nombre, u.permisos_propios, r.permisos rol_permisos, r.sistema FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1 ORDER BY u.nombre').all()
+  .filter((u) => { if (u.sistema) return true; let p = permisosDeRol({ permisos: u.rol_permisos }); if (u.permisos_propios) { try { p = JSON.parse(u.permisos_propios); } catch { /* rol */ } } return p.includes('tickets.atender'); })
+  .map((u) => ({ id: u.id, nombre: u.nombre }));
+app.get('/tickets', permiso('tickets.ver', 'tickets.atender', 'tickets.crear'), (req, res) => {
+  const filtro = ['abiertos', 'mios', 'sin_asignar', 'urgentes', 'resueltos', 'todos'].includes(req.query.filtro) ? req.query.filtro : 'abiertos';
+  const q = String(req.query.q || '').trim();
+  const cond = [], args = [];
+  if (filtro === 'abiertos') cond.push("t.estado IN ('abierto','en_proceso','en_espera')");
+  if (filtro === 'mios') { cond.push("t.asignado_id = ? AND t.estado IN ('abierto','en_proceso','en_espera')"); args.push(req.usuario.id); }
+  if (filtro === 'sin_asignar') cond.push("t.asignado_id IS NULL AND t.estado IN ('abierto','en_proceso','en_espera')");
+  if (filtro === 'urgentes') cond.push("t.prioridad IN ('urgente','alta') AND t.estado IN ('abierto','en_proceso','en_espera')");
+  if (filtro === 'resueltos') cond.push("t.estado IN ('resuelto','cancelado')");
+  if (req.query.categoria && tk.CATEGORIAS[req.query.categoria]) { cond.push('t.categoria = ?'); args.push(req.query.categoria); }
+  if (q) { cond.push('(t.numero LIKE ? OR c.nombre LIKE ? OR c.codigo LIKE ? OR t.descripcion LIKE ? OR t.lugar LIKE ?)'); args.push(...Array(5).fill(`%${q}%`)); }
+  const lista = db.prepare(`SELECT t.*, c.nombre cliente, c.codigo, c.telefono, z.nombre zona, a.nombre asignado FROM tickets t
+    LEFT JOIN clientes c ON c.id = t.cliente_id LEFT JOIN zonas z ON z.id = c.zona_id LEFT JOIN usuarios a ON a.id = t.asignado_id
+    WHERE 1 ${ticketsSql(req)} ${cond.length ? 'AND ' + cond.join(' AND ') : ''}
+    ORDER BY CASE WHEN t.estado IN ('abierto','en_proceso','en_espera') THEN 0 ELSE 1 END,
+      CASE t.prioridad WHEN 'urgente' THEN 0 WHEN 'alta' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.creado ${filtro === 'resueltos' || filtro === 'todos' ? 'DESC' : 'ASC'} LIMIT 300`).all(...args);
+  res.render('tickets', { lista, filtro, q, categoria: req.query.categoria || '', est: tk.estadisticas(ticketsSql(req)), T: tk,
+    mios: db.prepare(`SELECT COUNT(*) n FROM tickets t WHERE asignado_id = ? AND estado IN ('abierto','en_proceso','en_espera')`).get(req.usuario.id).n });
+});
+app.get('/tickets/nuevo', permiso('tickets.crear'), (req, res) => {
+  const c = req.query.cliente ? db.prepare(`SELECT c.id, c.codigo, c.nombre, c.telefono, c.direccion, c.ip, c.estado, p.nombre plan FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id WHERE c.id = ?`).get(req.query.cliente) : null;
+  if (c && !zonaOk(req, c.id)) return res.status(403).render('403', { mensaje: 'Ese cliente es de una zona que no tienes asignada' });
+  res.render('ticket_form', { c, d: {}, T: tk, equipo: tiene(req, 'tickets.asignar') ? equipoAtiende() : [], error: null });
+});
+app.get('/tickets/buscar-cliente', permiso('tickets.crear'), (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (q.length < 2) return res.json([]);
+  res.json(listaClientes(q, 'todos', req).slice(0, 10).map((c) => ({ id: c.id, codigo: c.codigo, nombre: c.nombre, telefono: c.telefono, direccion: c.direccion, ip: c.ip, estado: c.estado, plan: c.plan })));
+});
+app.post('/tickets', permiso('tickets.crear'), (req, res) => {
+  const b = req.body;
+  const d = { cliente_id: Number(b.cliente_id) || null, categoria: b.categoria, prioridad: b.prioridad, descripcion: b.descripcion, lugar: b.lugar,
+    asignado_id: tiene(req, 'tickets.asignar') && Number(b.asignado_id) ? Number(b.asignado_id) : (b.tomar && tiene(req, 'tickets.atender') ? req.usuario.id : null) };
+  try {
+    if (d.cliente_id && !zonaOk(req, d.cliente_id)) throw new Error('Ese cliente es de una zona que no tienes asignada');
+    const t = tk.crear(d, req.usuario.id);
+    flash(req, 'ok', `Ticket ${t.numero} creado${t.asignado ? ' y asignado a ' + t.asignado : '. Se avisó a los técnicos'}`);
+    res.redirect(`/tickets/${t.id}`);
+  } catch (e) {
+    const c = d.cliente_id ? db.prepare('SELECT c.id, c.codigo, c.nombre, c.telefono, c.direccion, c.ip, c.estado FROM clientes c WHERE id = ?').get(d.cliente_id) : null;
+    res.render('ticket_form', { c, d, T: tk, equipo: tiene(req, 'tickets.asignar') ? equipoAtiende() : [], error: e.message });
+  }
+});
+app.get('/tickets/:id', permiso('tickets.ver', 'tickets.atender', 'tickets.crear'), (req, res) => {
+  const id = Number(req.params.id);
+  if (!ticketVisible(req, id)) return res.status(403).render('403', { mensaje: 'No tienes acceso a ese ticket' });
+  const t = tk.obtener(id);
+  db.prepare('UPDATE avisos SET leido = 1 WHERE usuario_id = ? AND ticket_id = ?').run(req.usuario.id, id);
+  const eventos = db.prepare('SELECT e.*, u.nombre quien FROM ticket_eventos e LEFT JOIN usuarios u ON u.id = e.usuario_id WHERE ticket_id = ? ORDER BY e.fecha, e.id').all(id);
+  const cli = t.cliente_id ? db.prepare(`SELECT c.*, p.nombre plan, r.nombre router FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN routers r ON r.id = c.router_id WHERE c.id = ?`).get(t.cliente_id) : null;
+  const est = cli ? db.prepare('SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?').get(cli.id) : null;
+  const previos = cli ? db.prepare('SELECT id, numero, categoria, estado, creado FROM tickets WHERE cliente_id = ? AND id != ? ORDER BY creado DESC LIMIT 5').all(cli.id, id) : [];
+  const deuda = cli ? fac.deuda(cli.id) : null;
+  res.render('ticket', { t, eventos, cli, est, previos, deuda, T: tk, equipo: tiene(req, 'tickets.asignar') ? equipoAtiende() : [],
+    puedeAtender: tiene(req, 'tickets.atender') && (!t.asignado_id || t.asignado_id === req.usuario.id || tiene(req, 'tickets.asignar')) });
+});
+function accionTicket(fn) {
+  return (req, res) => {
+    const id = Number(req.params.id);
+    if (!ticketVisible(req, id)) return res.status(403).render('403', { mensaje: 'No tienes acceso a ese ticket' });
+    const t = tk.obtener(id);
+    try { const m = fn(req, t); if (m) flash(req, 'ok', m); } catch (e) { flash(req, 'error', e.message); }
+    res.redirect(`/tickets/${id}`);
+  };
+}
+const puedeTocar = (req, t) => {
+  if (tiene(req, 'tickets.asignar')) return;
+  if (!tiene(req, 'tickets.atender')) throw new Error('No puedes atender tickets');
+  if (t.asignado_id && t.asignado_id !== req.usuario.id) throw new Error(`Este ticket lo tiene ${t.asignado}`);
+};
+app.post('/tickets/:id/tomar', permiso('tickets.atender'), accionTicket((req, t) => {
+  if (t.asignado_id && t.asignado_id !== req.usuario.id && !tiene(req, 'tickets.asignar')) throw new Error(`Ya lo tiene ${t.asignado}`);
+  tk.asignar(t.id, req.usuario.id, req.usuario.id); return 'El ticket es tuyo';
+}));
+app.post('/tickets/:id/asignar', permiso('tickets.asignar'), accionTicket((req, t) => { tk.asignar(t.id, Number(req.body.asignado_id) || null, req.usuario.id); return 'Asignación guardada'; }));
+app.post('/tickets/:id/estado', permiso('tickets.atender', 'tickets.asignar'), accionTicket((req, t) => {
+  puedeTocar(req, t);
+  if (!t.asignado_id && ['en_proceso', 'resuelto'].includes(req.body.estado) && tiene(req, 'tickets.atender')) tk.asignar(t.id, req.usuario.id, req.usuario.id);
+  tk.cambiarEstado(t.id, req.body.estado, req.usuario.id, req.body.solucion); return `Ticket ${tk.ESTADOS[req.body.estado].toLowerCase()}`;
+}));
+app.post('/tickets/:id/nota', permiso('tickets.ver', 'tickets.atender', 'tickets.crear'), accionTicket((req, t) => { tk.nota(t.id, req.body.texto, req.usuario.id); return 'Nota agregada'; }));
+app.post('/tickets/:id/prioridad', permiso('tickets.atender', 'tickets.asignar'), accionTicket((req, t) => { puedeTocar(req, t); tk.cambiarPrioridad(t.id, req.body.prioridad, req.usuario.id); return 'Prioridad cambiada'; }));
+
+// ---------- avisos y notificaciones ----------
+app.get('/avisos/estado', (req, res) => {
+  if (!req.usuario) return res.status(401).json({});
+  const n = db.prepare('SELECT COUNT(*) n FROM avisos WHERE usuario_id = ? AND leido = 0').get(req.usuario.id).n;
+  const ultimos = db.prepare('SELECT id, titulo, texto, url, leido, fecha FROM avisos WHERE usuario_id = ? ORDER BY fecha DESC, id DESC LIMIT 12').all(req.usuario.id);
+  res.json({ n, ultimos, max: ultimos.length ? ultimos[0].id : 0 });
+});
+app.post('/avisos/leidos', (req, res) => {
+  if (!req.usuario) return res.status(401).json({});
+  db.prepare('UPDATE avisos SET leido = 1 WHERE usuario_id = ?').run(req.usuario.id);
+  res.json({ ok: true });
+});
+app.get('/push/clave', (req, res) => { if (!req.usuario) return res.status(401).json({}); res.json({ clave: tk.clavePublica() }); });
+app.post('/push/suscribir', express.json(), (req, res) => {
+  if (!req.usuario) return res.status(401).json({});
+  try { tk.suscribir(req.usuario.id, req.body.sus, req.get('user-agent')); res.json({ ok: true }); } catch (e) { res.status(400).json({ error: e.message }); }
+});
+app.post('/push/quitar', express.json(), (req, res) => {
+  if (!req.usuario) return res.status(401).json({});
+  tk.desuscribir(req.usuario.id, String((req.body && req.body.endpoint) || '')); res.json({ ok: true });
+});
+app.post('/push/probar', (req, res) => {
+  if (!req.usuario) return res.status(401).json({});
+  const n = db.prepare('SELECT COUNT(*) n FROM push_suscripciones WHERE usuario_id = ?').get(req.usuario.id).n;
+  tk.enviarPush(req.usuario.id, { titulo: 'AuraNet', texto: 'Las notificaciones funcionan en este equipo ✓', url: '/tickets' }).catch(() => {});
+  res.json({ ok: true, equipos: n });
+});
+app.get('/sw.js', (req, res) => { res.set('Service-Worker-Allowed', '/'); res.type('application/javascript').sendFile(path.join(__dirname, '..', 'public', 'sw.js')); });
+app.get('/manifest.webmanifest', (req, res) => res.type('application/manifest+json').json({
+  name: config().nombre_empresa || 'AuraNet', short_name: 'AuraNet', start_url: '/panel', display: 'standalone', background_color: '#0f1b3d', theme_color: '#0f1b3d',
+  icons: [{ src: '/static/icono-192.png', sizes: '192x192', type: 'image/png' }, { src: '/static/icono-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }],
+}));
 
 // ---------- mapa ----------
 app.get('/mapa', permiso('mapa.ver'), (req, res) => {

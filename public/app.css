@@ -259,3 +259,22 @@ legend { font-weight: 600; padding: 0 6px; }
 .opcion-serv small { color: var(--suave, #667); font-size: 12px; line-height: 1.3; }
 .opcion-serv:has(input:checked) { border-color: var(--azul, #1f6feb); background: var(--azul-claro, #eef4ff); }
 @media (max-width: 700px) { .opciones-serv { grid-template-columns: 1fr; } }
+/* Campana de avisos */
+.campana { position: relative; margin-left: 8px; }
+.campana .btn { position: relative; padding: 7px 9px; }
+.campana .globo { position: absolute; top: -6px; right: -6px; background: #d64545; color: #fff; font-size: 11px; font-weight: 700; border-radius: 10px; padding: 1px 6px; border: 2px solid #fff; }
+.caja-avisos { position: absolute; right: 0; top: calc(100% + 8px); width: 340px; max-width: calc(100vw - 20px); background: #fff; border: 1px solid var(--borde); border-radius: 12px; box-shadow: 0 12px 32px rgba(15,27,61,.18); z-index: 1500; overflow: hidden; }
+.ca-cab { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--borde); }
+#lista-avisos { max-height: 360px; overflow: auto; }
+.aviso-item { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-bottom: 1px solid var(--borde); color: inherit; text-decoration: none; font-size: 13px; }
+.aviso-item.nuevo { background: #eef4ff; }
+.aviso-item span { color: var(--suave, #5b6478); }
+.aviso-item small { color: var(--suave, #8a94a6); font-size: 11px; }
+.ca-pie { padding: 10px 14px; background: #f7f9fc; }
+.enlace { background: none; border: 0; color: var(--azul, #1f6feb); cursor: pointer; padding: 0; font: inherit; font-size: 13px; }
+@media (max-width: 700px) { .caja-avisos { position: fixed; left: 10px; right: 10px; top: 60px; width: auto; } }
+.barras-h { display: flex; flex-direction: column; gap: 6px; }
+.bh { display: grid; grid-template-columns: minmax(120px, 1.2fr) 2fr 34px; gap: 8px; align-items: center; color: inherit; text-decoration: none; font-size: 13px; }
+.bh-b { background: var(--fondo, #f3f5f9); border-radius: 4px; height: 10px; overflow: hidden; }
+.bh-b span { display: block; height: 10px; background: #f47230; border-radius: 4px; }
+.bh-v { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }

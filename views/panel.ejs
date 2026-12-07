@@ -18,6 +18,39 @@
   <a class="stat" href="/routers"><span class="bola b-azul"><%- icono('Router') %></span><div><div class="num"><%= d.routers.length %></div><div class="lbl">Routers</div></div></a>
   <% } %>
 </div>
+<% if (d.tickets) { const k = d.tickets, abiertos = (k.abiertos || 0) + (k.en_proceso || 0) + (k.en_espera || 0);
+     const horas = (x) => x == null ? '—' : x < 3600 ? Math.round(x / 60) + ' min' : x < 86400 ? (x / 3600).toFixed(1) + ' h' : (x / 86400).toFixed(1) + ' d';
+     const PCOL = { urgente: '#d64545', alta: '#e07a1f', normal: '#8a94a6', baja: '#c5cbd6' }; %>
+<div class="tarjeta"><div class="cab"><%- icono('LifeBuoy') %><h2>Tickets de averías</h2>
+  <% if (puede('tickets.crear')) { %><a class="btn prim peq" href="/tickets/nuevo"><%- icono('Plus') %>Nuevo ticket</a><% } %><a class="btn peq" href="/tickets">Ver todos</a></div>
+  <div class="cuerpo">
+    <div class="stats" style="margin-bottom:14px">
+      <a class="stat" href="/tickets?filtro=abiertos"><span class="bola b-ambar"><%- icono('LifeBuoy') %></span><div><div class="num"><%= abiertos %></div><div class="lbl">Abiertos · <%= k.en_proceso || 0 %> en proceso</div></div></a>
+      <a class="stat" href="/tickets?filtro=urgentes"><span class="bola b-rojo"><%- icono('Siren') %></span><div><div class="num"><%= k.urgentes || 0 %></div><div class="lbl">Urgentes o prioridad alta</div></div></a>
+      <% if (puede('tickets.atender')) { %><a class="stat" href="/tickets?filtro=mios"><span class="bola b-azul"><%- icono('UserCheck') %></span><div><div class="num"><%= d.misTickets %></div><div class="lbl">Asignados a mí</div></div></a><% } %>
+      <a class="stat" href="/tickets?filtro=sin_asignar"><span class="bola b-azul"><%- icono('UserX') %></span><div><div class="num"><%= k.sin_asignar || 0 %></div><div class="lbl">Sin técnico</div></div></a>
+      <a class="stat" href="/tickets?filtro=resueltos"><span class="bola b-verde"><%- icono('CheckCircle2') %></span><div><div class="num"><%= k.resueltos_hoy || 0 %></div><div class="lbl">Resueltos hoy · <%= k.resueltos_7d || 0 %> en 7 días</div></div></a>
+      <div class="stat"><span class="bola b-verde"><%- icono('Timer') %></span><div><div class="num"><%= horas(k.prom_seg) %></div><div class="lbl">Tiempo promedio de solución (30 días)</div></div></div>
+    </div>
+    <div class="dos" style="margin:0">
+      <div><div class="ayuda" style="margin-bottom:4px"><strong>Últimos 30 días:</strong> reportados vs. resueltos (<%= k.creados_30d || 0 %> reportados)</div><div id="g-tickets"></div></div>
+      <div><div class="ayuda" style="margin-bottom:8px"><strong>Tipos de avería</strong> (30 días)</div>
+        <% if (!k.porCategoria.length) { %><div class="vacio">Sin averías en 30 días</div><% } else { const mx = Math.max(...k.porCategoria.map(x => x.n)); %>
+        <div class="barras-h"><% k.porCategoria.slice(0, 7).forEach(x => { %><a class="bh" href="/tickets?filtro=todos&categoria=<%= x.categoria %>"><span class="bh-n"><%= x.nombre %></span><span class="bh-b"><span style="width:<%= Math.max(4, x.n / mx * 100) %>%"></span></span><span class="bh-v"><%= x.n %></span></a><% }) %></div><% } %>
+      </div>
+    </div>
+  </div>
+  <div class="cuerpo sin tabla-scroll" style="border-top:1px solid var(--borde)">
+    <% if (!d.ticketsAbiertos.length) { %><div class="vacio">Sin averías abiertas 🎉</div><% } else { %>
+    <table><thead><tr><th style="width:6px;padding:0"></th><th>Ticket</th><th>Cliente</th><th>Tipo</th><th>Técnico</th><th class="num">Hace</th></tr></thead><tbody>
+    <% d.ticketsAbiertos.forEach(t => { const m = Math.round((Date.now() / 1000 - t.creado) / 60); %><tr onclick="location.href='/tickets/<%= t.id %>'" style="cursor:pointer">
+      <td style="padding:0;background:<%= PCOL[t.prioridad] %>"></td><td><a href="/tickets/<%= t.id %>"><strong><%= t.numero %></strong></a></td><td><%= t.cliente || t.lugar || 'General' %></td>
+      <td><%= TK.CATEGORIAS[t.categoria] %></td><td><%= t.asignado || '' %><% if (!t.asignado) { %><span class="ayuda">Sin asignar</span><% } %></td>
+      <td class="num"><%= m < 60 ? Math.max(1, m) + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + ' d' %></td></tr><% }) %>
+    </tbody></table><% } %>
+  </div>
+</div>
+<% } %>
 <% if (d.trafico) { %>
 <div class="tarjeta"><div class="cab"><%- icono('Activity') %><h2>Tráfico de la red · últimas 24 horas</h2><a href="/trafico" class="btn peq">Ver detalle</a></div>
   <div class="cuerpo"><div id="g-red"></div></div></div>
@@ -44,4 +77,12 @@
       <% }) %></tbody></table><% } %></div></div>
   <% } %>
 </div>
+<% if (d.tickets) { %>
+<script src="/static/graficos.js"></script>
+<script>
+  (function () { const G = Grafico, s = <%- json(d.tickets.serie) %>;
+    G.lineas(document.getElementById('g-tickets'), { ts: s.ts, fmtValor: v => String(Math.round(v)), enteros: true, fmtEje: G.tiempo('dia'), fmtTiempo: G.tiempo('dia'), alto: 200, area: false,
+      series: [{ nombre: 'Reportados', color: G.COLORES.subida, valores: s.creados }, { nombre: 'Resueltos', color: G.COLORES.bajada, valores: s.resueltos }] }); })();
+</script>
+<% } %>
 <%- include('partials/bottom') %>

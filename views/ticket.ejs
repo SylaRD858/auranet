@@ -1,0 +1,94 @@
+<%- include('partials/top', { titulo: t.numero }) %>
+<% const f = (s) => new Date(s * 1000).toLocaleString('es-DO', { timeZone: 'America/Santo_Domingo', day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' });
+   const CHIP = { abierto: 'atraso', en_proceso: 'activo', en_espera: 'sim', resuelto: 'retirado', cancelado: 'retirado' };
+   const abierto = T.ABIERTOS.includes(t.estado), mio = t.asignado_id === usuario.id;
+   const ICO = { creado: 'PlusCircle', estado: 'RefreshCw', asignado: 'UserCheck', nota: 'MessageSquare', prioridad: 'Flag' }; %>
+<div class="cab-cliente">
+  <span class="avatar" style="background:<%= { urgente: '#fdecec', alta: '#fff1e5' }[t.prioridad] || '' %>"><%- icono('LifeBuoy') %></span>
+  <div><h1><%= t.numero %> · <%= T.CATEGORIAS[t.categoria] %></h1>
+    <div class="sub"><span class="chip <%= CHIP[t.estado] %>"><%= T.ESTADOS[t.estado] %></span> · Prioridad <strong><%= T.PRIORIDADES[t.prioridad] %></strong> · abierto <%= f(t.creado) %> por <%= t.creador || '—' %>
+      · <%= t.asignado ? 'Técnico: ' + t.asignado : 'Sin técnico' %></div></div>
+  <div class="acciones">
+    <% if (abierto && puede('tickets.atender') && !mio && (!t.asignado_id || puede('tickets.asignar'))) { %><form class="enlinea" method="post" action="/tickets/<%= t.id %>/tomar"><button class="btn prim"><%- icono('Hand') %>Lo atiendo yo</button></form><% } %>
+    <a class="btn" href="/tickets"><%- icono('ArrowLeft') %>Tickets</a>
+  </div>
+</div>
+
+<div class="tres">
+  <div>
+    <% if (t.descripcion) { %><div class="tarjeta"><div class="cab"><%- icono('FileText') %><h2>Detalle</h2></div><div class="cuerpo" style="white-space:pre-wrap"><%= t.descripcion %></div></div><% } %>
+    <% if (t.solucion) { %><div class="aviso ok"><%- icono('CheckCircle2') %><div><strong>Solución:</strong> <%= t.solucion %></div></div><% } %>
+
+    <% if (abierto && puedeAtender) { %>
+    <div class="tarjeta"><div class="cab"><%- icono('Wrench') %><h2>Avance</h2></div><div class="cuerpo">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        <% if (t.estado !== 'en_proceso') { %><form class="enlinea" method="post" action="/tickets/<%= t.id %>/estado"><input type="hidden" name="estado" value="en_proceso"><button class="btn"><%- icono('Play') %>En proceso</button></form><% } %>
+        <% if (t.estado !== 'en_espera') { %><form class="enlinea" method="post" action="/tickets/<%= t.id %>/estado"><input type="hidden" name="estado" value="en_espera"><button class="btn"><%- icono('Pause') %>Esperando al cliente</button></form><% } %>
+        <form class="enlinea" method="post" action="/tickets/<%= t.id %>/estado" onsubmit="return confirm('¿Cancelar este ticket?')"><input type="hidden" name="estado" value="cancelado"><button class="btn"><%- icono('XCircle') %>Cancelar</button></form>
+      </div>
+      <form method="post" action="/tickets/<%= t.id %>/estado">
+        <input type="hidden" name="estado" value="resuelto">
+        <div class="campo"><label>¿Qué se hizo para resolverlo?</label><textarea name="solucion" rows="2" required placeholder="Ej.: Se cambió el conector RJ45 de la antena y se realineó; señal -58 dBm"></textarea></div>
+        <div class="pie-form" style="margin-top:8px"><button class="btn verde"><%- icono('CheckCircle2') %>Marcar resuelto</button></div>
+      </form>
+    </div></div>
+    <% } else if (!abierto && puede('tickets.atender')) { %>
+    <form method="post" action="/tickets/<%= t.id %>/estado" style="margin-bottom:14px"><input type="hidden" name="estado" value="abierto"><button class="btn"><%- icono('RotateCcw') %>Reabrir ticket</button></form>
+    <% } %>
+
+    <div class="tarjeta"><div class="cab"><%- icono('History') %><h2>Seguimiento</h2></div><div class="cuerpo">
+      <div class="linea-tiempo">
+      <% eventos.forEach(e => { %><div class="lt-item lt-<%= e.tipo %>"><span class="lt-ico"><%- icono(ICO[e.tipo] || 'Dot') %></span>
+        <div><div><strong><%= e.quien || 'Sistema' %></strong> <small class="ayuda"><%= f(e.fecha) %></small></div><div style="white-space:pre-wrap"><%= e.texto %></div></div></div>
+      <% }) %>
+      </div>
+      <form method="post" action="/tickets/<%= t.id %>/nota" style="margin-top:12px">
+        <div class="campo"><textarea name="texto" rows="2" placeholder="Agregar una nota (llamé al cliente, voy en camino, falta material…)" required></textarea></div>
+        <div class="pie-form" style="margin-top:6px"><button class="btn peq"><%- icono('MessageSquare') %>Agregar nota</button></div>
+      </form>
+    </div></div>
+  </div>
+
+  <div>
+    <% if (cli) { %>
+    <div class="tarjeta ficha"><div class="cab"><%- icono('User') %><h2>Cliente</h2><a class="btn peq" href="/clientes/<%= cli.id %>">Ver ficha</a></div><div class="cuerpo"><dl>
+      <dt>Nombre</dt><dd><strong><%= cli.nombre %></strong> <small class="ayuda"><%= cli.codigo %></small></dd>
+      <% if (cli.telefono) { %><dt>Teléfono</dt><dd><a href="tel:<%= cli.telefono %>"><%= cli.telefono %></a> · <a target="_blank" rel="noopener" href="https://wa.me/<%= (d => d.length === 10 ? '1' + d : d)(String(cli.telefono).replace(/\D/g, '')) %>">WhatsApp</a></dd><% } %>
+      <% if (cli.direccion) { %><dt>Dirección</dt><dd><%= cli.direccion %></dd><% } %>
+      <% if (cli.lat != null) { %><dt>Ubicación</dt><dd><a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=<%= cli.lat %>,<%= cli.lng %>">Cómo llegar</a> · <a href="/mapa?tipo=cliente&id=<%= cli.id %>">Ver en el mapa</a></dd><% } %>
+      <dt>Estado</dt><dd><span class="chip <%= cli.estado === 'activo' ? 'activo' : 'suspendido' %>"><%= cli.estado === 'activo' ? 'Activo' : cli.estado === 'suspendido' ? 'Suspendido' : cli.estado %></span>
+        <% if (deuda && deuda.n) { %><br><small style="color:var(--rojo)">Debe <%= dinero(deuda.t) %> (<%= deuda.n %> factura<%= deuda.n > 1 ? 's' : '' %>)</small><% } %></dd>
+      <dt>Plan</dt><dd><%= cli.plan || '—' %></dd>
+      <dt>Router / IP</dt><dd><%= cli.router || '—' %><%= cli.ip ? ' · ' + cli.ip : '' %></dd>
+      <% if (est) { %><dt>Antena</dt><dd><%= est.antena %> · <% if (est.conectada) { %><strong><%= est.senal %> dBm</strong><% } else { %><span style="color:var(--rojo)">desconectado</span><% } %></dd><% } %>
+    </dl>
+    <% if (cli.estado === 'suspendido') { %><div class="aviso error" style="margin:10px 0 0"><%- icono('AlertCircle') %><div>El cliente está <strong>suspendido</strong>: puede que no sea una avería.</div></div><% } %>
+    </div></div>
+    <% if (previos.length) { %>
+    <div class="tarjeta"><div class="cab"><%- icono('History') %><h2>Tickets anteriores</h2></div><div class="cuerpo sin"><table><tbody>
+      <% previos.forEach(p => { %><tr><td><a href="/tickets/<%= p.id %>"><%= p.numero %></a><br><small class="ayuda"><%= T.CATEGORIAS[p.categoria] %></small></td><td class="num"><small><%= T.ESTADOS[p.estado] %><br><%= new Date(p.creado * 1000).toLocaleDateString('es-DO') %></small></td></tr><% }) %>
+    </tbody></table></div></div>
+    <% } %>
+    <% } else { %>
+    <div class="tarjeta"><div class="cab"><%- icono('MapPin') %><h2>Lugar</h2></div><div class="cuerpo"><%= t.lugar || 'Avería general' %></div></div>
+    <% } %>
+
+    <div class="tarjeta"><div class="cab"><%- icono('Settings2') %><h2>Asignación</h2></div><div class="cuerpo">
+      <% if (equipo.length) { %>
+      <form method="post" action="/tickets/<%= t.id %>/asignar" style="display:flex;gap:6px"><select name="asignado_id"><option value="">— Sin asignar —</option><% equipo.forEach(u => { %><option value="<%= u.id %>" <%= t.asignado_id === u.id ? 'selected' : '' %>><%= u.nombre %></option><% }) %></select><button class="btn peq">Asignar</button></form>
+      <% } else { %><p style="margin:0"><%= t.asignado || 'Sin asignar' %></p><% } %>
+      <% if (abierto && puedeAtender) { %>
+      <form method="post" action="/tickets/<%= t.id %>/prioridad" style="display:flex;gap:6px;margin-top:10px"><select name="prioridad"><% Object.entries(T.PRIORIDADES).forEach(([k, v]) => { %><option value="<%= k %>" <%= t.prioridad === k ? 'selected' : '' %>>Prioridad <%= v.toLowerCase() %></option><% }) %></select><button class="btn peq">Cambiar</button></form>
+      <% } %>
+    </div></div>
+  </div>
+</div>
+<style>
+  .linea-tiempo { display: flex; flex-direction: column; gap: 12px; }
+  .lt-item { display: flex; gap: 10px; }
+  .lt-ico { width: 28px; height: 28px; border-radius: 50%; background: var(--fondo, #f3f5f9); display: grid; place-items: center; flex: none; }
+  .lt-ico svg { width: 15px; height: 15px; }
+  .lt-nota .lt-ico { background: #eef4ff; color: var(--azul, #1f6feb); }
+  .lt-estado .lt-ico { background: #f1fbf4; color: #2e9e5b; }
+</style>
+<%- include('partials/bottom') %>

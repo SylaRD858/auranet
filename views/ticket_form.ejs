@@ -1,0 +1,69 @@
+<%- include('partials/top', { titulo: 'Nuevo ticket' }) %>
+<% if (error) { %><div class="aviso error"><%- icono('AlertCircle') %><div><%= error %></div></div><% } %>
+<form method="post" action="/tickets">
+<div class="dos">
+  <div class="tarjeta"><div class="cab"><%- icono('User') %><h2>Cliente</h2></div><div class="cuerpo">
+    <input type="hidden" name="cliente_id" id="cliente_id" value="<%= c ? c.id : '' %>">
+    <div id="cli-elegido" class="ficha" <%= c ? '' : 'hidden' %>>
+      <div style="display:flex;gap:10px;align-items:flex-start">
+        <div style="flex:1"><strong id="cli-nombre"><%= c ? c.nombre : '' %></strong> <small class="ayuda" id="cli-codigo"><%= c ? c.codigo : '' %></small>
+          <div class="ayuda" id="cli-datos"><%= c ? [c.telefono, c.direccion, c.ip].filter(Boolean).join(' · ') : '' %></div></div>
+        <button type="button" class="btn peq" id="cli-cambiar">Cambiar</button>
+      </div>
+    </div>
+    <div id="cli-buscar" <%= c ? 'hidden' : '' %>>
+      <div class="campo"><label>Buscar cliente</label><input id="buscar-cli" placeholder="Nombre, código, cédula, teléfono, IP o usuario PPPoE" autocomplete="off"></div>
+      <div id="resultados-cli" class="lista-busqueda"></div>
+      <div class="campo" style="margin-top:12px"><label>Sin cliente: lugar de la avería <small class="ayuda">(torre, enlace, zona completa…)</small></label><input name="lugar" value="<%= d.lugar || '' %>" placeholder="Ej.: Torre Villa Sombrero, sin señal el AP Norte"></div>
+    </div>
+  </div></div>
+
+  <div class="tarjeta"><div class="cab"><%- icono('LifeBuoy') %><h2>Avería</h2></div><div class="cuerpo"><div class="campos" style="grid-template-columns:1fr 1fr">
+    <div class="campo ancho"><label>¿Qué pasa?</label>
+      <div class="cat-grid"><% Object.entries(T.CATEGORIAS).forEach(([k, v]) => { %><label class="cat-op"><input type="radio" name="categoria" value="<%= k %>" <%= d.categoria === k ? 'checked' : '' %> required><span><%= v %></span></label><% }) %></div></div>
+    <div class="campo ancho"><label>Detalle <small class="ayuda">(lo que dijo el cliente, desde cuándo, qué se probó)</small></label><textarea name="descripcion" rows="4"><%= d.descripcion || '' %></textarea></div>
+    <div class="campo"><label>Prioridad</label><select name="prioridad"><% Object.entries(T.PRIORIDADES).forEach(([k, v]) => { %><option value="<%= k %>" <%= (d.prioridad || 'normal') === k ? 'selected' : '' %>><%= v %></option><% }) %></select></div>
+    <% if (equipo.length) { %>
+    <div class="campo"><label>Asignar a</label><select name="asignado_id"><option value="">— Avisar a todos los técnicos de la zona —</option><% equipo.forEach(u => { %><option value="<%= u.id %>" <%= d.asignado_id == u.id ? 'selected' : '' %>><%= u.nombre %></option><% }) %></select></div>
+    <% } else if (puede('tickets.atender')) { %>
+    <div class="campo"><label class="check" style="margin-top:26px"><input type="checkbox" name="tomar" value="1"> Lo atiendo yo</label></div>
+    <% } %>
+  </div>
+  <div class="ayuda" style="margin-top:8px"><%- icono('Bell') %> Al guardar se avisa al técnico asignado o, si no eliges, a los técnicos de la zona del cliente (en AuraNet y en su teléfono si activó las notificaciones).</div>
+  </div></div>
+</div>
+<div class="pie-form"><a class="btn" href="<%= c ? '/clientes/' + c.id : '/tickets' %>">Cancelar</a><button class="btn prim"><%- icono('Save') %>Crear ticket</button></div>
+</form>
+<script>
+(function () {
+  const inp = document.getElementById('buscar-cli'), res = document.getElementById('resultados-cli'), hid = document.getElementById('cliente_id');
+  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  let espera, datos = [];
+  inp.addEventListener('input', () => {
+    clearTimeout(espera);
+    espera = setTimeout(async () => {
+      if (inp.value.trim().length < 2) { res.innerHTML = ''; return; }
+      datos = await fetch('/tickets/buscar-cliente?q=' + encodeURIComponent(inp.value.trim())).then((r) => r.json()).catch(() => []);
+      res.innerHTML = datos.length ? datos.map((c, i) => '<button type="button" class="mp-item" data-i="' + i + '"><span><b>' + esc(c.nombre) + '</b> <small>' + esc(c.codigo) + (c.estado === 'suspendido' ? ' · suspendido' : '') + '</small><br><small>' + esc([c.telefono, c.direccion, c.ip].filter(Boolean).join(' · ')) + '</small></span></button>').join('') : '<small class="ayuda">No se encontró ningún cliente</small>';
+    }, 250);
+  });
+  res.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-i]'); if (!b) return; const c = datos[b.dataset.i];
+    hid.value = c.id; document.getElementById('cli-nombre').textContent = c.nombre; document.getElementById('cli-codigo').textContent = c.codigo;
+    document.getElementById('cli-datos').textContent = [c.telefono, c.direccion, c.ip].filter(Boolean).join(' · ');
+    document.getElementById('cli-elegido').hidden = false; document.getElementById('cli-buscar').hidden = true;
+  });
+  document.getElementById('cli-cambiar').onclick = () => { hid.value = ''; document.getElementById('cli-elegido').hidden = true; document.getElementById('cli-buscar').hidden = false; inp.focus(); };
+})();
+</script>
+<style>
+  .cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; }
+  .cat-op { display: flex; gap: 8px; align-items: center; border: 1px solid var(--borde); border-radius: 10px; padding: 9px 10px; cursor: pointer; font-size: 14px; }
+  .cat-op input { width: auto; margin: 0; }
+  .cat-op:has(input:checked) { border-color: var(--azul, #1f6feb); background: var(--azul-claro, #eef4ff); }
+  .lista-busqueda { display: flex; flex-direction: column; gap: 4px; }
+  .mp-item { display: flex; gap: 8px; padding: 8px 10px; border: 1px solid var(--borde); border-radius: 8px; font-size: 13px; cursor: pointer; background: #fff; text-align: left; }
+  .mp-item:hover { border-color: var(--azul, #1f6feb); }
+  .mp-item small { color: var(--suave, #667); }
+</style>
+<%- include('partials/bottom') %>
