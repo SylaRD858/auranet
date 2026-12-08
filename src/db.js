@@ -117,6 +117,9 @@ const CONFIG_INICIAL = {
   sus_mensaje: 'Tienes facturas pendientes de pago. Realiza tu pago y tu servicio se reconecta automáticamente.',
   sus_whatsapp: '',
   sus_consulta: '1',
+  cpe_usuario: 'ubnt',
+  cpe_clave_m: '',
+  cpe_clave_ac: '',
 };
 const insConf = db.prepare('INSERT OR IGNORE INTO config (clave, valor) VALUES (?, ?)');
 for (const [k, v] of Object.entries(CONFIG_INICIAL)) insConf.run(k, v);

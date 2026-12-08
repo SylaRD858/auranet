@@ -19,6 +19,7 @@
     <td><small class="ayuda"><%= hace(a.ultima_ts) %></small><% if (a.error) { %><br><small style="color:var(--rojo)"><%= a.error %></small><% } %></td>
     <td class="num"><div class="acciones" style="justify-content:flex-end">
       <form class="enlinea" method="post" action="/antenas/<%= a.id %>/leer"><button class="btn peq" title="Leer ahora"><%- icono('RefreshCw') %></button></form>
+      <% if (puede('antenas.reiniciar')) { %><form class="enlinea" method="post" action="/antenas/<%= a.id %>/reiniciar" onsubmit="return confirm('¿Reiniciar <%= a.nombre.replace(/[\'"]/g, '') %>? <%= a.tipo === 'cpe' ? 'Ese cliente' : 'Todo lo que cuelga de esta antena' %> se queda sin internet 1 o 2 minutos.')"><button class="btn peq rojo" title="Reiniciar"><%- icono('Power') %></button></form><% } %>
       <% if (puede('antenas.gestionar')) { %><a class="btn peq" href="/antenas?editar=<%= a.id %>" title="Editar"><%- icono('Pencil') %></a><% } %></div></td></tr>
     <% if (a.tipo === 'ap' && est[a.id]) { %><tr class="sub-est" id="est-<%= a.id %>" <%= abierta === a.id ? '' : 'hidden' %>><td colspan="7" style="background:var(--fondo,#f5f7fb);padding:8px 10px">
       <%- include('partials/estaciones', { lista: est[a.id], calificar, clientes }) %></td></tr><% } %>

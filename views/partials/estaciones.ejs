@@ -16,5 +16,6 @@
       <button class="btn peq <%= !e.cliente_id && e.sug ? 'verde' : '' %>" title="Guardar"><%- icono(e.cliente_id ? 'Check' : 'Link') %><%= e.cliente_id ? '' : e.sug ? 'Asignar sugerido' : 'Asignar' %></button>
     </form>
     <% if (e.cliente_id) { %><br><a class="ayuda" href="/clientes/<%= e.cliente_id %>">Ver ficha de <%= e.cliente %></a><% } %>
-  <% } else if (e.cliente_id) { %><a href="/clientes/<%= e.cliente_id %>"><%= e.cliente %></a><% } else { %><span class="ayuda">Sin vincular</span><% } %></td>
+  <% } else if (e.cliente_id) { %><a href="/clientes/<%= e.cliente_id %>"><%= e.cliente %></a><% } else { %><span class="ayuda">Sin vincular</span><% } %>
+  <% if (puede('antenas.reiniciar') && e.conectada && e.ip) { %><form class="enlinea" method="post" action="/estaciones/<%= e.id %>/reiniciar" onsubmit="return confirm('¿Reiniciar <%= String(e.nombre || e.mac).replace(/[\'"]/g, '') %>? El cliente se queda sin internet 1 a 2 minutos.')"><button class="btn peq rojo" title="Reiniciar antena del cliente"><%- icono('Power') %>Reiniciar</button></form><% } %></td>
 </tr><% }) %></tbody></table><% } %>

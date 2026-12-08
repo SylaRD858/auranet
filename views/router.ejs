@@ -32,7 +32,7 @@
 
 <% if (antenas.length) { %>
 <div class="tarjeta"><div class="cab"><%- icono('RadioTower') %><h2>Antenas de este router (<%= antenas.length %>)</h2><span class="ayuda" id="ant-estado">Con "En vivo" se consultan una por una</span></div><div class="cuerpo sin tabla-scroll">
-  <table><thead><tr><th>Antena</th><th>Tipo</th><th>Señal</th><th>Enlace TX/RX</th><th class="num">Bajada</th><th class="num">Subida</th><th>Conectados</th><th>LAN</th></tr></thead><tbody>
+  <table><thead><tr><th>Antena</th><th>Tipo</th><th>Señal</th><th>Enlace TX/RX</th><th class="num">Bajada</th><th class="num">Subida</th><th>Conectados</th><th>LAN</th><th></th></tr></thead><tbody>
   <% antenas.forEach(a => { const d = a.d || {}; const k = calificar(d.senal); %><tr id="ant-<%= a.id %>">
     <td><a href="/antenas/<%= a.id %>"><strong><%= a.nombre %></strong></a><br><small class="ayuda"><%= a.ip %><%= a.modelo ? ' · ' + a.modelo : '' %></small></td>
     <td><%= TIPOS[a.tipo] %></td>
@@ -41,7 +41,8 @@
     <td class="num a-baj"><%= d.consumo && d.consumo.bajada != null ? bps(d.consumo.bajada) : '—' %></td>
     <td class="num a-sub"><%= d.consumo && d.consumo.subida != null ? bps(d.consumo.subida) : '—' %></td>
     <td><%= a.tipo === 'ap' ? a.n : '' %></td>
-    <td><% if (d.lan) { %><%- include('partials/lan', { lan: d.lan, completo: false }) %><% } %></td></tr>
+    <td><% if (d.lan) { %><%- include('partials/lan', { lan: d.lan, completo: false }) %><% } %></td>
+    <td><% if (puede('antenas.reiniciar')) { %><form class="enlinea" method="post" action="/antenas/<%= a.id %>/reiniciar" onsubmit="return confirm('¿Reiniciar <%= a.nombre.replace(/[\'"]/g, '') %>? Todo lo que cuelga de esta antena se queda sin internet 1 o 2 minutos.')"><button class="btn peq rojo" title="Reiniciar"><%- icono('Power') %></button></form><% } %></td></tr>
   <% }) %></tbody></table></div></div>
 <% } %>
 

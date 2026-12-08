@@ -930,6 +930,20 @@ app.post('/antenas/:id/reiniciar', permiso('antenas.reiniciar'), async (req, res
   } catch (e) { flash(req, 'error', `No se pudo reiniciar ${a.nombre}: ${e.message}`); }
   volver(req, res, `/antenas/${a.id}`);
 });
+app.post('/estaciones/:id/reiniciar', permiso('antenas.reiniciar'), async (req, res) => {
+  const e = db.prepare('SELECT e.*, a.router_id, a.zona_id, a.zonas_extra, a.cliente_id ap_cliente FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.id = ?').get(req.params.id);
+  if (!e) return res.redirect('/antenas');
+  const ap = db.prepare('SELECT * FROM antenas WHERE id = ?').get(e.antena_id);
+  const zonaCli = e.cliente_id ? (db.prepare('SELECT zona_id FROM clientes WHERE id = ?').get(e.cliente_id) || {}).zona_id : null;
+  const zonas = req.zonas || null;
+  if (!routerOk(req, e.router_id) || (zonas && !ant.visible(ap, zonas) && !zonas.includes(zonaCli))) { flash(req, 'error', 'No tienes acceso a este equipo'); return volver(req, res, '/antenas'); }
+  try {
+    const x = await conTimeout(ant.reiniciarEstacion(e.id, { config, mk }), 45000);
+    registrar('Antena de cliente reiniciada', { usuario_id: req.usuario.id, cliente_id: e.cliente_id, detalle: `${x.equipo} (${x.ip})` });
+    flash(req, 'ok', `${x.equipo} se está reiniciando. Vuelve en 1 a 2 minutos.`);
+  } catch (er) { flash(req, 'error', `No se pudo reiniciar ${e.nombre || e.mac}: ${er.message}`); }
+  volver(req, res, e.cliente_id && /\/clientes\//.test(req.get('referer') || '') ? `/clientes/${e.cliente_id}` : `/antenas/${e.antena_id}`);
+});
 app.get('/antenas/:id/crudo', permiso('antenas.gestionar'), (req, res) => res.json(ant.crudos.get(Number(req.params.id)) || { aviso: 'Pulsa Leer ahora primero' }));
 app.post('/antenas/:id/leer', permiso('antenas.ver'), async (req, res) => {
   try { const l = await conTimeout(ant.leerAntena(Number(req.params.id)), 20000); flash(req, 'ok', `Leída ahora: señal ${l.senal ?? '—'} dBm`); }
@@ -1489,6 +1503,14 @@ app.post('/configuracion', permiso('config.gestionar'), (req, res) => {
   set.run(String(b.moneda || 'RD$'), 'moneda');
   set.run(b.corte_automatico ? '1' : '0', 'corte_automatico');
   set.run(b.reconectar_al_pagar ? '1' : '0', 'reconectar_al_pagar');
+  if ('cpe_usuario' in b) {
+    set.run(String(b.cpe_usuario || '').trim() || 'ubnt', 'cpe_usuario');
+    // Las claves solo se cambian si se escribe algo (el campo vacío deja la que ya estaba).
+    for (const k of ['cpe_clave_m', 'cpe_clave_ac']) {
+      if (b[k + '_borrar']) set.run('', k);
+      else if (String(b[k] || '') !== '') set.run(String(b[k]), k);
+    }
+  }
   if ('sus_titulo' in b) {
     set.run(String(b.sus_titulo || '').trim() || 'Tu servicio de internet está suspendido', 'sus_titulo');
     set.run(String(b.sus_mensaje || '').trim(), 'sus_mensaje');

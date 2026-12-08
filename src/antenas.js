@@ -221,6 +221,45 @@ async function reiniciar(id) {
   return air.reiniciar(des, a.usuario, a.clave);
 }
 
+// Reinicia la antena de un cliente (CPE): abre un acceso temporal por el router del AP y entra con las
+// claves guardadas en Configuración (una para M5/airOS 6 y otra para AC/airOS 8); al terminar quita el acceso.
+async function reiniciarEstacion(estacionId, { config, mk }) {
+  const e = db.prepare('SELECT * FROM estaciones WHERE id = ?').get(estacionId);
+  if (!e) throw new Error('Equipo no encontrado');
+  if (!e.ip) throw new Error('El equipo no reporta su IP en el AP; no se puede llegar a él');
+  const ap = db.prepare('SELECT * FROM antenas WHERE id = ?').get(e.antena_id);
+  const router = ap && ap.router_id ? db.prepare('SELECT * FROM routers WHERE id = ?').get(ap.router_id) : null;
+  if (!router) throw new Error('El AP de este equipo no tiene router asignado');
+  if (router.simulacion) throw new Error(`${router.nombre} está en modo simulación`);
+  const cfg = config();
+  const usuario = cfg.cpe_usuario || 'ubnt';
+  const esAC = /\bAC\b|5AC|AC[ -]?Gen|Gen ?2|LTU|airMAX AC/i.test(`${e.modelo || ''} ${e.nombre || ''}`);
+  const claves = [...new Set((esAC ? [cfg.cpe_clave_ac, cfg.cpe_clave_m] : [cfg.cpe_clave_m, cfg.cpe_clave_ac]).filter(Boolean))];
+  if (!claves.length) throw new Error('Falta guardar la clave de las antenas de clientes en Configuración');
+  const comentario = `AuraNet cpe ${e.id}`;
+  const puerto_nat = 39000 + (e.id % 900);
+  let ultimo = null;
+  try {
+    for (const [proto, puerto] of [['https', 443], ['http', 80]]) {
+      try { await mk.natAcceso(router, { comentario, ip: e.ip, puerto, puerto_nat }); } catch (er) {
+        throw new Error(`no se pudo abrir el acceso por ${router.nombre}: ${er.message || (er.errno === -111 ? 'el router rechazó la conexión' : 'no se llega al router')}`);
+      }
+      for (const clave of claves) {
+        try {
+          await air.reiniciar({ host: router.vpn_ip || router.host, port: puerto_nat, proto }, usuario, clave);
+          return { equipo: e.nombre || e.mac, ip: e.ip };
+        } catch (er) {
+          ultimo = er;
+          if (!/incorrect|sesión|permisos/i.test(er.message)) break; // no responde por este puerto: probar el otro
+        }
+      }
+    }
+  } finally {
+    mk.quitarNat(router, comentario).catch(() => {});
+  }
+  throw new Error(ultimo && /incorrect/i.test(ultimo.message) ? 'Ninguna de las claves guardadas sirvió para este equipo' : `No responde (${ultimo ? ultimo.message : 'sin respuesta'})`);
+}
+
 // Zonas: una antena la ve quien atiende su zona, la zona de su cliente o una de sus "zonas extra" (enlaces compartidos).
 function zonasDe(a) {
   const z = new Set();
@@ -232,4 +271,4 @@ function zonasDe(a) {
 const visible = (a, zonas) => !zonas || [...zonasDe(a)].some((z) => zonas.includes(z));
 
 const crudos = new Map();
-module.exports = { reiniciar, vivo, zonasDe, visible, leerLan, crudos, guardarEstaciones, sugerirCliente, vincular, estacionesDe, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };
+module.exports = { reiniciarEstacion, reiniciar, vivo, zonasDe, visible, leerLan, crudos, guardarEstaciones, sugerirCliente, vincular, estacionesDe, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };

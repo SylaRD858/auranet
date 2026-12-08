@@ -20,6 +20,13 @@
   <div class="campo"><label>WhatsApp <small class="ayuda">(si es distinto del teléfono)</small></label><input name="sus_whatsapp" value="<%= cfg.sus_whatsapp %>" placeholder="809-000-0000"></div>
   <div class="campo"><label class="check" style="margin-top:26px"><input type="checkbox" name="sus_consulta" value="1" <%= cfg.sus_consulta === '1' ? 'checked' : '' %>> Dejar que el cliente consulte cuánto debe con su cédula o código</label></div>
 </div></div></div>
+<div class="tarjeta"><div class="cab"><%- icono('KeyRound') %><h2>Antenas de clientes</h2></div><div class="cuerpo"><div class="campos">
+  <div class="campo ancho"><div class="ayuda">Para reiniciar la antena de un cliente desde el sistema. Se guardan solo en tu servidor y nunca se muestran. Deja la clave vacía para no cambiarla.</div></div>
+  <div class="campo"><label>Usuario</label><input name="cpe_usuario" value="<%= cfg.cpe_usuario || 'ubnt' %>" autocomplete="off"></div>
+  <div class="campo"><label>Clave equipos M (M5, airOS 6) <%- cfg.cpe_clave_m ? '<span class="chip activo">guardada</span>' : '<span class="chip atraso">sin guardar</span>' %></label><input type="password" name="cpe_clave_m" autocomplete="new-password" placeholder="<%= cfg.cpe_clave_m ? '•••••• (sin cambiar)' : '' %>"><% if (cfg.cpe_clave_m) { %><label class="check"><input type="checkbox" name="cpe_clave_m_borrar" value="1"> Borrarla</label><% } %></div>
+  <div class="campo"><label>Clave equipos AC (airOS 8) <%- cfg.cpe_clave_ac ? '<span class="chip activo">guardada</span>' : '<span class="chip atraso">sin guardar</span>' %></label><input type="password" name="cpe_clave_ac" autocomplete="new-password" placeholder="<%= cfg.cpe_clave_ac ? '•••••• (sin cambiar)' : '' %>"><% if (cfg.cpe_clave_ac) { %><label class="check"><input type="checkbox" name="cpe_clave_ac_borrar" value="1"> Borrarla</label><% } %></div>
+  <div class="campo ancho"><div class="ayuda">Si un equipo no entra con la clave de su tipo, se prueba con la otra.</div></div>
+</div></div></div>
 <div class="pie-form"><button class="btn prim"><%- icono('Save') %>Guardar</button></div>
 </form>
 <%- include('partials/bottom') %>
