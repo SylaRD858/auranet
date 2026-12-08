@@ -3,7 +3,7 @@ const express = require('express');
 const session = require('express-session');
 const bcrypt = require('bcryptjs');
 const lucide = require('lucide-static');
-const { db, config, permisosDeRol, registrar, hayUsuarios } = require('./db');
+const { db, config, permisosDeRol, registrar, hayUsuarios, PRECIO } = require('./db');
 const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
 const sv = require('./servicios');
@@ -340,7 +340,7 @@ function listaClientes(q, filtro, req) {
       OR c.telefono2 LIKE ? OR c.email LIKE ? OR c.id IN (SELECT cliente_id FROM contactos_cliente WHERE nombre LIKE ? OR telefono LIKE ?))`);
     args.push(...Array(11).fill(`%${q}%`));
   }
-  return db.prepare(`SELECT c.*, p.nombre plan, p.precio, r.nombre router, z.nombre zona_nombre,
+  return db.prepare(`SELECT c.*, p.nombre plan, ${PRECIO()} precio, r.nombre router, z.nombre zona_nombre,
     (SELECT COALESCE(SUM(monto - pagado),0) FROM facturas f WHERE f.cliente_id = c.id AND f.estado = 'pendiente') deuda,
     (SELECT p2.nombre FROM pruebas_plan pr JOIN planes p2 ON p2.id = pr.plan_id WHERE pr.cliente_id = c.id AND pr.estado = 'activa') en_prueba
     FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN routers r ON r.id = c.router_id LEFT JOIN zonas z ON z.id = c.zona_id
@@ -355,7 +355,8 @@ app.get('/clientes', permiso('clientes.ver'), (req, res) => {
 
 function opcionesForm() {
   return {
-    planes: db.prepare('SELECT * FROM planes WHERE activo = 1 ORDER BY precio').all(),
+    planes: db.prepare('SELECT * FROM planes WHERE activo = 1 ORDER BY precio').all()
+      .map((p) => ({ ...p, precios: Object.fromEntries(db.prepare('SELECT zona_id, precio FROM plan_precios WHERE plan_id = ?').all(p.id).map((x) => [x.zona_id, x.precio])) })),
     routers: db.prepare('SELECT * FROM routers ORDER BY nombre').all(),
     zonas: db.prepare(`SELECT z.*, r.nombre router, m.nombre metodo FROM zonas z LEFT JOIN routers r ON r.id = z.router_id
       LEFT JOIN metodos_facturacion m ON m.id = z.metodo_id ORDER BY z.nombre`).all(),
@@ -445,6 +446,10 @@ function ajustarConexion(d) {
 function validarIp(d, id, antes = null) {
   const r = ajustarConexion(d);
   if (d.email && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(d.email)) return `"${d.email}" no parece un correo válido`;
+  const pl = d.plan_id ? db.prepare('SELECT nombre, tipo FROM planes WHERE id = ?').get(d.plan_id) : null;
+  const cambiaServicio = !antes || antes.plan_id != d.plan_id || antes.router_id != d.router_id || (antes.conexion || '') !== (d.conexion || '');
+  if (pl && d.router_id && cambiaServicio && (pl.tipo === 'cola_simple') !== (d.conexion === 'cola'))
+    return `El plan "${pl.nombre}" es de ${pl.tipo === 'cola_simple' ? 'cola simple' : 'PPPoE'} y este cliente va por ${d.conexion === 'cola' ? 'IP fija con cola simple' : 'PPPoE'}: elige un plan de ese tipo`;
   // Usuarios viejos (por ejemplo traídos de WispHub) se respetan si no se cambian.
   const cambio = !antes || antes.pppoe_usuario !== d.pppoe_usuario;
   if (cambio && d.pppoe_usuario && !/^[a-z0-9]{2,32}$/.test(d.pppoe_usuario)) return 'El usuario PPPoE solo puede tener letras minúsculas y números, sin espacios, guiones ni puntos (ej.: jperez)';
@@ -502,7 +507,7 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
 });
 
 app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
-  const c = db.prepare(`SELECT c.*, p.nombre plan, p.precio, p.bajada, p.subida, p.perfil_pppoe, r.nombre router, z.nombre zona_nombre
+  const c = db.prepare(`SELECT c.*, p.nombre plan, ${PRECIO()} precio, p.bajada, p.subida, p.perfil_pppoe, r.nombre router, z.nombre zona_nombre
     FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN routers r ON r.id = c.router_id LEFT JOIN zonas z ON z.id = c.zona_id
     WHERE c.id = ?`).get(req.params.id);
   if (!c) return res.status(404).render('403', { mensaje: 'Cliente no encontrado' });
@@ -667,7 +672,7 @@ app.get('/pagos', permiso('pagos.ver'), (req, res) => {
 
 app.get('/pagos/nuevo', permiso('pagos.registrar'), (req, res) => {
   const q = String(req.query.q || '').trim();
-  const c = req.query.cliente ? db.prepare(`SELECT c.*, p.nombre plan, p.precio FROM clientes c
+  const c = req.query.cliente ? db.prepare(`SELECT c.*, p.nombre plan, ${PRECIO()} precio FROM clientes c
     LEFT JOIN planes p ON p.id = c.plan_id WHERE c.id = ?`).get(req.query.cliente) : null;
   const resultados = !c && q ? listaClientes(q, 'todos', req).slice(0, 20) : [];
   const pendientes = c ? db.prepare("SELECT * FROM facturas WHERE cliente_id = ? AND estado = 'pendiente' ORDER BY vence").all(c.id) : [];
@@ -717,7 +722,7 @@ app.get('/reportes', permiso('finanzas.reportes'), (req, res) => {
   const cobradores = db.prepare(`SELECT COALESCE(u.nombre,'—') nombre, SUM(pg.monto) total, COUNT(*) n FROM pagos pg
     LEFT JOIN usuarios u ON u.id = pg.usuario_id WHERE pg.anulado = 0
     AND strftime('%Y-%m', pg.fecha) = strftime('%Y-%m','now','localtime') GROUP BY u.id ORDER BY total DESC`).all();
-  const esperado = db.prepare(`SELECT COALESCE(SUM(p.precio),0) t FROM clientes c JOIN planes p ON p.id = c.plan_id
+  const esperado = db.prepare(`SELECT COALESCE(SUM(${PRECIO()}),0) t FROM clientes c JOIN planes p ON p.id = c.plan_id
     WHERE c.estado != 'retirado'`).get().t;
   res.render('reportes', { meses, metodos, cobradores, esperado });
 });
@@ -726,12 +731,14 @@ app.get('/reportes', permiso('finanzas.reportes'), (req, res) => {
 app.get('/planes', permiso('planes.ver'), (req, res) => {
   const planes = db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM clientes c WHERE c.plan_id = p.id AND c.estado != 'retirado') clientes,
     (SELECT COUNT(*) FROM pruebas_plan pr WHERE pr.plan_id = p.id AND pr.estado = 'activa') en_prueba
-    FROM planes p ORDER BY p.activo DESC, p.precio`).all().map((p) => ({ ...p, mk: mk.limites(p) }));
+    FROM planes p ORDER BY p.activo DESC, p.precio`).all().map((p) => ({ ...p, mk: mk.limites(p),
+      zonas: db.prepare('SELECT pp.zona_id, pp.precio, z.nombre FROM plan_precios pp JOIN zonas z ON z.id = pp.zona_id WHERE pp.plan_id = ? ORDER BY z.nombre').all(p.id) }));
+  const zonas = db.prepare('SELECT id, nombre FROM zonas ORDER BY nombre').all();
   const editar = req.query.editar ? planes.find((p) => p.id === Number(req.query.editar)) : null;
   const pruebas = db.prepare(`SELECT pr.*, c.nombre cliente, c.codigo, p.nombre plan, o.nombre plan_original FROM pruebas_plan pr
     JOIN clientes c ON c.id = pr.cliente_id JOIN planes p ON p.id = pr.plan_id LEFT JOIN planes o ON o.id = pr.plan_original_id
     WHERE pr.estado = 'activa' ORDER BY pr.fin`).all();
-  res.render('planes', { planes, editar, pruebas });
+  res.render('planes', { planes, editar, pruebas, zonas });
 });
 app.post('/planes', permiso('planes.gestionar'), async (req, res) => {
   const b = req.body;
@@ -753,6 +760,10 @@ app.post('/planes', permiso('planes.gestionar'), async (req, res) => {
     if (id) db.prepare(`UPDATE planes SET ${cols} WHERE id=@id`).run({ ...d, id });
     else id = Number(db.prepare(`INSERT INTO planes (nombre, tipo, bajada, subida, precio, perfil_pppoe, activo, rafaga, rafaga_bajada, rafaga_subida, rafaga_duracion, rafaga_umbral)
       VALUES (@nombre,@tipo,@bajada,@subida,@precio,@perfil_pppoe,@activo,@rafaga,@rafaga_bajada,@rafaga_subida,@rafaga_duracion,@rafaga_umbral)`).run(d).lastInsertRowid);
+    // Precios por zona (los que no se pongan usan el precio general).
+    db.prepare('DELETE FROM plan_precios WHERE plan_id = ?').run(id);
+    const zs = [].concat(b.pz_zona || []), ps = [].concat(b.pz_precio || []);
+    zs.forEach((z, i) => { const pr = Number(ps[i]); if (Number(z) && pr > 0) db.prepare('INSERT OR REPLACE INTO plan_precios (plan_id, zona_id, precio) VALUES (?, ?, ?)').run(id, Number(z), pr); });
     registrar(b.id ? 'Plan editado' : 'Plan creado', { usuario_id: req.usuario.id, detalle: `${d.nombre} (${tipo}) ${mk.limites(d).rateLimit}` });
     let txt = 'Plan guardado';
     if (b.aplicar) {
@@ -1793,7 +1804,7 @@ app.get('/estadisticas', permiso('estadisticas.ver'), (req, res) => {
   const atrasados = db.prepare(`SELECT COUNT(DISTINCT c.id) n FROM clientes c JOIN facturas f ON f.cliente_id = c.id
     WHERE c.estado = 'activo' AND f.estado = 'pendiente' AND f.vence <= date('now','localtime')`).get().n;
   const finanzas = tiene(req, 'finanzas.reportes') ? {
-    esperado: db.prepare(`SELECT COALESCE(SUM(p.precio),0) t FROM clientes c JOIN planes p ON p.id = c.plan_id WHERE c.estado != 'retirado'`).get().t,
+    esperado: db.prepare(`SELECT COALESCE(SUM(${PRECIO()}),0) t FROM clientes c JOIN planes p ON p.id = c.plan_id WHERE c.estado != 'retirado'`).get().t,
     ingresos: porMes(db.prepare(`SELECT strftime('%Y-%m', fecha) mes, SUM(monto) n FROM pagos WHERE anulado = 0
       AND fecha >= date('now','localtime','start of month','-11 months') GROUP BY mes`).all()),
   } : null;

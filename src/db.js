@@ -46,6 +46,12 @@ CREATE TABLE IF NOT EXISTS planes (
   perfil_pppoe TEXT NOT NULL,
   activo INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS plan_precios (
+  plan_id INTEGER NOT NULL REFERENCES planes(id),
+  zona_id INTEGER NOT NULL,
+  precio REAL NOT NULL,
+  PRIMARY KEY (plan_id, zona_id)
+);
 CREATE TABLE IF NOT EXISTS clientes (
   id INTEGER PRIMARY KEY,
   codigo TEXT NOT NULL UNIQUE,
@@ -123,6 +129,15 @@ const CONFIG_INICIAL = {
 };
 const insConf = db.prepare('INSERT OR IGNORE INTO config (clave, valor) VALUES (?, ?)');
 for (const [k, v] of Object.entries(CONFIG_INICIAL)) insConf.run(k, v);
+
+// Precio de un plan para un cliente: el de su zona si el plan tiene uno, si no el general.
+// Uso en SQL: ${PRECIO('p', 'c')} con p = planes y c = clientes.
+const PRECIO = (p = 'p', c = 'c') => `COALESCE((SELECT pp.precio FROM plan_precios pp WHERE pp.plan_id = ${p}.id AND pp.zona_id = ${c}.zona_id), ${p}.precio)`;
+function precioPlan(plan, zonaId) {
+  if (!plan) return 0;
+  const x = zonaId ? db.prepare('SELECT precio FROM plan_precios WHERE plan_id = ? AND zona_id = ?').get(plan.id, zonaId) : null;
+  return x ? x.precio : plan.precio;
+}
 
 function config() {
   return Object.fromEntries(db.prepare('SELECT clave, valor FROM config').all().map((r) => [r.clave, r.valor]));
@@ -205,4 +220,4 @@ function registrar(accion, { cliente_id = null, usuario_id = null, detalle = nul
     .run(cliente_id, usuario_id, accion, detalle);
 }
 
-module.exports = { db, config, permisosDeRol, registrar, hayUsuarios };
+module.exports = { PRECIO, precioPlan, db, config, permisosDeRol, registrar, hayUsuarios };

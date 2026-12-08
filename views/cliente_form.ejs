@@ -27,7 +27,8 @@
     <div class="ayuda">Los equipos conectados a tus AP que todavía no tienen cliente. Al elegirlo se llenan su router, su IP y su MAC (la que ve el router, que es la que sirve para el amarre). Puedes cambiarlas después.</div></div>
   <% } %>
   <div class="campo"><label>Plan</label><select name="plan_id"><option value="">— Sin plan —</option>
-    <% planes.forEach(p => { %><option value="<%= p.id %>" data-tipo="<%= p.tipo %>" <%= c.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= dinero(p.precio) %></option><% }) %></select></div>
+    <% planes.forEach(p => { %><option value="<%= p.id %>" data-tipo="<%= p.tipo %>" data-nombre="<%= p.nombre %>" data-precio="<%= p.precio %>" data-precios="<%= JSON.stringify(p.precios) %>" <%= c.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= dinero(c.zona_id && p.precios[c.zona_id] != null ? p.precios[c.zona_id] : p.precio) %></option><% }) %></select>
+    <div class="ayuda" id="plan-ayuda"></div></div>
   <div class="campo"><label>Router MikroTik</label><select name="router_id"><option value="">— Ninguno —</option>
     <% routers.filter(r => !routersUsuario || routersUsuario.includes(r.id)).forEach(r => { %><option value="<%= r.id %>" data-rango="<%= r.rango_ip || '' %>" data-servicio="<%= r.servicio || 'mixto' %>" data-amarre="<%= r.amarre || 'ninguno' %>" <%= c.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select>
     <div class="ayuda" id="router-ayuda"></div></div>
@@ -98,6 +99,24 @@
     const NOMBRES = { pppoe: 'PPPoE', cola: 'IP fija con cola simple', mixto: 'PPPoE o IP fija' }, AM = { ninguno: 'sin amarre', arp: 'ARP fijo', dhcp: 'reserva DHCP', binding: 'IP Binding' }, amTxt = (a) => String(a || 'ninguno').split(',').map((k) => AM[k] || k).join(' + ');
     const servRouter = () => { const o = r.options[r.selectedIndex]; return o && o.value ? o.dataset.servicio : 'mixto'; };
     const amRouter = () => { const o = r.options[r.selectedIndex]; return o && o.value ? o.dataset.amarre : 'ninguno'; };
+    // Planes: solo los del tipo de conexión del cliente, con el precio de su zona.
+    const zonaSel = document.getElementById('zona_id'), planAy = document.getElementById('plan-ayuda');
+    const MON = <%- JSON.stringify(dinero(0).replace(/[\d.,\s]+$/, '')) %>;
+    function planesSegun() {
+      const conRouter = !!r.value, tipo = esCola() ? 'cola_simple' : 'pppoe', zid = zonaSel ? zonaSel.value : '';
+      let ocultos = 0, quitado = null;
+      [...plan.options].forEach((o) => {
+        if (!o.value) return;
+        const ok = !conRouter || o.dataset.tipo === tipo;
+        o.hidden = !ok; o.disabled = !ok; if (!ok) ocultos++;
+        if (!ok && o.selected) quitado = o.dataset.nombre;
+        const pz = JSON.parse(o.dataset.precios || '{}'), pr = zid && pz[zid] != null ? pz[zid] : +o.dataset.precio;
+        o.textContent = o.dataset.nombre + ' · ' + MON + ' ' + Number(pr).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (zid && pz[zid] != null ? ' (precio de la zona)' : '');
+      });
+      if (quitado) plan.value = '';
+      if (planAy) planAy.textContent = quitado ? '"' + quitado + '" no es de ' + (tipo === 'cola_simple' ? 'cola simple' : 'PPPoE') + ': elige otro.' : conRouter && ocultos ? 'Solo se ven los planes de ' + (tipo === 'cola_simple' ? 'cola simple' : 'PPPoE') + ', que es como se conecta en este router.' : '';
+    }
+    if (zonaSel) zonaSel.addEventListener('change', () => planesSegun());
     const esCola = () => { const sv = servRouter(); return sv === 'mixto' ? conx.value === 'cola' : sv === 'cola'; };
     function pintarConexion() {
       const sv = servRouter();
@@ -113,6 +132,7 @@
         ? 'En el router se crea ' + amTxt(am).replace('ARP fijo', 'un ARP fijo').replace('reserva DHCP', 'una reserva DHCP').replace('IP Binding', 'un IP Binding') + ' con su IP y esta MAC.'
         : 'El usuario PPPoE solo podrá entrar desde este equipo.';
       if (!esCola() && !clave.value) generar();
+      planesSegun();
     }
     mac.addEventListener('input', () => { const h = mac.value.replace(/[^0-9a-f]/gi, '').toUpperCase().slice(0, 12); if (h.length === 12) mac.value = h.match(/../g).join(':'); });
     async function libre(silencio) {

@@ -11,7 +11,7 @@
     <td><span class="chip <%= p.tipo === 'cola_simple' ? 'atraso' : 'activo' %>"><%= TIPOS[p.tipo] || 'PPPoE' %></span></td>
     <td><%= p.bajada %> / <%= p.subida %><br><small class="ayuda">bajada / subida</small></td>
     <td><% if (p.mk.burst) { %><strong><%= p.rafaga_bajada %></strong> <small class="ayuda">~<%= p.rafaga_duracion %> s</small><% } else { %><span class="ayuda">—</span><% } %></td>
-    <td class="num"><%= dinero(p.precio) %></td>
+    <td class="num"><%= dinero(p.precio) %><% p.zonas.forEach(z => { %><br><small class="ayuda"><%= z.nombre %>: <strong><%= dinero(z.precio) %></strong></small><% }) %></td>
     <td class="num"><%= p.clientes %><% if (p.en_prueba) { %><br><small class="ayuda">+<%= p.en_prueba %> probando</small><% } %></td>
     <td class="num"><% if (puede('planes.gestionar')) { %><a class="btn peq" href="/planes?editar=<%= p.id %>"><%- icono('Pencil') %></a><% } %></td></tr>
   <% }) %></tbody></table><% } %>
@@ -42,7 +42,19 @@
         </div></div>
       <div class="campo"><label>Bajada</label><input name="bajada" value="<%= e.bajada || '' %>" required placeholder="10M"></div>
       <div class="campo"><label>Subida</label><input name="subida" value="<%= e.subida || '' %>" required placeholder="5M"></div>
-      <div class="campo"><label>Precio mensual</label><input name="precio" type="number" step="0.01" value="<%= e.precio || '' %>" required></div>
+      <div class="campo"><label>Precio mensual <small class="ayuda">(general)</small></label><input name="precio" type="number" step="0.01" value="<%= e.precio || '' %>" required></div>
+      <div class="campo ancho"><label>Precio por zona <small class="ayuda">(opcional)</small></label>
+        <div id="pz-lista">
+          <% const pzs = editar ? (planes.find(x => x.id === e.id) || {}).zonas || [] : []; %>
+          <% pzs.concat([{}]).forEach(z => { %>
+          <div class="pz-fila" style="display:flex;gap:6px;margin-bottom:6px">
+            <select name="pz_zona" style="flex:2"><option value="">— Zona —</option><% zonas.forEach(x => { %><option value="<%= x.id %>" <%= z.zona_id == x.id ? 'selected' : '' %>><%= x.nombre %></option><% }) %></select>
+            <input name="pz_precio" type="number" step="0.01" min="0" placeholder="Precio" value="<%= z.precio || '' %>" style="flex:1">
+            <button type="button" class="btn peq pz-quitar" title="Quitar"><%- icono('X') %></button>
+          </div><% }) %>
+        </div>
+        <button type="button" class="btn peq" id="pz-agregar"><%- icono('Plus') %>Agregar zona</button>
+        <div class="ayuda">Ej.: en la zona Norte cuesta 1,000 y en la zona Sur 1,300. Las zonas que no pongas pagan el precio general.<%= zonas.length ? '' : ' Todavía no tienes zonas creadas.' %></div></div>
       <div class="campo solo-pppoe"><label>Perfil PPPoE</label><input name="perfil_pppoe" value="<%= e.perfil_pppoe || '' %>" placeholder="Se crea solo si lo dejas vacío">
         <div class="ayuda">El usuario y la contraseña de cada cliente van en su ficha.</div></div>
 
@@ -60,6 +72,12 @@
     <div class="pie-form"><% if (editar) { %><a class="btn" href="/planes">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>
   </form>
   <script>
+    (function () {
+      const lista = document.getElementById('pz-lista');
+      const limpiar = () => lista.querySelectorAll('.pz-quitar').forEach((b) => b.onclick = () => { if (lista.children.length > 1) b.parentNode.remove(); else { b.parentNode.querySelector('select').value = ''; b.parentNode.querySelector('input').value = ''; } });
+      document.getElementById('pz-agregar').onclick = () => { const n = lista.lastElementChild.cloneNode(true); n.querySelector('select').value = ''; n.querySelector('input').value = ''; lista.appendChild(n); limpiar(); };
+      limpiar();
+    })();
     (function () {
       const f = document.getElementById('f-plan'), caja = document.getElementById('explica');
       const n = (v) => { const m = String(v || '').trim().match(/^([\d.]+)\s*([kKmMgG]?)/); return m ? +m[1] * ({ k: 1e3, m: 1e6, g: 1e9 }[m[2].toLowerCase()] || 1) : 0; };

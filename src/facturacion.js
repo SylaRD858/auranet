@@ -3,7 +3,7 @@
 // Cada cliente usa el método de su zona, o uno propio si se lo asignan.
 // Ejemplo del método "General": el 25 se generan las facturas del mes siguiente y el 6 se corta
 // a quien tenga 1 factura vencida sin pagar.
-const { db } = require('./db');
+const { db, precioPlan } = require('./db');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS metodos_facturacion (
@@ -115,6 +115,7 @@ function transaccion(fn) {
 function facturarCliente(c, fecha = hoy()) {
   if (c.estado === 'retirado') return null;
   const plan = c.plan_id ? db.prepare('SELECT * FROM planes WHERE id = ?').get(c.plan_id) : null;
+  if (plan) plan.precio = precioPlan(plan, c.zona_id);
   if (!plan || !(plan.precio > 0)) return null;
   const met = metodoDe(c);
   const cic = ciclo(met, fecha);
