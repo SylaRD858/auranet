@@ -41,8 +41,10 @@
   <div class="campo" id="campo-amarre"><label>Amarre de MAC</label><select name="amarre" id="amarre">
     <option value="router" <%= !c.amarre || c.amarre === 'router' ? 'selected' : '' %> id="op-amarre-router">El del router</option>
     <option value="ninguno" <%= c.amarre === 'ninguno' ? 'selected' : '' %>>Sin amarre</option>
-    <option value="arp" <%= c.amarre === 'arp' ? 'selected' : '' %>>ARP fijo (IP + MAC)</option>
-    <option value="dhcp" <%= c.amarre === 'dhcp' ? 'selected' : '' %>>Reserva DHCP (IP + MAC)</option></select></div>
+    <option value="arp" <%= c.amarre === 'arp' ? 'selected' : '' %>>Solo ARP fijo</option>
+    <option value="dhcp" <%= c.amarre === 'dhcp' ? 'selected' : '' %>>Solo reserva DHCP</option>
+    <option value="binding" <%= c.amarre === 'binding' ? 'selected' : '' %>>Solo IP Binding</option>
+    <% if (c.amarre && !['router', 'ninguno', 'arp', 'dhcp', 'binding'].includes(c.amarre)) { %><option value="<%= c.amarre %>" selected><%= amarreTexto(c.amarre) %></option><% } %></select></div>
   <% if (puede('antenas.ver') && estaciones.length) { const mia = estaciones.find(e => e.cliente_id && e.cliente_id == c.id); %>
   <div class="campo"><label>Equipo en la antena (AP)</label><input type="hidden" name="estacion_campo" value="1">
     <select name="estacion_id" id="estacion_id"><option value="">— Ninguno —</option>
@@ -75,7 +77,7 @@
     const ip = document.getElementById('ip'), ayuda = document.getElementById('ip-ayuda'), plan = document.querySelector('[name=plan_id]');
     const conx = document.getElementById('conexion'), cConx = document.getElementById('campo-conexion'), rAy = document.getElementById('router-ayuda');
     const amarreSel = document.getElementById('amarre'), opAm = document.getElementById('op-amarre-router'), mac = document.getElementById('mac');
-    const NOMBRES = { pppoe: 'PPPoE', cola: 'IP fija con cola simple', mixto: 'PPPoE o IP fija' }, AM = { ninguno: 'sin amarre', arp: 'ARP fijo', dhcp: 'reserva DHCP' };
+    const NOMBRES = { pppoe: 'PPPoE', cola: 'IP fija con cola simple', mixto: 'PPPoE o IP fija' }, AM = { ninguno: 'sin amarre', arp: 'ARP fijo', dhcp: 'reserva DHCP', binding: 'IP Binding' }, amTxt = (a) => String(a || 'ninguno').split(',').map((k) => AM[k] || k).join(' + ');
     const servRouter = () => { const o = r.options[r.selectedIndex]; return o && o.value ? o.dataset.servicio : 'mixto'; };
     const amRouter = () => { const o = r.options[r.selectedIndex]; return o && o.value ? o.dataset.amarre : 'ninguno'; };
     const esCola = () => { const sv = servRouter(); return sv === 'mixto' ? conx.value === 'cola' : sv === 'cola'; };
@@ -84,13 +86,13 @@
       cConx.style.display = sv === 'mixto' ? '' : 'none';
       if (sv !== 'mixto') conx.value = sv;
       const o = r.options[r.selectedIndex];
-      rAy.textContent = o && o.value ? 'Clientes por ' + NOMBRES[sv] + ' · amarre: ' + AM[amRouter()] + '.' : '';
-      opAm.textContent = 'El del router (' + AM[amRouter()] + ')';
+      rAy.textContent = o && o.value ? 'Clientes por ' + NOMBRES[sv] + ' · amarre: ' + amTxt(amRouter()) + '.' : '';
+      opAm.textContent = 'El del router (' + amTxt(amRouter()) + ')';
       const am = amarreSel.value === 'router' ? amRouter() : amarreSel.value;
       document.getElementById('mac-oblig').textContent = am !== 'ninguno' ? '(obligatoria: va con amarre)' : '(opcional)';
       mac.required = am !== 'ninguno';
       document.getElementById('mac-ayuda').textContent = am === 'ninguno' ? 'Opcional. Sirve para identificar su equipo.' : esCola()
-        ? (am === 'arp' ? 'Se crea un ARP fijo con su IP y esta MAC.' : 'Se crea una reserva DHCP con su IP y esta MAC.')
+        ? 'En el router se crea ' + amTxt(am).replace('ARP fijo', 'un ARP fijo').replace('reserva DHCP', 'una reserva DHCP').replace('IP Binding', 'un IP Binding') + ' con su IP y esta MAC.'
         : 'El usuario PPPoE solo podrá entrar desde este equipo.';
       if (!esCola() && !clave.value) generar();
     }

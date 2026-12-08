@@ -61,11 +61,14 @@
           <% [['pppoe', 'PPPoE', 'Usuario y contraseña en el equipo del cliente'], ['cola', 'IP fija con cola simple', 'Cada cliente con su IP; la velocidad va en una cola'], ['mixto', 'Ambos', 'Al crear cada cliente se elige']].forEach(([k, t, a]) => { %>
           <label class="opcion-serv"><input type="radio" name="servicio" value="<%= k %>" <%= (e.servicio || 'pppoe') === k ? 'checked' : '' %>><span><strong><%= t %></strong><small><%= a %></small></span></label><% }) %>
         </div></div>
-      <div class="campo ancho"><label>Amarre de MAC</label><select name="amarre">
-        <option value="ninguno" <%= e.amarre === 'ninguno' ? 'selected' : '' %>>Sin amarre</option>
-        <option value="arp" <%= e.amarre === 'arp' ? 'selected' : '' %>>ARP fijo (IP + MAC)</option>
-        <option value="dhcp" <%= e.amarre === 'dhcp' ? 'selected' : '' %>>Reserva DHCP (IP + MAC)</option></select>
-        <div class="ayuda">Si eliges amarre, al crear un cliente se pide la MAC de su equipo. En cola simple el sistema crea el ARP fijo o la reserva DHCP; en PPPoE amarra el usuario a esa MAC (solo entra desde ese equipo). Para que el ARP fijo bloquee de verdad, la interfaz de clientes debe tener ARP en "reply-only".</div></div>
+      <div class="campo ancho"><label>Amarre de MAC <small class="ayuda">(puedes marcar varios, como en WispHub)</small></label>
+        <% const amSel = String(e.amarre || 'ninguno').split(','); %>
+        <div class="radios" style="gap:18px">
+          <label class="check"><input type="checkbox" name="amarre" value="binding" <%= amSel.includes('binding') ? 'checked' : '' %>> IP Binding</label>
+          <label class="check"><input type="checkbox" name="amarre" value="arp" <%= amSel.includes('arp') ? 'checked' : '' %>> Amarre IP/MAC (ARP fijo)</label>
+          <label class="check"><input type="checkbox" name="amarre" value="dhcp" <%= amSel.includes('dhcp') ? 'checked' : '' %>> DHCP Leases (reserva)</label>
+        </div>
+        <div class="ayuda">Con alguno marcado, al crear un cliente se pide la MAC de su equipo y el sistema crea en el router lo marcado: el IP Binding (en IP → Hotspot), el ARP fijo y/o la reserva DHCP. En PPPoE amarra el usuario a esa MAC (solo entra desde ese equipo). Para que el ARP fijo bloquee de verdad, la interfaz de clientes debe tener ARP en "reply-only". Sin marcar ninguno = sin amarre.</div></div>
       <div class="campo ancho"><label>Rango de IP de los clientes <small class="ayuda">(opcional)</small></label>
         <div style="display:flex;gap:6px"><input name="rango_ip" id="rango_ip" value="<%= e.rango_ip || '' %>" placeholder="10.20.1.0/24 o 10.20.1.2-10.20.1.254">
         <% if (editar) { %><button type="button" class="btn peq" id="traer-pools" data-id="<%= e.id %>">Traer del router</button><% } %></div>

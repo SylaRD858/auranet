@@ -58,6 +58,7 @@ app.use((req, res, next) => {
   const cfg = config();
   res.locals.cfg = cfg;
   res.locals.icono = icono;
+  res.locals.amarreTexto = mk.amarreTexto;
   res.locals.fecha = fmtFecha;
   res.locals.dinero = (n) => `${cfg.moneda} ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   res.locals.ruta = req.originalUrl;
@@ -415,7 +416,7 @@ function leerCliente(b) {
     notas: (b.notas || '').trim() || null,
     conexion: b.conexion === 'cola' ? 'cola' : b.conexion === 'pppoe' ? 'pppoe' : null,
     mac: (() => { const h = String(b.mac || '').replace(/[^0-9a-f]/gi, '').toUpperCase(); return h ? (h.length === 12 ? h.match(/../g).join(':') : '!' + String(b.mac).trim()) : null; })(),
-    amarre: ['router', 'ninguno', 'arp', 'dhcp'].includes(b.amarre) ? b.amarre : 'router',
+    amarre: b.amarre === 'router' || b.amarre == null ? 'router' : b.amarre === 'ninguno' ? 'ninguno' : mk.amarreLimpio(b.amarre),
     ...coords(b),
   };
 }
@@ -1334,7 +1335,7 @@ app.post('/routers', permiso('routers.gestionar'), async (req, res) => {
     metodo_corte: ['address_list', 'deshabilitar', 'perfil'].includes(b.metodo_corte) ? b.metodo_corte : 'address_list',
     lista_corte: b.lista_corte || 'morosos', perfil_corte: b.perfil_corte || 'CORTE', simulacion: b.simulacion ? 1 : 0,
     servicio: ['pppoe', 'cola', 'mixto'].includes(b.servicio) ? b.servicio : 'mixto',
-    amarre: ['ninguno', 'arp', 'dhcp'].includes(b.amarre) ? b.amarre : 'ninguno',
+    amarre: mk.amarreLimpio(b.amarre),
   };
   const directa = { host: String(b.host || '').trim(), puerto: parseInt(b.puerto, 10) || 8728, usuario: String(b.usuario || '').trim() };
   if (conVpn && !vpn.disponible()) { flash(req, 'error', 'La VPN todavía no está instalada en el servidor'); return res.redirect('/routers'); }

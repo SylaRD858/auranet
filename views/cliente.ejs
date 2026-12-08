@@ -172,7 +172,7 @@
     <% if (puede('clientes.ver_pppoe')) { %><dt>Clave PPPoE</dt><dd><%= c.pppoe_password || '—' %></dd><% } %><% } %>
     <dt>IP</dt><dd><%= c.ip || '—' %></dd>
     <% if (puede('mapa.ver')) { %><dt>Ubicación</dt><dd><% if (c.lat != null) { %><a href="/mapa?tipo=cliente&id=<%= c.id %>">Ver en el mapa</a> · <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=<%= c.lat %>,<%= c.lng %>">Cómo llegar</a><% } else if (puede('mapa.ubicar')) { %><a href="/mapa?tipo=cliente&id=<%= c.id %>">Ubicarlo en el mapa</a><% } else { %>—<% } %></dd><% } %>
-    <% if (c.mac) { %><dt>MAC</dt><dd style="font-family:ui-monospace,monospace"><%= c.mac %> <small class="ayuda">· <%= { ninguno: 'sin amarre', arp: 'ARP fijo', dhcp: 'reserva DHCP' }[am] %><%= !esCola && am !== 'ninguno' ? ' (PPPoE amarrado)' : '' %></small></dd><% } %>
+    <% if (c.mac) { %><dt>MAC</dt><dd style="font-family:ui-monospace,monospace"><%= c.mac %> <small class="ayuda">· <%= amarreTexto(am) %><%= !esCola && am !== 'ninguno' ? ' (PPPoE amarrado)' : '' %></small></dd><% } %>
   </dl></div></div>
 
   <% if (router && (puede('clientes.activar') || puede('routers.ver'))) { %>

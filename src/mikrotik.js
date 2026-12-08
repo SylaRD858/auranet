@@ -64,18 +64,34 @@ function esColaC(cliente, plan) {
   return (plan && plan.tipo === 'cola_simple') || !(cliente && cliente.pppoe_usuario);
 }
 // Amarre de MAC que aplica al cliente: el suyo o el del router.
+// El amarre puede ser varios a la vez (como en WispHub): "binding,arp,dhcp", o "ninguno".
+const AMARRES = { binding: 'IP Binding', arp: 'ARP fijo', dhcp: 'Reserva DHCP' };
+function amarreLimpio(v) {
+  const l = (Array.isArray(v) ? v : String(v || '').split(',')).map((x) => String(x).trim()).filter((x) => AMARRES[x]);
+  return l.length ? Object.keys(AMARRES).filter((k) => l.includes(k)).join(',') : 'ninguno';
+}
+const amarreTexto = (a) => (a && a !== 'ninguno' ? a.split(',').map((k) => AMARRES[k] || k).join(' + ') : 'sin amarre');
 function amarreDe(router, cliente) {
   const a = cliente.amarre && cliente.amarre !== 'router' ? cliente.amarre : (router && router.amarre) || 'ninguno';
   return cliente.mac ? a : 'ninguno';
 }
 // Cola simple: ARP estático o reserva DHCP con la MAC del cliente (se marcan "AuraNet <código>").
 async function amarreEn(api, router, cliente) {
-  const tipo = amarreDe(router, cliente), com = `AuraNet ${cliente.codigo}`, pasos = [];
+  const tipos = amarreDe(router, cliente).split(','), com = `AuraNet ${cliente.codigo}`, pasos = [];
   for (const r of await consultar(api, '/ip/arp/print')) if (r.comment === com) await api.write('/ip/arp/remove', [`=.id=${r['.id']}`]);
   for (const r of await consultar(api, '/ip/dhcp-server/lease/print')) if (r.comment === com) await api.write('/ip/dhcp-server/lease/remove', [`=.id=${r['.id']}`]);
-  if (tipo === 'ninguno' || !cliente.ip) return pasos;
+  let bindings = [];
+  try { bindings = await consultar(api, '/ip/hotspot/ip-binding/print'); } catch { /* sin hotspot */ }
+  for (const r of bindings) if (r.comment === com) await api.write('/ip/hotspot/ip-binding/remove', [`=.id=${r['.id']}`]);
+  if (tipos.includes('ninguno') || !cliente.ip) return pasos;
   const mac = cliente.mac.toUpperCase();
-  if (tipo === 'arp') {
+  if (tipos.includes('binding')) {
+    // IP Binding del hotspot: la MAC queda pegada a su IP (type=regular no salta el hotspot ni lo bloquea).
+    for (const r of bindings) if (r.comment !== com && (String(r['mac-address'] || '').toUpperCase() === mac || r.address === cliente.ip)) await api.write('/ip/hotspot/ip-binding/remove', [`=.id=${r['.id']}`]);
+    await api.write('/ip/hotspot/ip-binding/add', [`=mac-address=${mac}`, `=address=${cliente.ip}`, `=to-address=${cliente.ip}`, '=type=regular', `=comment=${com}`]);
+    pasos.push(`IP Binding ${cliente.ip} → ${mac}`);
+  }
+  if (tipos.includes('arp')) {
     // La interfaz es la que tiene la red de la IP del cliente.
     const ipNum = (x) => x.split('.').reduce((a, b) => a * 256 + Number(b), 0);
     let interfaz = null;
@@ -87,7 +103,8 @@ async function amarreEn(api, router, cliente) {
     for (const r of await consultar(api, '/ip/arp/print', [`?address=${cliente.ip}`])) if (r.dynamic !== 'true') await api.write('/ip/arp/remove', [`=.id=${r['.id']}`]);
     await api.write('/ip/arp/add', [`=address=${cliente.ip}`, `=mac-address=${mac}`, `=interface=${interfaz}`, `=comment=${com}`]);
     pasos.push(`ARP fijo ${cliente.ip} → ${mac} en ${interfaz}`);
-  } else if (tipo === 'dhcp') {
+  }
+  if (tipos.includes('dhcp')) {
     for (const r of await consultar(api, '/ip/dhcp-server/lease/print', [`?address=${cliente.ip}`])) if (r.comment !== com) await api.write('/ip/dhcp-server/lease/remove', [`=.id=${r['.id']}`]);
     await api.write('/ip/dhcp-server/lease/add', [`=address=${cliente.ip}`, `=mac-address=${mac}`, `=comment=${com}`]);
     pasos.push(`Reserva DHCP ${cliente.ip} → ${mac}`);
@@ -548,4 +565,4 @@ async function reiniciar(router) {
     return [`Orden de reinicio enviada (estaba encendido ${r.uptime || '—'})`];
   });
 }
-module.exports = { reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
