@@ -360,7 +360,7 @@ function opcionesForm() {
     zonas: db.prepare(`SELECT z.*, r.nombre router, m.nombre metodo FROM zonas z LEFT JOIN routers r ON r.id = z.router_id
       LEFT JOIN metodos_facturacion m ON m.id = z.metodo_id ORDER BY z.nombre`).all(),
     metodos: db.prepare('SELECT * FROM metodos_facturacion WHERE activo = 1 ORDER BY id').all(),
-    estaciones: db.prepare(`SELECT e.id, e.mac, e.nombre, e.ip, e.senal, e.cliente_id, e.conectada, a.nombre antena FROM estaciones e
+    estaciones: db.prepare(`SELECT e.id, e.mac, e.nombre, e.ip, e.senal, e.cliente_id, e.conectada, a.nombre antena, a.router_id FROM estaciones e
       JOIN antenas a ON a.id = e.antena_id ORDER BY a.nombre, e.conectada DESC, e.nombre`).all(),
   };
 }
@@ -392,6 +392,12 @@ app.get('/clientes/sugerir-usuario', permiso('clientes.crear', 'clientes.editar_
   res.json({ sugerido: sugerirUsuario(req.query.nombre, Number(req.query.cliente) || 0), pedido, libre: !!libre });
 });
 
+// MAC que el router ve para la IP del equipo elegido (para el amarre).
+app.get('/clientes/mac-del-equipo', permiso('clientes.crear', 'clientes.editar_servicio'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(Number(req.query.router) || 0);
+  if (!r || !routerOk(req, r.id)) return res.json({});
+  try { res.json((await conTimeout(mk.macPorIp(r, String(req.query.ip || '').trim()), 8000)) || {}); } catch { res.json({}); }
+});
 app.get('/clientes/nuevo', permiso('clientes.crear'), (req, res) => {
   res.render('cliente_form', { c: {}, ...opcionesForm(), error: null });
 });

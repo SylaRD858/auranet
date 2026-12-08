@@ -18,6 +18,14 @@
 </div></div></div>
 
 <div class="tarjeta"><div class="cab"><%- icono('Wifi') %><h2>Servicio</h2></div><div class="cuerpo"><fieldset style="border:0;padding:0;margin:0;min-width:0" <%= sinServ ? 'disabled' : '' %>><div class="campos">
+  <% if (puede('antenas.ver') && estaciones.length) { const mia = estaciones.find(e => e.cliente_id && e.cliente_id == c.id); %>
+  <div class="campo ancho"><label>Su antena <small class="ayuda">(elígela primero: llena el router, la IP y la MAC)</small></label><input type="hidden" name="estacion_campo" value="1">
+    <select name="estacion_id" id="estacion_id"><option value="">— Ninguno —</option>
+      <% [...new Set(estaciones.map(e => e.antena))].forEach(an => { %><optgroup label="<%= an %>">
+        <% estaciones.filter(e => e.antena === an && (!e.cliente_id || e.cliente_id == c.id)).forEach(e => { %>
+        <option value="<%= e.id %>" data-ip="<%= e.ip || '' %>" data-mac="<%= e.mac || '' %>" data-router="<%= e.router_id || '' %>" <%= (mia && mia.id === e.id) || c.estacion_id == e.id ? 'selected' : '' %>><%= e.nombre || e.mac %><%= e.ip ? ' · ' + e.ip : '' %><%= e.senal != null && e.conectada ? ' · ' + e.senal + ' dBm' : '' %><%= e.conectada ? '' : ' (desconectado)' %></option><% }) %></optgroup><% }) %></select>
+    <div class="ayuda">Los equipos conectados a tus AP que todavía no tienen cliente. Al elegirlo se llenan su router, su IP y su MAC (la que ve el router, que es la que sirve para el amarre). Puedes cambiarlas después.</div></div>
+  <% } %>
   <div class="campo"><label>Plan</label><select name="plan_id"><option value="">— Sin plan —</option>
     <% planes.forEach(p => { %><option value="<%= p.id %>" data-tipo="<%= p.tipo %>" <%= c.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= dinero(p.precio) %></option><% }) %></select></div>
   <div class="campo"><label>Router MikroTik</label><select name="router_id"><option value="">— Ninguno —</option>
@@ -45,14 +53,6 @@
     <option value="dhcp" <%= c.amarre === 'dhcp' ? 'selected' : '' %>>Solo reserva DHCP</option>
     <option value="binding" <%= c.amarre === 'binding' ? 'selected' : '' %>>Solo IP Binding</option>
     <% if (c.amarre && !['router', 'ninguno', 'arp', 'dhcp', 'binding'].includes(c.amarre)) { %><option value="<%= c.amarre %>" selected><%= amarreTexto(c.amarre) %></option><% } %></select></div>
-  <% if (puede('antenas.ver') && estaciones.length) { const mia = estaciones.find(e => e.cliente_id && e.cliente_id == c.id); %>
-  <div class="campo"><label>Equipo en la antena (AP)</label><input type="hidden" name="estacion_campo" value="1">
-    <select name="estacion_id" id="estacion_id"><option value="">— Ninguno —</option>
-      <% [...new Set(estaciones.map(e => e.antena))].forEach(an => { %><optgroup label="<%= an %>">
-        <% estaciones.filter(e => e.antena === an && (!e.cliente_id || e.cliente_id == c.id)).forEach(e => { %>
-        <option value="<%= e.id %>" data-ip="<%= e.ip || '' %>" <%= (mia && mia.id === e.id) || c.estacion_id == e.id ? 'selected' : '' %>><%= e.nombre || e.mac %><%= e.ip ? ' · ' + e.ip : '' %><%= e.senal != null && e.conectada ? ' · ' + e.senal + ' dBm' : '' %><%= e.conectada ? '' : ' (desconectado)' %></option><% }) %></optgroup><% }) %></select>
-    <div class="ayuda">Los equipos que se ven conectados a tus AP y todavía no tienen cliente. Si la IP fija está vacía, se llena con la del equipo.</div></div>
-  <% } %>
   <%- include('partials/ubicacion', { lat: c.lat, lng: c.lng }) %>
   <div class="campo"><label>Facturación</label><select name="metodo_id" id="metodo_id">
     <option value="" id="op-zona">La de su zona</option>
@@ -65,8 +65,26 @@
   <div class="campo ancho"><label class="check"><input type="checkbox" name="crear_en_router" value="1" <%= c.id ? '' : 'checked' %>> <%= c.id ? 'Actualizar también en el MikroTik' : 'Crear en el MikroTik' %></label></div>
 </div></fieldset></div></div>
 <script>
-  (function () { const e = document.getElementById('estacion_id'), ip = document.getElementById('ip');
-    if (e && ip) e.addEventListener('change', () => { const o = e.selectedOptions[0]; if (o && o.dataset.ip && !ip.value) { ip.value = o.dataset.ip; ip.dispatchEvent(new Event('input')); } }); })();
+  (function () {
+    const e = document.getElementById('estacion_id'), ip = document.getElementById('ip'), mac = document.getElementById('mac'), r = document.querySelector('[name=router_id]');
+    if (!e || !ip) return;
+    const nota = (id, t) => { const el = document.getElementById(id); if (el && t) el.textContent = t; };
+    e.addEventListener('change', async () => {
+      const o = e.selectedOptions[0]; if (!o || !o.value) return;
+      if (o.dataset.router && r && r.value !== o.dataset.router && [...r.options].some((x) => x.value === o.dataset.router)) { r.value = o.dataset.router; r.dispatchEvent(new Event('change')); }
+      if (o.dataset.ip) { ip.value = o.dataset.ip; ip.dispatchEvent(new Event('input')); nota('ip-ayuda', 'Tomada de la antena del cliente.'); }
+      if (mac && o.dataset.mac) { mac.value = o.dataset.mac; mac.dispatchEvent(new Event('input')); }
+      // La MAC que importa para el amarre es la que ve el router para esa IP.
+      if (mac && o.dataset.ip && r && r.value) {
+        try {
+          const d = await fetch('/clientes/mac-del-equipo?router=' + r.value + '&ip=' + encodeURIComponent(o.dataset.ip)).then((x) => x.json());
+          if (e.selectedOptions[0] !== o) return;
+          if (d.mac) { mac.value = d.mac; mac.dispatchEvent(new Event('input')); setTimeout(() => nota('mac-ayuda', 'MAC que el router ve para ' + o.dataset.ip + ' (' + d.fuente + '). ' + (document.getElementById('mac-ayuda').textContent || '')), 0); }
+          else setTimeout(() => nota('mac-ayuda', 'MAC de la antena (el router todavía no la ve). ' + (document.getElementById('mac-ayuda').textContent || '')), 0);
+        } catch (er) { /* se queda la de la antena */ }
+      }
+    });
+  })();
   (function () {
     const z = document.getElementById('zona_id'), r = document.querySelector('[name=router_id]'), op = document.getElementById('op-zona');
     const f = (cambio) => { const o = z.options[z.selectedIndex]; op.textContent = 'La de su zona' + (o && o.dataset.metodo ? ' (' + o.dataset.metodo + ')' : '');
@@ -101,6 +119,7 @@
       const o = r.options[r.selectedIndex];
       if (!o || !o.value) { if (!silencio) ayuda.textContent = 'Elige primero el router (o la zona).'; return; }
       const x = await fetch('/routers/' + o.value + '/siguiente-ip?cliente=<%= c.id || 0 %>').then(y => y.json()).catch(() => ({}));
+      if (silencio && ip.value) return; // mientras tanto se llenó (por ejemplo, desde la antena)
       if (x.ip) { ip.value = x.ip; ayuda.textContent = 'Próxima IP libre de ' + x.router + ' (' + x.rango + ').'; }
       else if (!silencio) ayuda.textContent = x.motivo || 'No se pudo calcular';
     }

@@ -318,6 +318,21 @@ async function velocidadCola(router, cliente) {
   }
 }
 
+// MAC que el router ve para una IP (ARP o DHCP): es la que sirve para el amarre.
+async function macPorIp(router, ip) {
+  if (!router || router.simulacion || !ip) return null;
+  const api = await conectar(router);
+  try {
+    const arp = (await consultar(api, '/ip/arp/print', [`?address=${ip}`])).find((x) => x['mac-address']);
+    if (arp) return { mac: arp['mac-address'].toUpperCase(), fuente: 'ARP' };
+    const lease = (await consultar(api, '/ip/dhcp-server/lease/print', [`?address=${ip}`])).find((x) => x['mac-address']);
+    if (lease) return { mac: lease['mac-address'].toUpperCase(), fuente: 'DHCP' };
+    return null;
+  } finally {
+    api.close().catch(() => {});
+  }
+}
+
 // ---------- reglas de suspensión (address-list) ----------
 // Los clientes en la lista de corte solo pueden resolver DNS y abrir la página de aviso; todo lo demás se bloquea,
 // y las páginas http se redirigen al aviso con el proxy del router.
@@ -565,4 +580,4 @@ async function reiniciar(router) {
     return [`Orden de reinicio enviada (estaba encendido ${r.uptime || '—'})`];
   });
 }
-module.exports = { amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
