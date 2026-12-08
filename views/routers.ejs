@@ -61,7 +61,7 @@
           <% [['pppoe', 'PPPoE', 'Usuario y contraseña en el equipo del cliente'], ['cola', 'IP fija con cola simple', 'Cada cliente con su IP; la velocidad va en una cola'], ['mixto', 'Ambos', 'Al crear cada cliente se elige']].forEach(([k, t, a]) => { %>
           <label class="opcion-serv"><input type="radio" name="servicio" value="<%= k %>" <%= (e.servicio || 'pppoe') === k ? 'checked' : '' %>><span><strong><%= t %></strong><small><%= a %></small></span></label><% }) %>
         </div></div>
-      <div class="campo ancho"><label>Amarre de MAC <small class="ayuda">(puedes marcar varios, como en WispHub)</small></label>
+      <div class="campo ancho"><label>Amarre de MAC</label>
         <% const amSel = String(e.amarre || 'ninguno').split(','); %>
         <div class="radios" style="gap:18px">
           <label class="check"><input type="checkbox" name="amarre" value="binding" <%= amSel.includes('binding') ? 'checked' : '' %>> IP Binding</label>

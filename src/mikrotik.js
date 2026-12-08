@@ -347,7 +347,7 @@ function scriptCorte(router, opts) {
   const r = reglasCorte(router, opts);
   const l = (args) => args.map((a) => a.slice(1)).map((a) => (/\s|:/.test(a.split('=').slice(1).join('=')) ? a.replace(/=(.*)$/, '="$1"') : a)).join(' ');
   return [
-    `# Si el proxy ya está activo con otro puerto (WispHub usa 999), agrega el ${opts.puertoProxy || 8099} a la lista: port=999,${opts.puertoProxy || 8099}`,
+    `# Si el proxy ya está activo con otro puerto (ej. 999), agrega el ${opts.puertoProxy || 8099} a la lista: port=999,${opts.puertoProxy || 8099}`,
     `/ip proxy set ${l(r.proxy.set)}`,
     ...r.acceso.slice().reverse().map((a) => `/ip proxy access add ${l(a)} place-before=0`),
     ...r.nat.map((a) => `/ip firewall nat add ${l(a)} place-before=0`),

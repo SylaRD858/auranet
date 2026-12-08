@@ -40,10 +40,10 @@
         <% if (otrasListas.length) { %><dt>Otras listas de corte</dt><dd><%= otrasListas.map(([k, n]) => k + ' (' + n + ')').join(', ') %></dd><% } %>
       </dl></div>
       <% if (estado.enLista && !estado.instaladas) { %>
-      <div class="aviso error" style="margin-top:12px"><%- icono('AlertTriangle') %><div><strong>Ojo: ya hay <%= estado.enLista %> IP en la lista "<%= r.lista_corte %>".</strong> Al instalar, esas IP se quedan sin internet al momento. Si alguna es de un cliente que ya pagó (por ejemplo, una que dejó WispHub), actívalo antes desde su ficha o sácala de la lista en Winbox.</div></div>
+      <div class="aviso error" style="margin-top:12px"><%- icono('AlertTriangle') %><div><strong>Ojo: ya hay <%= estado.enLista %> IP en la lista "<%= r.lista_corte %>".</strong> Al instalar, esas IP se quedan sin internet al momento. Si alguna es de un cliente que ya pagó (por ejemplo, una que dejó otro sistema), actívalo antes desde su ficha o sácala de la lista en Winbox.</div></div>
       <% } %>
       <% if (estado.otras.length) { %>
-      <div class="aviso" style="margin-top:12px"><%- icono('AlertTriangle') %><div><strong>Este router ya tiene <%= estado.otras.length %> regla(s) de corte de antes</strong> (posiblemente de WispHub). No se tocan: revísalas en Winbox y quítalas cuando ya no las uses.
+      <div class="aviso" style="margin-top:12px"><%- icono('AlertTriangle') %><div><strong>Este router ya tiene <%= estado.otras.length %> regla(s) de corte de antes</strong> (de otro sistema o puestas a mano). No se tocan: revísalas en Winbox y quítalas cuando ya no las uses.
         <div style="margin-top:6px;font-size:12px"><% estado.otras.slice(0, 8).forEach(o => { %><div>· <%= o.tabla %>/<%= o.chain %> → <%= o.accion %> lista "<%= o.lista %>"<%= o.comentario ? ' — ' + o.comentario : '' %><%= o.deshabilitada ? ' (deshabilitada)' : '' %></div><% }) %></div></div></div>
       <% } %>
     <% } %>

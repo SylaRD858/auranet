@@ -8,7 +8,7 @@
         <% if (puede('clientes.activar')) { %><form class="enlinea" method="post" action="/clientes/<%= c.id %>/activar"><button class="btn verde"><%- icono('Power') %>Activar servicio</button></form><% } %>
       <% } else { %>
         <% if (puede('clientes.suspender')) { %><form class="enlinea" method="post" action="/clientes/<%= c.id %>/suspender" onsubmit="return confirm('¿Suspender el servicio de este cliente?')"><button class="btn rojo"><%- icono('PowerOff') %>Suspender</button></form><% } %>
-        <% if (puede('clientes.activar')) { %><form class="enlinea" method="post" action="/clientes/<%= c.id %>/activar" title="Quita cualquier corte que haya en el router (también los de WispHub)"><button class="btn"><%- icono('RefreshCw') %>Forzar activación</button></form><% } %>
+        <% if (puede('clientes.activar')) { %><form class="enlinea" method="post" action="/clientes/<%= c.id %>/activar" title="Quita cualquier corte que haya en el router (también los que puso otro sistema)"><button class="btn"><%- icono('RefreshCw') %>Forzar activación</button></form><% } %>
       <% } %>
     <% } %>
     <% if (puede('tickets.crear') && c.estado !== 'retirado') { %><a class="btn" href="/tickets/nuevo?cliente=<%= c.id %>"><%- icono('LifeBuoy') %>Reportar avería</a><% } %>
