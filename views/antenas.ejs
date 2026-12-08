@@ -14,7 +14,7 @@
     <td><%= TIPOS[a.tipo] %><% if (a.tipo === 'ap' && est[a.id]) { const n = est[a.id].filter(e => e.conectada).length, sin = est[a.id].filter(e => e.conectada && !e.cliente_id).length; %><br>
       <button type="button" class="btn peq abrir-est" data-id="<%= a.id %>" style="margin-top:4px"><%- icono('ChevronDown') %><%= n %> conectado(s)</button><% if (sin) { %><br><small class="ayuda"><%= sin %> sin cliente</small><% } %><% } %></td>
     <td><% if (a.error) { %><span class="chip suspendido">Sin conexión</span><% } else if (a.d) { %><strong><%= a.d.senal ?? '—' %></strong> dBm <span class="chip <%= cal.clase %>"><%= cal.txt %></span><% } else { %><span class="ayuda">—</span><% } %></td>
-    <td><% if (a.d && !a.error) { %><%= a.d.calidad != null ? a.d.calidad + '%' : a.d.ccq != null ? 'CCQ ' + Math.round(a.d.ccq) + '%' : '—' %><% if (a.d.capacidad != null) { %><br><small class="ayuda">capacidad <%= a.d.capacidad %>%</small><% } %><% } %></td>
+    <td><% if (a.d && !a.error) { %><%= a.d.ccq != null ? 'CCQ ' + Math.round(a.d.ccq) + '%' : 'CCQ —' %><% if (a.d.calidad != null) { %><br><small class="ayuda">calidad airMAX <%= a.d.calidad %>%</small><% } %><% if (a.d.capacidad != null) { %><br><small class="ayuda">capacidad <%= a.d.capacidad %>%</small><% } %><% } %></td>
     <td><small><%= a.modelo || '' %><br><span class="ayuda"><%= a.firmware || '' %></span></small><% if (a.d && a.d.lan && !a.error) { %><br><%- include('partials/lan', { lan: a.d.lan, completo: false }) %><% } %></td>
     <td><small class="ayuda"><%= hace(a.ultima_ts) %></small><% if (a.error) { %><br><small style="color:var(--rojo)"><%= a.error %></small><% } %></td>
     <td class="num"><div class="acciones" style="justify-content:flex-end">

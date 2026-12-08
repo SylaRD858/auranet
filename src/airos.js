@@ -80,7 +80,7 @@ function normalizar(st, estaciones, version) {
   const sta0 = Array.isArray(w.sta) && w.sta[0] ? w.sta[0] : null;
   const lista = (estaciones && estaciones.length ? estaciones : (Array.isArray(w.sta) ? w.sta : [])).map((s) => ({
     mac: s.mac, nombre: (s.remote && s.remote.hostname) || s.name || '', ip: s.lastip || '',
-    senal: num(s.signal), ruido: num(s.noisefloor) || null, ccq: s.ccq != null ? num(s.ccq) : null,
+    senal: num(s.signal), ruido: num(s.noisefloor) || null, ccq: s.ccq != null ? (num(s.ccq) > 100 ? num(s.ccq) / 10 : num(s.ccq)) : null,
     calidad: s.airmax ? num(s.airmax.quality) : null, capacidad: s.airmax ? num(s.airmax.capacity) : null,
     distancia: num(s.distance), tx: num(s.tx_rate ?? (s.tx_idx != null ? null : s.txrate)), rx: num(s.rx_rate ?? s.rxrate),
     senal_remota: s.remote ? num(s.remote.signal) : null, uptime: num(s.uptime),
@@ -99,7 +99,11 @@ function normalizar(st, estaciones, version) {
   });
   // Señal del enlace: en estación es la del AP (sta[0]); en airOS 6 viene en wireless.signal.
   const senal = num(w.signal) ?? (sta0 ? num(sta0.signal) : null) ?? (esAp && lista.length ? Math.round(lista.reduce((a, s) => a + (s.senal || 0), 0) / lista.length) : null);
-  const ccq = w.ccq != null ? (num(w.ccq) > 100 ? num(w.ccq) / 10 : num(w.ccq)) : null;
+  // CCQ del enlace; en un AP sin CCQ general se usa el promedio de sus equipos.
+  const conCcq = lista.filter((e) => e.ccq != null);
+  const ccq = w.ccq != null && num(w.ccq) ? (num(w.ccq) > 100 ? num(w.ccq) / 10 : num(w.ccq))
+    : sta0 && !esAp && sta0.ccq != null ? (num(sta0.ccq) > 100 ? num(sta0.ccq) / 10 : num(sta0.ccq))
+    : esAp && conCcq.length ? Math.round(conCcq.reduce((a, e) => a + e.ccq, 0) / conCcq.length) : null;
   const pol = w.polling || (sta0 && sta0.airmax) || {};
   return {
     version,
