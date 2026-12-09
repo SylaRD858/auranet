@@ -1377,7 +1377,8 @@ app.post('/routers', permiso('routers.gestionar'), async (req, res) => {
   } else {
     id = Number(db.prepare(`INSERT INTO routers (nombre, host, puerto, usuario, password, metodo_corte, lista_corte, perfil_corte, simulacion)
       VALUES (@nombre,@host,@puerto,@usuario,@password,@metodo_corte,@lista_corte,@perfil_corte,@simulacion)`)
-      .run({ ...d, ...(conVpn ? { host: '', puerto: 8728, usuario: 'auranet' } : directa), password: conVpn ? '' : (b.password || '') }).lastInsertRowid);
+      .run({ nombre: d.nombre, metodo_corte: d.metodo_corte, lista_corte: d.lista_corte, perfil_corte: d.perfil_corte, simulacion: d.simulacion,
+        ...(conVpn ? { host: '', puerto: 8728, usuario: 'auranet' } : directa), password: conVpn ? '' : (b.password || '') }).lastInsertRowid);
     db.prepare('UPDATE routers SET rango_ip = ?, pool = ?, servicio = ?, amarre = ? WHERE id = ?').run(rango_ip, String(b.pool || '').trim() || null, d.servicio, d.amarre, id);
   }
   { const k = coords(b); db.prepare('UPDATE routers SET lat = ?, lng = ? WHERE id = ?').run(k.lat, k.lng, id); }
