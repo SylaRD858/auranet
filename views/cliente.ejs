@@ -127,7 +127,8 @@
   <% } %>
   <% if (puede('facturas.ver') || puede('pagos.ver')) { %>
   <div class="tarjeta"><div class="cab"><%- icono('FileText') %><h2>Facturas</h2>
-    <% if (puede('facturacion.gestionar') && c.estado !== 'retirado') { %><form method="post" action="/clientes/<%= c.id %>/facturar"><button class="btn peq"><%- icono('FilePlus') %>Generar factura del período</button></form><% } %></div>
+    <% if (puede('facturacion.gestionar') && c.estado !== 'retirado') { %><form method="post" action="/clientes/<%= c.id %>/facturar"><button class="btn peq"><%- icono('FilePlus') %>Generar factura del período</button></form><% } %>
+    <% if (puede('facturas.ver') && c.plan_id) { %><a class="btn peq" href="/clientes/<%= c.id %>/factura-previa" target="_blank"><%- icono('Eye') %>Ver cómo sale la factura</a><% } %></div>
     <div class="cuerpo sin tabla-scroll">
     <% if (!facturas.length) { %><div class="vacio">Sin facturas todavía</div><% } else { %>
     <table><thead><tr><th>Número</th><th>Concepto</th><th>Paga hasta</th><th class="num">Monto</th><th class="num">Debe</th><th>Estado</th></tr></thead><tbody>

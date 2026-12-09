@@ -1718,9 +1718,24 @@ app.get('/facturacion/diseno/muestra', permiso('facturacion.gestionar'), (req, r
   res.render('factura', { f, limite: `${y}-${m}-05`, fechaPago: `${y}-${m}-01`, pagos: [], propio: false, muestra: true });
 });
 
+// Vista previa de la próxima factura de un cliente, sin crearla.
+app.get('/clientes/:id/factura-previa', permiso('facturas.ver'), (req, res) => {
+  const c = db.prepare(`SELECT c.*, z.nombre zona, p.nombre plan, p.bajada, p.subida, p.precio precio_general, ${PRECIO()} precio
+    FROM clientes c LEFT JOIN zonas z ON z.id = c.zona_id LEFT JOIN planes p ON p.id = c.plan_id WHERE c.id = ?`).get(req.params.id);
+  if (!c) return res.redirect('/clientes');
+  const cic = fac.ciclo(fac.metodoDe(c), fac.hoy());
+  const f = { id: 0, numero: 'VISTA PREVIA', estado: 'pendiente', monto: c.precio || 0, pagado: 0, emision: cic.emision, vence: cic.vence,
+    descripcion: c.plan ? `Internet ${c.plan} · ${fac.nombrePeriodo(cic.periodo)} (${fac.rangoPeriodo(cic.periodo)})` : 'Sin plan',
+    nombre: c.nombre, codigo: c.codigo, telefono: c.telefono, cedula: c.cedula, direccion: [c.direccion, c.sector].filter(Boolean).join(', '),
+    zona: c.zona, plan: c.plan, bajada: c.bajada, subida: c.subida, cid: c.id };
+  const limite = new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA');
+  const [vy, vm] = f.vence.split('-');
+  res.render('factura', { f, limite, fechaPago: `${vy}-${vm}-01`, pagos: [], propio: false, muestra: false, previa: true });
+});
+
 // Factura imprimible (equipo con permiso o el propio cliente)
 app.get('/facturas/:id/ver', (req, res) => {
-  const f = db.prepare(`SELECT f.*, c.nombre, c.codigo, c.cedula, c.telefono, c.direccion, c.id cid, z.nombre zona, p.nombre plan, p.bajada, p.subida
+  const f = db.prepare(`SELECT f.*, c.nombre, c.codigo, c.cedula, c.telefono, TRIM(COALESCE(c.direccion,'') || CASE WHEN c.sector IS NOT NULL AND c.sector != '' THEN CASE WHEN c.direccion IS NOT NULL AND c.direccion != '' THEN ', ' ELSE '' END || c.sector ELSE '' END) direccion, c.id cid, z.nombre zona, p.nombre plan, p.bajada, p.subida
     FROM facturas f JOIN clientes c ON c.id = f.cliente_id LEFT JOIN zonas z ON z.id = c.zona_id LEFT JOIN planes p ON p.id = c.plan_id
     WHERE f.id = ?`).get(req.params.id);
   if (!f) return res.status(404).render('403', { mensaje: 'Factura no encontrada' });
