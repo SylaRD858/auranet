@@ -42,6 +42,7 @@
       <label class="mp-capa"><input type="checkbox" data-capa="routers" checked><span class="bolita" style="background:#14213d;border-radius:3px"></span>Routers<span class="n" id="n-routers"></span></label>
       <label class="mp-capa"><input type="checkbox" data-capa="olts" checked><span class="bolita" style="background:#7b4bd1;border-radius:3px"></span>OLT<span class="n" id="n-olts"></span></label>
     </div>
+    <div class="mp-sec"><a class="btn prim" href="/torre" style="width:100%;justify-content:center"><%- icono('Compass') %>Buscar torre con la cámara</a></div>
     <div class="mp-sec"><h3>Filtrar</h3>
       <select id="f-zona" style="margin-bottom:6px"><option value="">Todas las zonas</option><% zonas.forEach(z => { %><option value="<%= z.id %>"><%= z.nombre %></option><% }) %></select>
       <select id="f-router"><option value="">Todos los routers</option><% routers.forEach(r => { %><option value="<%= r.id %>"><%= r.nombre %></option><% }) %></select>

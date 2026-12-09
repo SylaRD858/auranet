@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Buscar torre · <%= cfg.nombre_empresa %></title>
+<link rel="icon" href="/static/favicon.png">
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#000">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+  #video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #capa { position: fixed; inset: 0; pointer-events: none; }
+  .barra { position: fixed; left: 0; right: 0; top: 0; padding: calc(env(safe-area-inset-top) + 10px) 12px 10px; display: flex; gap: 8px; align-items: center;
+    background: linear-gradient(#000c, #0000); z-index: 5; }
+  .barra a, .barra button, .boton { background: #ffffff26; color: #fff; border: 1px solid #ffffff40; border-radius: 10px; padding: 8px 12px; font: inherit; font-weight: 600; text-decoration: none; backdrop-filter: blur(6px); }
+  .barra .titulo { flex: 1; font-weight: 700; font-size: 16px; }
+  .rumbo { position: fixed; top: calc(env(safe-area-inset-top) + 60px); left: 50%; transform: translateX(-50%); z-index: 4; text-align: center; text-shadow: 0 1px 3px #000; }
+  .rumbo .g { font-size: 28px; font-weight: 800; }
+  .rumbo .p { font-size: 12px; opacity: .85; }
+  .mira { position: fixed; left: 50%; top: 50%; width: 2px; height: 56px; margin: -28px 0 0 -1px; background: #fff9; z-index: 3; box-shadow: 0 0 4px #000; }
+  .marca { position: absolute; transform: translate(-50%, -100%); text-align: center; pointer-events: auto; transition: opacity .2s; }
+  .marca .eti { background: #0f1b3dd9; border: 2px solid #4ea1ff; border-radius: 12px; padding: 6px 10px; white-space: nowrap; box-shadow: 0 4px 14px #0008; }
+  .marca .eti b { display: block; font-size: 15px; }
+  .marca .eti small { font-size: 12px; opacity: .9; }
+  .marca .pie { width: 2px; height: 34px; margin: 0 auto; background: #4ea1ff; }
+  .marca .punto { width: 14px; height: 14px; border-radius: 50%; margin: -2px auto 0; background: #4ea1ff; border: 2px solid #fff; }
+  .marca.sel .eti { border-color: #22c55e; background: #052e16e6; }
+  .marca.sel .pie, .marca.sel .punto { background: #22c55e; }
+  .marca.caido .eti { border-color: #ef4444; }
+  .flecha { position: fixed; top: 50%; z-index: 4; transform: translateY(-50%); font-size: 13px; font-weight: 700; text-align: center; text-shadow: 0 1px 3px #000; }
+  .flecha .f { font-size: 46px; line-height: 1; }
+  .flecha.izq { left: 10px; } .flecha.der { right: 10px; }
+  .panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; padding: 12px 12px calc(env(safe-area-inset-bottom) + 12px); background: linear-gradient(#0000, #000d 30%); }
+  .objetivo { text-align: center; margin-bottom: 10px; text-shadow: 0 1px 3px #000; }
+  .objetivo .n { font-size: 18px; font-weight: 800; }
+  .objetivo .d { font-size: 14px; opacity: .95; }
+  .objetivo.ok .n { color: #4ade80; }
+  .lista { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+  .lista button { flex: 0 0 auto; background: #ffffff1f; color: #fff; border: 1px solid #ffffff38; border-radius: 12px; padding: 8px 12px; font: inherit; text-align: left; }
+  .lista button.sel { background: #16a34a; border-color: #4ade80; }
+  .lista button small { display: block; opacity: .85; font-size: 12px; }
+  .ajuste { display: flex; gap: 8px; justify-content: center; margin-top: 8px; font-size: 12px; align-items: center; opacity: .9; }
+  .ajuste button { padding: 4px 10px; font-size: 13px; }
+  .inicio { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 28px; text-align: center;
+    background: radial-gradient(circle at 50% 30%, #13265a, #050a18); }
+  .inicio[hidden], .flecha[hidden] { display: none; }
+  .inicio h1 { margin: 0; font-size: 22px; }
+  .inicio p { margin: 0; opacity: .85; max-width: 420px; }
+  .inicio .grande { background: #1f6feb; border: 0; color: #fff; font: inherit; font-weight: 700; font-size: 17px; padding: 14px 26px; border-radius: 14px; }
+  .estado { position: fixed; left: 12px; right: 12px; top: calc(env(safe-area-inset-top) + 112px); z-index: 4; text-align: center; font-size: 13px; }
+  .estado span { background: #000a; padding: 4px 10px; border-radius: 8px; display: inline-block; margin: 2px; }
+  .estado .mal { background: #7f1d1dcc; }
+</style>
+</head>
+<body>
+<video id="video" autoplay playsinline muted></video>
+<div id="capa"></div>
+<div class="mira"></div>
+
+<div class="barra">
+  <a href="<%= volver %>">←</a>
+  <div class="titulo">Buscar torre</div>
+</div>
+<div class="rumbo"><div class="g" id="rumbo">—</div><div class="p" id="precision"></div></div>
+<div class="estado" id="estado"></div>
+<div class="flecha izq" id="fl-izq" hidden><div class="f">◀</div><div id="fl-izq-t"></div></div>
+<div class="flecha der" id="fl-der" hidden><div class="f">▶</div><div id="fl-der-t"></div></div>
+
+<div class="panel">
+  <div class="objetivo" id="objetivo"></div>
+  <div class="lista" id="lista"></div>
+  <div class="ajuste">Brújula: <button class="boton" data-aj="-5">−5°</button><span id="aj">0°</span><button class="boton" data-aj="5">+5°</button>
+    <button class="boton" id="cerca">La más cercana</button></div>
+</div>
+
+<div class="inicio" id="inicio">
+  <div style="font-size:56px">📡</div>
+  <h1>Buscar torre con la cámara</h1>
+  <p>Apunta el celular hacia donde quieras mirar. Encima de la cámara verás dónde está cada AP, a qué distancia y hacia dónde girar.</p>
+  <p style="font-size:13px">Necesita permiso para la <strong>cámara</strong>, la <strong>ubicación</strong> y la <strong>brújula</strong>. Sostén el celular de pie y aléjate de metales y del carro para que la brújula no se desvíe.</p>
+  <button class="grande" id="empezar">Empezar</button>
+  <p id="sin-ubic" style="font-size:13px;color:#fbbf24"></p>
+</div>
+
+<script>
+(function () {
+  const AP_INICIAL = <%- JSON.stringify(ap || null) %>;
+  const ALTURA_TORRE = 18;                  // metros aprox. de la antena sobre el suelo
+  const HFOV = 52, VFOV = 70;               // campo de vista de la cámara trasera, de pie (aprox.)
+  const $ = (id) => document.getElementById(id);
+  const rad = (g) => (g * Math.PI) / 180, gra = (r) => (r * 180) / Math.PI;
+  const norm = (a) => ((a % 360) + 360) % 360;
+  const dif = (a, b) => { let d = norm(a - b); return d > 180 ? d - 360 : d; }; // de b a a, -180..180
+
+  let torres = [], yo = null, rumbo = null, inclin = 0, sel = AP_INICIAL, ajuste = 0, vibro = false, ultimaBrujula = 0;
+  try { ajuste = Number(localStorage.getItem('auranet_ajuste_brujula')) || 0; } catch (e) { /* sin almacenamiento */ }
+  $('aj').textContent = ajuste + '°';
+
+  function distancia(a, b) {
+    const R = 6371000, dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  function azimut(a, b) {
+    const y = Math.sin(rad(b.lng - a.lng)) * Math.cos(rad(b.lat));
+    const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat)) - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(rad(b.lng - a.lng));
+    return norm(gra(Math.atan2(y, x)));
+  }
+  const PUNTOS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+  const cardinal = (g) => PUNTOS[Math.round(norm(g) / 45) % 8];
+  const dist = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : Math.round(m) + ' m');
+
+  // Datos de las torres (AP, enlaces y routers con ubicación en el mapa)
+  fetch('/mapa/datos').then((r) => r.json()).then((d) => {
+    const sinUbic = d.antenas.filter((a) => a.tipo !== 'cpe' && (a.lat == null || a.lng == null)).length;
+    torres = d.antenas.filter((a) => a.tipo !== 'cpe' && a.lat != null && a.lng != null)
+      .map((a) => ({ id: 'a' + a.id, nombre: a.nombre, tipo: a.tipo === 'ap' ? 'AP' : 'Enlace', lat: a.lat, lng: a.lng, caido: !!a.error, conectados: a.conectados }));
+    for (const r of d.routers) if (r.lat != null && r.lng != null) torres.push({ id: 'r' + r.id, nombre: r.nombre, tipo: 'Router', lat: r.lat, lng: r.lng });
+    if (sinUbic) $('sin-ubic').textContent = sinUbic + ' antena(s) no tienen ubicación en el mapa y no se mostrarán. Ponles la ubicación en Mapa.';
+    if (!torres.length) $('sin-ubic').textContent = 'Ninguna antena tiene ubicación en el mapa todavía. Ponlas primero en Mapa → Ubicar.';
+    pintarLista();
+  }).catch(() => estado('No se pudieron cargar las antenas', true));
+
+  function estado(t, mal) { $('estado').innerHTML = t ? '<span class="' + (mal ? 'mal' : '') + '">' + t + '</span>' : ''; }
+
+  // ---- arranque (los permisos piden un toque del usuario, sobre todo en iPhone) ----
+  $('empezar').onclick = async () => {
+    $('inicio').hidden = true;
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
+      $('video').srcObject = s;
+    } catch (e) { estado('Sin cámara: ' + (e.name === 'NotAllowedError' ? 'no diste permiso' : e.message) + '. Igual puedes usar la lista y la brújula.', true); }
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      try { if ((await DeviceOrientationEvent.requestPermission()) !== 'granted') estado('Sin permiso para la brújula', true); } catch (e) { /* nada */ }
+    }
+    const conAbs = 'ondeviceorientationabsolute' in window;
+    window.addEventListener(conAbs ? 'deviceorientationabsolute' : 'deviceorientation', orientacion, true);
+    setTimeout(() => { if (!ultimaBrujula) estado('Este equipo no tiene brújula: usa la lista de abajo (distancia y rumbo).', true); }, 3000);
+    if (!navigator.geolocation) return estado('Este equipo no tiene GPS', true);
+    navigator.geolocation.watchPosition((p) => {
+      yo = { lat: p.coords.latitude, lng: p.coords.longitude, prec: p.coords.accuracy };
+      $('precision').textContent = 'GPS ±' + Math.round(yo.prec) + ' m';
+      if (yo.prec > 60) estado('GPS impreciso (±' + Math.round(yo.prec) + ' m): sal a un lugar abierto y espera un momento', true); else if ($('estado').textContent.startsWith('GPS')) estado('');
+      if (!sel && torres.length) sel = masCercana();
+      pintarLista();
+    }, (e) => estado('Sin ubicación: ' + (e.code === 1 ? 'no diste permiso al GPS' : 'no se pudo obtener'), true), { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+    requestAnimationFrame(dibujar);
+  };
+
+  // Rumbo de la cámara trasera a partir de la orientación del equipo.
+  function orientacion(e) {
+    let h = null;
+    if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;          // iPhone
+    else if (e.alpha != null && (e.absolute || e.type === 'deviceorientationabsolute')) {
+      const x = rad(e.beta || 0), y = rad(e.gamma || 0), z = rad(e.alpha);
+      const vx = -Math.cos(z) * Math.sin(y) - Math.sin(z) * Math.sin(x) * Math.cos(y);
+      const vy = -Math.sin(z) * Math.sin(y) + Math.cos(z) * Math.sin(x) * Math.cos(y);
+      h = norm(gra(Math.atan2(vx, vy)));
+    }
+    if (e.beta != null) {
+      const x = rad(e.beta), y = rad(e.gamma || 0);
+      inclin = inclin * 0.8 + gra(Math.asin(Math.max(-1, Math.min(1, -Math.cos(x) * Math.cos(y))))) * 0.2;
+    }
+    if (h == null) return;
+    // pantalla girada (horizontal)
+    const giro = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+    if (typeof e.webkitCompassHeading === 'number') h = norm(h + giro);
+    rumbo = rumbo == null ? h : norm(rumbo + dif(h, rumbo) * 0.25);              // suavizado
+    if (!ultimaBrujula && /brújula/.test($('estado').textContent)) estado('');
+    ultimaBrujula = Date.now();
+  }
+
+  function masCercana() {
+    if (!yo) return null;
+    let m = null;
+    for (const t of torres) { const d = distancia(yo, t); if (!m || d < m.d) m = { id: t.id, d }; }
+    return m && m.id;
+  }
+
+  function pintarLista() {
+    const l = $('lista'); l.innerHTML = '';
+    const orden = torres.map((t) => ({ t, d: yo ? distancia(yo, t) : null })).sort((a, b) => (a.d ?? 1e9) - (b.d ?? 1e9));
+    for (const { t, d } of orden) {
+      const b = document.createElement('button');
+      b.className = t.id === sel ? 'sel' : '';
+      b.innerHTML = '<strong></strong><small></small>';
+      b.querySelector('strong').textContent = t.nombre;
+      b.querySelector('small').textContent = t.tipo + (d != null ? ' · ' + dist(d) + ' · ' + Math.round(azimut(yo, t)) + '° ' + cardinal(azimut(yo, t)) : '');
+      b.onclick = () => { sel = t.id; vibro = false; pintarLista(); };
+      l.appendChild(b);
+    }
+  }
+
+  document.querySelectorAll('[data-aj]').forEach((b) => b.onclick = () => {
+    ajuste = Math.max(-45, Math.min(45, ajuste + Number(b.dataset.aj)));
+    $('aj').textContent = ajuste + '°';
+    try { localStorage.setItem('auranet_ajuste_brujula', ajuste); } catch (e) { /* nada */ }
+  });
+  $('cerca').onclick = () => { sel = masCercana(); vibro = false; pintarLista(); };
+
+  // ---- dibujo sobre la cámara ----
+  const capa = $('capa'), marcas = {};
+  function dibujar() {
+    requestAnimationFrame(dibujar);
+    const W = innerWidth, H = innerHeight;
+    const r = rumbo == null ? null : norm(rumbo + ajuste);
+    $('rumbo').textContent = r == null ? '—' : Math.round(r) + '° ' + cardinal(r);
+    let objetivo = null;
+    for (const t of torres) {
+      let m = marcas[t.id];
+      if (!m) {
+        m = document.createElement('div'); m.className = 'marca';
+        m.innerHTML = '<div class="eti"><b></b><small></small></div><div class="pie"></div><div class="punto"></div>';
+        m.onclick = () => { sel = t.id; vibro = false; pintarLista(); };
+        capa.appendChild(m); marcas[t.id] = m;
+      }
+      if (!yo || r == null) { m.style.opacity = 0; continue; }
+      const d = distancia(yo, t), az = azimut(yo, t), dx = dif(az, r);
+      const elev = gra(Math.atan2(ALTURA_TORRE - 1.5, Math.max(d, 1)));
+      const x = W / 2 + (dx / HFOV) * W, y = H / 2 - ((elev - inclin) / VFOV) * H;
+      const dentro = Math.abs(dx) < HFOV / 2 + 8;
+      m.style.opacity = dentro ? 1 : 0;
+      m.style.left = x + 'px'; m.style.top = y + 'px';
+      m.style.zIndex = Math.round(100000 - d);
+      m.className = 'marca' + (t.id === sel ? ' sel' : '') + (t.caido ? ' caido' : '');
+      m.querySelector('b').textContent = t.nombre;
+      m.querySelector('small').textContent = dist(d) + ' · ' + Math.round(az) + '°' + (t.caido ? ' · sin respuesta' : t.conectados != null && t.tipo === 'AP' ? ' · ' + t.conectados + ' clientes' : '');
+      if (t.id === sel) objetivo = { t, d, az, dx };
+    }
+    // texto y flechas hacia la torre elegida
+    const o = $('objetivo');
+    $('fl-izq').hidden = $('fl-der').hidden = true;
+    if (!objetivo) { o.className = 'objetivo'; o.innerHTML = yo ? (torres.length ? 'Toca una torre en la lista' : '') : 'Buscando tu ubicación…'; return; }
+    const { t, d, az, dx } = objetivo;
+    const ok = Math.abs(dx) <= 4;
+    o.className = 'objetivo' + (ok ? ' ok' : '');
+    o.innerHTML = '<div class="n"></div><div class="d"></div>';
+    o.querySelector('.n').textContent = ok ? '✔ Apuntando a ' + t.nombre : t.nombre;
+    o.querySelector('.d').textContent = dist(d) + ' · rumbo ' + Math.round(az) + '° ' + cardinal(az) +
+      (r == null ? '' : ok ? ' · ¡ahí está!' : ' · gira ' + Math.round(Math.abs(dx)) + '° a la ' + (dx > 0 ? 'derecha' : 'izquierda'));
+    if (r != null && Math.abs(dx) > HFOV / 2) {
+      const f = dx > 0 ? 'der' : 'izq';
+      $('fl-' + f).hidden = false; $('fl-' + f + '-t').textContent = Math.round(Math.abs(dx)) + '°';
+    }
+    if (ok && !vibro && navigator.vibrate) { navigator.vibrate(80); vibro = true; }
+    if (!ok && Math.abs(dx) > 10) vibro = false;
+  }
+})();
+</script>
+</body>
+</html>

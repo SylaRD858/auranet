@@ -22,7 +22,7 @@
 
 <div class="tarjeta"><div class="cab"><%- icono('Wifi') %><h2>Servicio</h2></div><div class="cuerpo"><fieldset style="border:0;padding:0;margin:0;min-width:0" <%= sinServ ? 'disabled' : '' %>><div class="campos">
   <% if (puede('antenas.ver') && estaciones.length) { const mia = estaciones.find(e => e.cliente_id && e.cliente_id == c.id); %>
-  <div class="campo ancho"><label>Su antena <small class="ayuda">(elígela primero: llena el router, la IP y la MAC)</small></label><input type="hidden" name="estacion_campo" value="1">
+  <div class="campo ancho"><label>Su antena <small class="ayuda">(elígela primero: llena el router, la IP y la MAC)</small><% if (puede('mapa.ver')) { %> <a href="/torre" target="_blank" style="font-weight:600;margin-left:6px">¿Dónde está el AP? Buscar con la cámara</a><% } %></label><input type="hidden" name="estacion_campo" value="1">
     <select name="estacion_id" id="estacion_id"><option value="">— Ninguno —</option>
       <% [...new Set(estaciones.map(e => e.antena))].forEach(an => { %><optgroup label="<%= an %>">
         <% estaciones.filter(e => e.antena === an && (!e.cliente_id || e.cliente_id == c.id)).forEach(e => { %>

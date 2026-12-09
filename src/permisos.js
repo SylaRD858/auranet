@@ -94,6 +94,7 @@ const MENU = [
       { texto: 'Morosos', url: '/clientes?filtro=morosos', icono: 'AlertTriangle', permiso: 'clientes.ver' },
       { texto: 'Tickets', url: '/tickets', icono: 'LifeBuoy', permiso: ['tickets.ver', 'tickets.atender', 'tickets.crear'] },
       { texto: 'Mapa', url: '/mapa', icono: 'Map', permiso: 'mapa.ver' },
+      { texto: 'Buscar torre', url: '/torre', icono: 'Compass', permiso: 'mapa.ver' },
     ],
   },
   {

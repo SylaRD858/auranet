@@ -1183,6 +1183,14 @@ app.get('/mapa/datos', permiso('mapa.ver'), (req, res) => {
     .filter((o) => !o.router_id || routerOk(req, o.router_id)) : [];
   res.json({ clientes, antenas, routers, olts, puedeUbicar: tiene(req, 'mapa.ubicar') });
 });
+// Buscar torre con la cámara (GPS + brújula), para orientar la antena del cliente.
+app.get('/torre', permiso('mapa.ver'), (req, res) => {
+  const ap = /^\d+$/.test(String(req.query.ap || '')) ? 'a' + req.query.ap : null;
+  const ref = String(req.get('referer') || '');
+  let volver = '/mapa';
+  try { const u = new URL(ref); if (u.host === req.get('host') && !u.pathname.startsWith('/torre')) volver = u.pathname + u.search; } catch { /* sin referer */ }
+  res.render('torre', { ap, volver });
+});
 const TABLAS_MAPA = { cliente: 'clientes', antena: 'antenas', router: 'routers', olt: 'olts' };
 app.post('/mapa/ubicar', permiso('mapa.ubicar'), (req, res) => {
   const tabla = TABLAS_MAPA[req.body.tipo], id = Number(req.body.id);
