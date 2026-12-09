@@ -46,6 +46,19 @@
     <div style="display:flex;gap:6px"><input name="pppoe_password" id="pppoe_password" value="<%= puede('clientes.ver_pppoe') || !c.id ? (c.pppoe_password || '') : '' %>" autocomplete="off" <%= c.id && !puede('clientes.ver_pppoe') ? 'placeholder=(oculta)' : '' %>>
     <button type="button" class="btn peq" id="gen-clave" title="Generar una contraseña nueva">Generar</button></div>
     <div class="ayuda"><%= c.id ? 'Si la cambias, marca abajo "Actualizar también en el MikroTik".' : 'Generada al azar. Puedes cambiarla.' %></div></div>
+  <div class="campo ancho" id="campo-equipo"><label>Equipo del cliente</label>
+    <div class="radios" style="gap:16px;margin-bottom:8px">
+      <label class="check"><input type="radio" name="equipo_tipo" value="antena" <%= c.equipo_tipo === 'antena' || !c.equipo_tipo ? 'checked' : '' %>> Antena</label>
+      <label class="check"><input type="radio" name="equipo_tipo" value="router" <%= c.equipo_tipo === 'router' ? 'checked' : '' %>> Router por cable</label>
+      <label class="check" id="op-onu" style="display:none"><input type="radio" name="equipo_tipo" value="onu" <%= c.equipo_tipo === 'onu' ? 'checked' : '' %>> ONU (fibra)</label>
+    </div>
+    <input type="hidden" name="equipo_nombre" id="equipo_nombre" value="<%= c.equipo_nombre || '' %>">
+    <div id="eq-buscar" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      <button type="button" class="btn peq prim" id="eq-btn"><%- icono('Search') %>Ver equipos en el router</button>
+      <span class="ayuda" id="eq-estado">Instala primero el equipo: el router le da una IP y aquí aparece. Al elegirlo se llenan la IP y la MAC.</span>
+    </div>
+    <div id="eq-lista" class="eq-lista" hidden></div>
+  </div>
   <div class="campo"><label>IP fija <span id="ip-opcional">(opcional)</span></label>
     <div style="display:flex;gap:6px"><input name="ip" id="ip" value="<%= c.ip || '' %>" placeholder="10.10.0.25"><button type="button" class="btn peq" id="ip-libre" title="Próxima IP libre de la zona">Próxima libre</button></div>
     <div class="ayuda" id="ip-ayuda">Obligatoria en planes de cola simple. En PPPoE sirve para cortar por address-list si no está conectado.</div></div>
@@ -123,6 +136,37 @@
     }
     if (zonaSel) zonaSel.addEventListener('change', () => planesSegun());
     const esCola = () => { const sv = servRouter(); return sv === 'mixto' ? conx.value === 'cola' : sv === 'cola'; };
+    // Equipos que el router ya conoce (solo cola simple; en PPPoE la IP la da el usuario).
+    const cEq = document.getElementById('campo-equipo'), eqBtn = document.getElementById('eq-btn'), eqLista = document.getElementById('eq-lista'), eqEst = document.getElementById('eq-estado');
+    const eqNombre = document.getElementById('equipo_nombre');
+    const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[x]));
+    async function verEquipos() {
+      if (!r.value) { eqEst.textContent = 'Elige primero el router.'; return; }
+      eqBtn.disabled = true; eqEst.textContent = 'Leyendo el router…'; eqLista.hidden = true;
+      try {
+        const d = await fetch('/clientes/equipos-router?router=' + r.value + '&cliente=<%= c.id || 0 %>').then((x) => x.json());
+        if (d.error) { eqEst.textContent = d.error; return; }
+        if (!d.equipos.length) { eqEst.textContent = 'No hay equipos sin cliente en este router. ¿Ya está instalado y encendido el equipo?'; return; }
+        eqEst.textContent = d.equipos.length + ' equipo(s) sin cliente' + (d.ocultos ? ' (' + d.ocultos + ' ya son de clientes o de la red y no se muestran)' : '') + '. Toca el del cliente:';
+        eqLista.innerHTML = d.equipos.map((e, i) => '<button type="button" class="eq' + (e.amarrado ? ' amarrado' : '') + '" data-i="' + i + '">' +
+          '<span class="eq-ip">' + esc(e.ip) + '</span><span class="eq-mac">' + esc(e.mac) + '</span>' +
+          '<span class="eq-nom">' + (e.nombre ? esc(e.nombre) : '<i>sin nombre</i>') + '</span>' +
+          '<span class="eq-tags">' + (e.amarrado ? '<span class="chip">ya tiene ' + esc(e.amarres.join(' + ')) + '</span>' : '<span class="chip activo">sin amarre</span>') +
+          (e.activo ? '<span class="chip activo">conectado</span>' : '<span class="chip">no conectado ahora</span>') + (e.fueraRango ? '<span class="chip atraso">IP del DHCP</span>' : '') + '</span></button>').join('');
+        eqLista.hidden = false;
+        eqLista.querySelectorAll('button').forEach((b) => b.onclick = () => {
+          const e = d.equipos[+b.dataset.i];
+          eqLista.querySelectorAll('button').forEach((x) => x.classList.toggle('sel', x === b));
+          mac.value = e.mac; mac.dispatchEvent(new Event('input'));
+          eqNombre.value = e.nombre || '';
+          if (e.fueraRango) {
+            ip.value = '';
+            libre(false).then(() => { ayuda.textContent = 'El equipo tiene ' + e.ip + ' (se la dio el DHCP, fuera del rango de IP fijas). Se le puso la próxima IP fija libre; al guardar, el router le reserva esa y el equipo la toma al renovar o reiniciar.'; });
+          } else { ip.value = e.ip; ip.dispatchEvent(new Event('input')); ayuda.textContent = 'Tomada del equipo en el router (' + e.ip + ').'; }
+        });
+      } catch (er) { eqEst.textContent = 'No se pudo leer el router.'; } finally { eqBtn.disabled = false; }
+    }
+    eqBtn.addEventListener('click', verEquipos);
     function pintarConexion() {
       const sv = servRouter();
       cConx.style.display = sv === 'mixto' ? '' : 'none';
@@ -138,6 +182,7 @@
         : 'El usuario PPPoE solo podrá entrar desde este equipo.';
       if (!esCola() && !clave.value) generar();
       planesSegun();
+      cEq.style.display = r.value && esCola() ? '' : 'none';
     }
     mac.addEventListener('input', () => { const h = mac.value.replace(/[^0-9a-f]/gi, '').toUpperCase().slice(0, 12); if (h.length === 12) mac.value = h.match(/../g).join(':'); });
     async function libre(silencio) {

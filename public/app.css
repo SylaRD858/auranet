@@ -283,3 +283,17 @@ legend { font-weight: 600; padding: 0 6px; }
 .form-contacto { background: #f7f9fc; border: 1px solid var(--borde); border-radius: 10px; padding: 4px 12px 10px; margin: 6px 0; }
 summary.enlace { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 summary.enlace svg { width: 15px; height: 15px; }
+
+/* equipos del router en el formulario de cliente */
+.eq-lista { display: grid; gap: 6px; margin-top: 8px; max-height: 320px; overflow-y: auto; }
+.eq-lista .eq { display: grid; grid-template-columns: 130px 170px 1fr auto; gap: 10px; align-items: center; text-align: left; padding: 9px 12px; border: 1px solid var(--borde); border-radius: 10px; background: #fff; cursor: pointer; font: inherit; }
+.eq-lista .eq:hover { border-color: var(--marca, #1f6feb); }
+.eq-lista .eq.sel { border-color: #16a34a; background: #f0fdf4; box-shadow: 0 0 0 2px #16a34a33; }
+.eq-lista .eq.amarrado { opacity: .8; }
+.eq-lista .eq-ip { font-weight: 700; }
+.eq-lista .eq-mac { font-family: ui-monospace, monospace; font-size: 13px; }
+.eq-lista .eq-tags { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 760px) { .eq-lista .eq { grid-template-columns: 1fr 1fr; } .eq-lista .eq-tags { justify-content: flex-start; grid-column: 1 / -1; } }
+.radios { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.radios label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 500; }
+.radios input { width: auto; margin: 0; }

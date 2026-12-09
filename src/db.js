@@ -180,7 +180,9 @@ function migrarPermisos(clave, pares) {
   }
   if (!cc.includes('mac')) db.exec('ALTER TABLE clientes ADD COLUMN mac TEXT');
   if (!cc.includes('amarre')) db.exec("ALTER TABLE clientes ADD COLUMN amarre TEXT NOT NULL DEFAULT 'router'");
-  for (const c of ['email TEXT', 'telefono2 TEXT', 'referencia TEXT', 'sector TEXT', 'gratis INTEGER NOT NULL DEFAULT 0']) if (!cc.includes(c.split(' ')[0])) db.exec(`ALTER TABLE clientes ADD COLUMN ${c}`);
+  for (const c of ['email TEXT', 'telefono2 TEXT', 'referencia TEXT', 'sector TEXT', 'gratis INTEGER NOT NULL DEFAULT 0',
+    // Equipo del cliente (antena, router por cable u ONU); la MAC está en "mac". Se enlaza con el inventario por la MAC.
+    'equipo_tipo TEXT', 'equipo_nombre TEXT']) if (!cc.includes(c.split(' ')[0])) db.exec(`ALTER TABLE clientes ADD COLUMN ${c}`);
   // Familiares y personas autorizadas de cada cliente
   db.exec(`CREATE TABLE IF NOT EXISTS contactos_cliente (
     id INTEGER PRIMARY KEY,

@@ -394,6 +394,27 @@ app.get('/clientes/sugerir-usuario', permiso('clientes.crear', 'clientes.editar_
   res.json({ sugerido: sugerirUsuario(req.query.nombre, Number(req.query.cliente) || 0), pedido, libre: !!libre });
 });
 
+// Equipos del router que todavía no son de ningún cliente (primero los que no tienen amarre).
+app.get('/clientes/equipos-router', permiso('clientes.crear', 'clientes.editar_servicio'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(Number(req.query.router) || 0);
+  if (!r || !routerOk(req, r.id)) return res.json({ error: 'Router no encontrado' });
+  if (r.simulacion) return res.json({ error: `${r.nombre} está en modo simulación: no se pueden leer sus equipos` });
+  try {
+    const lista = await conTimeout(mk.equiposEnRouter(r), 12000);
+    const yo = Number(req.query.cliente) || 0;
+    const usados = db.prepare("SELECT id, codigo, nombre, ip, UPPER(mac) mac FROM clientes WHERE router_id = ? AND estado != 'retirado' AND id != ?").all(r.id, yo);
+    const macs = new Set(usados.map((c) => c.mac).filter(Boolean)), ipsUsadas = new Set(usados.map((c) => c.ip).filter(Boolean));
+    const infra = new Set(db.prepare("SELECT ip FROM antenas WHERE tipo != 'cpe' AND ip IS NOT NULL").all().map((a) => a.ip));
+    const enRango = (ip) => !r.rango_ip || !ips.valido(r.rango_ip) || ips.contiene(r.rango_ip, ip);
+    const num = (ip) => String(ip).split('.').reduce((a, x) => a * 256 + Number(x), 0);
+    // No se filtra por el rango: el equipo puede tener todavía una IP del DHCP fuera del rango de IP fijas.
+    const libres = lista.filter((e) => !macs.has(e.mac) && !ipsUsadas.has(e.ip) && !infra.has(e.ip))
+      .map((e) => ({ ...e, amarrado: e.amarres.length > 0, fueraRango: !enRango(e.ip) }))
+      .sort((a, b) => (a.amarrado - b.amarrado) || (b.activo - a.activo) || num(a.ip) - num(b.ip));
+    res.json({ equipos: libres, ocultos: lista.length - libres.length });
+  } catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
+});
+
 // MAC que el router ve para la IP del equipo elegido (para el amarre).
 app.get('/clientes/mac-del-equipo', permiso('clientes.crear', 'clientes.editar_servicio'), async (req, res) => {
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(Number(req.query.router) || 0);
@@ -413,6 +434,8 @@ function leerCliente(b) {
     email: (b.email || '').trim().toLowerCase() || null,
     referencia: (b.referencia || '').trim() || null,
     sector: String(b.sector || '').trim().replace(/\s+/g, ' ') || null,
+    equipo_tipo: ['antena', 'router', 'onu'].includes(b.equipo_tipo) ? b.equipo_tipo : null,
+    equipo_nombre: String(b.equipo_nombre || '').trim().slice(0, 80) || null,
     gratis: b.gratis ? 1 : 0,
     direccion: (b.direccion || '').trim() || null,
     zona_id: b.zona_id ? Number(b.zona_id) : null,
@@ -490,9 +513,9 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
   const clavePortal = (req.body.clave_portal || '').trim() || (d.cedula || '').replace(/\D/g, '') || d.pppoe_password || d.codigo;
   d.portal_password_hash = bcrypt.hashSync(clavePortal, 10);
   try {
-    const info = db.prepare(`INSERT INTO clientes (codigo, nombre, cedula, telefono, telefono2, email, referencia, sector, gratis, direccion, zona_id, zona, metodo_id, plan_id, router_id,
+    const info = db.prepare(`INSERT INTO clientes (codigo, nombre, cedula, telefono, telefono2, email, referencia, sector, gratis, equipo_tipo, equipo_nombre, direccion, zona_id, zona, metodo_id, plan_id, router_id,
       pppoe_usuario, pppoe_password, ip, pagado_hasta, notas, portal_password_hash, conexion, mac, amarre, lat, lng)
-      VALUES (@codigo, @nombre, @cedula, @telefono, @telefono2, @email, @referencia, @sector, @gratis, @direccion, @zona_id, (SELECT nombre FROM zonas WHERE id = @zona_id), @metodo_id, @plan_id, @router_id,
+      VALUES (@codigo, @nombre, @cedula, @telefono, @telefono2, @email, @referencia, @sector, @gratis, @equipo_tipo, @equipo_nombre, @direccion, @zona_id, (SELECT nombre FROM zonas WHERE id = @zona_id), @metodo_id, @plan_id, @router_id,
       @pppoe_usuario, @pppoe_password, @ip, @pagado_hasta, @notas, @portal_password_hash, @conexion, @mac, @amarre, @lat, @lng)`).run(d);
     const id = info.lastInsertRowid;
     registrar('Cliente creado', { cliente_id: id, usuario_id: req.usuario.id });
@@ -599,9 +622,9 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
   if (!antes) return res.redirect('/clientes');
   // Cada parte del cliente solo la cambia quien tiene su permiso; lo que no vino en el formulario se conserva.
   const PERSONALES = ['nombre', 'cedula', 'telefono', 'telefono2', 'email', 'referencia', 'sector', 'direccion'];
-  const SERVICIO = ['gratis', 'zona_id', 'metodo_id', 'plan_id', 'router_id', 'pppoe_usuario', 'pppoe_password', 'ip', 'pagado_hasta', 'notas', 'conexion', 'mac', 'amarre', 'lat', 'lng'];
+  const SERVICIO = ['equipo_tipo', 'equipo_nombre', 'gratis', 'zona_id', 'metodo_id', 'plan_id', 'router_id', 'pppoe_usuario', 'pppoe_password', 'ip', 'pagado_hasta', 'notas', 'conexion', 'mac', 'amarre', 'lat', 'lng'];
   for (const k of PERSONALES) if (!tiene(req, 'clientes.editar') || !(k in req.body)) d[k] = antes[k];
-  for (const k of SERVICIO) if (!tiene(req, 'clientes.editar_servicio') || (!(k in req.body) && !(k === 'gratis' && 'plan_id' in req.body))) d[k] = antes[k];
+  for (const k of SERVICIO) if (!tiene(req, 'clientes.editar_servicio') || (!(k in req.body) && !(['gratis', 'equipo_tipo', 'equipo_nombre'].includes(k) && 'plan_id' in req.body))) d[k] = antes[k];
   if (!tiene(req, 'clientes.editar_servicio')) { delete req.body.crear_en_router; delete req.body.estacion_campo; }
   // Quien no puede ver la clave PPPoE tampoco la borra al guardar.
   if (!tiene(req, 'clientes.ver_pppoe') && !d.pppoe_password) d.pppoe_password = antes.pppoe_password;
@@ -609,7 +632,7 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
   const errIp = validarIp(d, id, antes) || (req.zonas && !req.zonas.includes(d.zona_id) ? 'Elige una de tus zonas' : null);
   if (errIp) return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: errIp });
   try {
-    db.prepare(`UPDATE clientes SET nombre=@nombre, cedula=@cedula, telefono=@telefono, telefono2=@telefono2, email=@email, referencia=@referencia, sector=@sector, gratis=@gratis, direccion=@direccion,
+    db.prepare(`UPDATE clientes SET nombre=@nombre, cedula=@cedula, telefono=@telefono, telefono2=@telefono2, email=@email, referencia=@referencia, sector=@sector, gratis=@gratis, equipo_tipo=@equipo_tipo, equipo_nombre=@equipo_nombre, direccion=@direccion,
       zona_id=@zona_id, zona=(SELECT nombre FROM zonas WHERE id = @zona_id), metodo_id=@metodo_id,
       plan_id=@plan_id, router_id=@router_id, pppoe_usuario=@pppoe_usuario, pppoe_password=@pppoe_password, ip=@ip,
       pagado_hasta=COALESCE(@pagado_hasta, pagado_hasta), notas=@notas, conexion=@conexion, mac=@mac, amarre=@amarre, lat=@lat, lng=@lng WHERE id=@id`).run({ ...d, id });

@@ -318,6 +318,42 @@ async function velocidadCola(router, cliente) {
   }
 }
 
+// Equipos que el router conoce (DHCP + ARP), para elegir el del cliente nuevo.
+// amarrado: ya tiene reserva DHCP fija, ARP fijo o IP Binding (de AuraNet o puesto a mano).
+async function equiposEnRouter(router) {
+  const api = await conectar(router);
+  try {
+    const [leases, arps, propias] = await Promise.all([
+      consultar(api, '/ip/dhcp-server/lease/print').catch(() => []),
+      consultar(api, '/ip/arp/print').catch(() => []),
+      consultar(api, '/ip/address/print').catch(() => []),
+    ]);
+    let bindings = [];
+    try { bindings = await consultar(api, '/ip/hotspot/ip-binding/print'); } catch { /* sin hotspot */ }
+    const mias = new Set(propias.map((a) => String(a.address || '').split('/')[0]));
+    const porMac = new Map();
+    const de = (mac) => { const k = String(mac || '').toUpperCase(); if (!porMac.has(k)) porMac.set(k, { mac: k, amarres: [] }); return porMac.get(k); };
+    for (const l of leases) {
+      if (!l['mac-address'] || !l.address) continue;
+      const e = de(l['mac-address']);
+      e.ip = e.ip || l.address; e.nombre = e.nombre || l['host-name'] || l.comment || '';
+      e.interfaz = e.interfaz || l.server; e.activo = e.activo || l.status === 'bound'; e.visto = l['last-seen'] || e.visto;
+      if (l.dynamic !== 'true') e.amarres.push('DHCP');
+    }
+    for (const a of arps) {
+      if (!a['mac-address'] || !a.address || mias.has(a.address)) continue;
+      const e = de(a['mac-address']);
+      e.ip = e.ip || a.address; e.interfaz = e.interfaz || a.interface;
+      e.activo = e.activo || a.complete === 'true' || a.status === 'reachable' || a.status === 'stale';
+      if (a.dynamic !== 'true') e.amarres.push('ARP');
+    }
+    for (const b of bindings) if (b['mac-address'] && porMac.has(String(b['mac-address']).toUpperCase())) de(b['mac-address']).amarres.push('Binding');
+    return [...porMac.values()].filter((e) => e.ip && /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(e.mac));
+  } finally {
+    api.close().catch(() => {});
+  }
+}
+
 // MAC que el router ve para una IP (ARP o DHCP): es la que sirve para el amarre.
 async function macPorIp(router, ip) {
   if (!router || router.simulacion || !ip) return null;
@@ -580,4 +616,4 @@ async function reiniciar(router) {
     return [`Orden de reinicio enviada (estaba encendido ${r.uptime || '—'})`];
   });
 }
-module.exports = { macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { equiposEnRouter, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
