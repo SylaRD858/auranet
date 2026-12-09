@@ -409,8 +409,8 @@ app.get('/clientes/equipos-router', permiso('clientes.crear', 'clientes.editar_s
     const num = (ip) => String(ip).split('.').reduce((a, x) => a * 256 + Number(x), 0);
     // No se filtra por el rango: el equipo puede tener todavía una IP del DHCP fuera del rango de IP fijas.
     const libres = lista.filter((e) => !macs.has(e.mac) && !ipsUsadas.has(e.ip) && !infra.has(e.ip))
-      .map((e) => ({ ...e, amarrado: e.amarres.length > 0, fueraRango: !enRango(e.ip) }))
-      .sort((a, b) => (a.amarrado - b.amarrado) || (b.activo - a.activo) || num(a.ip) - num(b.ip));
+      .map((e) => ({ ...e, activo: !!e.activo, amarrado: e.amarres.length > 0, fueraRango: !enRango(e.ip) }))
+      .sort((a, b) => (b.activo - a.activo) || (a.amarrado - b.amarrado) || ((a.vistoHace ?? 9e9) - (b.vistoHace ?? 9e9)) || num(a.ip) - num(b.ip));
     res.json({ equipos: libres, ocultos: lista.length - libres.length });
   } catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
 });

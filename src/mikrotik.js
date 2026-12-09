@@ -318,6 +318,15 @@ async function velocidadCola(router, cliente) {
   }
 }
 
+// "3w2d5h10m4s" -> segundos (RouterOS); "never" -> null
+function segundos(t) {
+  if (!t || t === 'never') return null;
+  const u = { w: 604800, d: 86400, h: 3600, m: 60, s: 1 };
+  let n = 0, ok = false;
+  for (const [, v, k] of String(t).matchAll(/(\d+)([wdhms])/g)) { n += Number(v) * u[k]; ok = true; }
+  if (!ok && /^\d+:\d+:\d+$/.test(t)) { const [h, m, x] = t.split(':').map(Number); return h * 3600 + m * 60 + x; }
+  return ok ? n : null;
+}
 // Equipos que el router conoce (DHCP + ARP), para elegir el del cliente nuevo.
 // amarrado: ya tiene reserva DHCP fija, ARP fijo o IP Binding (de AuraNet o puesto a mano).
 async function equiposEnRouter(router) {
@@ -333,19 +342,25 @@ async function equiposEnRouter(router) {
     const mias = new Set(propias.map((a) => String(a.address || '').split('/')[0]));
     const porMac = new Map();
     const de = (mac) => { const k = String(mac || '').toUpperCase(); if (!porMac.has(k)) porMac.set(k, { mac: k, amarres: [] }); return porMac.get(k); };
+    // Conectado de verdad: préstamo DHCP activo ("bound") o entrada ARP dinámica completa.
+    // Las ARP fijas y los préstamos fijos se quedan en el router aunque el equipo lleve meses apagado.
     for (const l of leases) {
       if (!l['mac-address'] || !l.address) continue;
       const e = de(l['mac-address']);
       e.ip = e.ip || l.address; e.nombre = e.nombre || l['host-name'] || l.comment || '';
-      e.interfaz = e.interfaz || l.server; e.activo = e.activo || l.status === 'bound'; e.visto = l['last-seen'] || e.visto;
+      e.interfaz = e.interfaz || l.server;
+      if (l.status === 'bound') e.activo = true;
+      const v = segundos(l['last-seen']);
+      if (v != null && (e.vistoHace == null || v < e.vistoHace)) e.vistoHace = v;
       if (l.dynamic !== 'true') e.amarres.push('DHCP');
     }
     for (const a of arps) {
       if (!a['mac-address'] || !a.address || mias.has(a.address)) continue;
       const e = de(a['mac-address']);
       e.ip = e.ip || a.address; e.interfaz = e.interfaz || a.interface;
-      e.activo = e.activo || a.complete === 'true' || a.status === 'reachable' || a.status === 'stale';
-      if (a.dynamic !== 'true') e.amarres.push('ARP');
+      const dinamica = a.dynamic === 'true';
+      if (dinamica && a.complete !== 'false' && a.invalid !== 'true' && !/failed|incomplete/.test(a.status || '')) { e.activo = true; e.vistoHace = 0; }
+      if (!dinamica) e.amarres.push('ARP');
     }
     for (const b of bindings) if (b['mac-address'] && porMac.has(String(b['mac-address']).toUpperCase())) de(b['mac-address']).amarres.push('Binding');
     return [...porMac.values()].filter((e) => e.ip && /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(e.mac));
@@ -616,4 +631,4 @@ async function reiniciar(router) {
     return [`Orden de reinicio enviada (estaba encendido ${r.uptime || '—'})`];
   });
 }
-module.exports = { equiposEnRouter, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { segundos, equiposEnRouter, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };

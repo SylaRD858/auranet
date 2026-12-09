@@ -143,19 +143,30 @@
     const cEq = document.getElementById('campo-equipo'), eqBtn = document.getElementById('eq-btn'), eqLista = document.getElementById('eq-lista'), eqEst = document.getElementById('eq-estado');
     const eqNombre = document.getElementById('equipo_nombre');
     const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[x]));
+    let verApagados = false;
     async function verEquipos() {
       if (!r.value) { eqEst.textContent = 'Elige primero el router.'; return; }
       eqBtn.disabled = true; eqEst.textContent = 'Leyendo el router…'; eqLista.hidden = true;
       try {
         const d = await fetch('/clientes/equipos-router?router=' + r.value + '&cliente=<%= c.id || 0 %>').then((x) => x.json());
         if (d.error) { eqEst.textContent = d.error; return; }
-        if (!d.equipos.length) { eqEst.textContent = 'No hay equipos sin cliente en este router. ¿Ya está instalado y encendido el equipo?'; return; }
-        eqEst.textContent = d.equipos.length + ' equipo(s) sin cliente' + (d.ocultos ? ' (' + d.ocultos + ' ya son de clientes o de la red y no se muestran)' : '') + '. Toca el del cliente:';
-        eqLista.innerHTML = d.equipos.map((e, i) => '<button type="button" class="eq' + (e.amarrado ? ' amarrado' : '') + '" data-i="' + i + '">' +
+        const conectados = d.equipos.filter((e) => e.activo), apagados = d.equipos.length - conectados.length;
+        const mostrar = verApagados ? d.equipos : conectados;
+        if (!mostrar.length) {
+          eqEst.innerHTML = 'No hay equipos <strong>conectados</strong> sin cliente en este router. ¿Ya está instalado y encendido?' + (apagados ? ' <a href="#" id="eq-apag">Ver ' + apagados + ' apagado(s)</a>' : '');
+          const l = document.getElementById('eq-apag'); if (l) l.onclick = (ev) => { ev.preventDefault(); verApagados = true; verEquipos(); };
+          return;
+        }
+        eqEst.innerHTML = conectados.length + ' equipo(s) conectado(s) sin cliente' + (d.ocultos ? ' (' + d.ocultos + ' ya son de clientes o de la red)' : '') + '. Toca el del cliente.' +
+          (apagados ? ' <a href="#" id="eq-apag">' + (verApagados ? 'Ocultar' : 'Ver también') + ' ' + apagados + ' apagado(s)</a>' : '');
+        const la = document.getElementById('eq-apag'); if (la) la.onclick = (ev) => { ev.preventDefault(); verApagados = !verApagados; verEquipos(); };
+        const hace = (s) => s == null ? 'sin actividad reciente' : s < 120 ? 'visto ahora' : s < 7200 ? 'visto hace ' + Math.round(s / 60) + ' min' : s < 172800 ? 'visto hace ' + Math.round(s / 3600) + ' h' : 'visto hace ' + Math.round(s / 86400) + ' días';
+        d.equipos = mostrar;
+        eqLista.innerHTML = d.equipos.map((e, i) => '<button type="button" class="eq' + (e.amarrado ? ' amarrado' : '') + (e.activo ? '' : ' apagado') + '" data-i="' + i + '">' +
           '<span class="eq-ip">' + esc(e.ip) + '</span><span class="eq-mac">' + esc(e.mac) + '</span>' +
           '<span class="eq-nom">' + (e.nombre ? esc(e.nombre) : '<i>sin nombre</i>') + '</span>' +
           '<span class="eq-tags">' + (e.amarrado ? '<span class="chip">ya tiene ' + esc(e.amarres.join(' + ')) + '</span>' : '<span class="chip activo">sin amarre</span>') +
-          (e.activo ? '<span class="chip activo">conectado</span>' : '<span class="chip">no conectado ahora</span>') + (e.fueraRango ? '<span class="chip atraso">IP del DHCP</span>' : '') + '</span></button>').join('');
+          (e.activo ? '<span class="chip activo">conectado</span>' : '<span class="chip suspendido">apagado · ' + hace(e.vistoHace) + '</span>') + (e.fueraRango ? '<span class="chip atraso">IP del DHCP</span>' : '') + '</span></button>').join('');
         eqLista.hidden = false;
         eqLista.querySelectorAll('button').forEach((b) => b.onclick = () => {
           const e = d.equipos[+b.dataset.i];
