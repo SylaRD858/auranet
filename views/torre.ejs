@@ -125,26 +125,40 @@
   function estado(t, mal) { $('estado').innerHTML = t ? '<span class="' + (mal ? 'mal' : '') + '">' + t + '</span>' : ''; }
 
   // ---- arranque (los permisos piden un toque del usuario, sobre todo en iPhone) ----
-  $('empezar').onclick = async () => {
-    $('inicio').hidden = true;
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
-      $('video').srcObject = s;
-    } catch (e) { estado('Sin cámara: ' + (e.name === 'NotAllowedError' ? 'no diste permiso' : e.message) + '. Igual puedes usar la lista y la brújula.', true); }
+  const esIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  $('empezar').onclick = () => {
+    // En iPhone el permiso de la brújula hay que pedirlo en este mismo toque, antes de cualquier otra cosa.
+    let pBrujula = Promise.resolve('granted');
     if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      try { if ((await DeviceOrientationEvent.requestPermission()) !== 'granted') estado('Sin permiso para la brújula', true); } catch (e) { /* nada */ }
+      try { pBrujula = DeviceOrientationEvent.requestPermission(); } catch (e) { pBrujula = Promise.resolve('denied'); }
     }
-    const conAbs = 'ondeviceorientationabsolute' in window;
-    window.addEventListener(conAbs ? 'deviceorientationabsolute' : 'deviceorientation', orientacion, true);
-    setTimeout(() => { if (!ultimaBrujula) estado('Este equipo no tiene brújula: usa la lista de abajo (distancia y rumbo).', true); }, 3000);
-    if (!navigator.geolocation) return estado('Este equipo no tiene GPS', true);
-    navigator.geolocation.watchPosition((p) => {
-      yo = { lat: p.coords.latitude, lng: p.coords.longitude, prec: p.coords.accuracy };
-      $('precision').textContent = 'GPS ±' + Math.round(yo.prec) + ' m';
-      if (yo.prec > 60) estado('GPS impreciso (±' + Math.round(yo.prec) + ' m): sal a un lugar abierto y espera un momento', true); else if ($('estado').textContent.startsWith('GPS')) estado('');
-      if (!sel && torres.length) sel = masCercana();
-      pintarLista();
-    }, (e) => estado('Sin ubicación: ' + (e.code === 1 ? 'no diste permiso al GPS' : 'no se pudo obtener'), true), { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+    // GPS también desde el toque (así iOS muestra su pregunta).
+    if (navigator.geolocation) {
+      navigator.geolocation.watchPosition((p) => {
+        yo = { lat: p.coords.latitude, lng: p.coords.longitude, prec: p.coords.accuracy };
+        $('precision').textContent = 'GPS ±' + Math.round(yo.prec) + ' m';
+        if (yo.prec > 60) estado('GPS impreciso (±' + Math.round(yo.prec) + ' m): sal a un lugar abierto y espera un momento', true); else if (/GPS|ubicación/.test($('estado').textContent)) estado('');
+        if (!sel && torres.length) sel = masCercana();
+        pintarLista();
+      }, (e) => estado(e.code === 1
+        ? 'Sin permiso de ubicación. ' + (esIOS ? 'En el iPhone: Ajustes → Privacidad → Localización → activa la del navegador (Safari o Chrome) en "Mientras se usa" y vuelve a abrir esta página.' : 'Permite la ubicación para este sitio en el navegador.')
+        : 'No se pudo obtener tu ubicación: sal a un lugar abierto y vuelve a intentar.', true), { enableHighAccuracy: true, maximumAge: 2000, timeout: 30000 });
+    } else estado('Este equipo no tiene GPS', true);
+    $('inicio').hidden = true;
+    pBrujula.then((r) => {
+      if (r !== 'granted' && esIOS) {
+        estado('Sin permiso para la brújula. ' + (esIOS ? 'Cierra esta pestaña, ábrela de nuevo y, al tocar Empezar, toca "Permitir" en "Movimiento y orientación". Si no te pregunta: Ajustes → Safari → Movimiento y orientación.' : ''), true);
+        return;
+      }
+      // iPhone: "deviceorientation" trae webkitCompassHeading. Android: "deviceorientationabsolute" (referido al norte).
+      window.addEventListener('deviceorientation', (e) => { if (typeof e.webkitCompassHeading === 'number' || e.absolute) orientacion(e); }, true);
+      if ('ondeviceorientationabsolute' in window) window.addEventListener('deviceorientationabsolute', orientacion, true);
+      setTimeout(() => { if (!ultimaBrujula) estado('No llegan datos de la brújula. ' + (esIOS ? 'Revisa Ajustes → Safari → Movimiento y orientación, y vuelve a abrir la página.' : 'Este equipo puede no tener brújula: usa la lista de abajo (distancia y rumbo).'), true); }, 4000);
+    }).catch(() => estado('No se pudo pedir el permiso de la brújula. Vuelve a abrir la página y toca Empezar.', true));
+    // La cámara al final (no necesita el toque).
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false })
+      .then((s) => { $('video').srcObject = s; })
+      .catch((e) => estado('Sin cámara: ' + (e.name === 'NotAllowedError' ? 'no diste permiso' : e.message) + '. Igual puedes usar la lista y la brújula.', true));
     requestAnimationFrame(dibujar);
   };
 
