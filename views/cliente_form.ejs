@@ -21,14 +21,6 @@
 </div></div></div>
 
 <div class="tarjeta"><div class="cab"><%- icono('Wifi') %><h2>Servicio</h2></div><div class="cuerpo"><fieldset style="border:0;padding:0;margin:0;min-width:0" <%= sinServ ? 'disabled' : '' %>><div class="campos">
-  <% if (puede('antenas.ver') && estaciones.length) { const mia = estaciones.find(e => e.cliente_id && e.cliente_id == c.id); %>
-  <div class="campo ancho"><label>Su antena <small class="ayuda">(elígela primero: llena el router, la IP y la MAC)</small><% if (puede('mapa.ver')) { %> <a href="/torre" target="_blank" style="font-weight:600;margin-left:6px">¿Dónde está el AP? Buscar con la cámara</a><% } %></label><input type="hidden" name="estacion_campo" value="1">
-    <select name="estacion_id" id="estacion_id"><option value="">— Ninguno —</option>
-      <% [...new Set(estaciones.map(e => e.antena))].forEach(an => { %><optgroup label="<%= an %>">
-        <% estaciones.filter(e => e.antena === an && (!e.cliente_id || e.cliente_id == c.id)).forEach(e => { %>
-        <option value="<%= e.id %>" data-ip="<%= e.ip || '' %>" data-mac="<%= e.mac || '' %>" data-router="<%= e.router_id || '' %>" <%= (mia && mia.id === e.id) || c.estacion_id == e.id ? 'selected' : '' %>><%= e.nombre || e.mac %><%= e.ip ? ' · ' + e.ip : '' %><%= e.senal != null && e.conectada ? ' · ' + e.senal + ' dBm' : '' %><%= e.conectada ? '' : ' (desconectado)' %></option><% }) %></optgroup><% }) %></select>
-    <div class="ayuda">Los equipos conectados a tus AP que todavía no tienen cliente. Al elegirlo se llenan su router, su IP y su MAC (la que ve el router, que es la que sirve para el amarre). Puedes cambiarlas después.</div></div>
-  <% } %>
   <div class="campo"><label>Plan *</label><select name="plan_id" required <%= sinServ ? 'disabled' : '' %>><option value="">— Sin plan —</option>
     <% planes.forEach(p => { %><option value="<%= p.id %>" data-tipo="<%= p.tipo %>" data-nombre="<%= p.nombre %>" data-precio="<%= p.precio %>" data-precios="<%= JSON.stringify(p.precios) %>" <%= c.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= dinero(c.zona_id && p.precios[c.zona_id] != null ? p.precios[c.zona_id] : p.precio) %></option><% }) %></select>
     <div class="ayuda" id="plan-ayuda"></div>
@@ -46,18 +38,29 @@
     <div style="display:flex;gap:6px"><input name="pppoe_password" id="pppoe_password" value="<%= puede('clientes.ver_pppoe') || !c.id ? (c.pppoe_password || '') : '' %>" autocomplete="off" <%= c.id && !puede('clientes.ver_pppoe') ? 'placeholder=(oculta)' : '' %>>
     <button type="button" class="btn peq" id="gen-clave" title="Generar una contraseña nueva">Generar</button></div>
     <div class="ayuda"><%= c.id ? 'Si la cambias, marca abajo "Actualizar también en el MikroTik".' : 'Generada al azar. Puedes cambiarla.' %></div></div>
-  <div class="campo ancho" id="campo-equipo"><label>Equipo del cliente</label>
-    <div class="radios" style="gap:16px;margin-bottom:8px">
+  <div class="campo ancho" id="campo-equipo"><label>Equipo del cliente<% if (puede('mapa.ver')) { %> <a href="/torre" target="_blank" style="font-weight:600;margin-left:6px;font-size:13px">¿Dónde está el AP? Buscar con la cámara</a><% } %></label>
+    <div class="radios" style="gap:16px;margin-bottom:10px">
       <label class="check"><input type="radio" name="equipo_tipo" value="antena" <%= c.equipo_tipo === 'antena' || !c.equipo_tipo ? 'checked' : '' %>> Antena</label>
       <label class="check"><input type="radio" name="equipo_tipo" value="router" <%= c.equipo_tipo === 'router' ? 'checked' : '' %>> Router por cable</label>
-      <label class="check" id="op-onu" style="display:none"><input type="radio" name="equipo_tipo" value="onu" <%= c.equipo_tipo === 'onu' ? 'checked' : '' %>> ONU (fibra)</label>
+      <label class="check"><input type="radio" name="equipo_tipo" value="onu" <%= c.equipo_tipo === 'onu' ? 'checked' : '' %>> ONU (fibra)</label>
     </div>
     <input type="hidden" name="equipo_nombre" id="equipo_nombre" value="<%= c.equipo_nombre || '' %>">
-    <div id="eq-buscar" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+  <% if (puede('antenas.ver') && estaciones.length) { const mia = estaciones.find(e => e.cliente_id && e.cliente_id == c.id); %>
+  <div id="eq-antena"><label style="font-weight:600;font-size:13px">Su antena en el AP</label><input type="hidden" name="estacion_campo" value="1">
+    <select name="estacion_id" id="estacion_id"><option value="">— Ninguno —</option>
+      <% [...new Set(estaciones.map(e => e.antena))].forEach(an => { %><optgroup label="<%= an %>">
+        <% estaciones.filter(e => e.antena === an && (!e.cliente_id || e.cliente_id == c.id)).forEach(e => { %>
+        <option value="<%= e.id %>" data-ip="<%= e.ip || '' %>" data-mac="<%= e.mac || '' %>" data-router="<%= e.router_id || '' %>" <%= (mia && mia.id === e.id) || c.estacion_id == e.id ? 'selected' : '' %>><%= e.nombre || e.mac %><%= e.ip ? ' · ' + e.ip : '' %><%= e.senal != null && e.conectada ? ' · ' + e.senal + ' dBm' : '' %><%= e.conectada ? '' : ' (desconectado)' %></option><% }) %></optgroup><% }) %></select>
+    <div class="ayuda">Las antenas conectadas a tus AP que todavía no tienen cliente. Al elegirla se llenan su router, su IP y su MAC (la que ve el router, que es la que sirve para el amarre). Puedes cambiarlas después.</div></div>
+  <% } else { %>
+  <div id="eq-antena"><div class="ayuda"><%= puede('antenas.ver') ? 'No hay antenas conectadas a tus AP sin cliente (o los AP no se han leído todavía).' : '' %></div></div>
+  <% } %>
+    <div id="eq-nota" class="ayuda" hidden></div>
+    <div id="eq-cable"><div id="eq-buscar" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
       <button type="button" class="btn peq prim" id="eq-btn"><%- icono('Search') %>Ver equipos en el router</button>
       <span class="ayuda" id="eq-estado">Instala primero el equipo: el router le da una IP y aquí aparece. Al elegirlo se llenan la IP y la MAC.</span>
     </div>
-    <div id="eq-lista" class="eq-lista" hidden></div>
+    <div id="eq-lista" class="eq-lista" hidden></div></div>
   </div>
   <div class="campo"><label>IP fija <span id="ip-opcional">(opcional)</span></label>
     <div style="display:flex;gap:6px"><input name="ip" id="ip" value="<%= c.ip || '' %>" placeholder="10.10.0.25"><button type="button" class="btn peq" id="ip-libre" title="Próxima IP libre de la zona">Próxima libre</button></div>
@@ -167,6 +170,18 @@
       } catch (er) { eqEst.textContent = 'No se pudo leer el router.'; } finally { eqBtn.disabled = false; }
     }
     eqBtn.addEventListener('click', verEquipos);
+    // Antena: se busca en los AP. Router por cable: en el router (solo cola simple). ONU: la IP la da el PPPoE.
+    function pintarEquipo() {
+      const t = (document.querySelector('[name=equipo_tipo]:checked') || {}).value || 'antena';
+      const panelAnt = document.getElementById('eq-antena'), panelCab = document.getElementById('eq-cable'), nota = document.getElementById('eq-nota');
+      const cola = esCola();
+      if (panelAnt) panelAnt.hidden = t !== 'antena';
+      panelCab.hidden = !(t === 'router' && cola);
+      nota.hidden = true;
+      if (t === 'onu') { nota.hidden = false; nota.textContent = cola ? 'Fibra va normalmente por PPPoE: revisa el router elegido.' : 'En PPPoE la IP la da el usuario PPPoE: no hace falta buscar el equipo. Escribe la MAC de la ONU si la tienes (para el inventario).'; }
+      else if (t === 'router' && !cola) { nota.hidden = false; nota.textContent = 'En PPPoE la IP la da el usuario PPPoE: no hace falta buscar el equipo. Escribe la MAC del router si la tienes (para el inventario).'; }
+    }
+    document.querySelectorAll('[name=equipo_tipo]').forEach((x) => x.addEventListener('change', pintarEquipo));
     function pintarConexion() {
       const sv = servRouter();
       cConx.style.display = sv === 'mixto' ? '' : 'none';
@@ -182,7 +197,7 @@
         : 'El usuario PPPoE solo podrá entrar desde este equipo.';
       if (!esCola() && !clave.value) generar();
       planesSegun();
-      cEq.style.display = r.value && esCola() ? '' : 'none';
+      pintarEquipo();
     }
     mac.addEventListener('input', () => { const h = mac.value.replace(/[^0-9a-f]/gi, '').toUpperCase().slice(0, 12); if (h.length === 12) mac.value = h.match(/../g).join(':'); });
     async function libre(silencio) {
