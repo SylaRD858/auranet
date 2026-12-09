@@ -24,9 +24,8 @@
     <dt>Teléfono</dt><dd><% if (c.telefono) { %><a href="tel:<%= c.telefono %>"><%= c.telefono %></a> · <a target="_blank" rel="noopener" href="https://wa.me/<%= (d => d.length === 10 ? '1' + d : d)(String(c.telefono).replace(/\D/g, '')) %>">WhatsApp</a><% } else { %>—<% } %></dd>
     <% if (c.telefono2) { %><dt>Tel. alternativo</dt><dd><a href="tel:<%= c.telefono2 %>"><%= c.telefono2 %></a></dd><% } %>
     <dt>Correo</dt><dd><%= c.email ? '' : '—' %><% if (c.email) { %><a href="mailto:<%= c.email %>"><%= c.email %></a><% } %></dd>
-    <dt>Dirección</dt><dd><%= c.direccion || '—' %><% if (c.referencia) { %><br><small class="ayuda"><%= c.referencia %></small><% } %></dd>
+    <dt>Dirección</dt><dd><%= [c.direccion, c.sector].filter(Boolean).join(', ') || '—' %><% if (c.referencia) { %><br><small class="ayuda"><%= c.referencia %></small><% } %></dd>
     <dt>Zona</dt><dd><%= c.zona_nombre || '—' %></dd>
-    <dt>Sector o barrio</dt><dd><%= c.sector || '—' %></dd>
     <dt>Cliente desde</dt><dd><%= fecha(c.creado) %></dd>
     <% if (c.notas) { %><dt>Notas</dt><dd><%= c.notas %></dd><% } %>
   </dl></div></div>
