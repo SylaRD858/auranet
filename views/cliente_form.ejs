@@ -12,6 +12,9 @@
   <div class="campo"><label>Zona</label><select name="zona_id" id="zona_id" <%= sinServ ? "disabled" : "" %>><% if (!zonasUsuario) { %><option value="">— Sin zona —</option><% } %>
     <% zonas.filter(z => !zonasUsuario || zonasUsuario.includes(z.id)).forEach(z => { %><option value="<%= z.id %>" data-router="<%= z.router_id || '' %>" data-metodo="<%= z.metodo || '' %>" <%= c.zona_id == z.id ? 'selected' : '' %>><%= z.nombre %><%= z.router ? ' · ' + z.router : '' %></option><% }) %></select>
     <% if (puede('zonas.gestionar')) { %><div class="ayuda"><a href="/zonas">Crear zonas</a></div><% } %></div>
+  <div class="campo"><label>Sector o barrio</label><input name="sector" list="sectores" autocomplete="off" <%= sinDatos ? "disabled" : "" %> value="<%= c.sector || '' %>" placeholder="Ej.: Los Mangos, Barrio Nuevo">
+    <datalist id="sectores"><% [...new Set(sectores.map(x => x.sector))].forEach(x => { %><option value="<%= x %>"><% }) %></datalist>
+    <div class="ayuda">Escribe o elige uno de los que ya usas, para que no se repitan con otro nombre.</div></div>
   <div class="campo ancho"><label>Dirección</label><input name="direccion" <%= sinDatos ? "disabled" : "" %> value="<%= c.direccion || '' %>"></div>
   <div class="campo ancho"><label>Referencia de la casa</label><input name="referencia" <%= sinDatos ? "disabled" : "" %> value="<%= c.referencia || '' %>" placeholder="Ej.: casa verde de dos pisos, frente al colmado"></div>
   <% if (!c.id) { %><div class="campo ancho"><div class="ayuda"><%- icono('Users') %> Los familiares o personas autorizadas (esposo, hijos, nietos…) se agregan en la ficha del cliente después de guardarlo.</div></div><% } %>
@@ -26,9 +29,10 @@
         <option value="<%= e.id %>" data-ip="<%= e.ip || '' %>" data-mac="<%= e.mac || '' %>" data-router="<%= e.router_id || '' %>" <%= (mia && mia.id === e.id) || c.estacion_id == e.id ? 'selected' : '' %>><%= e.nombre || e.mac %><%= e.ip ? ' · ' + e.ip : '' %><%= e.senal != null && e.conectada ? ' · ' + e.senal + ' dBm' : '' %><%= e.conectada ? '' : ' (desconectado)' %></option><% }) %></optgroup><% }) %></select>
     <div class="ayuda">Los equipos conectados a tus AP que todavía no tienen cliente. Al elegirlo se llenan su router, su IP y su MAC (la que ve el router, que es la que sirve para el amarre). Puedes cambiarlas después.</div></div>
   <% } %>
-  <div class="campo"><label>Plan</label><select name="plan_id"><option value="">— Sin plan —</option>
+  <div class="campo"><label>Plan *</label><select name="plan_id" required <%= sinServ ? 'disabled' : '' %>><option value="">— Sin plan —</option>
     <% planes.forEach(p => { %><option value="<%= p.id %>" data-tipo="<%= p.tipo %>" data-nombre="<%= p.nombre %>" data-precio="<%= p.precio %>" data-precios="<%= JSON.stringify(p.precios) %>" <%= c.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= dinero(c.zona_id && p.precios[c.zona_id] != null ? p.precios[c.zona_id] : p.precio) %></option><% }) %></select>
-    <div class="ayuda" id="plan-ayuda"></div></div>
+    <div class="ayuda" id="plan-ayuda"></div>
+    <label class="check" style="margin-top:6px"><input type="checkbox" name="gratis" value="1" <%= c.gratis ? 'checked' : '' %> <%= sinServ ? 'disabled' : '' %>> Cliente gratis <small class="ayuda">(tiene el servicio pero no se le factura)</small></label></div>
   <div class="campo"><label>Router MikroTik</label><select name="router_id"><option value="">— Ninguno —</option>
     <% routers.filter(r => !routersUsuario || routersUsuario.includes(r.id)).forEach(r => { %><option value="<%= r.id %>" data-rango="<%= r.rango_ip || '' %>" data-servicio="<%= r.servicio || 'mixto' %>" data-amarre="<%= r.amarre || 'ninguno' %>" <%= c.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select>
     <div class="ayuda" id="router-ayuda"></div></div>

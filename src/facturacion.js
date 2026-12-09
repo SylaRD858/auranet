@@ -113,7 +113,7 @@ function transaccion(fn) {
 
 // Crea la factura del ciclo vigente para un cliente si no la tiene. Devuelve la factura o null.
 function facturarCliente(c, fecha = hoy()) {
-  if (c.estado === 'retirado') return null;
+  if (c.estado === 'retirado' || c.gratis) return null; // los clientes gratis no se facturan
   const plan = c.plan_id ? db.prepare('SELECT * FROM planes WHERE id = ?').get(c.plan_id) : null;
   if (plan) plan.precio = precioPlan(plan, c.zona_id);
   if (!plan || !(plan.precio > 0)) return null;
@@ -221,7 +221,7 @@ function vencidas(clienteId, fecha = hoy()) {
 // Clientes activos que cumplen la regla de corte de su método.
 function paraCorte(fecha = hoy()) {
   const cands = db.prepare(`SELECT DISTINCT c.* FROM clientes c JOIN facturas f ON f.cliente_id = c.id
-    WHERE c.estado = 'activo' AND f.estado = 'pendiente' AND f.vence <= ?`).all(fecha);
+    WHERE c.estado = 'activo' AND c.gratis = 0 AND f.estado = 'pendiente' AND f.vence <= ?`).all(fecha);
   return cands.filter((c) => vencidas(c.id, fecha).length >= metodoDe(c).facturas_corte);
 }
 

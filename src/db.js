@@ -132,7 +132,7 @@ for (const [k, v] of Object.entries(CONFIG_INICIAL)) insConf.run(k, v);
 
 // Precio de un plan para un cliente: el de su zona si el plan tiene uno, si no el general.
 // Uso en SQL: ${PRECIO('p', 'c')} con p = planes y c = clientes.
-const PRECIO = (p = 'p', c = 'c') => `COALESCE((SELECT pp.precio FROM plan_precios pp WHERE pp.plan_id = ${p}.id AND pp.zona_id = ${c}.zona_id), ${p}.precio)`;
+const PRECIO = (p = 'p', c = 'c') => `CASE WHEN ${c}.gratis = 1 THEN 0 ELSE COALESCE((SELECT pp.precio FROM plan_precios pp WHERE pp.plan_id = ${p}.id AND pp.zona_id = ${c}.zona_id), ${p}.precio) END`;
 function precioPlan(plan, zonaId) {
   if (!plan) return 0;
   const x = zonaId ? db.prepare('SELECT precio FROM plan_precios WHERE plan_id = ? AND zona_id = ?').get(plan.id, zonaId) : null;
@@ -180,7 +180,7 @@ function migrarPermisos(clave, pares) {
   }
   if (!cc.includes('mac')) db.exec('ALTER TABLE clientes ADD COLUMN mac TEXT');
   if (!cc.includes('amarre')) db.exec("ALTER TABLE clientes ADD COLUMN amarre TEXT NOT NULL DEFAULT 'router'");
-  for (const c of ['email TEXT', 'telefono2 TEXT', 'referencia TEXT']) if (!cc.includes(c.split(' ')[0])) db.exec(`ALTER TABLE clientes ADD COLUMN ${c}`);
+  for (const c of ['email TEXT', 'telefono2 TEXT', 'referencia TEXT', 'sector TEXT', 'gratis INTEGER NOT NULL DEFAULT 0']) if (!cc.includes(c.split(' ')[0])) db.exec(`ALTER TABLE clientes ADD COLUMN ${c}`);
   // Familiares y personas autorizadas de cada cliente
   db.exec(`CREATE TABLE IF NOT EXISTS contactos_cliente (
     id INTEGER PRIMARY KEY,

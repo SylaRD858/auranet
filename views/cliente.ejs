@@ -1,7 +1,7 @@
 <%- include('partials/top', { titulo: 'Cliente ' + c.codigo }) %>
 <div class="cab-cliente">
   <span class="avatar"><%= c.nombre.charAt(0).toUpperCase() %></span>
-  <div><h1><%= c.nombre %></h1><div class="sub"><%= c.codigo %> · <%- include('partials/chip', { c, hoy }) %><% if (prueba) { %> <span class="chip prueba">Probando <%= prueba.plan %></span><% } %></div></div>
+  <div><h1><%= c.nombre %></h1><div class="sub"><%= c.codigo %> · <%- include('partials/chip', { c, hoy }) %><% if (c.gratis) { %> <span class="chip activo">Gratis</span><% } %><% if (prueba) { %> <span class="chip prueba">Probando <%= prueba.plan %></span><% } %></div></div>
   <div class="acciones">
     <% if (c.estado !== 'retirado') { %>
       <% if (c.estado === 'suspendido') { %>
@@ -26,6 +26,7 @@
     <dt>Correo</dt><dd><%= c.email ? '' : '—' %><% if (c.email) { %><a href="mailto:<%= c.email %>"><%= c.email %></a><% } %></dd>
     <dt>Dirección</dt><dd><%= c.direccion || '—' %><% if (c.referencia) { %><br><small class="ayuda"><%= c.referencia %></small><% } %></dd>
     <dt>Zona</dt><dd><%= c.zona_nombre || '—' %></dd>
+    <dt>Sector o barrio</dt><dd><%= c.sector || '—' %></dd>
     <dt>Cliente desde</dt><dd><%= fecha(c.creado) %></dd>
     <% if (c.notas) { %><dt>Notas</dt><dd><%= c.notas %></dd><% } %>
   </dl></div></div>

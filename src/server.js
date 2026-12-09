@@ -337,8 +337,8 @@ function listaClientes(q, filtro, req) {
   if (filtro === 'deudores') cond.push("c.id IN (SELECT cliente_id FROM facturas WHERE estado = 'pendiente' AND vence <= date('now','localtime'))");
   if (q) {
     cond.push(`(c.nombre LIKE ? OR c.codigo LIKE ? OR c.cedula LIKE ? OR c.telefono LIKE ? OR c.pppoe_usuario LIKE ? OR c.ip LIKE ? OR z.nombre LIKE ?
-      OR c.telefono2 LIKE ? OR c.email LIKE ? OR c.id IN (SELECT cliente_id FROM contactos_cliente WHERE nombre LIKE ? OR telefono LIKE ?))`);
-    args.push(...Array(11).fill(`%${q}%`));
+      OR c.telefono2 LIKE ? OR c.email LIKE ? OR c.sector LIKE ? OR c.direccion LIKE ? OR c.id IN (SELECT cliente_id FROM contactos_cliente WHERE nombre LIKE ? OR telefono LIKE ?))`);
+    args.push(...Array(13).fill(`%${q}%`));
   }
   return db.prepare(`SELECT c.*, p.nombre plan, ${PRECIO()} precio, r.nombre router, z.nombre zona_nombre,
     (SELECT COALESCE(SUM(monto - pagado),0) FROM facturas f WHERE f.cliente_id = c.id AND f.estado = 'pendiente') deuda,
@@ -355,6 +355,7 @@ app.get('/clientes', permiso('clientes.ver'), (req, res) => {
 
 function opcionesForm() {
   return {
+    sectores: db.prepare("SELECT sector, zona_id, COUNT(*) n FROM clientes WHERE sector IS NOT NULL AND sector != '' GROUP BY sector, zona_id ORDER BY sector").all(),
     planes: db.prepare('SELECT * FROM planes WHERE activo = 1 ORDER BY precio').all()
       .map((p) => ({ ...p, precios: Object.fromEntries(db.prepare('SELECT zona_id, precio FROM plan_precios WHERE plan_id = ?').all(p.id).map((x) => [x.zona_id, x.precio])) })),
     routers: db.prepare('SELECT * FROM routers ORDER BY nombre').all(),
@@ -411,6 +412,8 @@ function leerCliente(b) {
     telefono2: (b.telefono2 || '').trim() || null,
     email: (b.email || '').trim().toLowerCase() || null,
     referencia: (b.referencia || '').trim() || null,
+    sector: String(b.sector || '').trim().replace(/\s+/g, ' ') || null,
+    gratis: b.gratis ? 1 : 0,
     direccion: (b.direccion || '').trim() || null,
     zona_id: b.zona_id ? Number(b.zona_id) : null,
     metodo_id: b.metodo_id ? Number(b.metodo_id) : null,
@@ -446,7 +449,8 @@ function ajustarConexion(d) {
 function validarIp(d, id, antes = null) {
   const r = ajustarConexion(d);
   if (d.email && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(d.email)) return `"${d.email}" no parece un correo válido`;
-  const pl = d.plan_id ? db.prepare('SELECT nombre, tipo FROM planes WHERE id = ?').get(d.plan_id) : null;
+  if (!d.plan_id) return d.gratis ? 'Elige un plan: el cliente gratis no paga, pero el plan le da la velocidad' : 'Elige el plan del cliente (si no paga, marca "Cliente gratis")';
+  const pl = db.prepare('SELECT nombre, tipo FROM planes WHERE id = ?').get(d.plan_id);
   const cambiaServicio = !antes || antes.plan_id != d.plan_id || antes.router_id != d.router_id || (antes.conexion || '') !== (d.conexion || '');
   if (pl && d.router_id && cambiaServicio && (pl.tipo === 'cola_simple') !== (d.conexion === 'cola'))
     return `El plan "${pl.nombre}" es de ${pl.tipo === 'cola_simple' ? 'cola simple' : 'PPPoE'} y este cliente va por ${d.conexion === 'cola' ? 'IP fija con cola simple' : 'PPPoE'}: elige un plan de ese tipo`;
@@ -486,9 +490,9 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
   const clavePortal = (req.body.clave_portal || '').trim() || (d.cedula || '').replace(/\D/g, '') || d.pppoe_password || d.codigo;
   d.portal_password_hash = bcrypt.hashSync(clavePortal, 10);
   try {
-    const info = db.prepare(`INSERT INTO clientes (codigo, nombre, cedula, telefono, telefono2, email, referencia, direccion, zona_id, zona, metodo_id, plan_id, router_id,
+    const info = db.prepare(`INSERT INTO clientes (codigo, nombre, cedula, telefono, telefono2, email, referencia, sector, gratis, direccion, zona_id, zona, metodo_id, plan_id, router_id,
       pppoe_usuario, pppoe_password, ip, pagado_hasta, notas, portal_password_hash, conexion, mac, amarre, lat, lng)
-      VALUES (@codigo, @nombre, @cedula, @telefono, @telefono2, @email, @referencia, @direccion, @zona_id, (SELECT nombre FROM zonas WHERE id = @zona_id), @metodo_id, @plan_id, @router_id,
+      VALUES (@codigo, @nombre, @cedula, @telefono, @telefono2, @email, @referencia, @sector, @gratis, @direccion, @zona_id, (SELECT nombre FROM zonas WHERE id = @zona_id), @metodo_id, @plan_id, @router_id,
       @pppoe_usuario, @pppoe_password, @ip, @pagado_hasta, @notas, @portal_password_hash, @conexion, @mac, @amarre, @lat, @lng)`).run(d);
     const id = info.lastInsertRowid;
     registrar('Cliente creado', { cliente_id: id, usuario_id: req.usuario.id });
@@ -594,10 +598,10 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
   const antes = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
   if (!antes) return res.redirect('/clientes');
   // Cada parte del cliente solo la cambia quien tiene su permiso; lo que no vino en el formulario se conserva.
-  const PERSONALES = ['nombre', 'cedula', 'telefono', 'telefono2', 'email', 'referencia', 'direccion'];
-  const SERVICIO = ['zona_id', 'metodo_id', 'plan_id', 'router_id', 'pppoe_usuario', 'pppoe_password', 'ip', 'pagado_hasta', 'notas', 'conexion', 'mac', 'amarre', 'lat', 'lng'];
+  const PERSONALES = ['nombre', 'cedula', 'telefono', 'telefono2', 'email', 'referencia', 'sector', 'direccion'];
+  const SERVICIO = ['gratis', 'zona_id', 'metodo_id', 'plan_id', 'router_id', 'pppoe_usuario', 'pppoe_password', 'ip', 'pagado_hasta', 'notas', 'conexion', 'mac', 'amarre', 'lat', 'lng'];
   for (const k of PERSONALES) if (!tiene(req, 'clientes.editar') || !(k in req.body)) d[k] = antes[k];
-  for (const k of SERVICIO) if (!tiene(req, 'clientes.editar_servicio') || !(k in req.body)) d[k] = antes[k];
+  for (const k of SERVICIO) if (!tiene(req, 'clientes.editar_servicio') || (!(k in req.body) && !(k === 'gratis' && 'plan_id' in req.body))) d[k] = antes[k];
   if (!tiene(req, 'clientes.editar_servicio')) { delete req.body.crear_en_router; delete req.body.estacion_campo; }
   // Quien no puede ver la clave PPPoE tampoco la borra al guardar.
   if (!tiene(req, 'clientes.ver_pppoe') && !d.pppoe_password) d.pppoe_password = antes.pppoe_password;
@@ -605,7 +609,7 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
   const errIp = validarIp(d, id, antes) || (req.zonas && !req.zonas.includes(d.zona_id) ? 'Elige una de tus zonas' : null);
   if (errIp) return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: errIp });
   try {
-    db.prepare(`UPDATE clientes SET nombre=@nombre, cedula=@cedula, telefono=@telefono, telefono2=@telefono2, email=@email, referencia=@referencia, direccion=@direccion,
+    db.prepare(`UPDATE clientes SET nombre=@nombre, cedula=@cedula, telefono=@telefono, telefono2=@telefono2, email=@email, referencia=@referencia, sector=@sector, gratis=@gratis, direccion=@direccion,
       zona_id=@zona_id, zona=(SELECT nombre FROM zonas WHERE id = @zona_id), metodo_id=@metodo_id,
       plan_id=@plan_id, router_id=@router_id, pppoe_usuario=@pppoe_usuario, pppoe_password=@pppoe_password, ip=@ip,
       pagado_hasta=COALESCE(@pagado_hasta, pagado_hasta), notas=@notas, conexion=@conexion, mac=@mac, amarre=@amarre, lat=@lat, lng=@lng WHERE id=@id`).run({ ...d, id });

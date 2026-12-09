@@ -16,9 +16,9 @@
     <tr>
       <td><%= c.codigo %></td>
       <td><a href="/clientes/<%= c.id %>"><strong><%= c.nombre %></strong></a><br><small class="ayuda"><%= c.telefono || '' %></small></td>
-      <td><%= c.plan || '—' %><% if (c.en_prueba) { %> <span class="chip prueba" title="Probando <%= c.en_prueba %>">Prueba</span><% } %><% if (c.precio) { %><br><small class="ayuda"><%= dinero(c.precio) %></small><% } %></td>
+      <td><%= c.plan || '—' %><% if (c.en_prueba) { %> <span class="chip prueba" title="Probando <%= c.en_prueba %>">Prueba</span><% } %><% if (c.gratis) { %><br><span class="chip activo">Gratis</span><% } else if (c.precio) { %><br><small class="ayuda"><%= dinero(c.precio) %></small><% } %></td>
       <td><%= c.pppoe_usuario || '—' %><br><small class="ayuda"><%= c.ip || '' %></small></td>
-      <td><%= c.zona || '—' %></td>
+      <td><%= c.zona || '—' %><% if (c.sector) { %><br><small class="ayuda"><%= c.sector %></small><% } %></td>
       <td><%= fecha(c.pagado_hasta) %></td>
       <td><%- include('partials/chip', { c, hoy }) %></td>
       <td class="num"><div class="acciones" style="justify-content:flex-end">

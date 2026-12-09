@@ -1,9 +1,9 @@
 <%- include('partials/top', { titulo: 'Mapa de la red' }) %>
 <link rel="stylesheet" href="/static/leaflet/leaflet.css">
 <style>
-  .mapa-cont { display: grid; grid-template-columns: 300px 1fr; gap: 14px; height: calc(100vh - 140px); min-height: 520px; }
+  .mapa-cont { display: grid; grid-template-columns: 300px 1fr; gap: 14px; height: calc(100vh - 110px); min-height: 640px; }
   .mapa-panel { background: #fff; border: 1px solid var(--borde); border-radius: 14px; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
-  #mapa { border-radius: 14px; border: 1px solid var(--borde); min-height: 420px; }
+  #mapa { border-radius: 14px; border: 1px solid var(--borde); min-height: 600px; height: 100%; }
   .mp-sec h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--suave, #667); margin: 0 0 8px; }
   .mp-capa { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; font-size: 14px; }
   .mp-capa input { width: auto; margin: 0; }
@@ -24,7 +24,7 @@
   .mp-btn-panel { display: none; }
   @media (max-width: 860px) {
     .mapa-cont { grid-template-columns: 1fr; height: auto; }
-    #mapa { height: 70vh; }
+    #mapa { height: 80vh; min-height: 480px; }
     .mapa-panel { order: 2; }
     .mapa-panel.cerrado > :not(.mp-sec-buscar) { display: none; }
     .mp-btn-panel { display: inline-flex; }
