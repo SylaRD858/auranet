@@ -126,6 +126,13 @@
 
   // ---- arranque (los permisos piden un toque del usuario, sobre todo en iPhone) ----
   const esIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const otroNavIOS = esIOS && /CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent); // Chrome, Firefox… en iPhone
+  function avisoSafari() {
+    $('estado').innerHTML = '<span class="mal">En el iPhone, Chrome no deja usar la brújula en páginas web. Abre esta página en <b>Safari</b>.<br>' +
+      '<button class="boton" id="copiar" style="margin-top:6px">Copiar enlace para Safari</button></span>';
+    $('copiar').onclick = () => { const u = location.href; (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => { $('copiar').textContent = 'Copiado: pégalo en Safari ✓'; }).catch(() => { prompt('Copia este enlace y ábrelo en Safari:', u); }); };
+  }
+  if (otroNavIOS) $('sin-ubic').insertAdjacentHTML('beforebegin', '<p style="font-size:13px;color:#fbbf24;margin:0">Estás en Chrome: en el iPhone la brújula funciona mejor en <b>Safari</b>.</p>');
   $('empezar').onclick = () => {
     // En iPhone el permiso de la brújula hay que pedirlo en este mismo toque, antes de cualquier otra cosa.
     let pBrujula = Promise.resolve('granted');
@@ -146,6 +153,7 @@
     } else estado('Este equipo no tiene GPS', true);
     $('inicio').hidden = true;
     pBrujula.then((r) => {
+      if (r !== 'granted' && otroNavIOS) { avisoSafari(); return; }
       if (r !== 'granted' && esIOS) {
         estado('Sin permiso para la brújula. ' + (esIOS ? 'Cierra esta pestaña, ábrela de nuevo y, al tocar Empezar, toca "Permitir" en "Movimiento y orientación". Si no te pregunta: Ajustes → Safari → Movimiento y orientación.' : ''), true);
         return;
@@ -153,7 +161,7 @@
       // iPhone: "deviceorientation" trae webkitCompassHeading. Android: "deviceorientationabsolute" (referido al norte).
       window.addEventListener('deviceorientation', (e) => { if (typeof e.webkitCompassHeading === 'number' || e.absolute) orientacion(e); }, true);
       if ('ondeviceorientationabsolute' in window) window.addEventListener('deviceorientationabsolute', orientacion, true);
-      setTimeout(() => { if (!ultimaBrujula) estado('No llegan datos de la brújula. ' + (esIOS ? 'Revisa Ajustes → Safari → Movimiento y orientación, y vuelve a abrir la página.' : 'Este equipo puede no tener brújula: usa la lista de abajo (distancia y rumbo).'), true); }, 4000);
+      setTimeout(() => { if (!ultimaBrujula && otroNavIOS) return avisoSafari(); if (!ultimaBrujula) estado('No llegan datos de la brújula. ' + (esIOS ? 'Revisa Ajustes → Safari → Movimiento y orientación, y vuelve a abrir la página.' : 'Este equipo puede no tener brújula: usa la lista de abajo (distancia y rumbo).'), true); }, 4000);
     }).catch(() => estado('No se pudo pedir el permiso de la brújula. Vuelve a abrir la página y toca Empezar.', true));
     // La cámara al final (no necesita el toque).
     navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false })
