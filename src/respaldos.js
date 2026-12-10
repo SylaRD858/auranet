@@ -1,0 +1,214 @@
+// Copias de seguridad: cada noche guarda la base de datos completa y la configuración de los routers,
+// deja las últimas copias en el servidor y las sube a una carpeta propia en Google Drive.
+// Google Drive se conecta con el flujo "de dispositivo" (código en google.com/device) y el permiso
+// drive.file: el sistema solo ve los archivos que él mismo crea, nunca el resto del Drive.
+const fs = require('fs');
+const path = require('path');
+const zlib = require('zlib');
+const { db, config, registrar, DATA_DIR } = require('./db');
+
+const DIR = path.join(DATA_DIR, 'respaldos');
+fs.mkdirSync(DIR, { recursive: true });
+const LOCALES = 7;          // copias que se quedan en el servidor
+const EN_DRIVE = 30;        // copias que se quedan en Drive
+const HORA = 3;             // 3:00 a. m. (hora de RD)
+const ALCANCE = 'https://www.googleapis.com/auth/drive.file';
+const CARPETA = 'AuraNet · copias de seguridad';
+
+const set = (k, v) => db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)').run(k, v == null ? '' : String(v));
+const hoyRD = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' });
+const horaRD = () => Number(new Date().toLocaleString('en-US', { timeZone: 'America/Santo_Domingo', hour: 'numeric', hour12: false }));
+const sello = () => new Date().toLocaleString('sv-SE', { timeZone: 'America/Santo_Domingo' }).replace(' ', '_').replace(/:/g, '-').slice(0, 16);
+
+function estado() {
+  const c = config();
+  let ultimo = null; try { ultimo = c.respaldo_ultimo ? JSON.parse(c.respaldo_ultimo) : null; } catch { /* nada */ }
+  return {
+    conectado: !!c.drive_refresh, cliente: !!(c.drive_client_id && c.drive_client_secret), cuenta: c.drive_cuenta || '',
+    auto: c.respaldo_auto !== '0', ultimo, locales: locales(),
+  };
+}
+function locales() {
+  return fs.readdirSync(DIR).filter((f) => /^auranet-.*\.(db|json)\.gz$/.test(f))
+    .map((f) => { const s = fs.statSync(path.join(DIR, f)); return { nombre: f, bytes: s.size, fecha: s.mtimeMs }; })
+    .sort((a, b) => b.fecha - a.fecha);
+}
+const archivoLocal = (nombre) => (/^auranet-[\w.-]+\.(db|json)\.gz$/.test(nombre) && fs.existsSync(path.join(DIR, nombre)) ? path.join(DIR, nombre) : null);
+
+// ---------- Google: autorización por código ----------
+async function pedirJson(url, opciones) {
+  const r = await fetch(url, opciones);
+  const t = await r.text();
+  let d = {}; try { d = t ? JSON.parse(t) : {}; } catch { d = { error: t.slice(0, 200) }; }
+  if (!r.ok) { const e = new Error((d.error && (d.error.message || d.error_description || d.error)) || `HTTP ${r.status}`); e.codigo = d.error; e.status = r.status; throw e; }
+  return d;
+}
+const form = (o) => ({ method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(o).toString() });
+
+let pendiente = null; // autorización en curso
+async function iniciarConexion() {
+  const c = config();
+  if (!c.drive_client_id || !c.drive_client_secret) throw new Error('Primero guarda el ID y el secreto del cliente de Google');
+  const d = await pedirJson('https://oauth2.googleapis.com/device/code', form({ client_id: c.drive_client_id, scope: ALCANCE }));
+  pendiente = { codigo: d.device_code, usuario: d.user_code, url: d.verification_url || d.verification_uri, cada: (d.interval || 5) * 1000, vence: Date.now() + d.expires_in * 1000, listo: false, error: null };
+  esperar();
+  return { codigo: pendiente.usuario, url: pendiente.url };
+}
+async function esperar() {
+  const p = pendiente; if (!p) return;
+  while (pendiente === p && !p.listo && Date.now() < p.vence) {
+    await new Promise((ok) => setTimeout(ok, p.cada));
+    try {
+      const c = config();
+      const t = await pedirJson('https://oauth2.googleapis.com/token', form({ client_id: c.drive_client_id, client_secret: c.drive_client_secret, device_code: p.codigo, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' }));
+      set('drive_refresh', t.refresh_token || '');
+      set('drive_carpeta', '');
+      p.listo = true;
+      try { const yo = await pedirJson('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)', { headers: { Authorization: `Bearer ${t.access_token}` } }); set('drive_cuenta', yo.user && yo.user.emailAddress); } catch { /* sin correo */ }
+      registrar('Google Drive conectado para copias de seguridad', {});
+    } catch (e) {
+      if (e.codigo === 'authorization_pending') continue;
+      if (e.codigo === 'slow_down') { p.cada += 5000; continue; }
+      p.error = e.codigo === 'access_denied' ? 'Se rechazó el permiso en Google' : e.codigo === 'expired_token' ? 'El código venció: vuelve a intentarlo' : e.message;
+      return;
+    }
+  }
+  if (!p.listo && !p.error) p.error = 'El código venció: vuelve a intentarlo';
+}
+const estadoConexion = () => (pendiente ? { codigo: pendiente.usuario, url: pendiente.url, listo: pendiente.listo, error: pendiente.error } : null);
+function desconectar() { set('drive_refresh', ''); set('drive_carpeta', ''); set('drive_cuenta', ''); pendiente = null; }
+
+async function token() {
+  const c = config();
+  if (!c.drive_refresh) throw new Error('Google Drive no está conectado');
+  try {
+    const t = await pedirJson('https://oauth2.googleapis.com/token', form({ client_id: c.drive_client_id, client_secret: c.drive_client_secret, refresh_token: c.drive_refresh, grant_type: 'refresh_token' }));
+    return t.access_token;
+  } catch (e) {
+    if (e.codigo === 'invalid_grant') throw new Error('Google quitó el permiso (o venció): vuelve a conectar Google Drive en Configuración');
+    throw e;
+  }
+}
+async function carpeta(tk) {
+  const c = config();
+  if (c.drive_carpeta) {
+    try { const f = await pedirJson(`https://www.googleapis.com/drive/v3/files/${c.drive_carpeta}?fields=id,trashed`, { headers: { Authorization: `Bearer ${tk}` } }); if (!f.trashed) return f.id; } catch { /* se crea otra */ }
+  }
+  const f = await pedirJson('https://www.googleapis.com/drive/v3/files?fields=id', {
+    method: 'POST', headers: { Authorization: `Bearer ${tk}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: CARPETA, mimeType: 'application/vnd.google-apps.folder', description: 'Copias automáticas de AuraNet. No las compartas: tienen los datos de los clientes y las claves de los equipos.' }),
+  });
+  set('drive_carpeta', f.id);
+  return f.id;
+}
+async function subir(tk, carpetaId, archivo) {
+  const limite = 'auranet' + Date.now();
+  const meta = JSON.stringify({ name: path.basename(archivo), parents: [carpetaId] });
+  const cuerpo = Buffer.concat([
+    Buffer.from(`--${limite}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${limite}\r\nContent-Type: application/gzip\r\n\r\n`),
+    fs.readFileSync(archivo), Buffer.from(`\r\n--${limite}--`),
+  ]);
+  return pedirJson('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size', {
+    method: 'POST', headers: { Authorization: `Bearer ${tk}`, 'Content-Type': `multipart/related; boundary=${limite}` }, body: cuerpo,
+  });
+}
+async function limpiarDrive(tk, carpetaId) {
+  const q = encodeURIComponent(`'${carpetaId}' in parents and trashed = false`);
+  const l = await pedirJson(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=createdTime desc&pageSize=200&fields=files(id,name,createdTime)`, { headers: { Authorization: `Bearer ${tk}` } });
+  // cada copia son 2 archivos (base de datos + routers)
+  const viejos = (l.files || []).slice(EN_DRIVE * 2);
+  for (const f of viejos) await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${tk}` } }).catch(() => {});
+  return { total: (l.files || []).length - viejos.length, borrados: viejos.length };
+}
+
+// ---------- la copia ----------
+async function configRouters() {
+  const mk = require('./mikrotik');
+  const MENUS = ['/system/identity', '/interface', '/interface/bridge/port', '/interface/vlan', '/ip/address', '/ip/route', '/ip/pool',
+    '/ip/dhcp-server', '/ip/dhcp-server/network', '/ip/dhcp-server/lease', '/ip/dhcp-client', '/ip/dns', '/ip/arp', '/ip/firewall/filter', '/ip/firewall/nat',
+    '/ip/firewall/mangle', '/ip/firewall/address-list', '/ip/hotspot/ip-binding', '/ip/proxy', '/ip/proxy/access', '/queue/simple', '/queue/type',
+    '/ppp/profile', '/ppp/secret', '/interface/pppoe-server/server', '/ip/service', '/system/scheduler', '/system/script', '/user'];
+  const salida = { generado: new Date().toISOString(), routers: [] };
+  for (const r of db.prepare('SELECT * FROM routers WHERE simulacion = 0').all()) {
+    const uno = { id: r.id, nombre: r.nombre, menus: {}, error: null };
+    try {
+      const api = await mk.conectar(r);
+      try {
+        for (const m of MENUS) { try { uno.menus[m] = await mk.consultar(api, `${m}/print`); } catch (e) { uno.menus[m] = { error: e.message }; } }
+      } finally { api.close().catch(() => {}); }
+    } catch (e) { uno.error = e.message || 'No responde'; }
+    salida.routers.push(uno);
+  }
+  return salida;
+}
+
+let corriendo = null;
+async function hacerCopia({ manual = false } = {}) {
+  if (corriendo) return corriendo;
+  corriendo = (async () => {
+    const t0 = Date.now(), s = sello(), pasos = [];
+    const fDb = path.join(DIR, `auranet-${s}.db.gz`), fR = path.join(DIR, `auranet-${s}-routers.json.gz`);
+    const tmp = path.join(DIR, `tmp-${s}.db`);
+    const res = { fecha: Date.now(), manual, ok: false, archivos: [], drive: null, error: null };
+    try {
+      // 1) base de datos: copia consistente aunque el sistema esté en uso
+      fs.rmSync(tmp, { force: true });
+      db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+      fs.writeFileSync(fDb, zlib.gzipSync(fs.readFileSync(tmp), { level: 9 }));
+      fs.rmSync(tmp, { force: true });
+      res.archivos.push({ nombre: path.basename(fDb), bytes: fs.statSync(fDb).size });
+      pasos.push('base de datos');
+      // 2) configuración de los routers
+      const cr = await Promise.race([configRouters(), new Promise((_, no) => setTimeout(() => no(new Error('Los routers tardaron demasiado')), 120000))]).catch((e) => ({ error: e.message, routers: [] }));
+      fs.writeFileSync(fR, zlib.gzipSync(Buffer.from(JSON.stringify(cr)), { level: 9 }));
+      res.archivos.push({ nombre: path.basename(fR), bytes: fs.statSync(fR).size });
+      res.routers = (cr.routers || []).map((r) => ({ nombre: r.nombre, ok: !r.error, error: r.error }));
+      pasos.push(`config. de ${(cr.routers || []).filter((r) => !r.error).length} router(s)`);
+      // 3) quedarse con las últimas en el servidor
+      const ls = locales(), fechas = [...new Set(ls.map((f) => f.nombre.slice(8, 24)))];
+      for (const f of ls) if (!fechas.slice(0, LOCALES).includes(f.nombre.slice(8, 24))) fs.rmSync(path.join(DIR, f.nombre), { force: true });
+      // 4) subir a Drive
+      if (config().drive_refresh) {
+        const tk = await token(), cid = await carpeta(tk);
+        for (const f of [fDb, fR]) await subir(tk, cid, f);
+        res.drive = await limpiarDrive(tk, cid);
+        pasos.push('subida a Google Drive');
+      }
+      res.ok = true;
+    } catch (e) {
+      res.error = e.message || String(e);
+      fs.rmSync(tmp, { force: true });
+    }
+    res.segundos = Math.round((Date.now() - t0) / 1000);
+    res.pasos = pasos;
+    set('respaldo_ultimo', JSON.stringify(res));
+    if (res.ok) { set('respaldo_ultimo_ok', String(res.fecha)); set('respaldo_dia', hoyRD()); }
+    registrar(res.ok ? 'Copia de seguridad hecha' : 'Copia de seguridad con error', { detalle: res.ok ? pasos.join(', ') : res.error });
+    if (!res.ok || (!manual && !config().drive_refresh)) avisarAdmins(res);
+    return res;
+  })().finally(() => { corriendo = null; });
+  return corriendo;
+}
+function avisarAdmins(res) {
+  try {
+    const tk = require('./tickets');
+    const admins = db.prepare('SELECT u.id FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1 AND r.sistema = 1').all().map((u) => u.id);
+    if (!res.ok) tk.avisar(admins, { titulo: '⚠️ La copia de seguridad falló', texto: res.error, url: '/configuracion#copias', urgente: true });
+    else tk.avisar(admins, { titulo: 'Copia hecha solo en el servidor', texto: 'Conecta Google Drive para tener la copia fuera del servidor.', url: '/configuracion#copias' });
+  } catch { /* sin avisos */ }
+}
+
+function iniciar() {
+  // Revisa cada 10 min: a partir de las 3 a. m., si hoy no se ha hecho, la hace.
+  const revisar = () => {
+    const c = config();
+    if (c.respaldo_auto === '0' || c.respaldo_dia === hoyRD() || horaRD() < HORA) return;
+    let u = null; try { u = c.respaldo_ultimo ? JSON.parse(c.respaldo_ultimo) : null; } catch { /* nada */ }
+    if (u && !u.ok && Date.now() - u.fecha < 60 * 60 * 1000) return; // si falló, reintenta cada hora
+    hacerCopia().catch(() => {});
+  };
+  setTimeout(revisar, 60 * 1000);
+  setInterval(revisar, 10 * 60 * 1000);
+}
+
+module.exports = { iniciar, hacerCopia, estado, archivoLocal, iniciarConexion, estadoConexion, desconectar, DIR };

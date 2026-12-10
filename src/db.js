@@ -222,4 +222,4 @@ function registrar(accion, { cliente_id = null, usuario_id = null, detalle = nul
     .run(cliente_id, usuario_id, accion, detalle);
 }
 
-module.exports = { PRECIO, precioPlan, db, config, permisosDeRol, registrar, hayUsuarios };
+module.exports = { DATA_DIR, PRECIO, precioPlan, db, config, permisosDeRol, registrar, hayUsuarios };

@@ -21,6 +21,7 @@ const tk = require('./tickets');
 let VERSION = '';
 try { VERSION = require('child_process').execFileSync('git', ['log', '-1', '--format=%h · %cd', '--date=format:%d/%m %H:%M'], { cwd: path.join(__dirname, '..'), encoding: 'utf8', timeout: 3000 }).trim(); } catch { /* sin git */ }
 const caidas = require('./caidas');
+const respaldos = require('./respaldos');
 const app = express();
 if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
 app.disable('x-powered-by');
@@ -1596,8 +1597,36 @@ app.get('/historial', permiso('historial.ver'), (req, res) => {
 });
 
 app.get('/configuracion', permiso('config.gestionar'), (req, res) => {
-  res.render('configuracion', { morosos: sv.morososParaCorte() });
+  res.render('configuracion', { morosos: sv.morososParaCorte(), copias: respaldos.estado() });
 });
+// ---------- copias de seguridad ----------
+app.post('/respaldos/ajustes', permiso('config.gestionar'), (req, res) => {
+  const b = req.body, put = db.prepare('INSERT OR REPLACE INTO config (valor, clave) VALUES (?, ?)');
+  if ('drive_client_id' in b && String(b.drive_client_id).trim()) put.run(String(b.drive_client_id).trim(), 'drive_client_id');
+  if ('drive_client_secret' in b && String(b.drive_client_secret).trim()) put.run(String(b.drive_client_secret).trim(), 'drive_client_secret');
+  put.run(b.respaldo_auto ? '1' : '0', 'respaldo_auto');
+  flash(req, 'ok', 'Ajustes de copias guardados');
+  res.redirect('/configuracion#copias');
+});
+app.post('/respaldos/hacer', permiso('config.gestionar'), async (req, res) => {
+  const x = await conTimeout(respaldos.hacerCopia({ manual: true }), 240000).catch((e) => ({ ok: false, error: e.message }));
+  flash(req, x.ok ? 'ok' : 'error', x.ok ? `Copia hecha: ${x.pasos.join(', ')}${x.routers && x.routers.some((r) => !r.ok) ? '. Sin respuesta: ' + x.routers.filter((r) => !r.ok).map((r) => r.nombre).join(', ') : ''}` : `La copia falló: ${x.error}`);
+  res.redirect('/configuracion#copias');
+});
+app.post('/respaldos/conectar', permiso('config.gestionar'), async (req, res) => {
+  try { res.json(await respaldos.iniciarConexion()); } catch (e) { res.json({ error: e.message }); }
+});
+app.get('/respaldos/conexion', permiso('config.gestionar'), (req, res) => res.json(respaldos.estadoConexion() || {}));
+app.post('/respaldos/desconectar', permiso('config.gestionar'), (req, res) => {
+  respaldos.desconectar(); flash(req, 'ok', 'Google Drive desconectado. Las copias se siguen haciendo en el servidor.'); res.redirect('/configuracion#copias');
+});
+app.get('/respaldos/descargar/:nombre', permiso('config.gestionar'), (req, res) => {
+  const f = respaldos.archivoLocal(req.params.nombre);
+  if (!f) return res.redirect('/configuracion#copias');
+  registrar('Copia de seguridad descargada', { usuario_id: req.usuario.id, detalle: req.params.nombre });
+  res.download(f);
+});
+
 app.post('/configuracion', permiso('config.gestionar'), (req, res) => {
   const b = req.body;
   const set = db.prepare('UPDATE config SET valor = ? WHERE clave = ?');
@@ -1929,6 +1958,7 @@ if (require.main === module) {
   pl.iniciar();
   ant.iniciar();
   olt.iniciar();
+  respaldos.iniciar();
   app.listen(PORT, () => console.log(`AuraNet en http://localhost:${PORT}`));
 }
 module.exports = app;

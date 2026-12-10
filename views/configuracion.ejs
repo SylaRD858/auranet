@@ -29,4 +29,67 @@
 </div></div></div>
 <div class="pie-form"><button class="btn prim"><%- icono('Save') %>Guardar</button></div>
 </form>
+
+<% const u = copias.ultimo, kb = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; %>
+<div class="tarjeta" id="copias"><div class="cab"><%- icono('DatabaseBackup') %><h2>Copias de seguridad</h2>
+  <form class="enlinea" method="post" action="/respaldos/hacer" style="margin-left:auto" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Haciendo la copia…'"><button class="btn peq prim"><%- icono('Save') %>Hacer copia ahora</button></form></div>
+<div class="cuerpo">
+  <% if (!u) { %><div class="aviso"><%- icono('AlertTriangle') %><div>Todavía no se ha hecho ninguna copia. La primera se hace sola esta madrugada, o toca <strong>Hacer copia ahora</strong>.</div></div>
+  <% } else if (u.ok) { %><div class="aviso ok"><%- icono('CheckCircle2') %><div>Última copia: <strong><%= new Date(u.fecha).toLocaleString('es-DO', { timeZone: 'America/Santo_Domingo', dateStyle: 'medium', timeStyle: 'short' }) %></strong> · <%= u.pasos.join(', ') %><%= u.drive ? ' · ' + u.drive.total + ' archivos en Drive' : '' %>.
+      <% if (u.routers && u.routers.some(r => !r.ok)) { %><br><small>Routers sin respuesta en esa copia: <%= u.routers.filter(r => !r.ok).map(r => r.nombre).join(', ') %></small><% } %></div></div>
+  <% } else { %><div class="aviso error"><%- icono('AlertCircle') %><div><strong>La última copia falló</strong> (<%= new Date(u.fecha).toLocaleString('es-DO', { timeZone: 'America/Santo_Domingo', dateStyle: 'medium', timeStyle: 'short' }) %>): <%= u.error %></div></div><% } %>
+
+  <p style="margin-top:0">Cada noche, a partir de las <strong>3:00 a. m.</strong>, se guarda la <strong>base de datos completa</strong> (clientes, pagos, facturas, tickets, ajustes) y la <strong>configuración de cada router</strong> (IP, colas, PPPoE, firewall, DHCP…). En el servidor quedan las últimas 7; en Google Drive, las últimas 30.</p>
+
+  <h3 style="margin:16px 0 8px;font-size:15px">Google Drive</h3>
+  <% if (copias.conectado) { %>
+    <div class="estado-router"><span class="punto on"></span><strong>Conectado<%= copias.cuenta ? ' a ' + copias.cuenta : '' %></strong> · carpeta "AuraNet · copias de seguridad"</div>
+    <form class="enlinea" method="post" action="/respaldos/desconectar" onsubmit="return confirm('¿Desconectar Google Drive? Las copias se seguirán haciendo solo en el servidor.')" style="margin-top:8px"><button class="btn peq"><%- icono('Unlink') %>Desconectar</button></form>
+  <% } else { %>
+    <div class="ayuda" style="margin-bottom:10px">El sistema solo puede ver y borrar <strong>los archivos que él mismo sube</strong>; el resto de tu Drive no lo toca.</div>
+    <form method="post" action="/respaldos/ajustes"><div class="campos">
+      <div class="campo ancho"><details <%= copias.cliente ? '' : 'open' %>><summary style="cursor:pointer;font-weight:600">Paso 1 · Datos del cliente de Google <%- copias.cliente ? '<span class="chip activo">guardados</span>' : '<span class="chip atraso">falta</span>' %></summary>
+        <ol class="ayuda" style="line-height:1.7;margin:8px 0">
+          <li>Entra a <a href="https://console.cloud.google.com/projectcreate" target="_blank">console.cloud.google.com</a> con tu cuenta y crea un proyecto llamado <strong>AuraNet</strong>.</li>
+          <li>En "APIs y servicios → Biblioteca" busca <strong>Google Drive API</strong> y toca <strong>Habilitar</strong>.</li>
+          <li>En "Pantalla de consentimiento de OAuth": tipo <strong>Externo</strong>, nombre AuraNet, tu correo; guarda. Luego toca <strong>Publicar la app</strong> (para que el permiso no venza a los 7 días).</li>
+          <li>En "Credenciales → Crear credenciales → ID de cliente de OAuth" elige el tipo <strong>TV y dispositivos de entrada limitada</strong>.</li>
+          <li>Copia aquí el <strong>ID de cliente</strong> y el <strong>secreto</strong>:</li>
+        </ol>
+        <div class="campos"><div class="campo"><label>ID de cliente</label><input name="drive_client_id" autocomplete="off" placeholder="<%= copias.cliente ? '•••••• (guardado)' : '1234…apps.googleusercontent.com' %>"></div>
+          <div class="campo"><label>Secreto del cliente</label><input name="drive_client_secret" type="password" autocomplete="new-password" placeholder="<%= copias.cliente ? '•••••• (guardado)' : '' %>"></div></div>
+      </details></div>
+      <input type="hidden" name="respaldo_auto" value="<%= copias.auto ? '1' : '' %>">
+    </div><div class="pie-form" style="margin-top:8px"><button class="btn"><%- icono('Save') %>Guardar datos</button></div></form>
+    <div style="margin-top:12px"><strong>Paso 2 ·</strong> <button type="button" class="btn prim" id="drive-conectar" <%= copias.cliente ? '' : 'disabled' %>><%- icono('Link') %>Conectar Google Drive</button>
+      <div id="drive-paso" class="aviso info" hidden style="margin-top:10px"></div></div>
+  <% } %>
+
+  <h3 style="margin:18px 0 8px;font-size:15px">Copias en el servidor</h3>
+  <% if (!copias.locales.length) { %><div class="ayuda">Ninguna todavía.</div><% } else { %>
+  <table class="no-movil-x"><thead><tr><th>Archivo</th><th>Tamaño</th><th></th></tr></thead><tbody>
+    <% copias.locales.forEach(f => { %><tr><td><%= f.nombre.includes('routers') ? 'Routers' : 'Base de datos' %> · <small class="ayuda"><%= new Date(f.fecha).toLocaleString('es-DO', { timeZone: 'America/Santo_Domingo', dateStyle: 'medium', timeStyle: 'short' }) %></small></td><td><%= kb(f.bytes) %></td>
+      <td><a class="btn peq" href="/respaldos/descargar/<%= encodeURIComponent(f.nombre) %>"><%- icono('Download') %>Descargar</a></td></tr><% }) %>
+  </tbody></table><% } %>
+  <form method="post" action="/respaldos/ajustes" style="margin-top:12px"><label class="check"><input type="checkbox" name="respaldo_auto" value="1" <%= copias.auto ? 'checked' : '' %> onchange="this.form.submit()"> Hacer la copia automática cada noche</label></form>
+  <p class="ayuda" style="margin-bottom:0">Las copias tienen los datos de los clientes y las claves de los equipos: no compartas esa carpeta. Para restaurar una copia, avísame y lo hacemos juntos.</p>
+</div></div>
+<script>
+(function () {
+  const b = document.getElementById('drive-conectar'), caja = document.getElementById('drive-paso');
+  if (!b) return;
+  b.onclick = async () => {
+    b.disabled = true; caja.hidden = false; caja.textContent = 'Pidiendo el código a Google…';
+    const d = await fetch('/respaldos/conectar', { method: 'POST' }).then((r) => r.json()).catch(() => ({ error: 'Sin conexión' }));
+    if (d.error) { caja.className = 'aviso error'; caja.textContent = d.error; b.disabled = false; return; }
+    caja.innerHTML = '<div>Abre <a href="' + d.url + '" target="_blank"><strong>' + d.url + '</strong></a> (en el celular o aquí), entra con tu cuenta de Google y escribe este código:' +
+      '<div style="font-size:28px;font-weight:800;letter-spacing:4px;margin:8px 0">' + d.codigo + '</div><span id="drive-espera">Esperando a que lo autorices…</span></div>';
+    const t = setInterval(async () => {
+      const e = await fetch('/respaldos/conexion').then((r) => r.json()).catch(() => ({}));
+      if (e.listo) { clearInterval(t); document.getElementById('drive-espera').textContent = '¡Conectado! Recargando…'; setTimeout(() => location.reload(), 1200); }
+      else if (e.error) { clearInterval(t); caja.className = 'aviso error'; caja.textContent = e.error; b.disabled = false; }
+    }, 3000);
+  };
+})();
+</script>
 <%- include('partials/bottom') %>
