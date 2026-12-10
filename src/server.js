@@ -404,11 +404,16 @@ app.get('/clientes/equipos-router', permiso('clientes.crear', 'clientes.editar_s
     const yo = Number(req.query.cliente) || 0;
     const usados = db.prepare("SELECT id, codigo, nombre, ip, UPPER(mac) mac FROM clientes WHERE router_id = ? AND estado != 'retirado' AND id != ?").all(r.id, yo);
     const macs = new Set(usados.map((c) => c.mac).filter(Boolean)), ipsUsadas = new Set(usados.map((c) => c.ip).filter(Boolean));
-    const infra = new Set(db.prepare("SELECT ip FROM antenas WHERE tipo != 'cpe' AND ip IS NOT NULL").all().map((a) => a.ip));
+    // Antenas registradas (AP, enlaces y CPE): por su IP y por las MAC de su última lectura.
+    const infra = new Set(), macsInfra = new Set();
+    for (const a of db.prepare('SELECT ip, ultima FROM antenas').all()) {
+      if (a.ip) infra.add(String(a.ip).trim());
+      try { for (const m of (JSON.parse(a.ultima || '{}').macs || [])) macsInfra.add(String(m).toUpperCase()); } catch { /* sin lectura */ }
+    }
     const enRango = (ip) => !r.rango_ip || !ips.valido(r.rango_ip) || ips.contiene(r.rango_ip, ip);
     const num = (ip) => String(ip).split('.').reduce((a, x) => a * 256 + Number(x), 0);
     // No se filtra por el rango: el equipo puede tener todavía una IP del DHCP fuera del rango de IP fijas.
-    const libres = lista.filter((e) => !macs.has(e.mac) && !ipsUsadas.has(e.ip) && !infra.has(e.ip))
+    const libres = lista.filter((e) => !macs.has(e.mac) && !ipsUsadas.has(e.ip) && !infra.has(e.ip) && !macsInfra.has(e.mac))
       .map((e) => ({ ...e, activo: !!e.activo, amarrado: e.amarres.length > 0, fueraRango: !enRango(e.ip) }))
       .sort((a, b) => (b.activo - a.activo) || (a.amarrado - b.amarrado) || ((a.vistoHace ?? 9e9) - (b.vistoHace ?? 9e9)) || num(a.ip) - num(b.ip));
     res.json({ equipos: libres, ocultos: lista.length - libres.length });

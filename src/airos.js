@@ -130,6 +130,8 @@ function normalizar(st, estaciones, version) {
     bytes_inal: (() => { const a = arr(st.interfaces).find((i) => /^(ath|wlan)/.test(i.ifname || '')); return a && a.status ? { tx: num(a.status.tx_bytes), rx: num(a.status.rx_bytes) } : null; })(),
     estaciones: esAp ? lista : [],
     lan: puertos(st.interfaces),
+    // MAC de todas sus interfaces (para reconocer la antena en el router aunque tenga otra IP)
+    macs: [...new Set(arr(st.interfaces).map((i) => String(i.hwaddr || '').toUpperCase()).filter((m) => /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(m) && m !== '00:00:00:00:00:00'))],
     remoto: !esAp && lista[0] ? lista[0] : null,
   };
 }
