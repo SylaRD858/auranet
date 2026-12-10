@@ -17,6 +17,9 @@ const ant = require('./antenas');
 const olt = require('./olt');
 const tk = require('./tickets');
 
+// Versión desplegada (commit), visible al pie de página.
+let VERSION = '';
+try { VERSION = require('child_process').execFileSync('git', ['log', '-1', '--format=%h · %cd', '--date=format:%d/%m %H:%M'], { cwd: path.join(__dirname, '..'), encoding: 'utf8', timeout: 3000 }).trim(); } catch { /* sin git */ }
 const app = express();
 if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
 app.disable('x-powered-by');
@@ -59,6 +62,7 @@ app.use((req, res, next) => {
   res.locals.cfg = cfg;
   res.locals.icono = icono;
   res.locals.amarreTexto = mk.amarreTexto;
+  res.locals.version = VERSION;
   res.locals.fecha = fmtFecha;
   res.locals.dinero = (n) => `${cfg.moneda} ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   res.locals.ruta = req.originalUrl;
@@ -363,7 +367,8 @@ function opcionesForm() {
       LEFT JOIN metodos_facturacion m ON m.id = z.metodo_id ORDER BY z.nombre`).all(),
     metodos: db.prepare('SELECT * FROM metodos_facturacion WHERE activo = 1 ORDER BY id').all(),
     estaciones: db.prepare(`SELECT e.id, e.mac, e.nombre, e.ip, e.senal, e.cliente_id, e.conectada, a.nombre antena, a.router_id FROM estaciones e
-      JOIN antenas a ON a.id = e.antena_id ORDER BY a.nombre, e.conectada DESC, e.nombre`).all(),
+      JOIN antenas a ON a.id = e.antena_id ORDER BY a.nombre, e.conectada DESC, e.nombre`).all()
+      .filter((e) => { const r = antenasRegistradas(); return e.cliente_id || !r.es(e.ip, e.mac); }),
   };
 }
 // Guarda el equipo de antena elegido en el formulario del cliente.
@@ -394,6 +399,16 @@ app.get('/clientes/sugerir-usuario', permiso('clientes.crear', 'clientes.editar_
   res.json({ sugerido: sugerirUsuario(req.query.nombre, Number(req.query.cliente) || 0), pedido, libre: !!libre });
 });
 
+// IP y MAC de las antenas registradas (AP, enlaces y CPE), para no ofrecerlas como equipo de cliente.
+const ipNorm = (ip) => String(ip || '').trim().split('.').map((x) => String(Number(x))).join('.');
+function antenasRegistradas() {
+  const ipsA = new Set(), macsA = new Set();
+  for (const a of db.prepare('SELECT ip, ultima FROM antenas').all()) {
+    if (a.ip) ipsA.add(ipNorm(a.ip));
+    try { for (const m of (JSON.parse(a.ultima || '{}').macs || [])) macsA.add(String(m).toUpperCase()); } catch { /* sin lectura */ }
+  }
+  return { ipsA, macsA, es: (ip, mac) => ipsA.has(ipNorm(ip)) || macsA.has(String(mac || '').toUpperCase()) };
+}
 // Equipos del router que todavía no son de ningún cliente (primero los que no tienen amarre).
 app.get('/clientes/equipos-router', permiso('clientes.crear', 'clientes.editar_servicio'), async (req, res) => {
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(Number(req.query.router) || 0);
@@ -404,16 +419,11 @@ app.get('/clientes/equipos-router', permiso('clientes.crear', 'clientes.editar_s
     const yo = Number(req.query.cliente) || 0;
     const usados = db.prepare("SELECT id, codigo, nombre, ip, UPPER(mac) mac FROM clientes WHERE router_id = ? AND estado != 'retirado' AND id != ?").all(r.id, yo);
     const macs = new Set(usados.map((c) => c.mac).filter(Boolean)), ipsUsadas = new Set(usados.map((c) => c.ip).filter(Boolean));
-    // Antenas registradas (AP, enlaces y CPE): por su IP y por las MAC de su última lectura.
-    const infra = new Set(), macsInfra = new Set();
-    for (const a of db.prepare('SELECT ip, ultima FROM antenas').all()) {
-      if (a.ip) infra.add(String(a.ip).trim());
-      try { for (const m of (JSON.parse(a.ultima || '{}').macs || [])) macsInfra.add(String(m).toUpperCase()); } catch { /* sin lectura */ }
-    }
+    const ant = antenasRegistradas();
     const enRango = (ip) => !r.rango_ip || !ips.valido(r.rango_ip) || ips.contiene(r.rango_ip, ip);
     const num = (ip) => String(ip).split('.').reduce((a, x) => a * 256 + Number(x), 0);
     // No se filtra por el rango: el equipo puede tener todavía una IP del DHCP fuera del rango de IP fijas.
-    const libres = lista.filter((e) => !macs.has(e.mac) && !ipsUsadas.has(e.ip) && !infra.has(e.ip) && !macsInfra.has(e.mac))
+    const libres = lista.filter((e) => !macs.has(e.mac) && !ipsUsadas.has(e.ip) && !ant.es(e.ip, e.mac))
       .map((e) => ({ ...e, activo: !!e.activo, amarrado: e.amarres.length > 0, fueraRango: !enRango(e.ip) }))
       .sort((a, b) => (b.activo - a.activo) || (a.amarrado - b.amarrado) || ((a.vistoHace ?? 9e9) - (b.vistoHace ?? 9e9)) || num(a.ip) - num(b.ip));
     res.json({ equipos: libres, ocultos: lista.length - libres.length });
