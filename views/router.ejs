@@ -13,8 +13,7 @@
     <a class="btn" href="/routers"><%- icono('ArrowLeft') %>Routers</a>
   </div>
 </div>
-<% if (caida) { %><div class="aviso error"><%- icono('ServerCrash') %><div><strong>Caído desde las <%= horaTxt(caida.inicio) %></strong> (hace <span data-desde="<%= caida.inicio %>"><%= durTxt(Date.now() / 1000 - caida.inicio) %></span>)<% if (caida.ultimo_ok) { %> · último contacto bueno: <%= horaTxt(caida.ultimo_ok) %><% } %>
-  <br><small>Error: <%= r.error || caida.error %><% if (r.lectura) { %> · último intento <%= horaTxt(r.lectura) %><% } %></small><% if (caida.ticket_id) { %> · <a href="/tickets/<%= caida.ticket_id %>">Ver ticket urgente</a><% } %></div></div>
+<% if (!r.simulacion && (caida || r.vigilar === 0)) { %><%- include('partials/vigilancia', { tipo: 'router', eq: r, caida, puedeVig: puede('routers.gestionar') || puede('tickets.atender') }) %>
 <% } else if (r.error && !r.simulacion) { %><div class="aviso"><%- icono('AlertCircle') %><div><strong>Última lectura con error<%= r.lectura ? ' (' + horaTxt(r.lectura) + ')' : '' %>:</strong> <%= r.error %>. Si vuelve a fallar, se marca como caído y se avisa al equipo.</div></div><% } %>
 <div class="aviso error" id="err-vivo" style="display:none"><%- icono('AlertCircle') %><div id="err-txt"></div></div>
 
@@ -123,17 +122,5 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
   b.click();
 })();
 </script>
-<% if (!r.simulacion) { %>
-<div class="tarjeta"><div class="cab"><%- icono('History') %><h2>Caídas</h2><span class="ayuda" style="margin-left:auto">Últimos 30 días: <strong><%= disp.caidas %></strong> caída(s) · <strong><%= durTxt(disp.caido) %></strong> sin servicio · disponibilidad <strong><%= disp.disponibilidad.toFixed(2) %>%</strong></span></div>
-  <% if (!historialCaidas.length) { %><div class="cuerpo ayuda">Sin caídas registradas desde que AuraNet lo vigila.</div>
-  <% } else { %><table><thead><tr><th>Se cayó</th><th>Volvió</th><th>Duración</th><th>Error</th><th></th></tr></thead><tbody>
-  <% historialCaidas.forEach(c => { %><tr>
-    <td><%= horaTxt(c.inicio) %><% if (c.ultimo_ok) { %><br><small class="ayuda">último contacto <%= horaTxt(c.ultimo_ok) %></small><% } %></td>
-    <td><%- c.fin ? horaTxt(c.fin) : '<span class="chip suspendido">Sigue caído</span>' %></td>
-    <td><%= durTxt((c.fin || Date.now() / 1000) - c.inicio) %></td>
-    <td><small><%= c.error %></small></td>
-    <td><% if (c.ticket_id) { %><a href="/tickets/<%= c.ticket_id %>">Ticket</a><% } %></td></tr><% }) %>
-  </tbody></table><% } %>
-</div>
-<% } %>
+<% if (!r.simulacion) { %><%- include('partials/vigilancia_historial', { tipo: 'router', eq: r, caida, historialCaidas, disp, puedeVig: puede('routers.gestionar') || puede('tickets.atender') }) %><% } %>
 <%- include('partials/bottom') %>

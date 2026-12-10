@@ -142,15 +142,25 @@ async function leerTodas() {
   if (leyendo) return;
   leyendo = true;
   try {
-    const ids = db.prepare('SELECT id FROM antenas').all().map((x) => x.id);
-    for (let i = 0; i < ids.length; i += 5) await Promise.all(ids.slice(i, i + 5).map((id) => leerAntena(id).catch(() => {})));
+    const caidas = require('./caidas');
+    const lista = db.prepare('SELECT * FROM antenas').all();
+    // AP y enlaces se vigilan (caídas con aviso); las antenas de clientes no.
+    const vigilar = (a, ok, e) => {
+      if (!['ap', 'ptp'].includes(a.tipo)) return;
+      const r = a.router_id ? db.prepare('SELECT simulacion FROM routers WHERE id = ?').get(a.router_id) : null;
+      if (r && r.simulacion) return;
+      try { if (ok) caidas.lecturaOk('antena', a); else if (!(e && e.auth)) caidas.lecturaFallida('antena', a, e && e.message); } catch (er) { console.error('Caídas:', er.message); }
+    };
+    for (let i = 0; i < lista.length; i += 5) {
+      await Promise.all(lista.slice(i, i + 5).map((a) => leerAntena(a.id).then(() => vigilar(a, true)).catch((e) => vigilar(a, false, e))));
+    }
     db.prepare('DELETE FROM antena_lecturas WHERE ts < ?').run(ahora() - 30 * 86400);
   } finally { leyendo = false; }
 }
 
 function iniciar() {
   setTimeout(() => leerTodas().catch(() => {}), 15000);
-  setInterval(() => leerTodas().catch(() => {}), 5 * 60 * 1000);
+  setInterval(() => leerTodas().catch(() => {}), 2 * 60 * 1000);
 }
 
 function historial(id, horas = 24) {

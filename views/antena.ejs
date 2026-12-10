@@ -17,6 +17,7 @@
 <% if (a.error) { %><div class="aviso error"><%- icono('AlertCircle') %><div><strong>No se pudo leer la última vez:</strong> <%= a.error %></div></div><% } %>
 
 <% if (d) { %>
+<% if (vigilada && (caida || a.vigilar === 0)) { %><%- include('partials/vigilancia', { tipo: 'antena', eq: a, caida, puedeVig: puede('antenas.gestionar') || puede('tickets.atender') }) %><% } %>
 <div class="stats">
   <div class="stat"><span class="bola b-<%= cal.clase === 'activo' ? 'verde' : cal.clase === 'atraso' ? 'ambar' : 'rojo' %>"><%- icono('Signal') %></span><div><div class="num"><%= d.senal ?? '—' %> dBm</div><div class="lbl">Señal · <%= cal.txt %></div></div></div>
   <div class="stat"><span class="bola b-azul"><%- icono('Waves') %></span><div><div class="num"><%= d.ruido ?? '—' %> dBm</div><div class="lbl">Ruido<%= d.senal != null && d.ruido != null ? ' · SNR ' + (d.senal - d.ruido) + ' dB' : '' %></div></div></div>
@@ -94,4 +95,5 @@
   b.onclick = () => { activo = !activo; b.classList.toggle('prim', activo); if (activo) ciclo(); else { clearTimeout(t); b.innerHTML = b.innerHTML.replace(/En vivo.*$/, 'En vivo'); } };
 })();
 </script>
+<% if (vigilada) { %><%- include('partials/vigilancia_historial', { tipo: 'antena', eq: a, caida, historialCaidas, disp, puedeVig: puede('antenas.gestionar') || puede('tickets.atender') }) %><% } %>
 <%- include('partials/bottom') %>

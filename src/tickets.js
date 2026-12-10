@@ -215,6 +215,7 @@ function cambiarEstado(id, estado, usuarioId, solucion) {
     .run(estado, cerrado ? ahora() : null, estado === 'resuelto' ? String(solucion).trim() : null, id);
   evento(id, usuarioId, 'estado', `${ESTADOS[estado]}${estado === 'resuelto' ? ': ' + String(solucion).trim() : solucion ? ': ' + String(solucion).trim() : ''}`);
   registrar(`Ticket ${ESTADOS[estado].toLowerCase()}`, { usuario_id: usuarioId, cliente_id: t.cliente_id, detalle: titulo(t) });
+  if (cerrado) { try { require('./caidas').alCerrarTicket(id); } catch { /* sin vigilancia */ } }
   // Si lo resuelve otro, se le avisa a quien lo creó (para que llame al cliente si hace falta).
   if (cerrado && t.creado_por && t.creado_por !== usuarioId) {
     avisar([t.creado_por], { ticketId: id, titulo: `${t.numero} ${ESTADOS[estado].toLowerCase()}`, texto: `${CATEGORIAS[t.categoria]}${t.cliente ? ' · ' + t.cliente : ''}`, url: `/tickets/${id}` });

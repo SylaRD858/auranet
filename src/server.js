@@ -65,7 +65,7 @@ app.use((req, res, next) => {
   res.locals.amarreTexto = mk.amarreTexto;
   res.locals.version = VERSION;
   // Se calcula al dibujar la página (ya con el usuario identificado).
-  res.locals.caidosAhora = () => { try { return req.usuario && tiene(req, 'routers.ver') ? caidas.todosCaidos().filter((c) => routerOk(req, c.router_id)) : []; } catch { return []; } };
+  res.locals.caidosAhora = () => { try { return req.usuario && (tiene(req, 'routers.ver') || tiene(req, 'antenas.ver')) ? caidas.todosCaidos().filter((c) => !c.router_id || routerOk(req, c.router_id)) : []; } catch { return []; } };
   res.locals.durTxt = caidas.duracion;
   res.locals.horaTxt = caidas.hora;
   res.locals.fecha = fmtFecha;
@@ -846,6 +846,7 @@ app.get('/antenas', permiso('antenas.ver'), (req, res) => {
   const filtro = ['todas', 'malas', 'error', 'ap', 'cpe'].includes(req.query.filtro) ? req.query.filtro : 'todas';
   const est = {};
   for (const a of antenas) if (a.tipo === 'ap') est[a.id] = ant.estacionesDe(a.id);
+  for (const a of antenas) a.caida = ['ap', 'ptp'].includes(a.tipo) ? caidas.caidoDesde('antena', a.id) : null;
   res.render('antenas', {
     antenas, editar, filtro, calificar: ant.calificar, est, abierta: Number(req.query.abrir) || null,
     routers: db.prepare('SELECT id, nombre, conexion, simulacion FROM routers ORDER BY nombre').all(),
@@ -904,7 +905,8 @@ app.get('/antenas/:id', permiso('antenas.ver'), (req, res) => {
   if (!a) return res.redirect('/antenas');
   const horas = { '24h': 24, '7d': 168, '30d': 720 }[req.query.rango] || 24;
   res.render('antena', { a, d: a.ultima ? JSON.parse(a.ultima) : null, hist: ant.historial(a.id, horas), rango: req.query.rango || '24h', calificar: ant.calificar,
-    estaciones: ant.estacionesDe(a.id), clientes: db.prepare(`SELECT id, codigo, nombre FROM clientes c WHERE estado != 'retirado' ${zonaSql(req)} ORDER BY nombre`).all() });
+    estaciones: ant.estacionesDe(a.id), clientes: db.prepare(`SELECT id, codigo, nombre FROM clientes c WHERE estado != 'retirado' ${zonaSql(req)} ORDER BY nombre`).all(),
+    vigilada: ['ap', 'ptp'].includes(a.tipo), caida: caidas.caidoDesde('antena', a.id), historialCaidas: caidas.historial('antena', a.id, 15), disp: caidas.resumen('antena', a.id, 30) });
 });
 app.get('/antenas/:id/vivo', permiso('antenas.ver'), async (req, res) => {
   try { res.json(await conTimeout(ant.vivo(Number(req.params.id)), 20000)); } catch (e) { res.status(502).json({ error: e.message }); }
@@ -929,8 +931,8 @@ app.get('/routers/:id/ver', permiso('routers.ver'), async (req, res) => {
     ORDER BY CASE a.tipo WHEN 'ptp' THEN 0 WHEN 'ap' THEN 1 ELSE 2 END, a.nombre`).all(r.id).filter((a) => ant.visible(a, req.zonas))
     .map((a) => ({ ...a, d: a.ultima ? JSON.parse(a.ultima) : null, n: db.prepare('SELECT COUNT(*) n FROM estaciones WHERE antena_id = ? AND conectada = 1').get(a.id).n })) : [];
   const zonas = db.prepare('SELECT id, nombre FROM zonas WHERE router_id = ? ORDER BY nombre').all(r.id);
-  const caida = r.simulacion ? null : caidas.caidoDesde(r.id);
-  res.render('router', { r, rango, RANGOS: tr.RANGOS, cli, antenas, zonas, calificar: ant.calificar, caida, historialCaidas: caidas.historial(r.id, 15), disp: caidas.resumen(r.id, 30),
+  const caida = r.simulacion ? null : caidas.caidoDesde('router', r.id);
+  res.render('router', { r, rango, RANGOS: tr.RANGOS, cli, antenas, zonas, calificar: ant.calificar, caida, historialCaidas: caidas.historial('router', r.id, 15), disp: caidas.resumen('router', r.id, 30),
     serie: tiene(req, 'trafico.ver') ? tr.serieTiempo(`red:${r.id}`, rango) : null, salud: tr.salud(r.id, rango), ifaces: tiene(req, 'trafico.ver') ? tr.interfaces(r.id, rango) : [],
     conectados: tr.conectadosAhora(r.id), enVpn: r.conexion === 'vpn' ? await vpn.estado().catch(() => null) : null });
 });
@@ -941,6 +943,29 @@ app.get('/routers/:id/vivo', permiso('routers.ver'), async (req, res) => {
   try { res.json(await conTimeout(mk.vivoRouter(r), 8000)); }
   catch (e) { res.json({ error: e.message || (e.errno === -111 ? 'El router rechazó la conexión al API (revisa la VPN o el servicio api)' : e.errno === -110 || e.errno === -113 ? 'No se llega al router' : 'No se pudo leer el router') }); }
 });
+// ---------- vigilancia (dejar de vigilar un equipo movido, retirado o en mantenimiento) ----------
+app.post('/vigilancia/:tipo/:id/:accion', (req, res) => {
+  const { tipo, accion } = req.params, id = Number(req.params.id);
+  const perm = tipo === 'router' ? 'routers.gestionar' : tipo === 'antena' ? 'antenas.gestionar' : null;
+  const volverA = tipo === 'router' ? `/routers/${id}/ver` : `/antenas/${id}`;
+  if (!perm || !['pausar', 'reanudar'].includes(accion)) return res.redirect('/');
+  if (!tiene(req, perm) && !tiene(req, 'tickets.atender')) { flash(req, 'error', 'No tienes permiso para esto'); return volver(req, res, volverA); }
+  const eq = db.prepare(`SELECT * FROM ${tipo === 'router' ? 'routers' : 'antenas'} WHERE id = ?`).get(id);
+  if (!eq || !routerOk(req, tipo === 'router' ? eq.id : eq.router_id)) { flash(req, 'error', 'Equipo no encontrado'); return res.redirect('/'); }
+  try {
+    if (accion === 'pausar') {
+      const motivo = String(req.body.motivo || '').trim();
+      if (!motivo) throw new Error('Escribe el motivo (por ejemplo: se movió a otro sector, se retiró, mantenimiento)');
+      caidas.dejarDeVigilar(tipo, id, motivo, req.usuario.id);
+      flash(req, 'ok', `${eq.nombre} ya no se vigila: no habrá avisos ni tickets hasta que lo vuelvas a activar. Si tenía una alerta abierta, se cerró.`);
+    } else {
+      caidas.volverAVigilar(tipo, id, req.usuario.id);
+      flash(req, 'ok', `${eq.nombre} se vigila otra vez.`);
+    }
+  } catch (e) { flash(req, 'error', e.message); }
+  volver(req, res, volverA);
+});
+
 // ---------- reglas de suspensión en el router ----------
 async function destinoAviso(req) {
   const host = String(process.env.DOMINIO || req.get('host') || '').replace(/:\d+$/, '');
@@ -1138,7 +1163,8 @@ app.get('/tickets/:id', permiso('tickets.ver', 'tickets.atender', 'tickets.crear
   const previos = cli ? db.prepare('SELECT id, numero, categoria, estado, creado FROM tickets WHERE cliente_id = ? AND id != ? ORDER BY creado DESC LIMIT 5').all(cli.id, id) : [];
   const deuda = cli ? fac.deuda(cli.id) : null;
   const afect = !cli ? tk.afectados(t).filter((c) => zonaOk(req, c.id)) : [];
-  res.render('ticket', { afect, t, eventos, cli, est, previos, deuda, T: tk, equipo: tiene(req, 'tickets.asignar') ? equipoAtiende() : [],
+  const caidaT = caidas.caidaDeTicket(t.id);
+  res.render('ticket', { caidaT, afect, t, eventos, cli, est, previos, deuda, T: tk, equipo: tiene(req, 'tickets.asignar') ? equipoAtiende() : [],
     puedeAtender: tiene(req, 'tickets.atender') && (!t.asignado_id || t.asignado_id === req.usuario.id || tiene(req, 'tickets.asignar')) });
 });
 function accionTicket(fn) {
@@ -1398,7 +1424,7 @@ app.get('/routers', permiso('routers.ver'), async (req, res) => {
     (SELECT COUNT(*) FROM clientes c WHERE c.zona_id = z.id AND c.estado != 'retirado') clientes
     FROM zonas z LEFT JOIN metodos_facturacion m ON m.id = z.metodo_id WHERE z.router_id = ? ORDER BY z.nombre`).all(editar.id) : [];
   const metodos = db.prepare('SELECT * FROM metodos_facturacion WHERE activo = 1 ORDER BY id').all();
-  for (const r of routers) r.caida = r.simulacion ? null : caidas.caidoDesde(r.id);
+  for (const r of routers) r.caida = r.simulacion ? null : caidas.caidoDesde('router', r.id);
   res.render('routers', { routers, editar, enVpn, vpnDisponible: vpn.disponible(), zonasRouter, metodos });
 });
 app.post('/routers', permiso('routers.gestionar'), async (req, res) => {

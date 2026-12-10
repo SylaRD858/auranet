@@ -48,7 +48,7 @@
     <main class="contenido">
       <% const _caidos = typeof caidosAhora === 'function' ? caidosAhora() : []; if (_caidos.length) { %>
       <div class="alerta-caida"><%- icono('ServerCrash') %><div>
-        <% _caidos.forEach(c => { %><div><strong><a href="/routers/<%= c.router_id %>/ver"><%= c.router %></a> está caído</strong> desde las <%= horaTxt(c.inicio) %> · hace <span data-desde="<%= c.inicio %>"><%= durTxt(Date.now() / 1000 - c.inicio) %></span><% if (c.ticket_id) { %> · <a href="/tickets/<%= c.ticket_id %>">ver ticket</a><% } %></div><% }) %>
+        <% _caidos.forEach(c => { %><div><strong><%= c.etiqueta %> <a href="<%= c.url %>"><%= c.nombre %></a> está <%= c.tipo === 'router' ? 'caído' : 'caída' %></strong> desde las <%= horaTxt(c.inicio) %> · hace <span data-desde="<%= c.inicio %>"><%= durTxt(Date.now() / 1000 - c.inicio) %></span><% if (c.ticket_id) { %> · <a href="/tickets/<%= c.ticket_id %>">ver ticket</a><% } %></div><% }) %>
       </div></div>
       <% } %>
       <% if (flash) { %><div class="aviso <%= flash.tipo %>"><%- icono(flash.tipo === 'ok' ? 'CheckCircle2' : 'AlertCircle') %><div><%= flash.texto %></div></div><% } %>
