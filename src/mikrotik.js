@@ -340,6 +340,24 @@ async function equiposEnRouter(router) {
     let bindings = [];
     try { bindings = await consultar(api, '/ip/hotspot/ip-binding/print'); } catch { /* sin hotspot */ }
     const mias = new Set(propias.map((a) => String(a.address || '').split('/')[0]));
+    // Lado WAN (por donde entra internet): interfaz de la ruta por defecto y de los clientes DHCP del router.
+    const [rutas, dhcpCli] = await Promise.all([
+      consultar(api, '/ip/route/print').catch(() => []),
+      consultar(api, '/ip/dhcp-client/print').catch(() => []),
+    ]);
+    const aNum = (ip) => String(ip).split('.').reduce((a, x) => a * 256 + Number(x), 0) >>> 0;
+    const red = (cidr) => { const [ip, b] = String(cidr).split('/'); const bits = Number(b); if (!ip || !(bits >= 0)) return null; const m = bits ? (0xffffffff << (32 - bits)) >>> 0 : 0; return { base: (aNum(ip) & m) >>> 0, m }; };
+    const enRed = (ip, n) => n && ((aNum(ip) & n.m) >>> 0) === n.base;
+    const pasarelas = new Set(), wanIf = new Set(dhcpCli.filter((d) => d.disabled !== 'true').map((d) => d.interface).filter(Boolean));
+    for (const r of rutas) {
+      if (r['dst-address'] !== '0.0.0.0/0' || r.disabled === 'true') continue;
+      for (const g of String(r.gateway || '').split(',')) if (/^\d+\.\d+\.\d+\.\d+$/.test(g.trim())) pasarelas.add(g.trim()); else if (g.trim()) wanIf.add(g.trim());
+      const inm = String(r['immediate-gw'] || '');
+      if (inm.includes('%')) wanIf.add(inm.split('%')[1]);
+    }
+    const wanRedes = propias.filter((a) => wanIf.has(a.interface) || [...pasarelas].some((g) => enRed(g, red(a.address)))).map((a) => red(a.address)).filter(Boolean);
+    for (const a of propias) if ([...pasarelas].some((g) => enRed(g, red(a.address)))) wanIf.add(a.interface);
+    const esWan = (ip, intf) => pasarelas.has(ip) || (intf && wanIf.has(intf)) || wanRedes.some((n) => enRed(ip, n));
     const porMac = new Map();
     const de = (mac) => { const k = String(mac || '').toUpperCase(); if (!porMac.has(k)) porMac.set(k, { mac: k, amarres: [] }); return porMac.get(k); };
     // Conectado de verdad: préstamo DHCP activo ("bound") o entrada ARP dinámica completa.
@@ -363,7 +381,7 @@ async function equiposEnRouter(router) {
       if (!dinamica) e.amarres.push('ARP');
     }
     for (const b of bindings) if (b['mac-address'] && porMac.has(String(b['mac-address']).toUpperCase())) de(b['mac-address']).amarres.push('Binding');
-    return [...porMac.values()].filter((e) => e.ip && /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(e.mac));
+    return [...porMac.values()].filter((e) => e.ip && /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(e.mac) && !esWan(e.ip, e.interfaz));
   } finally {
     api.close().catch(() => {});
   }
