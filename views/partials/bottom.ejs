@@ -73,6 +73,34 @@ window.addEventListener('pageshow', () => document.querySelectorAll('form[data-e
   const pintar = () => document.querySelectorAll('[data-desde]').forEach((el) => { el.textContent = dur(Date.now() / 1000 - Number(el.dataset.desde)); });
   if (document.querySelector('[data-desde]')) setInterval(pintar, 30000);
 })();
+// En el celular cada fila de tabla se ve como tarjeta: se le pone a cada celda el nombre de su columna.
+(function () {
+  function preparar(t) {
+    if (t.closest('.g-tabla, .no-movil') || t.classList.contains('no-movil')) return;
+    const ths = [...t.querySelectorAll('thead th')];
+    if (!ths.length) return;
+    const nombres = [];
+    ths.forEach((th) => { for (let k = 0; k < (th.colSpan || 1); k++) nombres.push(th.textContent.trim()); });
+    t.classList.add('movil');
+    t.querySelectorAll('tbody tr').forEach((tr) => {
+      let col = 0;
+      [...tr.children].forEach((td, i) => {
+        if (!td.hasAttribute('data-label')) td.setAttribute('data-label', td.colSpan > 1 ? '' : (nombres[col] || ''));
+        // Todo el contenido de la celda en un solo bloque (así las dos líneas quedan una debajo de la otra).
+        if (i > 0 && td.dataset.label && !td.querySelector(':scope > .valor-movil') && td.childNodes.length > 1) {
+          const v = document.createElement('div'); v.className = 'valor-movil';
+          while (td.firstChild) v.appendChild(td.firstChild);
+          td.appendChild(v);
+        }
+        col += td.colSpan || 1;
+      });
+    });
+  }
+  const todo = () => document.querySelectorAll('table').forEach(preparar);
+  todo();
+  let pend = null;
+  new MutationObserver(() => { clearTimeout(pend); pend = setTimeout(todo, 100); }).observe(document.body, { childList: true, subtree: true });
+})();
 </script>
 <% if (typeof version !== 'undefined' && version) { %><div style="text-align:center;font-size:11px;color:#9aa3b2;padding:10px 0 16px">AuraNet · versión <%= version %></div><% } %>
 </body>

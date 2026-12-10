@@ -304,3 +304,33 @@ summary.enlace svg { width: 15px; height: 15px; }
 .alerta-caida svg { color: #dc2626; flex: 0 0 auto; margin-top: 2px; }
 .alerta-caida a { color: #991b1b; }
 @keyframes latido { 0%, 100% { box-shadow: 0 0 0 0 #dc262600; } 50% { box-shadow: 0 0 0 4px #dc262622; } }
+
+/* ---------- celular: las tablas se ven como tarjetas (sin deslizar de lado) ---------- */
+@media (max-width: 760px) {
+  table.movil thead { display: none; }
+  table.movil, table.movil tbody, table.movil tr, table.movil td { display: block; width: 100%; }
+  table.movil tbody tr { border: 1px solid var(--borde); border-radius: 12px; margin: 10px 0; background: #fff; padding: 4px 0; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+  table.movil td { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 0; padding: 7px 14px; text-align: right; min-height: 0; }
+  table.movil td::before { content: attr(data-label); flex: 0 0 38%; text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--suave); }
+  table.movil td[data-label=""]::before, table.movil td.sin-etiqueta::before { display: none; }
+  table.movil td:first-child { display: block; text-align: left; font-size: 15px; padding-top: 10px; border-bottom: 1px solid var(--borde); margin-bottom: 2px; }
+  table.movil td:first-child::before { display: none; }
+  table.movil td[data-label=""] { justify-content: flex-start; flex-wrap: wrap; text-align: left; }
+  table.movil td:empty { display: none; }
+  table.movil td > .valor-movil { flex: 1; text-align: right; }
+  table.movil td .acciones, table.movil td form.enlinea { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+  table.movil td.num { text-align: right; }
+  .tarjeta > table.movil, .tarjeta .tabla-scroll > table.movil { padding: 0 10px 4px; }
+  .tabla-scroll { overflow-x: visible; }
+  .cab-cliente { flex-wrap: wrap; }
+  .cab-cliente .acciones { width: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+  .cab-cliente .acciones .btn, .cab-cliente .acciones form { flex: 1 1 auto; }
+  .tarjeta .cab { flex-wrap: wrap; gap: 8px; }
+  .stats { grid-template-columns: 1fr 1fr !important; }
+  .superior { gap: 8px; }
+  .superior h1, .superior .titulo { font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .alerta-caida { font-size: 14px; }
+}
+@media (max-width: 420px) { .stats { grid-template-columns: 1fr !important; } }
+
+@media (min-width: 761px) { .valor-movil { display: contents; } }
