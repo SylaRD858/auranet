@@ -1,5 +1,5 @@
 <%- include('partials/top', { titulo: t.numero }) %>
-<% if (caidaT && !caidaT.silenciada) { %><div class="aviso error"><%- icono('ServerCrash') %><div>El equipo de este ticket <strong>sigue caído</strong> desde las <%= horaTxt(caidaT.inicio) %>.
+<% if (caidaT && !caidaT.silenciada) { %><div class="aviso error"><%- icono('ServerCrash') %><div>El equipo de este ticket <strong>sigue caído</strong> desde <%= horaTxt(caidaT.inicio) %>.
   Si lo moviste o lo retiraste y no va a volver, <a href="<%= caidaT.tipo === 'router' ? '/routers/' + caidaT.equipo_id + '/ver' : '/antenas/' + caidaT.equipo_id %>">abre el equipo y toca "Dejar de vigilar"</a>, o cierra este ticket: la alerta se silencia.</div></div><% } %>
 <% const f = (s) => new Date(s * 1000).toLocaleString('es-DO', { timeZone: 'America/Santo_Domingo', day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' });
    const CHIP = { abierto: 'atraso', en_proceso: 'activo', en_espera: 'sim', resuelto: 'retirado', cancelado: 'retirado' };

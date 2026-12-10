@@ -64,7 +64,14 @@ function duracion(seg) {
   const d = Math.floor(seg / 86400), h = Math.floor((seg % 86400) / 3600), m = Math.floor((seg % 3600) / 60);
   return [d && `${d} d`, h && `${h} h`, (m || (!d && !h)) && `${m} min`].filter(Boolean).join(' ');
 }
-const hora = (ts) => new Date(ts * 1000).toLocaleString('es-DO', { timeZone: 'America/Santo_Domingo', hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'short' });
+// "el 10 de dic, a las 8:49 a. m."
+function hora(ts) {
+  const f = new Date(ts * 1000), zona = { timeZone: 'America/Santo_Domingo' };
+  const dia = f.toLocaleDateString('es-DO', { ...zona, day: 'numeric' });
+  const mes = f.toLocaleDateString('es-DO', { ...zona, month: 'short' }).replace('.', '');
+  const h = f.toLocaleTimeString('es-DO', { ...zona, hour: 'numeric', minute: '2-digit' });
+  return `el ${dia} de ${mes}, a las ${h}`;
+}
 const equipo = (tipo, id) => db.prepare(`SELECT * FROM ${TABLA[tipo]} WHERE id = ?`).get(id);
 const routerDe = (tipo, eq) => (tipo === 'router' ? eq.id : eq.router_id);
 
@@ -102,8 +109,8 @@ function lecturaOk(tipo, eq) {
       const tik = tk.obtener(c.ticket_id);
       if (tik && tk.ABIERTOS.includes(tik.estado)) {
         try {
-          if (!tik.asignado_id && t - c.inicio < AUTO_RESOLVER_SEG) tk.cambiarEstado(c.ticket_id, 'resuelto', null, `Volvió solo a las ${hora(t)} (caído ${dur}).`);
-          else tk.nota(c.ticket_id, `🟢 Volvió a responder a las ${hora(t)} (estuvo caído ${dur}). Anota la causa antes de cerrar el ticket.`, null);
+          if (!tik.asignado_id && t - c.inicio < AUTO_RESOLVER_SEG) tk.cambiarEstado(c.ticket_id, 'resuelto', null, `Volvió solo ${hora(t)} (caído ${dur}).`);
+          else tk.nota(c.ticket_id, `🟢 Volvió a responder ${hora(t)} (estuvo caído ${dur}). Anota la causa antes de cerrar el ticket.`, null);
         } catch { /* sigue */ }
       }
     }
@@ -138,19 +145,19 @@ function lecturaFallida(tipo, eq, error) {
       try {
         const campo = tipo === 'router' ? 'router_id' : 'antena_id';
         const ya = db.prepare(`SELECT id FROM tickets WHERE ${campo} = ? AND cliente_id IS NULL AND estado IN ('abierto','en_proceso','en_espera') ORDER BY id DESC LIMIT 1`).get(eq.id);
-        if (ya) { ticketId = ya.id; tk.nota(ticketId, `🔴 Volvió a caerse a las ${hora(e.primer_fallo)}: ${msg}`, null); }
+        if (ya) { ticketId = ya.id; tk.nota(ticketId, `🔴 Volvió a caerse ${hora(e.primer_fallo)}: ${msg}`, null); }
         else {
           const afect = tipo === 'router'
             ? db.prepare("SELECT COUNT(*) n FROM clientes WHERE router_id = ? AND estado = 'activo'").get(eq.id).n
             : db.prepare('SELECT COUNT(DISTINCT cliente_id) n FROM estaciones WHERE antena_id = ? AND cliente_id IS NOT NULL').get(eq.id).n;
           ticketId = tk.crear({
             categoria: 'sin_internet', prioridad: 'urgente', [campo]: eq.id, silencioso: true,
-            descripcion: `${NOMBRE[tipo]} ${eq.nombre} caído desde las ${hora(e.primer_fallo)}${e.ultimo_ok ? ' (último contacto ' + hora(e.ultimo_ok) + ')' : ''}. ${afect} cliente(s) afectados. Error: ${msg}`,
+            descripcion: `${NOMBRE[tipo]} ${eq.nombre} caído desde ${hora(e.primer_fallo)}${e.ultimo_ok ? ' (último contacto ' + hora(e.ultimo_ok) + ')' : ''}. ${afect} cliente(s) afectados. Error: ${msg}`,
           }, null).id;
         }
         db.prepare('UPDATE vig_caidas SET ticket_id = ? WHERE id = ?').run(ticketId, caidaId);
       } catch (er) { console.error('Ticket de caída:', er.message); }
-      tk.avisar(interesados(routerDe(tipo, eq)), { ticketId, titulo: `🔴 URGENTE · ${eq.nombre} está caído`, texto: `Sin respuesta desde las ${hora(e.primer_fallo)}. ${msg}`, url: url(tipo, eq.id), urgente: true });
+      tk.avisar(interesados(routerDe(tipo, eq)), { ticketId, titulo: `🔴 URGENTE · ${eq.nombre} está caído`, texto: `Sin respuesta desde ${hora(e.primer_fallo)}. ${msg}`, url: url(tipo, eq.id), urgente: true });
     }
   }
   guardar(e);
