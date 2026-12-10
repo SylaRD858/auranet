@@ -20,6 +20,7 @@ const tk = require('./tickets');
 // Versión desplegada (commit), visible al pie de página.
 let VERSION = '';
 try { VERSION = require('child_process').execFileSync('git', ['log', '-1', '--format=%h · %cd', '--date=format:%d/%m %H:%M'], { cwd: path.join(__dirname, '..'), encoding: 'utf8', timeout: 3000 }).trim(); } catch { /* sin git */ }
+const caidas = require('./caidas');
 const app = express();
 if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
 app.disable('x-powered-by');
@@ -63,6 +64,10 @@ app.use((req, res, next) => {
   res.locals.icono = icono;
   res.locals.amarreTexto = mk.amarreTexto;
   res.locals.version = VERSION;
+  // Se calcula al dibujar la página (ya con el usuario identificado).
+  res.locals.caidosAhora = () => { try { return req.usuario && tiene(req, 'routers.ver') ? caidas.todosCaidos().filter((c) => routerOk(req, c.router_id)) : []; } catch { return []; } };
+  res.locals.durTxt = caidas.duracion;
+  res.locals.horaTxt = caidas.hora;
   res.locals.fecha = fmtFecha;
   res.locals.dinero = (n) => `${cfg.moneda} ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   res.locals.ruta = req.originalUrl;
@@ -924,7 +929,8 @@ app.get('/routers/:id/ver', permiso('routers.ver'), async (req, res) => {
     ORDER BY CASE a.tipo WHEN 'ptp' THEN 0 WHEN 'ap' THEN 1 ELSE 2 END, a.nombre`).all(r.id).filter((a) => ant.visible(a, req.zonas))
     .map((a) => ({ ...a, d: a.ultima ? JSON.parse(a.ultima) : null, n: db.prepare('SELECT COUNT(*) n FROM estaciones WHERE antena_id = ? AND conectada = 1').get(a.id).n })) : [];
   const zonas = db.prepare('SELECT id, nombre FROM zonas WHERE router_id = ? ORDER BY nombre').all(r.id);
-  res.render('router', { r, rango, RANGOS: tr.RANGOS, cli, antenas, zonas, calificar: ant.calificar,
+  const caida = r.simulacion ? null : caidas.caidoDesde(r.id);
+  res.render('router', { r, rango, RANGOS: tr.RANGOS, cli, antenas, zonas, calificar: ant.calificar, caida, historialCaidas: caidas.historial(r.id, 15), disp: caidas.resumen(r.id, 30),
     serie: tiene(req, 'trafico.ver') ? tr.serieTiempo(`red:${r.id}`, rango) : null, salud: tr.salud(r.id, rango), ifaces: tiene(req, 'trafico.ver') ? tr.interfaces(r.id, rango) : [],
     conectados: tr.conectadosAhora(r.id), enVpn: r.conexion === 'vpn' ? await vpn.estado().catch(() => null) : null });
 });
@@ -1392,6 +1398,7 @@ app.get('/routers', permiso('routers.ver'), async (req, res) => {
     (SELECT COUNT(*) FROM clientes c WHERE c.zona_id = z.id AND c.estado != 'retirado') clientes
     FROM zonas z LEFT JOIN metodos_facturacion m ON m.id = z.metodo_id WHERE z.router_id = ? ORDER BY z.nombre`).all(editar.id) : [];
   const metodos = db.prepare('SELECT * FROM metodos_facturacion WHERE activo = 1 ORDER BY id').all();
+  for (const r of routers) r.caida = r.simulacion ? null : caidas.caidoDesde(r.id);
   res.render('routers', { routers, editar, enVpn, vpnDisponible: vpn.disponible(), zonasRouter, metodos });
 });
 app.post('/routers', permiso('routers.gestionar'), async (req, res) => {

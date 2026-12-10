@@ -152,8 +152,13 @@ async function recolectar() {
   leyendo = true;
   try {
     const routers = db.prepare('SELECT * FROM routers WHERE simulacion = 0').all();
-    await Promise.all(routers.map((r) => leerRouter(r).catch((e) => {
-      db.prepare('INSERT OR REPLACE INTO router_ultima_lectura (router_id, ts, error) VALUES (?, ?, ?)').run(r.id, ahora(), String(e.message || e));
+    const caidas = require('./caidas');
+    await Promise.all(routers.map((r) => leerRouter(r).then(() => {
+      try { caidas.lecturaOk(r); } catch (er) { console.error('Caídas:', er.message); }
+    }).catch((e) => {
+      const msg = String((e && e.message) || (e && e.errno === -111 ? 'El router rechazó la conexión' : e && (e.errno === -110 || e.errno === -113) ? 'El router no responde' : 'No responde'));
+      db.prepare('INSERT OR REPLACE INTO router_ultima_lectura (router_id, ts, error) VALUES (?, ?, ?)').run(r.id, ahora(), msg);
+      try { caidas.lecturaFallida(r, msg); } catch (er) { console.error('Caídas:', er.message); }
     })));
   } finally {
     leyendo = false;

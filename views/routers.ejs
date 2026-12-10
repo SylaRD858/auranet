@@ -5,7 +5,7 @@
   <% if (!routers.length) { %><div class="vacio">Agrega tu primer MikroTik</div><% } else { %>
   <table><thead><tr><th>Router</th><th>Conexión</th><th>Método de corte</th><th class="num">Clientes</th><th></th></tr></thead><tbody>
   <% routers.forEach(r => { const v = r.conexion === 'vpn' && enVpn ? enVpn[r.vpn_usuario] : null; %><tr>
-    <td><a href="/routers/<%= r.id %>/ver"><strong><%= r.nombre %></strong></a> <% if (r.simulacion) { %><span class="chip sim">Simulación</span><% } %><div class="verif" id="v-<%= r.id %>" hidden></div></td>
+    <td><a href="/routers/<%= r.id %>/ver"><strong><%= r.nombre %></strong></a> <% if (r.simulacion) { %><span class="chip sim">Simulación</span><% } %><% if (r.caida) { %><br><span class="chip suspendido">Caído desde <%= horaTxt(r.caida.inicio) %> · hace <%= durTxt(Date.now() / 1000 - r.caida.inicio) %></span><% } %><div class="verif" id="v-<%= r.id %>" hidden></div></td>
     <td><% if (r.conexion === 'vpn') { %>
         <% if (v) { %><span class="chip activo">VPN conectada</span><% } else if (enVpn) { %><span class="chip atraso">VPN sin conectar</span><% } else { %><span class="chip retirado">VPN</span><% } %>
         <br><small class="ayuda"><%= r.vpn_ip %></small>

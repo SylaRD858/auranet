@@ -185,7 +185,7 @@ function crear(d, usuarioId) {
   evento(id, usuarioId, 'creado', d.asignado_id ? 'Creado y asignado' : 'Creado');
   const tk = obtener(id);
   registrar('Ticket creado', { usuario_id: usuarioId, cliente_id: tk.cliente_id, detalle: titulo(tk) });
-  avisar(destinatarios(tk, usuarioId), { ticketId: id, titulo: `${tk.prioridad === 'urgente' ? '🔴 URGENTE · ' : ''}Ticket nuevo ${tk.numero}`,
+  if (!d.silencioso) avisar(destinatarios(tk, usuarioId), { ticketId: id, titulo: `${tk.prioridad === 'urgente' ? '🔴 URGENTE · ' : ''}Ticket nuevo ${tk.numero}`,
     texto: `${CATEGORIAS[tk.categoria]}${tk.cliente ? ' · ' + tk.cliente : ' · ' + [tk.zona_afectada && 'zona ' + tk.zona_afectada, tk.antena_afectada, tk.router_afectado, tk.lugar].filter(Boolean).join(' · ')}${tk.descripcion ? ' — ' + tk.descripcion.slice(0, 90) : ''}`,
     url: `/tickets/${id}`, urgente: ['alta', 'urgente'].includes(tk.prioridad) });
   return tk;

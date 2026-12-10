@@ -67,6 +67,12 @@ document.addEventListener('submit', (e) => {
   setTimeout(() => { delete f.dataset.enviando; if (b) { b.disabled = false; b.innerHTML = b.dataset.txt; } }, 60000);
 });
 window.addEventListener('pageshow', () => document.querySelectorAll('form[data-enviando]').forEach((f) => delete f.dataset.enviando));
+// "hace X" de los routers caídos, al día sin recargar
+(function () {
+  const dur = (seg) => { seg = Math.max(0, Math.round(seg)); if (seg < 60) return seg + ' s'; const d = Math.floor(seg / 86400), h = Math.floor(seg % 86400 / 3600), m = Math.floor(seg % 3600 / 60); return [d && d + ' d', h && h + ' h', (m || (!d && !h)) && m + ' min'].filter(Boolean).join(' '); };
+  const pintar = () => document.querySelectorAll('[data-desde]').forEach((el) => { el.textContent = dur(Date.now() / 1000 - Number(el.dataset.desde)); });
+  if (document.querySelector('[data-desde]')) setInterval(pintar, 30000);
+})();
 </script>
 <% if (typeof version !== 'undefined' && version) { %><div style="text-align:center;font-size:11px;color:#9aa3b2;padding:10px 0 16px">AuraNet · versión <%= version %></div><% } %>
 </body>
