@@ -183,14 +183,18 @@
     eqBtn.addEventListener('click', verEquipos);
     // Antena: se busca en los AP. Router por cable: en el router (solo cola simple). ONU: la IP la da el PPPoE.
     function pintarEquipo() {
-      const t = (document.querySelector('[name=equipo_tipo]:checked') || {}).value || 'antena';
       const panelAnt = document.getElementById('eq-antena'), panelCab = document.getElementById('eq-cable'), nota = document.getElementById('eq-nota');
       const cola = esCola();
+      // Cola simple: antena o router por cable. PPPoE: ONU. Sin router: todas.
+      const permitidos = !r.value ? ['antena', 'router', 'onu'] : cola ? ['antena', 'router'] : ['onu'];
+      document.querySelectorAll('[name=equipo_tipo]').forEach((x) => { const ok = permitidos.includes(x.value); x.closest('label').style.display = ok ? '' : 'none'; x.disabled = !ok; });
+      let elegido = document.querySelector('[name=equipo_tipo]:checked');
+      if (!elegido || !permitidos.includes(elegido.value)) { elegido = document.querySelector('[name=equipo_tipo][value=' + permitidos[0] + ']'); elegido.checked = true; }
+      const t = elegido.value;
       if (panelAnt) panelAnt.hidden = t !== 'antena';
       panelCab.hidden = !(t === 'router' && cola);
       nota.hidden = true;
-      if (t === 'onu') { nota.hidden = false; nota.textContent = cola ? 'Fibra va normalmente por PPPoE: revisa el router elegido.' : 'En PPPoE la IP la da el usuario PPPoE: no hace falta buscar el equipo. Escribe la MAC de la ONU si la tienes (para el inventario).'; }
-      else if (t === 'router' && !cola) { nota.hidden = false; nota.textContent = 'En PPPoE la IP la da el usuario PPPoE: no hace falta buscar el equipo. Escribe la MAC del router si la tienes (para el inventario).'; }
+      if (t === 'onu') { nota.hidden = false; nota.textContent = 'En PPPoE la IP la da el usuario PPPoE: no hace falta buscar el equipo. Escribe la MAC de la ONU si la tienes (para el inventario).'; }
     }
     document.querySelectorAll('[name=equipo_tipo]').forEach((x) => x.addEventListener('change', pintarEquipo));
     function pintarConexion() {
