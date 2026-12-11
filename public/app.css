@@ -430,3 +430,31 @@ button.stat { font: inherit; text-align: left; width: 100%; cursor: pointer; }
 .no-cliente { margin-top: 4px; }
 .rol-form { display: grid; gap: 6px; margin-top: 6px; padding: 8px; background: #fff; border: 1px solid var(--borde); border-radius: 8px; min-width: 220px; }
 .rol-form .check { display: flex; align-items: center; gap: 6px; font-weight: 400; }
+
+/* Ordenar secciones */
+.ord-cont { display: flex; flex-direction: column; }
+.ord-cont > * { min-width: 0; }
+.ord-grid > .ord-col { display: flex; flex-direction: column; min-width: 0; }
+@media (max-width: 900px) {
+  .ord-grid { display: flex !important; flex-direction: column; gap: 0 !important; }
+  .ord-grid > .ord-col { display: contents; }
+}
+.tarjeta.contraida > :not(.cab):not(summary):not(.ord-ctl) { display: none !important; }
+.tarjeta.contraida > .cab { border-bottom: 0; cursor: pointer; }
+.tarjeta.contraida > .cab::after { content: '▸ ver'; margin-left: auto; color: var(--azul); font-size: 13px; font-weight: 600; padding-left: 8px; }
+body.ordenando .tarjeta[data-ord-key] { outline: 2px dashed #9cc0f5; outline-offset: 2px; }
+.ord-ctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 12px; background: #eef5ff; border-bottom: 1px solid #cfe0fb; border-radius: 10px 10px 0 0; }
+.ord-ctl button { border: 1px solid #9cc0f5; background: #fff; color: var(--azul); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; min-width: 40px; }
+.ord-ctl button:disabled { opacity: .35; cursor: default; }
+.ord-ctl button.activo { background: var(--azul); color: #fff; }
+.ord-ctl .ord-num { font-size: 12px; color: var(--suave); margin-right: auto; }
+.ord-movida { box-shadow: 0 0 0 3px rgba(31,111,235,.35); transition: box-shadow .3s; }
+.ord-barra { position: fixed; left: 50%; transform: translateX(-50%); bottom: 14px; z-index: 90; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end;
+  background: #0f172a; color: #fff; padding: 10px 12px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.3); max-width: calc(100vw - 20px); font-size: 13px; }
+.ord-barra span { flex: 1 1 220px; }
+body.ordenando .contenido { padding-bottom: 110px; }
+
+.ord-grid { align-items: stretch !important; }
+.btn-ordenar { order: -9999; align-self: flex-end; display: block; width: fit-content; margin: -8px 0 8px auto; border: 0; background: none; color: var(--azul); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; padding: 4px 2px; }
+.btn-ordenar:hover { text-decoration: underline; }
+@media print { .btn-ordenar { display: none; } }

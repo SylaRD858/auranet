@@ -141,6 +141,29 @@ const zonaOk = (req, clienteId) => {
   const c = db.prepare('SELECT zona_id FROM clientes WHERE id = ?').get(clienteId);
   return !c || req.zonas.includes(c.zona_id);
 };
+// Orden de las tarjetas de la página, guardado por usuario (lo aplica public/ordenar.js)
+const paginaClave = (p) => 'orden:' + String(p || '/').replace(/\/\d+/g, '/:id').replace(/\/$/, '') ;
+app.use((req, res, next) => {
+  if (req.usuario && req.method === 'GET') {
+    const f = db.prepare('SELECT valor FROM usuario_prefs WHERE usuario_id = ? AND clave = ?').get(req.usuario.id, paginaClave(req.path));
+    res.locals.ordenPagina = { clave: paginaClave(req.path), datos: f ? JSON.parse(f.valor) : null };
+  }
+  next();
+});
+app.post('/prefs/orden', express.json({ limit: '50kb' }), (req, res) => {
+  if (!req.usuario) return res.status(401).json({ error: 'Inicia sesión' });
+  const clave = String(req.body.clave || '');
+  if (!/^orden:\/[\w\/:-]*$/.test(clave)) return res.status(400).json({ error: 'Página inválida' });
+  if (req.body.borrar) db.prepare('DELETE FROM usuario_prefs WHERE usuario_id = ? AND clave = ?').run(req.usuario.id, clave);
+  else {
+    const d = req.body.datos || {};
+    const limpio = { grupos: {}, cerradas: [] };
+    for (const [g, l] of Object.entries(d.grupos || {}).slice(0, 20)) if (Array.isArray(l)) limpio.grupos[String(g).slice(0, 40)] = l.slice(0, 60).map((x) => String(x).slice(0, 60));
+    if (Array.isArray(d.cerradas)) limpio.cerradas = d.cerradas.slice(0, 60).map((x) => String(x).slice(0, 60));
+    db.prepare('INSERT INTO usuario_prefs (usuario_id, clave, valor) VALUES (?, ?, ?) ON CONFLICT(usuario_id, clave) DO UPDATE SET valor = excluded.valor').run(req.usuario.id, clave, JSON.stringify(limpio));
+  }
+  res.json({ ok: true });
+});
 app.use((req, res, next) => {
   if (!req.usuario || !req.routersOk) return next();
   let m;

@@ -1,6 +1,7 @@
     </main>
   </div>
 </div>
+<% if (typeof ordenPagina !== 'undefined' && ordenPagina) { %><script>window.ORDEN_PAGINA = <%- JSON.stringify(ordenPagina).replace(/</g, '\\u003c') %>;</script><script src="/static/ordenar.js?v=<%= typeof version !== 'undefined' ? version : '' %>"></script><% } %>
 <script>
 // Avisos: campana con los tickets nuevos y notificaciones en el teléfono (push).
 (function () {
