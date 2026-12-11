@@ -1072,6 +1072,21 @@ app.post('/routers/:id/equipos/asignar', permiso('routers.gestionar'), (req, res
   registrar('Equipo de la red asignado', { usuario_id: req.usuario.id, cliente_id: tipo === 'cliente' ? ref : null, detalle: `${r.nombre}: ${mac} (${ip || ''}) es ${txt}` });
   res.json({ ok: true });
 });
+// Borrar del router equipos que ya no existen (no los de clientes).
+app.post('/routers/:id/equipos/borrar', permiso('routers.gestionar'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !routerOk(req, r.id)) return res.status(404).json({ error: 'Router no encontrado' });
+  const mac = String(req.body.mac || '').toUpperCase().trim(), ip = String(req.body.ip || '').trim();
+  if (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac)) return res.json({ error: 'MAC inválida' });
+  const cli = db.prepare("SELECT codigo, nombre FROM clientes WHERE estado != 'retirado' AND (UPPER(REPLACE(mac, '!', '')) = ? OR (? != '' AND ip = ?))").get(mac, ip, ip);
+  if (cli) return res.json({ error: `Ese equipo es del cliente ${cli.codigo} ${cli.nombre}: no se borra desde aquí` });
+  try {
+    const out = await conTimeout(mk.borrarEquipo(r, mac, ip, !!req.body.cola), 15000);
+    db.prepare('DELETE FROM equipos_red WHERE router_id = ? AND mac = ?').run(r.id, mac);
+    registrar('Equipo borrado del router', { usuario_id: req.usuario.id, detalle: `${r.nombre}: ${mac} (${ip}) · ${out.pasos.join(', ')}` });
+    res.json({ ok: true, pasos: out.pasos, simulado: out.simulado });
+  } catch (e) { res.json({ error: e.message || 'No se pudo borrar en el router' }); }
+});
 // Sesiones PPPoE y colas simples, con el cliente de cada una.
 app.get('/routers/:id/sesiones', permiso('routers.ver'), async (req, res) => {
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);

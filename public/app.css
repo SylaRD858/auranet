@@ -403,3 +403,6 @@ button.stat { font: inherit; text-align: left; width: 100%; cursor: pointer; }
 .asignar-caja .as-res { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .asignar-caja .as-res button { border: 1px solid var(--borde); border-radius: 8px; background: #fff; padding: 6px 10px; cursor: pointer; font: inherit; }
 .asignar-caja .as-p[hidden] { display: none; }
+
+.btn.peligro { color: var(--rojo, #d32f2f); border-color: #f3b4b4; }
+.btn.peligro:hover { background: #fdecec; }

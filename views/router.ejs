@@ -192,8 +192,10 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
           : a.tipo === 'antena' ? '<a href="/antenas/' + a.ref_id + '"><strong>' + esc(a.nombre) + '</strong></a> <small class="ayuda">antena</small>'
           : a.tipo === 'cliente' ? cliLink({ id: a.ref_id, nombre: a.nombre, codigo: a.codigo })
           : '<strong>' + esc(a.nombre) + '</strong>' + (a.clase ? ' <small class="ayuda">' + esc(a.clase) + '</small>' : '')) + (a.nota ? '<br><small class="ayuda">' + esc(a.nota) + '</small>' : '') : '';
+      const borrable = datos.puedeAsignar && !e.cliente && !e.antena && (!a || a.tipo === 'otro');
+      const btnBorrar = borrable ? '<button type="button" class="btn peq peligro" data-borrar="' + esc(e.mac) + '" title="Ya no existe: borrarlo del router">Borrar</button>' : '';
       const btnAsig = datos.puedeAsignar ? '<button type="button" class="btn peq" data-asignar="' + esc(e.mac) + '">' + (a ? 'Cambiar' : 'Asignar a…') + '</button>' : '';
-      const asig = a ? asigTxt + '<div style="margin-top:4px">' + btnAsig + '</div>' : e.cliente ? cliLink(e.cliente) + (e.cliente.porIp ? '<br><small class="ayuda">por la IP (la MAC no coincide)</small>' : '') : e.antena ? '<a href="/antenas/' + e.antena.id + '">' + esc(e.antena.nombre) + '</a> <small class="ayuda">antena</small>' : '<div class="eqr-acc">' + crear + btnAsig + '</div>';
+      const asig = a ? asigTxt + '<div class="eqr-acc" style="margin-top:4px;justify-content:flex-start">' + btnAsig + btnBorrar + '</div>' : e.cliente ? cliLink(e.cliente) + (e.cliente.porIp ? '<br><small class="ayuda">por la IP (la MAC no coincide)</small>' : '') : e.antena ? '<a href="/antenas/' + e.antena.id + '">' + esc(e.antena.nombre) + '</a> <small class="ayuda">antena</small>' : '<div class="eqr-acc">' + crear + btnAsig + btnBorrar + '</div>';
       return '<tr><td><strong>' + esc(titulo) + '</strong>' + (de ? ' <small class="ayuda">(' + de + ')</small>' : '') + (extra ? '<br><small class="ayuda">' + esc(extra) + '</small>' : '') + '<br><small class="ayuda">' + esc(e.mac) + (e.interfaz ? ' · ' + esc(e.interfaz) : '') + '</small></td><td>' + esc(e.ip) + '</td><td>' + dhcp + '</td>' +
         '<td>' + (e.activo ? '<span class="chip activo">Conectado</span>' : '<span class="chip suspendido">Apagado</span>' + (e.vistoHace != null ? '<br><small class="ayuda">' + hace(e.vistoHace) + '</small>' : '')) + '</td>' +
         '<td>' + (e.amarres.length ? esc(e.amarres.join(' + ')) : '<small class="ayuda">Ninguno</small>') + '</td><td>' + asig + '</td></tr>';
@@ -240,6 +242,24 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
       enviar({ mac: e.mac, ip: e.ip, tipo: t, ref_id: refs[t] || '', nombre: caja.querySelector('.as-nombre').value, clase: caja.querySelector('.as-clase').value, nota: caja.querySelector('.as-nota').value });
     };
   });
+  lista.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-borrar]'); if (!b) return;
+    const e = datos.equipos.find((x) => x.mac === b.dataset.borrar); if (!e) return;
+    const nombre = e.comentario || (e.cola && e.cola.nombre) || e.host || e.ip;
+    const que = [e.lease ? 'su préstamo DHCP' + (e.lease.fijo ? ' (reservado)' : '') : '', e.amarres.includes('ARP') ? 'su ARP fija' : '', e.amarres.includes('Binding') ? 'su IP Binding' : ''].filter(Boolean);
+    let msg = '¿Borrar del router "' + nombre + '" (' + e.ip + ' · ' + e.mac + ')?\n\nSe borra: ' + (que.join(', ') || 'lo que quede de él') + '.';
+    if (e.activo) msg += '\n\nOJO: el router lo ve CONECTADO ahora mismo. Si es un equipo en uso, perderá su IP reservada.';
+    msg += '\n\nEsto no se puede deshacer desde AuraNet.';
+    if (!confirm(msg)) return;
+    const conCola = e.cola ? confirm('También tiene la cola simple "' + e.cola.nombre + '". ¿Borrarla también?') : false;
+    b.disabled = true;
+    const d = await fetch('/routers/<%= r.id %>/equipos/borrar', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ mac: e.mac, ip: e.ip, cola: conCola ? '1' : '' }) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo borrar' }));
+    if (d.error) { alert(d.error); b.disabled = false; return; }
+    const fila = b.closest('tr'); fila.style.opacity = '.4';
+    aviso('Borrado: ' + d.pasos.join(', ') + (d.simulado ? ' (simulación)' : ''));
+    setTimeout(leer, 600);
+  });
+  function aviso(t) { let x = document.getElementById('eqr-aviso'); if (!x) { x = document.createElement('div'); x.id = 'eqr-aviso'; x.className = 'aviso ok'; lista.before(x); } x.textContent = t; }
   async function leer() {
     lista.innerHTML = '<div class="vacio">Leyendo el router…</div>';
     const d = await fetch('/routers/<%= r.id %>/equipos').then((x) => x.json()).catch(() => ({ error: 'No se pudo leer el router' }));
