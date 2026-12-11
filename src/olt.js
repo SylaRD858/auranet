@@ -152,7 +152,7 @@ function onuWeb(csv, ponPedido) {
 function cabecerasWeb(destino, cuerpo, cookie) {
   const host = destino.hostHeader || destino.host;
   return { Host: host, 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
-    'Content-Type': 'uni_mars_ap', 'X-Requested-With': 'XMLHttpRequest', Accept: '*/*', Origin: `http://${host}`, Referer: `http://${host}/`,
+    'Content-Type': 'uni_mars_ap', 'X-Requested-With': 'XMLHttpRequest', Accept: '*/*', Origin: `http://${host}`, Referer: `http://${host}${destino.referer || '/'}`,
     'Content-Length': String(Buffer.byteLength(cuerpo)), Connection: 'close', ...(cookie ? { Cookie: cookie } : {}) };
 }
 function errorWeb(e) {
@@ -201,6 +201,21 @@ function postCrudo(destino, cuerpo, cookie, tiempo) {
     });
   });
 }
+// GET crudo de una página de la OLT (para abrir la principal después de entrar, como el navegador)
+function getWeb(destino, ruta, tiempo = 10000) {
+  const net = require('net');
+  return new Promise((ok, mal) => {
+    const host = destino.hostHeader || destino.host;
+    const pedido = `GET ${ruta} HTTP/1.0\r\nHost: ${host}\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0\r\nAccept: text/html,*/*\r\nReferer: http://${host}/\r\nConnection: close\r\n\r\n`;
+    const so = net.connect({ host: destino.host, port: destino.port }, () => so.write(pedido));
+    const partes = [];
+    so.setTimeout(tiempo, () => so.destroy(new Error('timeout')));
+    so.on('data', (c) => partes.push(c));
+    so.on('error', mal);
+    so.on('close', () => { const t = Buffer.concat(partes).toString('latin1'); const sep = t.match(/\r?\n\r?\n/); ok({ cuerpo: sep ? t.slice(sep.index + sep[0].length) : t }); });
+  });
+}
+
 let modoWeb = 'http';
 let unidadWeb = 1; // sysUnit que respondió la última vez // se recuerda el modo que funcionó
 async function postWeb(destino, cuerpo, cookie, tiempo = 10000) {
@@ -213,7 +228,7 @@ async function postWeb(destino, cuerpo, cookie, tiempo = 10000) {
   throw errorWeb(ultimo);
 }
 
-async function consultarWeb(destino, usuario, clave, { postFn = postWeb, maxPon = 8 } = {}) {
+async function consultarWeb(destino, usuario, clave, { postFn = postWeb, getFn = getWeb, maxPon = 8 } = {}) {
   if (!usuario || !clave) throw new Error('Pon el usuario y la contraseña de la página web de la OLT (Editar OLT)');
   // Igual que la página: el base64 va tal cual, sin codificar (el "=" del final no se convierte en %3D).
   const login = await postFn(destino, `set=login&user=${Buffer.from(`${usuario}&${clave}`, 'latin1').toString('base64')}`);
@@ -222,11 +237,21 @@ async function consultarWeb(destino, usuario, clave, { postFn = postWeb, maxPon 
   if (Number(v.value) !== 0) throw new Error('La OLT no aceptó el usuario o la contraseña de su página web');
   const cookie = login.cookie;
   const onus = [];
-  const pedir = (p, unidad) => postFn(destino, `get=info${unidad == null ? '' : `&sysUnit=${unidad}`}&ponport=${p}&displayfunc=displayAll`, cookie);
-  // sysUnit lo pone la página principal; se prueba 1, 0 y sin él, y se recuerda el que respondió.
+  // Como el navegador: después de entrar abre la página principal (y sus marcos). Ahí sale el sysUnit.
+  let textos = '';
+  try {
+    textos = (await getFn(destino, '/')).cuerpo || '';
+    const marcos = [...textos.matchAll(/<i?frame\b[^>]*\bsrc\s*=\s*["']?([^"' >]+)/gi)].map((m) => m[1]).filter((f) => !/^https?:/i.test(f)).slice(0, 4);
+    for (const f of marcos) { try { textos += '\n' + ((await getFn(destino, '/' + f.replace(/^\/+/, ''))).cuerpo || ''); } catch { /* sigue */ } }
+  } catch { /* sigue sin la principal */ }
+  const halladas = [...textos.matchAll(/sysUnit\s*[=:]\s*["']?(\d+)/gi)].map((m) => Number(m[1]));
+  const pista = [...textos.matchAll(/sysUnit/gi)].slice(0, 3).map((m) => textos.slice(Math.max(0, m.index - 40), m.index + 60)).join(' … ').replace(/\s+/g, ' ');
+  const pedir = (p, unidad) => postFn({ ...destino, referer: `/m/onu_info.htm?ponport=${p}` }, `get=info${unidad == null ? '' : `&sysUnit=${unidad}`}&ponport=${p}&displayfunc=displayAll`, cookie);
+  // sysUnit: el de la página principal; si no, 1, 0 o sin él. Se recuerda el que respondió.
   let unidad = unidadWeb;
   let primera = null;
-  for (const u of [unidadWeb, ...[1, 0, null].filter((x) => x !== unidadWeb)]) {
+  const candidatas = [...halladas, unidadWeb, 1, 0, null].filter((x, i, a) => a.indexOf(x) === i);
+  for (const u of candidatas) {
     const r = await pedir(1, u);
     if (r.status === 503) throw new Error('La OLT cerró la sesión web (vuelve a intentar)');
     if (!primera) primera = r;
@@ -244,7 +269,7 @@ async function consultarWeb(destino, usuario, clave, { postFn = postWeb, maxPon 
   }
   if (!onus.length) {
     const t = String(primera && primera.cuerpo || '').replace(/\s+/g, ' ').trim();
-    throw new Error(`Entró a la OLT pero la lista vino vacía. Respuesta del PON 1 (código ${primera && primera.status}): ${t.slice(0, 300) || '(vacía)'} · Sesión: ${cookie ? 'con cookie' : 'sin cookie'}`);
+    throw new Error(`Entró a la OLT pero la lista vino vacía. Respuesta del PON 1 (código ${primera && primera.status}): ${t.slice(0, 300) || '(vacía)'} · Sesión: ${cookie ? 'con cookie' : 'sin cookie'} · Probé sysUnit: ${candidatas.map((x) => x == null ? 'sin' : x).join(', ')} · Principal: ${(pista || textos.replace(/\s+/g, ' ').slice(0, 200) || '(vacía)')}`);
   }
   onus.sort((a, b) => a.pon - b.pon || a.onu - b.onu);
   return { sistema: { modelo: '', firmware: '', nombre: '', uptime: null }, onus, web: true };
