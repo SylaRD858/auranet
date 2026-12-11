@@ -10,13 +10,28 @@
   <td class="v-consumo" data-mac="<%= e.mac %>"><% if (e.conectada && (e.bps_bajada != null || e.bps_subida != null)) { %><small>↓ <strong><%= bps(e.bps_bajada) %></strong><br>↑ <%= bps(e.bps_subida) %></small><% } else { %><span class="ayuda">—</span><% } %></td>
   <td><% if (e.conectada) { %><%- include('lan', { lan: e.lan, completo: true }) %><% } else { %><span class="ayuda">—</span><% } %></td>
   <td><%= e.distancia != null ? (e.distancia >= 1000 ? (e.distancia / 1000).toFixed(2) + ' km' : e.distancia + ' m') : '—' %></td>
-  <td><% if (gestiona) { %>
+  <td><% if (e.rol) { const R = e.rol; %>
+    <span class="chip rol-chip"><%= R.txt %></span> <% if (R.enlace) { %><a href="<%= R.enlace %>"><strong><%= R.nombre %></strong></a><% } else { %><strong><%= R.nombre || '' %></strong><% } %>
+    <% if (R.nota) { %><br><small class="ayuda"><%= R.nota %></small><% } %><br><small class="ayuda">No es cliente: no hace falta asignarle uno.</small>
+    <% if (R.asig && puede('antenas.gestionar')) { %><form class="enlinea" method="post" action="/estaciones/<%= e.id %>/rol"><input type="hidden" name="quitar" value="1"><input type="hidden" name="asig" value="<%= R.asig %>"><button class="btn peq" title="Quitar este papel">Quitar</button></form><% } %>
+  <% } else if (gestiona) { %>
     <form class="enlinea est-form" method="post" action="/estaciones/<%= e.id %>/cliente">
       <select name="cliente_id" class="busca-cliente"><option value="">— Sin cliente —</option>
         <% clientes.forEach(c => { %><option value="<%= c.id %>" <%= (e.cliente_id || (e.sug && e.sug.id)) == c.id ? 'selected' : '' %>><%= c.nombre %> (<%= c.codigo %>)</option><% }) %></select>
       <button class="btn peq <%= !e.cliente_id && e.sug ? 'verde' : '' %>" title="Guardar"><%- icono(e.cliente_id ? 'Check' : 'Link') %><%= e.cliente_id ? '' : e.sug ? 'Asignar sugerido' : 'Asignar' %></button>
     </form>
     <% if (e.cliente_id) { %><br><a class="ayuda" href="/clientes/<%= e.cliente_id %>">Ver ficha de <%= e.cliente %></a><% } %>
+    <% if (!e.cliente_id && puede('antenas.gestionar')) { %><details class="no-cliente"><summary class="enlace">No es un cliente…</summary>
+      <form method="post" action="/estaciones/<%= e.id %>/rol" class="rol-form">
+        <label class="check"><input type="radio" name="tipo" value="router" checked> Es un router de la red</label>
+        <select name="ref_id"><option value="">— Elegir router —</option><% (typeof routers !== 'undefined' ? routers : []).forEach(r => { %><option value="<%= r.id %>"><%= r.nombre %></option><% }) %></select>
+        <label class="check"><input type="radio" name="tipo" value="otro"> Es otro equipo</label>
+        <input name="clase" list="as-clases-est" placeholder="Receptor de otro sector, repetidor…"><input name="nombre" value="<%= e.nombre || '' %>" placeholder="Nombre">
+        <input name="nota" placeholder="Nota (opcional)">
+        <% if (e.ip) { %><small class="ayuda">¿Es una antena que quieres vigilar? <a href="/antenas?ip=<%= encodeURIComponent(e.ip) %>&nombre=<%= encodeURIComponent(e.nombre || '') %>&tipo=ptp#f-antena">Regístrala como antena</a>.</small><% } %>
+        <button class="btn peq prim">Guardar</button>
+      </form></details><% } %>
   <% } else if (e.cliente_id) { %><a href="/clientes/<%= e.cliente_id %>"><%= e.cliente %></a><% } else { %><span class="ayuda">Sin vincular</span><% } %>
   <% if (puede('antenas.reiniciar') && e.conectada && e.ip) { %><form class="enlinea" method="post" action="/estaciones/<%= e.id %>/reiniciar" onsubmit="return confirm('¿Reiniciar <%= String(e.nombre || e.mac).replace(/[\'"]/g, '') %>? El cliente se queda sin internet 1 a 2 minutos.')"><button class="btn peq rojo" title="Reiniciar antena del cliente"><%- icono('Power') %>Reiniciar</button></form><% } %></td>
 </tr><% }) %></tbody></table><% } %>
+<datalist id="as-clases-est"><option value="Receptor de otro sector"><option value="Enlace PTP"><option value="Repetidor"><option value="Switch"><option value="Cámara"><option value="Equipo de la oficina"></datalist>

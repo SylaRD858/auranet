@@ -425,3 +425,8 @@ button.stat { font: inherit; text-align: left; width: 100%; cursor: pointer; }
 
 .solo-movil { display: none; }
 @media (max-width: 600px) { .solo-movil { display: inline; } .chk-sel { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--suave); } }
+
+.rol-chip { background: #e0e7ff; color: #3730a3; }
+.no-cliente { margin-top: 4px; }
+.rol-form { display: grid; gap: 6px; margin-top: 6px; padding: 8px; background: #fff; border: 1px solid var(--borde); border-radius: 8px; min-width: 220px; }
+.rol-form .check { display: flex; align-items: center; gap: 6px; font-weight: 400; }

@@ -381,7 +381,7 @@ function opcionesForm() {
     metodos: db.prepare('SELECT * FROM metodos_facturacion WHERE activo = 1 ORDER BY id').all(),
     estaciones: db.prepare(`SELECT e.id, e.mac, e.nombre, e.ip, e.senal, e.cliente_id, e.conectada, a.nombre antena, a.router_id FROM estaciones e
       JOIN antenas a ON a.id = e.antena_id ORDER BY a.nombre, e.conectada DESC, e.nombre`).all()
-      .filter((e) => { const r = antenasRegistradas(); return e.cliente_id || !r.es(e.ip, e.mac); }),
+      .filter((e) => { const r = antenasRegistradas(); return e.cliente_id || (!r.es(e.ip, e.mac) && !ant.rolDeEquipo(e.ip, [e.mac])); }),
   };
 }
 // Guarda el equipo de antena elegido en el formulario del cliente.
@@ -984,12 +984,38 @@ app.get('/antenas/:id', permiso('antenas.ver'), (req, res) => {
     LEFT JOIN routers r ON r.id = a.router_id LEFT JOIN clientes c ON c.id = a.cliente_id LEFT JOIN zonas z ON z.id = a.zona_id WHERE a.id = ?`).get(req.params.id);
   if (!a) return res.redirect('/antenas');
   const horas = { '24h': 24, '7d': 168, '30d': 720 }[req.query.rango] || 24;
-  res.render('antena', { a, d: a.ultima ? JSON.parse(a.ultima) : null, hist: ant.historial(a.id, horas), rango: req.query.rango || '24h', calificar: ant.calificar,
+  res.render('antena', { routers: db.prepare('SELECT id, nombre FROM routers ORDER BY nombre').all(), a, d: a.ultima ? JSON.parse(a.ultima) : null, hist: ant.historial(a.id, horas), rango: req.query.rango || '24h', calificar: ant.calificar,
     estaciones: ant.estacionesDe(a.id), clientes: db.prepare(`SELECT id, codigo, nombre FROM clientes c WHERE estado != 'retirado' ${zonaSql(req)} ORDER BY nombre`).all(),
     vigilada: ['ap', 'ptp'].includes(a.tipo), caida: caidas.caidoDesde('antena', a.id), historialCaidas: caidas.historial('antena', a.id, 15), disp: caidas.resumen('antena', a.id, 30) });
 });
 app.get('/antenas/:id/vivo', permiso('antenas.ver'), async (req, res) => {
   try { res.json(await conTimeout(ant.vivo(Number(req.params.id)), 20000)); } catch (e) { res.status(502).json({ error: e.message }); }
+});
+// Un equipo conectado a un AP que no es cliente: router de otro sector, receptor, etc. (o quitarle ese papel).
+app.post('/estaciones/:id/rol', permiso('antenas.gestionar'), (req, res) => {
+  const e = db.prepare('SELECT e.*, a.router_id, a.nombre ap FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.id = ?').get(req.params.id);
+  if (!e) return volver(req, res, '/antenas');
+  const b = req.body;
+  if (b.quitar) {
+    const q = db.prepare('SELECT * FROM equipos_red WHERE id = ?').get(Number(b.asig) || 0);
+    if (q) { db.prepare('DELETE FROM equipos_red WHERE id = ?').run(q.id); registrar('Equipo de la red sin asignar', { usuario_id: req.usuario.id, detalle: `${e.nombre || e.mac} (${e.ip || ''}) en ${e.ap}` }); }
+    flash(req, 'ok', `${e.nombre || e.mac} ya no tiene papel asignado`);
+    return volver(req, res, '/antenas');
+  }
+  if (!e.router_id) { flash(req, 'error', `El AP ${e.ap} no tiene router: ponle uno para poder asignar sus equipos`); return volver(req, res, '/antenas'); }
+  const tipo = ['router', 'otro'].includes(b.tipo) ? b.tipo : null;
+  const ref = Number(b.ref_id) || null, nombre = String(b.nombre || '').trim().slice(0, 80) || null, clase = String(b.clase || '').trim().slice(0, 40) || null, nota = String(b.nota || '').trim().slice(0, 200) || null;
+  let txt = null;
+  if (tipo === 'router') { const x = ref && db.prepare('SELECT nombre FROM routers WHERE id = ?').get(ref); if (x) txt = 'router ' + x.nombre; }
+  if (tipo === 'otro' && (nombre || clase)) txt = [clase, nombre].filter(Boolean).join(' ');
+  if (!txt) { flash(req, 'error', tipo === 'router' ? 'Elige el router' : 'Di qué es el equipo'); return volver(req, res, '/antenas'); }
+  db.prepare(`INSERT INTO equipos_red (router_id, mac, ip, tipo, ref_id, nombre, clase, nota, creado_por) VALUES (?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(router_id, mac) DO UPDATE SET ip=excluded.ip, tipo=excluded.tipo, ref_id=excluded.ref_id, nombre=excluded.nombre, clase=excluded.clase, nota=excluded.nota`)
+    .run(e.router_id, String(e.mac).toUpperCase(), e.ip || null, tipo, tipo === 'router' ? ref : null, tipo === 'otro' ? (nombre || e.nombre || null) : null, tipo === 'otro' ? clase : null, nota, req.usuario.id);
+  if (e.cliente_id) ant.vincular(e.id, null);
+  registrar('Equipo de la red asignado', { usuario_id: req.usuario.id, detalle: `${e.nombre || e.mac} (${e.ip || ''}) en ${e.ap} es ${txt}` });
+  flash(req, 'ok', `${e.nombre || e.mac} marcado como ${txt}`);
+  volver(req, res, '/antenas');
 });
 app.post('/estaciones/:id/cliente', permiso('antenas.gestionar', 'clientes.editar_servicio'), (req, res) => {
   const e = db.prepare('SELECT * FROM estaciones WHERE id = ?').get(req.params.id);
@@ -1014,7 +1040,12 @@ app.get('/routers/:id/ver', permiso('routers.ver'), async (req, res) => {
   const clientesR = tiene(req, 'clientes.ver') ? db.prepare(`SELECT c.id, c.codigo, c.nombre, c.ip, c.pppoe_usuario, c.estado, c.gratis, p.nombre plan, z.nombre zona_nombre
     FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN zonas z ON z.id = c.zona_id WHERE c.router_id = ? AND c.estado != 'retirado' ${zonaSql(req)} ORDER BY c.estado, c.nombre`).all(r.id) : [];
   const caida = r.simulacion ? null : caidas.caidoDesde('router', r.id);
-  res.render('router', { r, rango, RANGOS: tr.RANGOS, cli, clientesR, antenas, zonas, calificar: ant.calificar, caida, historialCaidas: caidas.historial('router', r.id, 15), disp: caidas.resumen('router', r.id, 30),
+  // Dónde aparece este router dentro de la red (marcado desde otro router o desde un AP)
+  const vistoEn = db.prepare(`SELECT q.ip, q.mac, q.nota, r2.id rid, r2.nombre rnombre,
+      (SELECT a.nombre FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE UPPER(e.mac) = q.mac LIMIT 1) ap,
+      (SELECT a.id FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE UPPER(e.mac) = q.mac LIMIT 1) apid
+    FROM equipos_red q JOIN routers r2 ON r2.id = q.router_id WHERE q.tipo = 'router' AND q.ref_id = ?`).all(r.id);
+  res.render('router', { vistoEn, r, rango, RANGOS: tr.RANGOS, cli, clientesR, antenas, zonas, calificar: ant.calificar, caida, historialCaidas: caidas.historial('router', r.id, 15), disp: caidas.resumen('router', r.id, 30),
     serie: tiene(req, 'trafico.ver') ? tr.serieTiempo(`red:${r.id}`, rango) : null, salud: tr.salud(r.id, rango), ifaces: tiene(req, 'trafico.ver') ? tr.interfaces(r.id, rango) : [],
     conectados: tr.conectadosAhora(r.id), enVpn: r.conexion === 'vpn' ? await vpn.estado().catch(() => null) : null });
 });

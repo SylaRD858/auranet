@@ -209,9 +209,33 @@ function vincular(estacionId, clienteId) {
   db.prepare('UPDATE estaciones SET cliente_id = ? WHERE id = ?').run(clienteId || null, estacionId);
 }
 
+// Papel de un equipo que no es cliente: antena registrada con esa IP, o lo que se le asignó en un router (router, antena u otro equipo).
+function rolDeEquipo(ip, macs) {
+  const ipN = String(ip || '').trim();
+  if (ipN) {
+    const a = db.prepare('SELECT id, nombre, tipo FROM antenas WHERE ip = ?').get(ipN);
+    if (a) return { tipo: 'antena', id: a.id, nombre: a.nombre, enlace: '/antenas/' + a.id, txt: a.tipo === 'ptp' ? 'Enlace' : a.tipo === 'ap' ? 'AP' : 'Antena' };
+  }
+  const lista = (macs || []).map((m) => String(m || '').toUpperCase()).filter(Boolean);
+  const q = db.prepare(`SELECT q.*, r2.nombre r_nombre, a2.nombre a_nombre, c2.nombre c_nombre FROM equipos_red q
+    LEFT JOIN routers r2 ON q.tipo = 'router' AND r2.id = q.ref_id LEFT JOIN antenas a2 ON q.tipo = 'antena' AND a2.id = q.ref_id LEFT JOIN clientes c2 ON q.tipo = 'cliente' AND c2.id = q.ref_id
+    WHERE ${lista.length ? 'q.mac IN (' + lista.map(() => '?').join(',') + ')' + (ipN ? ' OR ' : '') : ''}${ipN ? 'q.ip = ?' : ''} ORDER BY q.id DESC LIMIT 1`);
+  if (!lista.length && !ipN) return null;
+  const m = q.get(...lista, ...(ipN ? [ipN] : []));
+  if (!m) return null;
+  if (m.tipo === 'router') return { tipo: 'router', id: m.ref_id, nombre: m.r_nombre, enlace: '/routers/' + m.ref_id + '/ver', txt: 'Router', nota: m.nota, asig: m.id };
+  if (m.tipo === 'antena') return { tipo: 'antena', id: m.ref_id, nombre: m.a_nombre, enlace: '/antenas/' + m.ref_id, txt: 'Antena', nota: m.nota, asig: m.id };
+  if (m.tipo === 'cliente') return { tipo: 'cliente', id: m.ref_id, nombre: m.c_nombre, enlace: '/clientes/' + m.ref_id, txt: 'Cliente', nota: m.nota, asig: m.id };
+  return { tipo: 'otro', nombre: m.nombre, txt: m.clase || 'Equipo de la red', nota: m.nota, asig: m.id };
+}
+
 function estacionesDe(antenaId) {
   return db.prepare(`SELECT e.*, c.nombre cliente, c.codigo FROM estaciones e LEFT JOIN clientes c ON c.id = e.cliente_id
-    WHERE e.antena_id = ? ORDER BY e.conectada DESC, e.senal IS NULL, e.senal`).all(antenaId).map((e) => ({ ...e, lan: leerLan(e.lan), sug: e.cliente_id ? null : sugerirCliente(e) }));
+    WHERE e.antena_id = ? ORDER BY e.conectada DESC, e.senal IS NULL, e.senal`).all(antenaId).map((e) => {
+    const lan = leerLan(e.lan);
+    const rol = e.cliente_id ? null : rolDeEquipo(e.ip, [e.mac, ...lan.map((p) => p.mac)]);
+    return { ...e, lan, rol, sug: e.cliente_id || rol ? null : sugerirCliente(e) };
+  });
 }
 
 function leerLan(t) { try { return t ? JSON.parse(t) : []; } catch { return []; } }
@@ -282,4 +306,4 @@ function zonasDe(a) {
 const visible = (a, zonas) => !zonas || [...zonasDe(a)].some((z) => zonas.includes(z));
 
 const crudos = new Map();
-module.exports = { reiniciarEstacion, reiniciar, vivo, zonasDe, visible, leerLan, crudos, guardarEstaciones, sugerirCliente, vincular, estacionesDe, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };
+module.exports = { rolDeEquipo, reiniciarEstacion, reiniciar, vivo, zonasDe, visible, leerLan, crudos, guardarEstaciones, sugerirCliente, vincular, estacionesDe, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };

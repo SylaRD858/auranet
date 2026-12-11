@@ -28,6 +28,8 @@
   <button type="button" class="stat stat-clic" data-panel="p-clientes" title="Ver los clientes de este router"><span class="bola b-azul"><%- icono('Users') %></span><div><div class="num"><%= cli.total || 0 %></div><div class="lbl"><%= cli.activos || 0 %> activos · <%= cli.suspendidos || 0 %> suspendidos <span class="ver-mas">· ver</span></div></div></button>
   <a class="stat stat-clic" href="#historial-caidas" title="Ver si se ha caído"><span class="bola b-ambar"><%- icono('Clock') %></span><div><div class="num" id="v-up" style="font-size:18px">—</div><div class="lbl" id="v-ver"><%= r.lectura ? 'Última lectura ' + new Date(r.lectura * 1000).toLocaleTimeString('es-DO', { timeZone: 'America/Santo_Domingo' }) : 'Encendido' %></div></div></a>
 </div>
+<% if (vistoEn.length) { %><div class="aviso info"><%- icono('Network') %><div><strong>Este router se ve en la red como:</strong>
+  <% vistoEn.forEach(v => { %><div><%= v.ip || v.mac %> <% if (v.ap) { %>conectado al AP <a href="/antenas/<%= v.apid %>"><%= v.ap %></a> del <% } else { %>en el <% } %>router <a href="/routers/<%= v.rid %>/ver"><%= v.rnombre %></a><%= v.nota ? ' · ' + v.nota : '' %></div><% }) %></div></div><% } %>
 <div class="tarjeta panel-stat" id="p-clientes" hidden><div class="cab"><%- icono('Users') %><h2>Clientes de este router (<%= clientesR.length %>)</h2><a class="enlace" style="margin-left:auto" href="/clientes?router=<%= r.id %>">Abrir en Clientes</a></div>
   <div class="cuerpo sin tabla-scroll"><% if (!clientesR.length) { %><div class="vacio">Este router no tiene clientes todavía</div><% } else { %>
   <table><thead><tr><th>Cliente</th><th>Plan</th><th><%= (r.servicio || 'mixto') === 'cola' ? 'IP' : 'PPPoE / IP' %></th><th>Zona</th><th>Estado</th></tr></thead><tbody>
