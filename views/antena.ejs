@@ -5,6 +5,7 @@
   <div><h1><%= a.nombre %></h1><div class="sub"><%= TIPOS[a.tipo] %> · <%= a.ip %><%= a.cliente ? ' · ' : '' %><% if (a.cliente) { %><a href="/clientes/<%= a.cliente_id %>"><%= a.cliente %></a><% } %></div></div>
   <div class="acciones">
     <button class="btn verde" type="button" id="btn-vivo"><%- icono('Activity') %>En vivo</button>
+    <% if (puede('antenas.gestionar') && ['ap', 'ptp'].includes(a.tipo)) { %><a class="btn" href="/antenas/<%= a.id %>/canal"><%- icono('Radio') %>Frecuencia</a><% } %>
     <% if (puede('mapa.ver') && a.tipo !== 'cpe' && a.lat != null) { %><a class="btn" href="/torre?ap=<%= a.id %>"><%- icono('Compass') %>Buscar con la cámara</a><% } %>
     <form class="enlinea" method="post" action="/antenas/<%= a.id %>/leer"><button class="btn prim"><%- icono('RefreshCw') %>Leer ahora</button></form>
     <% if (puede('antenas.reiniciar')) { %><form class="enlinea" method="post" action="/antenas/<%= a.id %>/reiniciar" onsubmit="return confirm('¿Reiniciar <%= a.nombre.replace(/'/g, '') %>? <%= a.tipo === 'cpe' ? 'Ese cliente' : 'Todo lo que cuelga de esta antena' %> se queda sin internet 1 o 2 minutos.')"><button class="btn rojo"><%- icono('Power') %>Reiniciar</button></form><% } %>

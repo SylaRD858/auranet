@@ -23,6 +23,7 @@ try { VERSION = require('child_process').execFileSync('git', ['log', '-1', '--fo
 const caidas = require('./caidas');
 const respaldos = require('./respaldos');
 const calidad = require('./calidad');
+const canal = require('./canal');
 const app = express();
 if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
 app.disable('x-powered-by');
@@ -956,6 +957,34 @@ app.get('/calidad', permiso('antenas.ver'), (req, res) => {
   const frec = calidad.frecuencias().filter(ver);
   res.render('calidad', { aps, malos, apSel, frec, hist: apSel ? calidad.historialAP(apSel.id, 24) : [], u: calidad.umbrales() });
 });
+// ---------- cambiar la frecuencia de un AP o enlace ----------
+function antenaVisible(req, id) {
+  const a = db.prepare('SELECT * FROM antenas WHERE id = ?').get(id);
+  if (!a || !routerOk(req, a.router_id) || (req.zonas && !ant.visible(a, req.zonas))) return null;
+  return a;
+}
+app.get('/antenas/:id/canal', permiso('antenas.gestionar'), (req, res) => {
+  const a = antenaVisible(req, Number(req.params.id));
+  if (!a) return res.redirect('/antenas');
+  let d = {}; try { d = JSON.parse(a.ultima || '{}'); } catch { /* nada */ }
+  const f = calidad.frecuencias().find((x) => x.id === a.id) || null;
+  const r = a.router_id ? db.prepare('SELECT nombre, simulacion FROM routers WHERE id = ?').get(a.router_id) : null;
+  res.render('canal', { a, d, f, r, trabajo: canal.estado(a.id), historial: canal.historial(a.id), sugerida: Number(req.query.f) || (f && f.sugerida && f.sugerida.frecuencia) || '', espera: canal.ESPERA_SEG });
+});
+app.get('/antenas/:id/canal/estado', permiso('antenas.gestionar'), (req, res) => {
+  const a = antenaVisible(req, Number(req.params.id));
+  res.json(a ? canal.estado(a.id) || {} : {});
+});
+app.post('/antenas/:id/canal', permiso('antenas.gestionar'), (req, res) => {
+  const a = antenaVisible(req, Number(req.params.id));
+  if (!a) return res.redirect('/antenas');
+  try {
+    if (!req.body.confirmo) throw new Error('Marca la casilla para confirmar que revisaste la lista de frecuencias de los clientes');
+    canal.cambiar(a.id, req.body.frecuencia, req.usuario.id);
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(`/antenas/${a.id}/canal`);
+});
+
 app.post('/calidad/ajustes', permiso('config.gestionar'), (req, res) => {
   const b = req.body, put = db.prepare('INSERT OR REPLACE INTO config (valor, clave) VALUES (?, ?)');
   const n = (v, min, max, def) => { const x = Number(v); return Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : def; };

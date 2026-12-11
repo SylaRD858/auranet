@@ -1,0 +1,70 @@
+<%- include('partials/top', { titulo: 'Frecuencia · ' + a.nombre }) %>
+<div class="cab-cliente">
+  <span class="avatar"><%- icono('Radio') %></span>
+  <div><h1>Cambiar frecuencia</h1><div class="sub"><a href="/antenas/<%= a.id %>"><%= a.nombre %></a> · <%= a.tipo === 'ap' ? 'AP' : 'Enlace' %><%= r ? ' · ' + r.nombre : '' %></div></div>
+  <div class="acciones"><a class="btn" href="/calidad#frecuencias"><%- icono('ArrowLeft') %>Calidad de la red</a></div>
+</div>
+
+<% const enCurso = trabajo && !trabajo.fin; %>
+<% if (trabajo) { %>
+<div class="tarjeta" id="progreso"><div class="cab"><%- icono(enCurso ? 'Loader' : trabajo.resultado === 'aplicado' ? 'CheckCircle2' : 'AlertTriangle') %><h2 id="prog-titulo"><%= enCurso ? 'Cambiando a ' + trabajo.despues + ' MHz…' : trabajo.resultado === 'aplicado' ? 'Listo: ahora en ' + trabajo.despues + ' MHz' : trabajo.resultado === 'revertido' ? 'Se regresó al canal anterior' : 'No se pudo cambiar' %></h2></div>
+  <div class="cuerpo"><ol id="pasos" style="margin:0;padding-left:20px;line-height:1.8"><% trabajo.pasos.forEach(p => { %><li><%= p.txt %></li><% }) %></ol>
+  <% if (enCurso) { %><p class="ayuda" style="margin-bottom:0">Tarda unos <%= Math.round(espera * 2 / 60) %> minutos como máximo. Puedes dejar esta página: te llega un aviso al terminar.</p><% } %></div></div>
+<% } %>
+
+<div class="dos">
+<div class="tarjeta"><div class="cab"><%- icono('Info') %><h2>Ahora</h2></div><div class="cuerpo ficha"><dl>
+  <dt>Frecuencia</dt><dd><strong><%= d.frecuencia ? d.frecuencia + ' MHz' : '—' %></strong><%= d.centro && d.centro !== d.frecuencia ? ' (centro ' + d.centro + ')' : '' %></dd>
+  <dt>Ancho de canal</dt><dd><%= d.ancho ? d.ancho + ' MHz' : '—' %></dd>
+  <dt>Ruido</dt><dd><%= d.ruido != null ? d.ruido + ' dBm' : '—' %><%= d.ruido != null && d.ruido > -85 ? ' · alto' : '' %></dd>
+  <dt>Clientes conectados</dt><dd><%= (d.estaciones || []).length %></dd>
+  <% if (f && f.choques.length) { %><dt>Choques</dt><dd><% f.choques.forEach(c => { %><div><%= c.sep < 0 ? 'Se pisa ' + Math.round(-c.sep) + ' MHz' : 'A ' + Math.round(c.sep) + ' MHz' %> con <a href="/antenas/<%= c.id %>"><%= c.nombre %></a></div><% }) %></dd><% } %>
+  <% if (f && f.sugerida) { %><dt>Sugerida</dt><dd><strong><%= f.sugerida.frecuencia %> MHz</strong></dd><% } %>
+</dl></div></div>
+
+<div class="tarjeta"><div class="cab"><%- icono('Radio') %><h2>Nueva frecuencia</h2></div><div class="cuerpo">
+  <% if (r && r.simulacion && a.acceso !== 'directa') { %><div class="aviso info"><%- icono('Info') %><div><%= r.nombre %> está en modo simulación: no se puede cambiar.</div></div>
+  <% } else { %>
+  <form method="post" action="/antenas/<%= a.id %>/canal" data-nombre="<%= a.nombre %>" onsubmit="return confirm('Se va a cambiar ' + this.dataset.nombre + ' a ' + this.frecuencia.value + ' MHz. Sus clientes se desconectan unos segundos. ¿Seguir?')">
+    <div class="campos">
+      <div class="campo"><label>Frecuencia (MHz)</label><input name="frecuencia" type="number" step="5" min="4900" max="6200" required value="<%= sugerida %>" <%= enCurso ? 'disabled' : '' %>></div>
+    </div>
+    <ul class="ayuda" style="line-height:1.7;padding-left:18px">
+      <li>Se guarda la configuración actual, se cambia <strong>solo la frecuencia</strong> y se aplica sin reiniciar todo el equipo.</li>
+      <li>Los clientes se desconectan <strong>unos segundos</strong>. Solo vuelven si esa frecuencia está en la <strong>lista de búsqueda</strong> de sus antenas.</li>
+      <li>Si la antena no vuelve, queda en otra frecuencia o se reconectan menos de la mitad de los clientes, <strong>regresa sola</strong> al canal anterior.</li>
+      <% if (a.tipo === 'ptp') { %><li><strong>Es un enlace:</strong> cambia esta punta (la que hace de AP) y la otra la sigue si la tiene en su lista; si no, cambia las dos.</li><% } %>
+    </ul>
+    <label class="check"><input type="checkbox" name="confirmo" value="1" required> Revisé que las antenas de los clientes tienen esta frecuencia en su lista</label>
+    <div class="pie-form" style="margin-top:10px"><button class="btn prim" <%= enCurso ? 'disabled' : '' %>><%- icono('Radio') %>Cambiar frecuencia</button></div>
+  </form>
+  <% } %>
+</div></div>
+</div>
+
+<% if (historial.length) { %>
+<div class="tarjeta"><div class="cab"><%- icono('History') %><h2>Cambios anteriores</h2></div>
+<table><thead><tr><th>Fecha</th><th>Cambio</th><th>Clientes</th><th>Resultado</th><th></th></tr></thead><tbody>
+<% historial.forEach(h => { %><tr>
+  <td><%= horaTxt(h.inicio) %><br><small class="ayuda"><%= h.usuario || '' %></small></td>
+  <td><%= h.antes || '?' %> → <strong><%= h.despues %></strong> MHz</td>
+  <td><%= h.clientes_antes != null ? h.clientes_antes : '?' %> → <%= h.clientes_despues != null ? h.clientes_despues : '?' %></td>
+  <td><span class="chip <%= h.resultado === 'aplicado' ? 'activo' : h.resultado === 'en_curso' ? 'prueba' : 'suspendido' %>"><%= { aplicado: 'Aplicado', revertido: 'Revertido', error: 'Error', en_curso: 'En curso' }[h.resultado] || h.resultado %></span><br><small class="ayuda"><%= h.detalle %></small></td>
+  <td><% if (h.resultado === 'aplicado' && h.antes && !enCurso && h === historial[0]) { %>
+    <form method="post" action="/antenas/<%= a.id %>/canal" onsubmit="return confirm('¿Volver a <%= h.antes %> MHz?')"><input type="hidden" name="frecuencia" value="<%= h.antes %>"><input type="hidden" name="confirmo" value="1"><button class="btn peq"><%- icono('Undo2') %>Volver a <%= h.antes %></button></form><% } %></td></tr><% }) %>
+</tbody></table></div>
+<% } %>
+
+<% if (enCurso) { %>
+<script>
+(function () {
+  const t = setInterval(async () => {
+    const e = await fetch('/antenas/<%= a.id %>/canal/estado').then((r) => r.json()).catch(() => null);
+    if (!e || !e.pasos) return;
+    document.getElementById('pasos').innerHTML = e.pasos.map((p) => '<li>' + p.txt.replace(/[<>&]/g, '') + '</li>').join('');
+    if (e.fin) { clearInterval(t); setTimeout(() => location.reload(), 800); }
+  }, 3000);
+})();
+</script>
+<% } %>
+<%- include('partials/bottom') %>
