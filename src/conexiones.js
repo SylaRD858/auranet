@@ -75,7 +75,7 @@ function quienUsa(campo, valor, { clienteId = 0, conexionId = 0 } = {}) {
   return x ? `${x.nombre} · ${x.cx} (${x.codigo}-${x.numero})` : null;
 }
 
-function validar(d, conexionId = 0) {
+function validar(d, conexionId = 0, { usuarioExistente = null } = {}) {
   if (!d.nombre) return 'Ponle un nombre a la conexión (ej.: Negocio, Casa de la playa)';
   if (!d.router_id) return 'Elige el router de la conexión';
   const r = db.prepare('SELECT servicio, amarre FROM routers WHERE id = ?').get(d.router_id);
@@ -89,7 +89,8 @@ function validar(d, conexionId = 0) {
   if (d.ip && !ips.esIp(d.ip)) return `"${d.ip}" no es una IP válida`;
   if (d.conexion === 'cola' && !d.ip) return 'Esta conexión va por IP fija (cola simple): ponle la IP';
   if (d.conexion === 'pppoe' && !d.pppoe_usuario) return 'Esta conexión va por PPPoE: ponle usuario y contraseña';
-  if (d.pppoe_usuario && !/^[a-z0-9]{2,32}$/.test(d.pppoe_usuario)) return 'El usuario PPPoE solo puede tener letras minúsculas y números';
+  const yaEnRouter = usuarioExistente && d.pppoe_usuario === usuarioExistente && /^[\w.@-]{1,64}$/.test(d.pppoe_usuario);
+  if (d.pppoe_usuario && !yaEnRouter && !/^[a-z0-9]{2,32}$/.test(d.pppoe_usuario)) return 'El usuario PPPoE solo puede tener letras minúsculas y números';
   if (d.mac && d.mac.startsWith('!')) return `"${d.mac.slice(1)}" no es una MAC válida`;
   d.amarre = 'router'; // el amarre lo manda el router
   const amarre = d.conexion === 'cola' ? r.amarre || 'ninguno' : 'ninguno';

@@ -24,12 +24,21 @@
   <div class="campo ancho" id="cx-buscar"><button type="button" class="btn peq prim" id="cx-eq-btn"><%- icono('Search') %>Ver equipos en el router</button>
     <span class="ayuda" id="cx-eq-estado">Instala primero el equipo: el router le da una IP y aquí aparece. Al elegirlo se llenan la IP y la MAC.</span>
     <div id="cx-eq-lista" class="eq-lista" hidden></div></div>
+  <div class="campo ancho" id="cx-onu" hidden><input type="hidden" name="onu_id" id="cx-onu-id" value="">
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      <button type="button" class="btn peq prim" id="cx-onu-btn"><%- icono('Search') %>Buscar la ONU en la OLT</button>
+      <button type="button" class="btn peq" id="cx-onu-leer" hidden><%- icono('RefreshCw') %>Leer la OLT ahora</button>
+      <span class="ayuda" id="cx-onu-estado">Conecta la ONU: la OLT la registra sola y aquí aparece. Al elegirla se llenan su MAC y, si ya navega, su usuario y clave PPPoE.</span>
+    </div>
+    <div id="cx-onu-lista" class="eq-lista" hidden></div></div>
   <div class="campo" id="cx-campo-ip"><label>IP fija</label><input name="ip" id="cx-ip" value="<%= cx.ip || '' %>" placeholder="192.168.25.80"></div>
   <div class="campo"><label>MAC del equipo</label><input name="mac" id="cx-mac" value="<%= cx.mac && !String(cx.mac).startsWith('!') ? cx.mac : '' %>" placeholder="24:5A:4C:0F:F1:0F" style="font-family:ui-monospace,monospace" autocomplete="off"></div>
-  <div class="campo cx-pppoe"><label>Usuario PPPoE</label><input name="pppoe_usuario" value="<%= cx.pppoe_usuario || '' %>" autocomplete="off" autocapitalize="off"></div>
-  <div class="campo cx-pppoe"><label>Clave PPPoE</label><input name="pppoe_password" value="<%= cx.pppoe_password || '' %>" autocomplete="off"></div>
+  <div class="campo cx-pppoe"><label>Usuario PPPoE</label><input name="pppoe_usuario" id="cx-usuario" value="<%= cx.pppoe_usuario || '' %>" autocomplete="off" autocapitalize="off" <%= cx.pppoe_existente ? 'readonly' : '' %>>
+    <input type="hidden" name="pppoe_existente" id="cx-existente" value="<%= cx.pppoe_existente || '' %>"></div>
+  <div class="campo cx-pppoe"><label>Clave PPPoE</label><input name="pppoe_password" id="cx-clave" value="<%= cx.pppoe_password || '' %>" autocomplete="off"></div>
+  <div class="campo ancho cx-pppoe ayuda" id="cx-usuario-existe" hidden></div>
   <input type="hidden" name="amarre" id="amarre" value="router"><span id="op-amarre-router" hidden></span>
-  <div class="campo"><label>Tipo de equipo</label><select name="equipo_tipo"><option value="">—</option>
+  <div class="campo"><label>Tipo de equipo</label><select name="equipo_tipo" id="cx-eq-tipo"><option value="">—</option>
     <% [['antena', 'Antena'], ['router', 'Router por cable'], ['onu', 'ONU (fibra)']].forEach(([v, t]) => { %><option value="<%= v %>" <%= cx.equipo_tipo === v ? 'selected' : '' %>><%= t %></option><% }) %></select></div>
   <div class="campo"><label>Nombre del equipo</label><input name="equipo_nombre" id="cx-eq-nombre" value="<%= cx.equipo_nombre || '' %>"></div>
   <div class="campo ancho"><label>Notas</label><input name="notas" value="<%= cx.notas || '' %>"></div>
@@ -48,6 +57,12 @@
     const cola = esCola();
     document.querySelectorAll('.cx-pppoe').forEach((x) => (x.hidden = cola));
     document.getElementById('cx-buscar').hidden = !cola || !r.value;
+    document.getElementById('cx-onu').hidden = cola || !r.value;
+    document.getElementById('cx-campo-ip').querySelector('label').textContent = cola ? 'IP fija' : 'IP fija (opcional)';
+    // PPPoE = ONU (fibra); cola simple = antena o router por cable
+    const tipoEq = document.getElementById('cx-eq-tipo');
+    [...tipoEq.options].forEach((o) => { o.hidden = o.disabled = !!o.value && (cola ? o.value === 'onu' : o.value !== 'onu'); });
+    if (!cola) tipoEq.value = 'onu'; else if (tipoEq.value === 'onu') tipoEq.value = '';
     // Solo los planes del tipo de conexión (se quitan de verdad: en el celular las opciones ocultas siguen saliendo)
     const elegido = plan.value, tipo = cola ? 'cola_simple' : 'pppoe'; let quitado = false;
     todos.forEach((o) => { const ok = !r.value || o.dataset.tipo === tipo; if (!ok) { if (o.value === elegido) quitado = true; o.remove(); } else plan.appendChild(o); });
@@ -76,6 +91,50 @@
       }));
     } catch { est.textContent = 'No se pudo leer el router.'; } finally { btn.disabled = false; }
   };
+  // ---- ONU de la OLT (PPPoE) ----
+  const oBtn = document.getElementById('cx-onu-btn'), oLeer = document.getElementById('cx-onu-leer'), oEst = document.getElementById('cx-onu-estado'), oLista = document.getElementById('cx-onu-lista');
+  const haceO = (s) => s == null ? '' : s < 90 ? 'hace ' + Math.max(1, Math.round(s)) + ' s' : s < 5400 ? 'hace ' + Math.round(s / 60) + ' min' : s < 172800 ? 'hace ' + Math.round(s / 3600) + ' h' : 'hace ' + Math.round(s / 86400) + ' días';
+  const usuario = document.getElementById('cx-usuario'), clave = document.getElementById('cx-clave'), aviso = document.getElementById('cx-usuario-existe');
+  async function buscarOnu(leer) {
+    if (!r.value) { oEst.textContent = 'Elige primero el router.'; return; }
+    oBtn.disabled = oLeer.disabled = true; oEst.textContent = leer ? 'Leyendo la OLT… (puede tardar unos segundos)' : 'Buscando…';
+    try {
+      const d = await fetch('/routers/' + r.value + '/onus-libres' + (leer ? '?leer=1' : '')).then((x) => x.json());
+      if (d.error) { oEst.textContent = d.error; return; }
+      oLeer.hidden = false;
+      oEst.textContent = (d.onus.length ? d.onus.length + ' ONU sin cliente' : 'No hay ONU sin cliente') + ' en ' + d.olts.join(', ') + (d.ultima != null ? ' · leída ' + haceO(d.ultima) : '') + (d.errores.length ? ' · ' + d.errores.join(' · ') : '') + '.';
+      oLista.hidden = !d.onus.length;
+      oLista.innerHTML = d.onus.map((u, i) => {
+        const sen = u.estado === 'en_linea' && u.rx != null ? u.rx + ' dBm' : '';
+        return '<button type="button" class="eq-item" data-i="' + i + '"><strong>PON ' + u.pon + ' / ONU ' + u.onu + '</strong>' + (u.nueva ? ' <span class="chip activo">recién conectada</span>' : '') + (u.estado !== 'en_linea' ? ' <span class="chip suspendido">caída</span>' : '') +
+          '<br><small>' + esc(u.mac) + (u.nombre ? ' · ' + esc(u.nombre) : '') + ' · ' + esc(u.olt) + '</small>' +
+          '<br><small>' + (sen ? '<span style="color:' + (u.rx < -27 ? 'var(--rojo)' : 'inherit') + '">Señal ' + sen + '</span>' : 'Sin señal') + (u.distancia ? ' · ' + u.distancia + ' m de fibra' : '') + '</small>' +
+          (u.pppoe ? '<br><small>Ya navega por PPPoE con <strong>' + esc(u.pppoe.usuario) + '</strong>' + (u.pppoe.ip ? ' (' + esc(u.pppoe.ip) + ')' : '') + (u.pppoe.libre ? '' : ' — ese usuario ya es de un cliente') + '</small>' : '') + '</button>';
+      }).join('');
+      oLista.querySelectorAll('.eq-item').forEach((b) => b.onclick = () => {
+        const u = d.onus[Number(b.dataset.i)];
+        oLista.querySelectorAll('.eq-item').forEach((x) => x.classList.toggle('elegido', x === b));
+        document.getElementById('cx-onu-id').value = u.id;
+        document.getElementById('cx-mac').value = u.mac || '';
+        document.getElementById('cx-eq-nombre').value = 'ONU PON ' + u.pon + '/' + u.onu;
+        oEst.innerHTML = 'Elegida la <strong>ONU PON ' + u.pon + ' / ' + u.onu + '</strong> (' + esc(u.mac) + (u.rx != null && u.estado === 'en_linea' ? ' · ' + u.rx + ' dBm' : '') + '). Al guardar queda vinculada al cliente.' +
+          (u.rx != null && u.rx < -27 ? ' <strong style="color:var(--rojo)">Ojo: la señal está baja.</strong>' : '') + (u.pppoe && !u.pppoe.libre ? ' Ojo: navega con <strong>' + esc(u.pppoe.usuario) + '</strong>, que ya es de otro cliente.' : '');
+        if (u.pppoe && u.pppoe.libre) usarSecreto(u.pppoe.usuario, u.pppoe.ip);
+      });
+    } catch (er) { oEst.textContent = 'No se pudo buscar la ONU.'; } finally { oBtn.disabled = oLeer.disabled = false; }
+  }
+  async function usarSecreto(nombreU, ipActual) {
+    const d = await fetch('/routers/' + r.value + '/pppoe-secreto?usuario=' + encodeURIComponent(nombreU)).then((x) => x.json()).catch(() => ({ error: 'No se pudo leer el router' }));
+    aviso.hidden = false;
+    if (d.error) { aviso.textContent = 'No se pudo traer el usuario ' + nombreU + ': ' + d.error; return; }
+    usuario.value = d.usuario; usuario.readOnly = true; clave.value = d.clave || ''; document.getElementById('cx-existente').value = d.usuario;
+    if (d.plan_id && [...plan.options].some((o) => o.value === String(d.plan_id))) plan.value = String(d.plan_id);
+    if (d.ipFija) document.getElementById('cx-ip').value = d.ipFija;
+    aviso.innerHTML = 'Se tomó el usuario <strong>' + esc(d.usuario) + '</strong> que ya existe en el router, con su misma clave' + (d.plan ? ' y su plan (' + esc(d.plan) + ')' : '') + '. No se le cambia nada al guardar.' +
+      (d.ipFija ? ' IP fija: ' + esc(d.ipFija) + '.' : ipActual ? ' Ahora navega con la IP ' + esc(ipActual) + ' (la da el perfil PPPoE; no hace falta ponerla fija).' : '') + ' <a href="#" id="cx-otro">Usar otro usuario</a>';
+    document.getElementById('cx-otro').onclick = (ev) => { ev.preventDefault(); usuario.readOnly = false; usuario.value = ''; clave.value = ''; document.getElementById('cx-existente').value = ''; aviso.hidden = true; usuario.focus(); };
+  }
+  oBtn.onclick = () => buscarOnu(false); oLeer.onclick = () => buscarOnu(true);
 })();
 </script>
 <%- include('partials/bottom') %>

@@ -648,11 +648,13 @@ app.get('/clientes/:id/conexiones/nueva', permiso('clientes.editar_servicio'), (
 app.post('/clientes/:id/conexiones', permiso('clientes.editar_servicio'), async (req, res) => {
   const cl = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
   if (!cl) return res.status(404).render('403', { mensaje: 'Cliente no encontrado' });
-  const d = cxs.leer(req.body), err = cxs.validar(d) || (d.router_id && !routerOk(req, d.router_id) ? 'No tienes acceso a ese router' : null);
-  if (err) return formConexion(res, cl, d, err);
+  const usuarioExistente = String(req.body.pppoe_existente || '') || null;
+  const d = cxs.leer(req.body), err = cxs.validar(d, 0, { usuarioExistente }) || (d.router_id && !routerOk(req, d.router_id) ? 'No tienes acceso a ese router' : null);
+  if (err) return formConexion(res, cl, { ...d, pppoe_existente: usuarioExistente }, err);
   try {
     const id = cxs.crear(cl.id, d), cx = db.prepare('SELECT * FROM cliente_conexiones WHERE id = ?').get(id);
     registrar('Conexión agregada', { cliente_id: cl.id, usuario_id: req.usuario.id, detalle: `${cl.codigo}-${cx.numero} ${cx.nombre}` });
+    if (Number(req.body.onu_id)) vincularOnu(Number(req.body.onu_id), cl.id, req.usuario.id);
     let extra = '';
     if (req.body.crear_en_router) {
       try { const r = await cxs.sincronizar(id, req.usuario.id); extra = r ? ` y creada en el MikroTik (${r.pasos.join(' · ')})` : ''; }
@@ -672,9 +674,11 @@ app.post('/conexiones/:id', permiso('clientes.editar_servicio'), async (req, res
   const antes = db.prepare('SELECT * FROM cliente_conexiones WHERE id = ?').get(req.params.id);
   if (!antes) return res.status(404).render('403', { mensaje: 'Conexión no encontrada' });
   const cl = db.prepare('SELECT * FROM clientes WHERE id = ?').get(antes.cliente_id);
-  const d = cxs.leer(req.body), err = cxs.validar(d, antes.id);
+  const usuarioExistente = String(req.body.pppoe_existente || '') || (antes.pppoe_usuario || null);
+  const d = cxs.leer(req.body), err = cxs.validar(d, antes.id, { usuarioExistente });
   if (err) return formConexion(res, cl, { ...d, id: antes.id, numero: antes.numero }, err);
   cxs.actualizar(antes.id, d);
+  if (Number(req.body.onu_id)) vincularOnu(Number(req.body.onu_id), cl.id, req.usuario.id);
   let extra = '';
   if (req.body.crear_en_router && antes.estado !== 'retirado') {
     try { const r = await cxs.sincronizar(antes.id, req.usuario.id); extra = r ? ` y actualizada en el MikroTik (${r.pasos.join(' · ')})` : ''; }

@@ -119,7 +119,8 @@
       c.prepend(ctl);
     }
     barra = document.createElement('div'); barra.className = 'ord-barra';
-    barra.innerHTML = '<span>Ordena las secciones con <b>↑ ↓</b>. Lo que contraigas se verá solo con el título.</span><button type="button" class="btn peq" id="ord-reset">Restablecer</button><button type="button" class="btn peq prim" id="ord-listo">Listo</button>';
+    const todas = /:id/.test(P.clave) ? ' Este orden se usa en <b>todas</b> las páginas de este tipo (por ejemplo, en todas las fichas de cliente).' : '';
+    barra.innerHTML = '<span>Ordena las secciones con <b>↑ ↓</b>. Lo que contraigas se verá solo con el título.' + todas + '</span><button type="button" class="btn peq" id="ord-reset">Restablecer</button><button type="button" class="btn peq prim" id="ord-listo">Listo</button>';
     document.body.appendChild(barra);
     barra.querySelector('#ord-listo').onclick = salir;
     barra.querySelector('#ord-reset').onclick = () => {
