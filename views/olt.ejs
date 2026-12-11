@@ -24,7 +24,7 @@
   <% olts.forEach(o => { %><tr>
     <td><strong><%= o.nombre %></strong><br><small class="ayuda"><%= o.ip %><%= o.nombre_sistema ? ' · ' + o.nombre_sistema : '' %></small></td>
     <td><%= o.modelo || '—' %><br><small class="ayuda"><%= o.firmware || '' %><%= o.uptime ? ' · encendida ' + Math.floor(o.uptime / 86400) + ' d' : '' %></small></td>
-    <td><small><%= o.acceso === 'nat' ? 'Por ' + (o.router || 'router') + (o.puerto_nat ? ' (UDP ' + o.puerto_nat + ')' : '') : 'Directo' %></small></td>
+    <td><small><%= o.acceso === 'nat' ? 'Por ' + (o.router || 'router') + (o.lectura === 'web' ? (o.puerto_nat_web ? ' (TCP ' + o.puerto_nat_web + ')' : '') : (o.puerto_nat ? ' (UDP ' + o.puerto_nat + ')' : '')) : 'Directo' %><br><span class="ayuda"><%= o.lectura === 'web' ? 'Lee la página web' : 'Lee por SNMP' %></span></small></td>
     <td><small class="ayuda"><%= hace(o.ultima_ts) %></small><% if (o.error) { %><br><small style="color:var(--rojo)"><%= o.error %></small><% } %></td>
     <td class="num"><div class="acciones" style="justify-content:flex-end">
       <form class="enlinea" method="post" action="/olt/<%= o.id %>/leer"><button class="btn peq" title="Leer ahora"><%- icono('RefreshCw') %></button></form>
@@ -48,7 +48,7 @@
   <% onus.forEach(u => { const k = calificar(u.rx, u.estado); %><tr>
     <td><a href="/onus/<%= u.id %>"><strong><%= u.pon %> / <%= u.onu %></strong></a><% if (olts.length > 1) { %><br><small class="ayuda"><%= u.olt %></small><% } %></td>
     <td><%= u.nombre || '—' %><br><small class="ayuda"><%= u.mac %></small></td>
-    <td><% if (u.rx != null && u.estado === 'en_linea') { %><strong><%= u.rx %></strong> dBm<% } else { %><span class="ayuda">—</span><% } %></td>
+    <td><% if (u.rx != null && u.estado === 'en_linea') { %><strong><%= u.rx %></strong> dBm<% if (u.tx != null || u.temp != null) { %><br><small class="ayuda"><%= u.tx != null ? 'Tx ' + u.tx : '' %><%= u.temp != null ? ' · ' + Math.round(u.temp) + ' °C' : '' %></small><% } %><% } else { %><span class="ayuda">—</span><% } %></td>
     <td><span class="chip <%= k.clase %>"><%= k.txt %></span><% if (u.estado !== 'en_linea' && u.caida_desde) { %><br><small class="ayuda">hace <%= dur(u.caida_desde) %></small><% } %></td>
     <td><%= u.distancia ? (u.distancia >= 1000 ? (u.distancia / 1000).toFixed(2) + ' km' : u.distancia + ' m') : '—' %></td>
     <td><% if (u.cliente) { %><a href="/clientes/<%= u.cliente_id %>"><%= u.cliente %></a><% if (u.estado_cliente === 'suspendido') { %> <span class="chip suspendido">Suspendido</span><% } %>
@@ -68,21 +68,33 @@
       <div class="campo ancho"><label>Nombre</label><input name="nombre" value="<%= e.nombre || '' %>" required placeholder="Ej.: OLT HiOSO Villa Sombrero"></div>
       <div class="campo"><label>Marca</label><select name="marca"><option value="hioso">HiOSO (EPON)</option></select></div>
       <div class="campo"><label>IP de administración</label><input name="ip" value="<%= e.ip || '' %>" required><div class="ayuda">De fábrica: 192.168.0.88</div></div>
-      <div class="campo"><label>Comunidad SNMP <small class="ayuda">(opcional)</small></label><input name="comunidad" value="<%= e.comunidad || '' %>" autocomplete="off" placeholder="public"><div class="ayuda">Si la dejas vacía, prueba las de fábrica (public, SNMPREAD…)</div></div>
-      <div class="campo"><label>Puerto SNMP</label><input name="puerto_snmp" type="number" value="<%= e.puerto_snmp %>"></div>
+      <% const lec = e.lectura || (editar.id ? 'snmp' : 'web'); %>
+      <div class="campo ancho"><label>Cómo se leen las ONU</label><select name="lectura" id="olt-lectura">
+        <option value="web" <%= lec === 'web' ? 'selected' : '' %>>Por su página web (usuario y contraseña)</option>
+        <option value="snmp" <%= lec === 'snmp' ? 'selected' : '' %>>Por SNMP</option></select>
+        <div class="ayuda">Si en el menú System de la OLT no aparece SNMP, usa la página web.</div></div>
+      <div class="campo olt-web"><label>Usuario de la web</label><input name="usuario_web" value="<%= e.usuario_web || '' %>" autocomplete="off" placeholder="admin"></div>
+      <div class="campo olt-web"><label>Contraseña de la web</label><input name="clave_web" type="password" value="" autocomplete="new-password" placeholder="<%= e.clave_web ? '•••••• (déjala vacía para no cambiarla)' : '' %>"></div>
+      <div class="campo olt-web"><label>Puerto web</label><input name="puerto_web" type="number" value="<%= e.puerto_web || 80 %>"></div>
+      <div class="campo olt-snmp"><label>Comunidad SNMP <small class="ayuda">(opcional)</small></label><input name="comunidad" value="<%= e.comunidad || '' %>" autocomplete="off" placeholder="public"><div class="ayuda">Si la dejas vacía, prueba las de fábrica (public, SNMPREAD…)</div></div>
+      <div class="campo olt-snmp"><label>Puerto SNMP</label><input name="puerto_snmp" type="number" value="<%= e.puerto_snmp || 161 %>"></div>
       <div class="campo ancho"><label>Cómo llega el sistema a la OLT</label><select name="acceso">
         <option value="nat" <%= e.acceso !== 'directa' ? 'selected' : '' %>>Por el router (VPN) — recomendado</option>
         <option value="directa" <%= e.acceso === 'directa' ? 'selected' : '' %>>Directo</option></select>
-        <div class="ayuda">El sistema crea en el router una regla NAT UDP (comentario "AuraNet OLT") para leer la OLT por la VPN. No abre nada a internet.</div></div>
+        <div class="ayuda">El sistema crea en el router una regla NAT (comentario "AuraNet OLT") que solo se usa desde la VPN para leer la OLT. No abre nada a internet.</div></div>
       <div class="campo ancho"><label>Router donde está conectada</label><select name="router_id"><option value="">— Elegir —</option>
         <% routers.filter(r => !routersUsuario || routersUsuario.includes(r.id)).forEach(r => { %><option value="<%= r.id %>" <%= e.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.conexion !== 'vpn' ? ' (sin VPN)' : '' %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select></div>
     </div>
     <div class="campos" style="grid-template-columns:1fr"><%- include('partials/ubicacion', { lat: e.lat, lng: e.lng }) %></div>
     <div class="aviso" style="margin-top:12px"><%- icono('Info') %><div>El router tiene que alcanzar la IP de la OLT. Si la OLT sigue con la IP de fábrica (192.168.0.88), en Winbox → Terminal pega:<br>
       <code>/ip address add address=192.168.0.1/24 interface=[/interface bridge port get [find interface=ether4] bridge] comment="Gestion OLT"</code><br>(cambia ether4 por el puerto de la OLT; si ese puerto no está en un bridge usa <code>interface=ether4</code>)<br>
-      y en la web de la OLT activa SNMP (System → SNMP) si está apagado.</div></div>
+      Si la OLT tiene puerto MGMT, conéctalo a un puerto del router que no esté en el bridge y pon ahí la 192.168.0.1/24.</div></div>
     <div class="pie-form"><a class="btn" href="/olt">Cancelar</a><button class="btn prim">Guardar y probar</button></div>
   </form>
+  <script>(function () { const s = document.getElementById('olt-lectura'); if (!s) return;
+    const ver = () => { document.querySelectorAll('.olt-web').forEach((x) => { x.style.display = s.value === 'web' ? '' : 'none'; });
+      document.querySelectorAll('.olt-snmp').forEach((x) => { x.style.display = s.value === 'snmp' ? '' : 'none'; }); };
+    s.addEventListener('change', ver); ver(); })();</script>
   <% if (editar.id) { %>
   <form method="post" action="/olt/<%= e.id %>/eliminar" onsubmit="return confirm('¿Quitar esta OLT del sistema? No se toca nada en la OLT; se borra la regla NAT del router.')" style="border-top:1px solid var(--borde);margin-top:14px;padding-top:12px">
     <button class="btn rojo peq"><%- icono('Trash2') %>Quitar OLT</button></form>

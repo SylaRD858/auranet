@@ -1770,6 +1770,9 @@ function leerOltForm(b) {
     nombre: String(b.nombre || '').trim(), ip: String(b.ip || '').trim(), comunidad: String(b.comunidad || '').trim(),
     puerto_snmp: parseInt(b.puerto_snmp, 10) || 161, router_id: b.router_id ? Number(b.router_id) : null,
     acceso: b.acceso === 'directa' ? 'directa' : 'nat',
+    lectura: b.lectura === 'snmp' ? 'snmp' : 'web',
+    usuario_web: String(b.usuario_web || '').trim(), clave_web: String(b.clave_web || ''),
+    puerto_web: parseInt(b.puerto_web, 10) || 80,
     ...coords(b),
   };
 }
@@ -1806,11 +1809,16 @@ app.post('/olt', permiso('olt.gestionar'), async (req, res) => {
     let id = b.id ? Number(b.id) : null;
     if (id) {
       const antes = db.prepare('SELECT * FROM olts WHERE id = ?').get(id);
-      const cambia = antes.router_id !== d.router_id || antes.acceso !== d.acceso || antes.ip !== d.ip || antes.puerto_snmp !== d.puerto_snmp;
+      const cambia = antes.router_id !== d.router_id || antes.acceso !== d.acceso || antes.ip !== d.ip || antes.puerto_snmp !== d.puerto_snmp
+        || antes.lectura !== d.lectura || antes.puerto_web !== d.puerto_web;
       if (cambia) await olt.quitarAcceso(antes);
-      db.prepare('UPDATE olts SET nombre=@nombre, ip=@ip, comunidad=@comunidad, puerto_snmp=@puerto_snmp, router_id=@router_id, acceso=@acceso, lat=@lat, lng=@lng WHERE id=@id').run({ ...d, id });
+      if (!d.clave_web) d.clave_web = antes.clave_web || ''; // vacía = dejar la que tenía
+      db.prepare(`UPDATE olts SET nombre=@nombre, ip=@ip, comunidad=@comunidad, puerto_snmp=@puerto_snmp, router_id=@router_id, acceso=@acceso, lat=@lat, lng=@lng,
+        lectura=@lectura, usuario_web=@usuario_web, clave_web=@clave_web, puerto_web=@puerto_web WHERE id=@id`).run({ ...d, id });
     } else {
-      id = Number(db.prepare('INSERT INTO olts (nombre, ip, comunidad, puerto_snmp, router_id, acceso, lat, lng) VALUES (@nombre,@ip,@comunidad,@puerto_snmp,@router_id,@acceso,@lat,@lng)').run(d).lastInsertRowid);
+      if (d.lectura === 'web' && (!d.usuario_web || !d.clave_web)) throw new Error('Pon el usuario y la contraseña con que entras a la página web de la OLT');
+      id = Number(db.prepare(`INSERT INTO olts (nombre, ip, comunidad, puerto_snmp, router_id, acceso, lat, lng, lectura, usuario_web, clave_web, puerto_web)
+        VALUES (@nombre,@ip,@comunidad,@puerto_snmp,@router_id,@acceso,@lat,@lng,@lectura,@usuario_web,@clave_web,@puerto_web)`).run(d).lastInsertRowid);
     }
     registrar(b.id ? 'OLT editada' : 'OLT agregada', { usuario_id: req.usuario.id, detalle: `${d.nombre} (${d.ip})` });
     let txt = 'OLT guardada';

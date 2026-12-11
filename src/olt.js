@@ -39,6 +39,15 @@ CREATE TABLE IF NOT EXISTS onu_lecturas (
   const co = db.prepare('PRAGMA table_info(olts)').all().map((c) => c.name);
   if (!co.includes('lat')) db.exec('ALTER TABLE olts ADD COLUMN lat REAL');
   if (!co.includes('lng')) db.exec('ALTER TABLE olts ADD COLUMN lng REAL');
+  // Lectura por la página web (OLT sin SNMP): usuario/clave de la web y su propio NAT TCP.
+  if (!co.includes('lectura')) db.exec("ALTER TABLE olts ADD COLUMN lectura TEXT NOT NULL DEFAULT 'snmp'");
+  if (!co.includes('usuario_web')) db.exec('ALTER TABLE olts ADD COLUMN usuario_web TEXT');
+  if (!co.includes('clave_web')) db.exec('ALTER TABLE olts ADD COLUMN clave_web TEXT');
+  if (!co.includes('puerto_web')) db.exec('ALTER TABLE olts ADD COLUMN puerto_web INTEGER NOT NULL DEFAULT 80');
+  if (!co.includes('puerto_nat_web')) db.exec('ALTER TABLE olts ADD COLUMN puerto_nat_web INTEGER');
+  const cu = db.prepare('PRAGMA table_info(onus)').all().map((c) => c.name);
+  if (!cu.includes('temp')) db.exec('ALTER TABLE onus ADD COLUMN temp REAL');
+  if (!cu.includes('tx')) db.exec('ALTER TABLE onus ADD COLUMN tx REAL');
 }
 
 const BASE = '1.3.6.1.4.1.25355.3.2.6';
@@ -112,16 +121,80 @@ async function consultarConComunidad(destino, comunidad, opciones) {
   throw new Error(/timed? ?out|RequestTimedOut/i.test(m) ? 'La OLT no respondió por SNMP (revisa la IP, que SNMP esté activo y la comunidad)' : m);
 }
 
+// ---------- Lectura por la página web (HiOSO sin SNMP) ----------
+// La web habla con /sw.cgi por POST ("get=…"/"set=…") y responde XML con <item …/>.
+// Entrada: set=login&user=base64("usuario&clave") → <item value="0"/> si entró.
+// Lista por PON: get=info&sysUnit=1&ponport=N&displayfunc=displayAll → <item onu="16 campos separados por coma"/>
+const attrs = (tag) => { const o = {}; for (const m of tag.matchAll(/([\w-]+)\s*=\s*("([^"]*)"|'([^']*)')/g)) o[m[1]] = m[3] != null ? m[3] : m[4]; return o; };
+const itemsXml = (xml, etiqueta = 'item') => [...String(xml).matchAll(new RegExp(`<${etiqueta}\\b([^>]*)>`, 'gi'))].map((m) => attrs(m[1]));
+const numero = (v) => { const t = String(v == null ? '' : v).trim(); return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : null; };
+
+// Convierte una fila "onu" (16 campos) de la web en ONU
+function onuWeb(csv, ponPedido) {
+  const f = String(csv).split(',').map((x) => x.trim());
+  const m = (f[0] || '').match(/(\d+)\/(\d+):(\d+)/);
+  const pon = m ? Number(m[2]) : ponPedido;
+  const onu = m ? Number(m[3]) : Number((f[0] || '').split(/[:/]/).pop());
+  if (!onu) return null;
+  const est = (f[3] || '').toLowerCase();
+  const crudo = numero(f[10]);
+  let distancia = null;
+  if (crudo != null) { const d = crudo * 1.6393; distancia = Math.round(d > 157 ? d - 157 : 1); }
+  const vivo = est === 'up' || est === 'loopdetected';
+  const rx = vivo ? numero(f[15]) : null;
+  return { pon, onu, nombre: !f[1] || /^na$/i.test(f[1]) ? '' : f[1], mac: macBonita(f[2]),
+    estado: est === 'up' ? 'en_linea' : est === 'loopdetected' ? 'en_linea' : 'caida', lazo: est === 'loopdetected',
+    rx, tx: vivo ? numero(f[14]) : null, temp: vivo ? numero(f[11]) : null, distancia };
+}
+
+function postWeb(destino, cuerpo, cookie, tiempo = 10000) {
+  const http = require('http');
+  return new Promise((ok, mal) => {
+    const req = http.request({ host: destino.host, port: destino.port, path: '/sw.cgi', method: 'POST',
+      headers: { 'Content-Type': 'uni_mars_ap', 'X-Requested-With': 'XMLHttpRequest', Accept: '*/*', 'Content-Length': Buffer.byteLength(cuerpo), ...(cookie ? { Cookie: cookie } : {}) } }, (r) => {
+      let d = ''; r.setEncoding('latin1');
+      r.on('data', (c) => { d += c; });
+      r.on('end', () => ok({ status: r.statusCode, cuerpo: d, cookie: (r.headers['set-cookie'] || []).map((c) => c.split(';')[0]).join('; ') }));
+    });
+    req.setTimeout(tiempo, () => req.destroy(new Error('timeout')));
+    req.on('error', (e) => mal(new Error(/timeout|ETIMEDOUT|EHOSTUNREACH/i.test(e.message) ? 'La página web de la OLT no respondió (revisa el acceso en el router)' : e.code === 'ECONNREFUSED' ? 'La OLT rechazó la conexión web (revisa el puerto web)' : e.message)));
+    req.end(cuerpo);
+  });
+}
+
+async function consultarWeb(destino, usuario, clave, { postFn = postWeb, maxPon = 8 } = {}) {
+  if (!usuario || !clave) throw new Error('Pon el usuario y la contraseña de la página web de la OLT (Editar OLT)');
+  const login = await postFn(destino, `set=login&user=${encodeURIComponent(Buffer.from(`${usuario}&${clave}`, 'latin1').toString('base64'))}`);
+  const v = itemsXml(login.cuerpo).find((i) => i.value != null);
+  if (!v || Number(v.value) !== 0) throw new Error('La OLT no aceptó el usuario o la contraseña de su página web');
+  const cookie = login.cookie;
+  const onus = [];
+  for (let p = 1; p <= maxPon; p++) {
+    let r;
+    try { r = await postFn(destino, `get=info&sysUnit=1&ponport=${p}&displayfunc=displayAll`, cookie); } catch (e) { if (p === 1) throw e; break; }
+    if (r.status === 503) throw new Error('La OLT cerró la sesión web (vuelve a intentar)');
+    const puertos = itemsXml(r.cuerpo, 'portitem').map((i) => Number(i.ponport)).filter(Boolean);
+    if (puertos.length && !puertos.includes(p)) break; // ese PON no existe: la OLT devolvió otro
+    const filas = itemsXml(r.cuerpo).filter((i) => i.onu != null);
+    if (!filas.length && !puertos.length && p > 4) break;
+    for (const f of filas) { const u = onuWeb(f.onu, p); if (u) onus.push(u); }
+  }
+  onus.sort((a, b) => a.pon - b.pon || a.onu - b.onu);
+  return { sistema: { modelo: '', firmware: '', nombre: '', uptime: null }, onus, web: true };
+}
+
 function destino(o) {
-  if (o.acceso === 'directa') return { host: o.ip, port: o.puerto_snmp };
+  const web = o.lectura === 'web';
+  if (o.acceso === 'directa') return { host: o.ip, port: web ? o.puerto_web || 80 : o.puerto_snmp };
   const r = o.router_id ? db.prepare('SELECT * FROM routers WHERE id = ?').get(o.router_id) : null;
   if (!r || r.conexion !== 'vpn' || !r.vpn_ip) throw new Error('Para entrar por el router, el router tiene que estar conectado por VPN');
-  if (!o.puerto_nat) throw new Error('Falta crear el acceso en el router (botón "Rehacer acceso")');
-  return { host: r.vpn_ip, port: o.puerto_nat };
+  const pn = web ? o.puerto_nat_web : o.puerto_nat;
+  if (!pn) throw new Error('Falta crear el acceso en el router (botón "Rehacer acceso")');
+  return { host: r.vpn_ip, port: pn };
 }
 
 function puertoLibre() {
-  const usados = new Set(db.prepare('SELECT puerto_nat FROM olts WHERE puerto_nat IS NOT NULL').all().map((x) => x.puerto_nat));
+  const usados = new Set(db.prepare('SELECT puerto_nat p FROM olts WHERE puerto_nat IS NOT NULL UNION SELECT puerto_nat_web FROM olts WHERE puerto_nat_web IS NOT NULL').all().map((x) => x.p));
   for (let p = 30001; p < 30999; p++) if (!usados.has(p)) return p;
   throw new Error('No quedan puertos');
 }
@@ -129,19 +202,29 @@ function puertoLibre() {
 async function prepararAcceso(oltId) {
   const o = db.prepare('SELECT * FROM olts WHERE id = ?').get(oltId);
   if (o.acceso !== 'nat') return { pasos: ['Acceso directo: no hace falta NAT'] };
-  if (!o.puerto_nat) db.prepare('UPDATE olts SET puerto_nat = ? WHERE id = ?').run(puertoLibre(), o.id);
+  const web = o.lectura === 'web';
+  if (web && !o.puerto_nat_web) db.prepare('UPDATE olts SET puerto_nat_web = ? WHERE id = ?').run(puertoLibre(), o.id);
+  if (!web && !o.puerto_nat) db.prepare('UPDATE olts SET puerto_nat = ? WHERE id = ?').run(puertoLibre(), o.id);
   const b = db.prepare('SELECT * FROM olts WHERE id = ?').get(oltId);
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(b.router_id);
   if (!r) throw new Error('Elige el router por el que se llega a la OLT');
   if (r.conexion !== 'vpn') throw new Error('El router no está conectado por VPN: usa acceso directo o conéctalo por VPN');
   if (r.simulacion) throw new Error(`${r.nombre} está en modo simulación y no se le envía nada. Ponlo en modo real (Routers → Verificar conexión → "Usar este router de verdad") y luego pulsa "Rehacer acceso"`);
+  if (web) {
+    await mk.quitarNat(r, `AuraNet OLT ${b.id}`).catch(() => {}); // la regla SNMP ya no hace falta
+    return mk.natAcceso(r, { comentario: `AuraNet OLT ${b.id} web`, ip: b.ip, puerto: b.puerto_web || 80, puerto_nat: b.puerto_nat_web, protocolo: 'tcp' });
+  }
+  await mk.quitarNat(r, `AuraNet OLT ${b.id} web`).catch(() => {});
   return mk.natAcceso(r, { comentario: `AuraNet OLT ${b.id}`, ip: b.ip, puerto: b.puerto_snmp, puerto_nat: b.puerto_nat, protocolo: 'udp' });
 }
 
 async function quitarAcceso(o) {
   if (o.acceso !== 'nat' || !o.router_id) return;
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(o.router_id);
-  if (r && r.conexion === 'vpn' && !r.simulacion) await mk.quitarNat(r, `AuraNet OLT ${o.id}`).catch(() => {});
+  if (r && r.conexion === 'vpn' && !r.simulacion) {
+    await mk.quitarNat(r, `AuraNet OLT ${o.id}`).catch(() => {});
+    await mk.quitarNat(r, `AuraNet OLT ${o.id} web`).catch(() => {});
+  }
 }
 
 // Guarda la lectura: actualiza ONUs (con antirrebote) e historial de Rx.
@@ -150,7 +233,8 @@ function guardar(oltId, res) {
   db.exec('BEGIN');
   try {
     const s = res.sistema;
-    db.prepare('UPDATE olts SET modelo = ?, firmware = ?, nombre_sistema = ?, uptime = ?, ultima_ts = ?, error = NULL, comunidad = ? WHERE id = ?')
+    if (res.web) db.prepare('UPDATE olts SET ultima_ts = ?, error = NULL WHERE id = ?').run(t, oltId);
+    else db.prepare('UPDATE olts SET modelo = ?, firmware = ?, nombre_sistema = ?, uptime = ?, ultima_ts = ?, error = NULL, comunidad = ? WHERE id = ?')
       .run(s.modelo || null, s.firmware || null, s.nombre || null, s.uptime, t, res.comunidad, oltId);
     const vistos = new Set();
     for (const u of res.onus) {
@@ -164,11 +248,13 @@ function guardar(oltId, res) {
           en_linea_desde = CASE WHEN ? = 'en_linea' AND estado != 'en_linea' THEN ? ELSE en_linea_desde END,
           caida_desde = CASE WHEN ? != 'en_linea' AND estado = 'en_linea' THEN ? WHEN ? = 'en_linea' THEN NULL ELSE caida_desde END WHERE id = ?`)
           .run(u.mac, u.nombre, estado, u.rx, enLinea ? 1 : 0, u.distancia, t, faltas, estado, t, estado, t, estado, ex.id);
+        if (u.temp !== undefined || u.tx !== undefined) db.prepare('UPDATE onus SET temp = COALESCE(?, temp), tx = COALESCE(?, tx) WHERE id = ?').run(u.temp ?? null, u.tx ?? null, ex.id);
         vistos.add(ex.id);
         db.prepare('INSERT OR REPLACE INTO onu_lecturas (onu_id, ts, rx, en_linea) VALUES (?, ?, ?, ?)').run(ex.id, Math.floor(t / 60) * 60, u.rx, enLinea ? 1 : 0);
       } else {
         const id = db.prepare(`INSERT INTO onus (olt_id, pon, onu, mac, nombre, estado, rx, distancia, visto, en_linea_desde, caida_desde)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(oltId, u.pon, u.onu, u.mac, u.nombre, u.estado, u.rx, u.distancia, t, enLinea ? t : null, enLinea ? null : t).lastInsertRowid;
+        if (u.temp != null || u.tx != null) db.prepare('UPDATE onus SET temp = ?, tx = ? WHERE id = ?').run(u.temp ?? null, u.tx ?? null, id);
         vistos.add(Number(id));
         db.prepare('INSERT OR REPLACE INTO onu_lecturas (onu_id, ts, rx, en_linea) VALUES (?, ?, ?, ?)').run(id, Math.floor(t / 60) * 60, u.rx, enLinea ? 1 : 0);
       }
@@ -185,7 +271,7 @@ async function leerOlt(id, opciones) {
   const o = db.prepare('SELECT * FROM olts WHERE id = ?').get(id);
   if (!o) throw new Error('OLT no encontrada');
   try {
-    const res = await consultarConComunidad(destino(o), o.comunidad, opciones);
+    const res = o.lectura === 'web' ? await consultarWeb(destino(o), o.usuario_web, o.clave_web, opciones) : await consultarConComunidad(destino(o), o.comunidad, opciones);
     guardar(o.id, res);
     return res;
   } catch (e) {
@@ -232,4 +318,4 @@ function sugerirCliente(onu) {
     lower(replace(replace(pppoe_usuario, '.', ''), '_', '')) = ? OR lower(replace(replace(nombre, ' ', ''), '.', '')) = ? OR lower(codigo) = ?) LIMIT 1`).get(n, n, n) || null;
 }
 
-module.exports = { consultar, consultarConComunidad, guardar, leerOlt, leerTodas, iniciar, prepararAcceso, quitarAcceso, calificar, historial, sugerirCliente, COL, BASE };
+module.exports = { consultarWeb, onuWeb, consultar, consultarConComunidad, guardar, leerOlt, leerTodas, iniciar, prepararAcceso, quitarAcceso, calificar, historial, sugerirCliente, COL, BASE };
