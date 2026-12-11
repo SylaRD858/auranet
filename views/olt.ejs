@@ -53,7 +53,9 @@
     <td><%= u.distancia ? (u.distancia >= 1000 ? (u.distancia / 1000).toFixed(2) + ' km' : u.distancia + ' m') : '—' %></td>
     <td><% if (u.cliente) { %><a href="/clientes/<%= u.cliente_id %>"><%= u.cliente %></a><% if (u.estado_cliente === 'suspendido') { %> <span class="chip suspendido">Suspendido</span><% } %>
       <% } else if (u.sug && puede('olt.gestionar')) { %><form class="enlinea" method="post" action="/onus/<%= u.id %>/cliente"><input type="hidden" name="cliente_id" value="<%= u.sug.id %>"><button class="btn peq" title="Vincular"><%- icono('Link') %><%= u.sug.nombre %>?</button></form>
-      <% } else { %><a class="ayuda" href="/onus/<%= u.id %>">Sin vincular</a><% } %></td></tr>
+      <% } %>
+      <% if (!u.cliente && puede('olt.gestionar')) { %><div class="onu-vincular" data-id="<%= u.id %>"><input class="onu-q" placeholder="Buscar cliente…" autocomplete="off"><div class="onu-res"></div></div>
+      <% } else if (!u.cliente) { %><a class="ayuda" href="/onus/<%= u.id %>">Sin vincular</a><% } %></td></tr>
   <% }) %></tbody></table><% } %>
   </div>
   <div class="cuerpo"><div class="ayuda">Señal Rx en EPON: −24 dBm o mejor = buena · −24 a −27 = regular · −27 a −30 = crítica · peor de −30 = muy crítica. Se lee cada 5 minutos.</div></div>
@@ -102,4 +104,39 @@
 </div></div>
 <% } %>
 </div>
+<% if (puede('olt.gestionar')) { %>
+<style>
+  .onu-vincular { position: relative; min-width: 190px; margin-top: 4px; }
+  .onu-q { width: 100%; padding: 6px 8px; font-size: 13px; }
+  .onu-res { position: fixed; z-index: 50; background: var(--fondo-tarjeta, #fff); border: 1px solid var(--borde); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.12); display: none; max-height: 260px; overflow: auto; }
+  .onu-res button { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; background: none; cursor: pointer; font: inherit; font-size: 13px; }
+  .onu-res button:hover, .onu-res button:focus { background: var(--fondo, #f3f4f6); }
+  .onu-res small { display: block; color: var(--texto-suave, #6b7280); }
+</style>
+<form id="onu-vincular-form" method="post" style="display:none"><input type="hidden" name="cliente_id"></form>
+<script>(function () {
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const f = document.getElementById('onu-vincular-form');
+  document.querySelectorAll('.onu-vincular').forEach((box) => {
+    const q = box.querySelector('.onu-q'), res = box.querySelector('.onu-res'); let t, n = 0;
+    q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(async () => {
+      const v = q.value.trim(), mio = ++n;
+      if (v.length < 2) { res.style.display = 'none'; return; }
+      const r = await fetch('/onus/buscar-cliente?q=' + encodeURIComponent(v)).then((x) => x.json()).catch(() => []);
+      if (mio !== n) return;
+      res.innerHTML = r.length ? r.map((c) => '<button type="button" data-id="' + c.id + '" data-nombre="' + esc(c.nombre) + '"><strong>' + esc(c.nombre) + '</strong> · ' + esc(c.codigo)
+        + (c.tieneOnu ? ' <span class="chip atraso">ya tiene ONU</span>' : '') + (c.direccion ? '<small>' + esc(c.direccion) + '</small>' : '') + '</button>').join('')
+        : '<div style="padding:8px 10px" class="ayuda">Sin resultados</div>';
+      mostrar();
+    }, 250); });
+    function mostrar() { const r = q.getBoundingClientRect(); res.style.left = r.left + 'px'; res.style.top = (r.bottom + 2) + 'px'; res.style.width = Math.max(r.width, 240) + 'px'; res.style.display = 'block'; }
+    window.addEventListener('scroll', () => { if (res.style.display === 'block') mostrar(); }, true);
+    q.addEventListener('blur', () => setTimeout(() => { res.style.display = 'none'; }, 200));
+    q.addEventListener('focus', () => { if (res.innerHTML) mostrar(); });
+    res.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return;
+      f.action = '/onus/' + box.dataset.id + '/cliente'; f.cliente_id.value = b.dataset.id;
+      q.value = b.dataset.nombre; q.disabled = true; res.style.display = 'none'; f.submit(); });
+  });
+})();</script>
+<% } %>
 <%- include('partials/bottom') %>

@@ -365,15 +365,42 @@
     <% }) %>
   </div></div>
   <% } %>
-  <% if (onus.length) { %>
-  <div class="tarjeta"><div class="cab"><%- icono('Cable') %><h2>Fibra (ONU)</h2></div><div class="cuerpo">
-    <% onus.forEach(u => { const k = calOnu(u.rx, u.estado); %>
-      <div style="display:flex;align-items:center;gap:10px;padding:6px 0">
-        <div style="flex:1"><a href="/onus/<%= u.id %>"><strong><%= u.nombre || u.mac %></strong></a><br><small class="ayuda"><%= u.olt %> · PON <%= u.pon %> / ONU <%= u.onu %></small></div>
-        <div style="text-align:right"><strong><%= u.rx != null ? u.rx + ' dBm' : '—' %></strong><br><span class="chip <%= k.clase %>"><%= k.txt %></span></div>
+  <% if (onus.length || onusLibres.length) { %>
+  <div class="tarjeta" id="fibra"><div class="cab"><%- icono('Cable') %><h2>Fibra (ONU)</h2></div><div class="cuerpo">
+    <% const haceOnu = (t) => { const m = Math.max(1, Math.round((Date.now() / 1000 - t) / 60)); return m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + ' d'; };
+       onus.forEach((u, i) => { const k = calOnu(u.rx, u.estado); const vivo = u.estado === 'en_linea'; %>
+      <div class="onu-cli" style="<%= i ? 'border-top:1px solid var(--borde);margin-top:10px;padding-top:10px' : '' %>">
+        <div style="display:flex;align-items:flex-start;gap:10px">
+          <div style="flex:1"><a href="/onus/<%= u.id %>"><strong><%= u.nombre || u.mac %></strong></a><br><small class="ayuda"><%= u.olt %> · PON <%= u.pon %> / ONU <%= u.onu %><%= u.nombre ? ' · ' + u.mac : '' %></small></div>
+          <div style="text-align:right"><strong style="font-size:1.25em"><%= vivo && u.rx != null ? u.rx + ' dBm' : '—' %></strong><br><span class="chip <%= k.clase %>"><%= k.txt %></span></div>
+        </div>
+        <dl style="margin-top:8px">
+          <dt>Estado</dt><dd><%= vivo ? 'En línea' : 'Caída' %><% if (vivo && u.en_linea_desde) { %> <small class="ayuda">desde hace <%= haceOnu(u.en_linea_desde) %></small><% } else if (!vivo && u.caida_desde) { %> <small class="ayuda">hace <%= haceOnu(u.caida_desde) %></small><% } %></dd>
+          <% if (u.tx != null && vivo) { %><dt>Tx (ONU)</dt><dd><%= u.tx %> dBm</dd><% } %>
+          <% if (u.temp != null && vivo) { %><dt>Temperatura</dt><dd><%= Math.round(u.temp) %> °C</dd><% } %>
+          <dt>Distancia</dt><dd><%= u.distancia ? (u.distancia >= 1000 ? (u.distancia / 1000).toFixed(2) + ' km' : u.distancia + ' m') : '—' %></dd>
+        </dl>
+        <% if (u.hist.length > 1) { %><div class="ayuda" style="margin-top:6px">Señal Rx últimas 24 h</div><div class="g-onu" data-i="<%= i %>"></div><% } %>
+        <% if (puede('olt.gestionar')) { %><form class="enlinea" method="post" action="/onus/<%= u.id %>/cliente" onsubmit="return confirm('¿Quitar esta ONU del cliente?')" style="margin-top:6px"><input type="hidden" name="cliente_id" value=""><button class="btn peq"><%- icono('Unlink') %>Desvincular</button></form><% } %>
       </div>
     <% }) %>
+    <% if (onusLibres.length) { %>
+      <form method="post" id="onu-vincular-cli" style="<%= onus.length ? 'border-top:1px solid var(--borde);margin-top:10px;padding-top:10px' : '' %>">
+        <input type="hidden" name="cliente_id" value="<%= c.id %>">
+        <div class="campo"><label><%= onus.length ? 'Vincular otra ONU' : 'Vincular su ONU' %></label><select id="onu-libre" required><option value="">— Elegir ONU sin cliente —</option>
+          <% onusLibres.forEach(u => { %><option value="<%= u.id %>"><%= u.olt %> · PON <%= u.pon %> / ONU <%= u.onu %> · <%= u.nombre || u.mac %><%= u.estado === 'en_linea' && u.rx != null ? ' · ' + u.rx + ' dBm' : (u.estado !== 'en_linea' ? ' · caída' : '') %><%= u.distancia ? ' · ' + u.distancia + ' m' : '' %></option><% }) %></select></div>
+        <div class="pie-form"><button class="btn peq prim"><%- icono('Link') %>Vincular</button></div>
+      </form>
+      <script>document.getElementById('onu-vincular-cli').addEventListener('submit', function () { this.action = '/onus/' + document.getElementById('onu-libre').value + '/cliente'; });</script>
+    <% } %>
   </div></div>
+  <% if (onus.some(u => u.hist.length > 1)) { %>
+  <script src="/static/graficos.js"></script>
+  <script>(function () { const G = Grafico, H = <%- json(onus.map(u => u.hist)) %>;
+    document.querySelectorAll('.g-onu').forEach((el) => { const h = H[el.dataset.i];
+      G.lineas(el, { ts: h.map((x) => x.t), alto: 110, area: false, fmtValor: (v) => v.toFixed(2) + ' dBm', fmtEje: G.tiempo('hora'), fmtTiempo: G.tiempo('diahora'), negativos: true,
+        series: [{ nombre: 'Rx', color: G.COLORES.bajada, valores: h.map((x) => x.en_linea ? x.rx : null) }] }); }); })();</script>
+  <% } %>
   <% } %>
   <% if (puede('planes.probar') || prueba) { %>
   <div class="tarjeta"><div class="cab"><%- icono('FlaskConical') %><h2>Probar otro plan</h2></div><div class="cuerpo">

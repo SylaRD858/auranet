@@ -702,7 +702,11 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const tipoActual = (c.plan_id && db.prepare('SELECT tipo FROM planes WHERE id = ?').get(c.plan_id) || {}).tipo || 'pppoe';
   const planesPrueba = db.prepare('SELECT * FROM planes WHERE activo = 1 AND id != ? AND tipo = ? ORDER BY precio').all(c.plan_id || 0, tipoActual);
   const estCliente = tiene(req, 'antenas.ver') ? db.prepare(`SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?`).all(c.id) : [];
-  const onus = tiene(req, 'olt.ver') ? db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.cliente_id = ?').all(c.id) : [];
+  const onus = tiene(req, 'olt.ver') ? db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.cliente_id = ?').all(c.id)
+    .map((u) => ({ ...u, hist: olt.historial(u.id, 24) })) : [];
+  // ONU sin cliente, para vincular desde la ficha
+  const onusLibres = tiene(req, 'olt.gestionar') ? db.prepare(`SELECT u.id, u.pon, u.onu, u.mac, u.nombre, u.rx, u.estado, u.distancia, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id
+    WHERE u.cliente_id IS NULL AND u.estado != 'no_registrada' ORDER BY o.nombre, u.pon, u.onu`).all() : [];
   const conexiones = cxs.deCliente(c.id).map((x) => { const p = x.plan_id && db.prepare('SELECT * FROM planes WHERE id = ?').get(x.plan_id); return { ...x, precio: x.gratis || !p ? 0 : precioPlan(p, c.zona_id) }; });
   // Estado de cada conexión adicional en su router (en paralelo, sin demorar la ficha)
   if (tiene(req, 'clientes.activar') || tiene(req, 'routers.ver')) {
@@ -728,7 +732,7 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
     esContactoDe: db.prepare(`SELECT k.id kid, k.relacion, k.puede_reportar, k.puede_estado, k.puede_consultar, t.id, t.codigo, t.nombre, t.estado,
       (SELECT id FROM contactos_cliente WHERE cliente_id = k.cliente_ref AND cliente_ref = k.cliente_id) vuelta
       FROM contactos_cliente k JOIN clientes t ON t.id = k.cliente_id WHERE k.cliente_ref = ? AND t.estado != 'retirado' ORDER BY t.nombre`).all(c.id),
-    ticketsCli: tiene(req, 'tickets.ver') || tiene(req, 'tickets.atender') || tiene(req, 'tickets.crear') ? db.prepare('SELECT * FROM tickets WHERE cliente_id = ? ORDER BY creado DESC LIMIT 10').all(c.id) : null, calOnu: olt.calificar,
+    ticketsCli: tiene(req, 'tickets.ver') || tiene(req, 'tickets.atender') || tiene(req, 'tickets.crear') ? db.prepare('SELECT * FROM tickets WHERE cliente_id = ? ORDER BY creado DESC LIMIT 10').all(c.id) : null, calOnu: olt.calificar, onusLibres,
     metodoPropio: !!c.metodo_id, hoy: sv.hoy() });
 });
 
@@ -1846,6 +1850,14 @@ app.post('/olt/:id/eliminar', permiso('olt.gestionar'), async (req, res) => {
     flash(req, 'ok', `OLT ${o.nombre} eliminada`);
   }
   res.redirect('/olt');
+});
+// Buscador de clientes para vincular ONU (lista de la OLT)
+app.get('/onus/buscar-cliente', permiso('olt.gestionar'), (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (q.length < 2) return res.json([]);
+  const conOnu = new Set(db.prepare('SELECT cliente_id FROM onus WHERE cliente_id IS NOT NULL').all().map((x) => x.cliente_id));
+  res.json(listaClientes(q, 'todos', req).filter((c) => c.estado !== 'retirado').slice(0, 8)
+    .map((c) => ({ id: c.id, codigo: c.codigo, nombre: c.nombre, direccion: [c.direccion, c.sector].filter(Boolean).join(', '), estado: c.estado, tieneOnu: conOnu.has(c.id) })));
 });
 app.get('/onus/:id', permiso('olt.ver'), (req, res) => {
   const u = db.prepare(`SELECT u.*, o.nombre olt, o.modelo, c.nombre cliente, c.codigo, c.pppoe_usuario FROM onus u JOIN olts o ON o.id = u.olt_id
