@@ -150,6 +150,7 @@ async function leerTodas() {
       const r = a.router_id ? db.prepare('SELECT simulacion FROM routers WHERE id = ?').get(a.router_id) : null;
       if (r && r.simulacion) return;
       try { if (ok) caidas.lecturaOk('antena', a); else if (!(e && e.auth)) caidas.lecturaFallida('antena', a, e && e.message); } catch (er) { console.error('Caídas:', er.message); }
+      if (ok && a.tipo === 'ap') { try { require('./calidad').trasLectura(a); } catch (er) { console.error('Calidad:', er.message); } }
     };
     for (let i = 0; i < lista.length; i += 5) {
       await Promise.all(lista.slice(i, i + 5).map((a) => leerAntena(a.id).then(() => vigilar(a, true)).catch((e) => vigilar(a, false, e))));

@@ -118,6 +118,7 @@ const MENU = [
       { texto: 'Routers', url: '/routers', icono: 'Router', permiso: 'routers.ver' },
       { texto: 'Zonas', url: '/zonas', icono: 'MapPin', permiso: 'zonas.gestionar' },
       { texto: 'Antenas', url: '/antenas', icono: 'RadioTower', permiso: 'antenas.ver' },
+      { texto: 'Calidad de la red', url: '/calidad', icono: 'Gauge', permiso: 'antenas.ver' },
       { texto: 'OLT', url: '/olt', icono: 'Cable', permiso: 'olt.ver' },
       { texto: 'Planes', url: '/planes', icono: 'Gauge', permiso: 'planes.ver' },
       { texto: 'Facturación', url: '/facturacion', icono: 'CalendarClock', permiso: 'facturacion.gestionar' },

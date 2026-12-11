@@ -22,6 +22,7 @@ let VERSION = '';
 try { VERSION = require('child_process').execFileSync('git', ['log', '-1', '--format=%h · %cd', '--date=format:%d/%m %H:%M'], { cwd: path.join(__dirname, '..'), encoding: 'utf8', timeout: 3000 }).trim(); } catch { /* sin git */ }
 const caidas = require('./caidas');
 const respaldos = require('./respaldos');
+const calidad = require('./calidad');
 const app = express();
 if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
 app.disable('x-powered-by');
@@ -944,6 +945,27 @@ app.get('/routers/:id/vivo', permiso('routers.ver'), async (req, res) => {
   try { res.json(await conTimeout(mk.vivoRouter(r), 8000)); }
   catch (e) { res.json({ error: e.message || (e.errno === -111 ? 'El router rechazó la conexión al API (revisa la VPN o el servicio api)' : e.errno === -110 || e.errno === -113 ? 'No se llega al router' : 'No se pudo leer el router') }); }
 });
+// ---------- calidad de la red: mala señal y AP saturados ----------
+app.get('/calidad', permiso('antenas.ver'), (req, res) => {
+  const zonas = req.zonas || null;
+  const ver = (a) => routerOk(req, a.router_id) && (!zonas || ant.visible(a, zonas));
+  const aps = calidad.cargaAPs().filter(ver);
+  const idsAP = new Set(aps.map((a) => a.id));
+  const malos = calidad.malaSenal().filter((m) => idsAP.has(m.antena_id));
+  const apSel = req.query.ap ? aps.find((a) => a.id === Number(req.query.ap)) : null;
+  res.render('calidad', { aps, malos, apSel, hist: apSel ? calidad.historialAP(apSel.id, 24) : [], u: calidad.umbrales() });
+});
+app.post('/calidad/ajustes', permiso('config.gestionar'), (req, res) => {
+  const b = req.body, put = db.prepare('INSERT OR REPLACE INTO config (valor, clave) VALUES (?, ?)');
+  const n = (v, min, max, def) => { const x = Number(v); return Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : def; };
+  put.run(String(n(b.calidad_senal, -95, -40, -75)), 'calidad_senal');
+  put.run(String(n(b.calidad_ccq, 10, 100, 70)), 'calidad_ccq');
+  put.run(String(n(b.calidad_uso, 30, 100, 80)), 'calidad_uso');
+  put.run(b.calidad_avisar ? '1' : '0', 'calidad_avisar');
+  flash(req, 'ok', 'Umbrales de calidad guardados');
+  res.redirect('/calidad');
+});
+
 // ---------- vigilancia (dejar de vigilar un equipo movido, retirado o en mantenimiento) ----------
 app.post('/vigilancia/:tipo/:id/:accion', (req, res) => {
   const { tipo, accion } = req.params, id = Number(req.params.id);

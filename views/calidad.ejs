@@ -1,0 +1,68 @@
+<%- include('partials/top', { titulo: 'Calidad de la red' }) %>
+<%
+  const pct = (x) => x == null ? '—' : Math.round(x) + '%';
+  const mbps = (b) => b == null ? '—' : (b / 1e6).toFixed(b >= 1e7 ? 0 : 1) + ' Mbps';
+  const color = (x) => x == null ? '#cbd2dc' : x >= u.uso ? '#dc2626' : x >= u.uso - 20 ? '#f59e0b' : '#16a34a';
+  const saturados = aps.filter(a => a.saturado_desde);
+%>
+<div class="stats">
+  <div class="stat"><span class="bola <%= saturados.length ? 'b-rojo' : 'b-verde' %>"><%- icono('RadioTower') %></span><div><div class="num"><%= saturados.length %></div><div class="lbl">AP saturados ahora</div></div></div>
+  <div class="stat"><span class="bola <%= malos.length ? 'b-ambar' : 'b-verde' %>"><%- icono('SignalLow') %></span><div><div class="num"><%= malos.length %></div><div class="lbl">Clientes con mala señal</div></div></div>
+  <div class="stat"><span class="bola b-azul"><%- icono('Gauge') %></span><div><div class="num"><%= aps.length %></div><div class="lbl">AP vigilados</div></div></div>
+</div>
+
+<div class="tarjeta"><div class="cab"><%- icono('RadioTower') %><h2>Carga de los AP</h2><span class="ayuda" style="margin-left:auto">Saturado = más del <%= u.uso %>% de su capacidad varias lecturas seguidas</span></div>
+<% if (!aps.length) { %><div class="cuerpo ayuda">No hay AP registrados todavía.</div><% } else { %>
+<table><thead><tr><th>AP</th><th>Uso ahora</th><th>Tráfico</th><th>Pico 24 h</th><th>Clientes</th><th>Señal prom.</th><th></th></tr></thead><tbody>
+<% aps.forEach(a => { %><tr<%- apSel && apSel.id === a.id ? ' style="background:#eff6ff"' : '' %>>
+  <td><a href="/antenas/<%= a.id %>"><strong><%= a.nombre %></strong></a><% if (a.saturado_desde) { %><br><span class="chip suspendido">Saturado desde <%= horaTxt(a.saturado_desde) %></span><% } %></td>
+  <td style="min-width:150px"><div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:8px;background:#eef0f4;border-radius:4px;overflow:hidden"><div style="height:100%;width:<%= Math.min(100, a.uso || 0) %>%;background:<%= color(a.uso) %>"></div></div><strong><%= pct(a.uso) %></strong></div></td>
+  <td><%= mbps(a.trafico) %><% if (a.capacidad) { %><br><small class="ayuda">de ~<%= mbps(a.capacidad) %></small><% } %></td>
+  <td><%= pct(a.pico) %><% if (a.promedio != null) { %><br><small class="ayuda">prom. <%= pct(a.promedio) %></small><% } %></td>
+  <td><%= a.conectados %><% if (a.mala_senal) { %><br><span class="chip atraso"><%= a.mala_senal %> con mala señal</span><% } %></td>
+  <td><%= a.senal_prom != null ? Math.round(a.senal_prom) + ' dBm' : '—' %></td>
+  <td><a class="btn peq" href="/calidad?ap=<%= a.id %>#grafico"><%- icono('LineChart') %>24 h</a></td></tr><% }) %>
+</tbody></table><% } %>
+</div>
+
+<% if (apSel) { %>
+<div class="tarjeta" id="grafico"><div class="cab"><%- icono('LineChart') %><h2><%= apSel.nombre %> · uso en las últimas 24 h</h2></div><div class="cuerpo">
+  <% if (hist.length < 2) { %><div class="ayuda">Todavía no hay suficientes lecturas (se guarda una cada 2 minutos).</div><% } else { %><div id="g-uso"></div><% } %>
+</div></div>
+<% } %>
+
+<div class="tarjeta"><div class="cab"><%- icono('SignalLow') %><h2>Clientes con mala señal</h2><span class="ayuda" style="margin-left:auto">Señal peor que <%= u.senal %> dBm o CCQ bajo <%= u.ccq %>% durante 30 min</span></div>
+<% if (!malos.length) { %><div class="cuerpo ayuda">Ningún cliente con mala señal ahora mismo. 👍</div><% } else { %>
+<table><thead><tr><th>Cliente</th><th>AP</th><th>Señal</th><th>CCQ</th><th>Desde</th><th></th></tr></thead><tbody>
+<% malos.forEach(m => { %><tr>
+  <td><% if (m.cliente_id) { %><a href="/clientes/<%= m.cliente_id %>"><strong><%= m.cliente %></strong></a> <small class="ayuda"><%= m.codigo %></small><% } else { %><strong><%= m.equipo || m.mac %></strong> <small class="ayuda">sin cliente</small><% } %><br><small class="ayuda"><%= m.ip || m.mac %></small></td>
+  <td><a href="/antenas/<%= m.antena_id %>"><%= m.ap %></a></td>
+  <td><strong style="color:<%= m.senal != null && m.senal < u.senal ? '#dc2626' : 'inherit' %>"><%= m.senal != null ? m.senal + ' dBm' : '—' %></strong></td>
+  <td><%= m.ccq != null && m.ccq > 0 ? Math.round(m.ccq) + '%' : (m.calidad != null ? 'airMAX ' + m.calidad + '%' : '—') %></td>
+  <td><%= horaTxt(m.inicio) %><br><small class="ayuda">hace <%= durTxt(Date.now() / 1000 - m.inicio) %></small></td>
+  <td><% if (m.cliente_id && puede('tickets.crear')) { %><a class="btn peq" href="/tickets/nuevo?cliente=<%= m.cliente_id %>"><%- icono('Wrench') %>Ticket</a><% } %>
+    <% if (puede('mapa.ver')) { %><a class="btn peq" href="/torre?ap=<%= m.antena_id %>"><%- icono('Compass') %>Orientar</a><% } %></td></tr><% }) %>
+</tbody></table><% } %>
+<div class="cuerpo ayuda" style="padding-top:0">Lo normal es corregirlo alineando la antena del cliente hacia el AP (usa <strong>Orientar</strong> en la instalación), limpiando obstáculos o cambiando el AP si está saturado o con un canal ocupado.</div>
+</div>
+
+<% if (puede('config.gestionar')) { %>
+<details class="tarjeta"><summary class="cab" style="cursor:pointer"><%- icono('SlidersHorizontal') %><h2>Umbrales y avisos</h2></summary>
+<form method="post" action="/calidad/ajustes" class="cuerpo"><div class="campos">
+  <div class="campo"><label>Señal mala si es peor que (dBm)</label><input type="number" name="calidad_senal" value="<%= u.senal %>" min="-95" max="-40"><div class="ayuda">Ej.: -75. Más negativo = más débil.</div></div>
+  <div class="campo"><label>CCQ malo si es menor que (%)</label><input type="number" name="calidad_ccq" value="<%= u.ccq %>" min="10" max="100"><div class="ayuda">Solo equipos que dan CCQ (M5 / airOS 6).</div></div>
+  <div class="campo"><label>AP saturado desde (%) de uso</label><input type="number" name="calidad_uso" value="<%= u.uso %>" min="30" max="100"></div>
+  <div class="campo"><label>&nbsp;</label><label class="check"><input type="checkbox" name="calidad_avisar" value="1" <%= u.avisar ? 'checked' : '' %>> Avisar al equipo (campanita y celular)</label></div>
+</div><div class="pie-form"><button class="btn prim"><%- icono('Save') %>Guardar</button></div></form></details>
+<% } %>
+
+<% if (apSel && hist.length >= 2) { %>
+<script src="/static/graficos.js"></script>
+<script>
+  const G = Grafico, h = <%- JSON.stringify(hist) %>;
+  G.lineas(document.getElementById('g-uso'), { ts: h.map(x => x.ts), alto: 220, area: true, fmtValor: v => Math.round(v) + '%',
+    fmtEje: G.tiempo('hora'), fmtTiempo: G.tiempo('diahora'),
+    series: [{ nombre: 'Uso del AP', color: G.COLORES.bajada, valores: h.map(x => x.uso ?? null) }] });
+</script>
+<% } %>
+<%- include('partials/bottom') %>
