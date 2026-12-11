@@ -212,9 +212,11 @@ async function postWeb(destino, cuerpo, cookie, tiempo = 10000) {
 
 async function consultarWeb(destino, usuario, clave, { postFn = postWeb, maxPon = 8 } = {}) {
   if (!usuario || !clave) throw new Error('Pon el usuario y la contraseña de la página web de la OLT (Editar OLT)');
-  const login = await postFn(destino, `set=login&user=${encodeURIComponent(Buffer.from(`${usuario}&${clave}`, 'latin1').toString('base64'))}`);
+  // Igual que la página: el base64 va tal cual, sin codificar (el "=" del final no se convierte en %3D).
+  const login = await postFn(destino, `set=login&user=${Buffer.from(`${usuario}&${clave}`, 'latin1').toString('base64')}`);
   const v = itemsXml(login.cuerpo).find((i) => i.value != null);
-  if (!v || Number(v.value) !== 0) throw new Error('La OLT no aceptó el usuario o la contraseña de su página web');
+  if (!v) throw new Error(`La OLT respondió algo inesperado al entrar: ${String(login.cuerpo).replace(/\s+/g, ' ').slice(0, 120) || '(vacío)'}`);
+  if (Number(v.value) !== 0) throw new Error('La OLT no aceptó el usuario o la contraseña de su página web');
   const cookie = login.cookie;
   const onus = [];
   for (let p = 1; p <= maxPon; p++) {
