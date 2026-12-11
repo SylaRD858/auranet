@@ -59,6 +59,14 @@
     <% if (c.id) { %><div class="aviso info" style="margin:6px 0"><%- icono('Info') %><div><% if (c.ip || c.mac) { %>Equipo actual: <strong><%= [c.ip, c.mac && !String(c.mac).startsWith('!') ? c.mac : ''].filter(Boolean).join(' · ') %></strong>. Elegir otro equipo <strong>reemplaza</strong> este.<br><% } %>
       ¿El cliente tiene <strong>otra casa, negocio u otro equipo</strong> con internet? No lo cambies aquí: agrégalo en su ficha → <a href="/clientes/<%= c.id %>/conexiones/nueva">Conexiones adicionales → Agregar</a>.</div></div><% } %>
     <div id="eq-nota" class="ayuda" hidden></div>
+    <div id="eq-onu" hidden><input type="hidden" name="onu_id" id="onu_id" value="">
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <button type="button" class="btn peq prim" id="onu-btn"><%- icono('Search') %>Buscar la ONU en la OLT</button>
+        <button type="button" class="btn peq" id="onu-leer" hidden><%- icono('RefreshCw') %>Leer la OLT ahora</button>
+        <span class="ayuda" id="onu-estado">Conecta la ONU: la OLT la registra sola y aquí aparece. Al elegirla se llena su MAC y queda vinculada al cliente (con su señal).</span>
+      </div>
+      <div id="onu-lista" class="eq-lista" hidden></div>
+    </div>
     <div id="eq-cable"><div id="eq-buscar" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
       <button type="button" class="btn peq prim" id="eq-btn"><%- icono('Search') %><%= c.id && (c.ip || c.mac) ? 'Cambiar por otro equipo del router' : 'Ver equipos en el router' %></button>
       <span class="ayuda" id="eq-estado">Instala primero el equipo: el router le da una IP y aquí aparece. Al elegirlo se llenan la IP y la MAC.</span>
@@ -196,9 +204,46 @@
       if (panelAnt) panelAnt.hidden = t !== 'antena';
       panelCab.hidden = !(t === 'router' && cola);
       nota.hidden = true;
-      if (t === 'onu') { nota.hidden = false; nota.textContent = 'En PPPoE la IP la da el usuario PPPoE: no hace falta buscar el equipo. Escribe la MAC de la ONU si la tienes (para el inventario).'; }
+      document.getElementById('eq-onu').hidden = t !== 'onu';
     }
     document.querySelectorAll('[name=equipo_tipo]').forEach((x) => x.addEventListener('change', pintarEquipo));
+    // ONU: se busca en la OLT del router (las que no tienen cliente; las recién conectadas primero)
+    const onuBtn = document.getElementById('onu-btn'), onuLeer = document.getElementById('onu-leer'), onuEst = document.getElementById('onu-estado'), onuLista = document.getElementById('onu-lista');
+    const escO = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const haceO = (s) => s == null ? '' : s < 90 ? 'hace ' + Math.max(1, Math.round(s)) + ' s' : s < 5400 ? 'hace ' + Math.round(s / 60) + ' min' : s < 172800 ? 'hace ' + Math.round(s / 3600) + ' h' : 'hace ' + Math.round(s / 86400) + ' días';
+    async function buscarOnu(leer) {
+      const o = r.options[r.selectedIndex];
+      if (!o || !o.value) { onuEst.textContent = 'Elige primero el router.'; return; }
+      onuBtn.disabled = onuLeer.disabled = true; onuEst.textContent = leer ? 'Leyendo la OLT… (puede tardar unos segundos)' : 'Buscando…';
+      try {
+        const d = await fetch('/routers/' + o.value + '/onus-libres?cliente=<%= c.id || 0 %>' + (leer ? '&leer=1' : '')).then((x) => x.json());
+        if (d.error) { onuEst.textContent = d.error; return; }
+        onuLeer.hidden = false;
+        onuEst.textContent = (d.onus.length ? d.onus.length + ' ONU sin cliente' : 'No hay ONU sin cliente') + ' en ' + d.olts.join(', ') + (d.ultima != null ? ' · leída ' + haceO(d.ultima) : '') + (d.deOtro ? ' (esta OLT no está puesta en este router)' : '') + (d.errores.length ? ' · ' + d.errores.join(' · ') : '') + '.';
+        onuLista.hidden = !d.onus.length;
+        onuLista.innerHTML = d.onus.map((u, i) => {
+          const sen = u.estado === 'en_linea' && u.rx != null ? u.rx + ' dBm' : '';
+          const malo = u.rx != null && u.rx < -27;
+          return '<button type="button" class="eq-item" data-i="' + i + '"><strong>PON ' + u.pon + ' / ONU ' + u.onu + '</strong>' + (u.nueva ? ' <span class="chip activo">recién conectada</span>' : '') + (u.mia ? ' <span class="chip">la suya</span>' : '') +
+            (u.estado !== 'en_linea' ? ' <span class="chip suspendido">caída</span>' : '') +
+            '<br><small>' + escO(u.mac) + (u.nombre ? ' · ' + escO(u.nombre) : '') + ' · ' + escO(u.olt) + '</small>' +
+            '<br><small>' + (sen ? '<span style="color:' + (malo ? 'var(--rojo)' : 'inherit') + '">Señal ' + sen + '</span>' : 'Sin señal') + (u.distancia ? ' · ' + u.distancia + ' m de fibra' : '') + (u.desde && u.estado === 'en_linea' ? ' · conectada ' + haceO(Math.floor(Date.now() / 1000) - u.desde) : '') + '</small>' +
+            (u.pppoe ? '<br><small>Ya navega por PPPoE con <strong>' + escO(u.pppoe.usuario) + '</strong>' + (u.pppoe.ip ? ' (' + escO(u.pppoe.ip) + ')' : '') + (u.pppoe.libre ? '' : ' — ese usuario ya es de un cliente') + '</small>' : '') + '</button>';
+        }).join('');
+        onuLista.querySelectorAll('.eq-item').forEach((b) => b.onclick = () => {
+          const u = d.onus[Number(b.dataset.i)];
+          onuLista.querySelectorAll('.eq-item').forEach((x) => x.classList.toggle('elegido', x === b));
+          document.getElementById('onu_id').value = u.id;
+          mac.value = u.mac || ''; mac.dispatchEvent(new Event('input'));
+          document.getElementById('equipo_nombre').value = 'ONU PON ' + u.pon + '/' + u.onu;
+          onuEst.innerHTML = 'Elegida la <strong>ONU PON ' + u.pon + ' / ' + u.onu + '</strong> (' + escO(u.mac) + (u.rx != null && u.estado === 'en_linea' ? ' · ' + u.rx + ' dBm' : '') + '). Al guardar queda vinculada al cliente.' +
+            (u.rx != null && u.rx < -27 ? ' <strong style="color:var(--rojo)">Ojo: la señal está baja, revisa conectores y fusiones antes de irte.</strong>' : '') +
+            (u.pppoe && u.pppoe.libre ? ' Esta ONU ya navega con el usuario <strong>' + escO(u.pppoe.usuario) + '</strong>: si es el de este cliente, mejor créalo desde Routers → Usuarios PPPoE sin cliente para no cambiarle la contraseña.' : '');
+        });
+      } catch (er) { onuEst.textContent = 'No se pudo buscar la ONU.'; } finally { onuBtn.disabled = onuLeer.disabled = false; }
+    }
+    onuBtn.addEventListener('click', () => buscarOnu(false));
+    onuLeer.addEventListener('click', () => buscarOnu(true));
     function pintarConexion() {
       const sv = servRouter();
       cConx.style.display = sv === 'mixto' ? '' : 'none';

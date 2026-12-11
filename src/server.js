@@ -509,6 +509,14 @@ app.get('/clientes/nuevo', permiso('clientes.crear'), async (req, res) => {
   }
   res.render('cliente_form', { c: pre, ...opcionesForm(), error: null });
 });
+// ONU elegida en el formulario del cliente: se vincula si sigue sin cliente
+function vincularOnu(onuId, clienteId, usuarioId) {
+  const u = db.prepare('SELECT * FROM onus WHERE id = ?').get(onuId);
+  if (!u || (u.cliente_id && u.cliente_id !== clienteId)) return false;
+  db.prepare('UPDATE onus SET cliente_id = ? WHERE id = ?').run(clienteId, u.id);
+  registrar('ONU vinculada', { usuario_id: usuarioId, cliente_id: clienteId, detalle: `${u.nombre || u.mac} (PON ${u.pon} / ONU ${u.onu})` });
+  return true;
+}
 const planPorPerfil = (perfil) => perfil ? db.prepare("SELECT * FROM planes WHERE activo = 1 AND tipo != 'cola_simple' AND perfil_pppoe = ? ORDER BY id LIMIT 1").get(perfil) : null;
 
 function leerCliente(b) {
@@ -595,6 +603,7 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
   const d = leerCliente(req.body);
   if (!d.nombre) return res.render('cliente_form', { c: d, ...opcionesForm(), error: 'El nombre es obligatorio' });
   const usuarioExistente = String(req.body.pppoe_existente || '') || null;
+  const onuElegida = Number(req.body.onu_id) || null;
   const errIp = validarIp(d, null, null, { usuarioExistente }) || (req.zonas && !req.zonas.includes(d.zona_id) ? 'Elige una de tus zonas' : null);
   if (errIp) return res.render('cliente_form', { c: { ...d, pppoe_existente: usuarioExistente }, ...opcionesForm(), error: errIp });
   if (!d.router_id && d.zona_id) d.router_id = (db.prepare('SELECT router_id FROM zonas WHERE id = ?').get(d.zona_id) || {}).router_id || null;
@@ -609,6 +618,7 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
       @pppoe_usuario, @pppoe_password, @ip, @pagado_hasta, @notas, @portal_password_hash, @conexion, @mac, @amarre, @lat, @lng)`).run(d);
     const id = info.lastInsertRowid;
     registrar('Cliente creado', { cliente_id: id, usuario_id: req.usuario.id });
+    if (onuElegida) vincularOnu(onuElegida, Number(id), req.usuario.id);
     guardarEstacionCliente(req, Number(id));
     let extra = '';
     if (req.body.crear_en_router && d.router_id && (d.pppoe_usuario || d.ip)) {
@@ -876,6 +886,7 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
     return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: msg });
   }
   registrar('Cliente editado', { cliente_id: id, usuario_id: req.usuario.id });
+  if (Number(req.body.onu_id) && tiene(req, 'olt.gestionar')) vincularOnu(Number(req.body.onu_id), Number(id), req.usuario.id);
   guardarEstacionCliente(req, id);
   let extra = '';
   if (req.body.crear_en_router) {
@@ -1345,6 +1356,39 @@ app.post('/routers/:id/equipos/asignar-cliente', permiso('clientes.editar_servic
     catch (e) { return res.json({ ok: true, aviso: `${cl.nombre} quedó con ${ip}, pero no se pudo crear en el MikroTik: ${e.message}` }); }
     res.json({ ok: true, texto: `${cl.nombre} (${cl.codigo}) quedó con ${ip} · ${mac}. ${pasos.join(' · ')}${antes.length ? ` Ojo: antes tenía otro ${antes.join(' y ')}; revisa que no quede su cola vieja.` : ''}` });
   } catch (e) { res.json({ error: e.message }); }
+});
+// ONU sin cliente en las OLT de este router (para elegir el equipo al instalar un cliente de fibra).
+// Si alguna ya está conectada por PPPoE (caller-id = MAC de la ONU o muy cercana), se dice con qué usuario.
+app.get('/routers/:id/onus-libres', permiso('clientes.ver'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !routerOk(req, r.id)) return res.json({ error: 'Router no encontrado' });
+  let olts = db.prepare('SELECT * FROM olts WHERE router_id = ?').all(r.id);
+  const deOtro = !olts.length;
+  if (deOtro) olts = db.prepare('SELECT * FROM olts').all().filter((o) => !o.router_id || routerOk(req, o.router_id));
+  if (!olts.length) return res.json({ error: 'No hay ninguna OLT agregada en AuraNet (menú OLT → Agregar OLT)' });
+  const errores = [];
+  if (req.query.leer) for (const o of olts) { try { await conTimeout(olt.leerOlt(o.id), 45000); } catch (e) { errores.push(`${o.nombre}: ${e.message}`); } }
+  const yo = Number(req.query.cliente) || 0;
+  const lista = db.prepare(`SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.olt_id IN (${olts.map(() => '?').join(',')})
+    AND (u.cliente_id IS NULL OR u.cliente_id = ?) AND u.estado != 'no_registrada'`).all(...olts.map((o) => o.id), yo);
+  // Sesiones PPPoE del router, para ver si la ONU ya navega con algún usuario
+  let ses = [];
+  if (!r.simulacion && (r.servicio || 'mixto') !== 'cola') { try { ses = (await conTimeout(mk.sesionesRouter(r), 8000)).pppoe; } catch { /* sin sesiones */ } }
+  const hex = (m) => String(m || '').replace(/[^0-9a-f]/gi, '').toUpperCase();
+  const cerca = (a, b) => { a = hex(a); b = hex(b); if (a.length !== 12 || b.length !== 12) return false; if (a === b) return true;
+    return a.slice(0, 6) === b.slice(0, 6) && Math.abs(parseInt(a.slice(6), 16) - parseInt(b.slice(6), 16)) <= 8; };
+  const usados = new Set(db.prepare('SELECT pppoe_usuario u FROM clientes WHERE pppoe_usuario IS NOT NULL UNION SELECT pppoe_usuario FROM cliente_conexiones WHERE pppoe_usuario IS NOT NULL').all().map((x) => x.u));
+  const ahora = Math.floor(Date.now() / 1000);
+  // "Recién conectada": se conectó en las últimas 3 h y después de la primera lectura de su OLT (no las que ya estaban)
+  const base = new Map(db.prepare(`SELECT olt_id, MIN(en_linea_desde) m FROM onus WHERE olt_id IN (${olts.map(() => '?').join(',')}) GROUP BY olt_id`).all(...olts.map((o) => o.id)).map((x) => [x.olt_id, x.m || 0]));
+  const onus = lista.map((u) => {
+    const s = ses.find((x) => cerca(x.mac, u.mac));
+    return { id: u.id, olt: u.olt, pon: u.pon, onu: u.onu, mac: u.mac, nombre: u.nombre, rx: u.rx, tx: u.tx, distancia: u.distancia, estado: u.estado, mia: u.cliente_id === yo && !!yo,
+      nueva: u.estado === 'en_linea' && !!u.en_linea_desde && ahora - u.en_linea_desde < 3 * 3600 && u.en_linea_desde > (base.get(u.olt_id) || 0) + 600, desde: u.en_linea_desde, visto: u.visto,
+      pppoe: s ? { usuario: s.usuario, ip: s.ip, libre: !usados.has(s.usuario) } : null };
+  }).sort((a, b) => (b.mia - a.mia) || ((b.estado === 'en_linea') - (a.estado === 'en_linea')) || ((b.desde || 0) - (a.desde || 0)));
+  const ultima = Math.max(0, ...olts.map((o) => o.ultima_ts || 0));
+  res.json({ onus, olts: olts.map((o) => o.nombre), deOtro, ultima: ultima ? ahora - ultima : null, errores });
 });
 // Usuarios PPPoE del router (secrets + conectados) con el cliente de AuraNet de cada uno.
 app.get('/routers/:id/pppoe', permiso('routers.ver'), async (req, res) => {
