@@ -24,7 +24,7 @@ function estado() {
   const c = config();
   let ultimo = null; try { ultimo = c.respaldo_ultimo ? JSON.parse(c.respaldo_ultimo) : null; } catch { /* nada */ }
   return {
-    conectado: !!c.drive_refresh, cliente: !!(c.drive_client_id && c.drive_client_secret), cuenta: c.drive_cuenta || '',
+    conectado: !!(c.drive_script_url || c.drive_refresh), carpetaUrl: c.drive_carpeta_url || '', cliente: !!(c.drive_client_id && c.drive_client_secret), cuenta: c.drive_cuenta || '',
     auto: c.respaldo_auto !== '0', ultimo, locales: locales(),
   };
 }
@@ -76,7 +76,7 @@ async function esperar() {
   if (!p.listo && !p.error) p.error = 'El código venció: vuelve a intentarlo';
 }
 const estadoConexion = () => (pendiente ? { codigo: pendiente.usuario, url: pendiente.url, listo: pendiente.listo, error: pendiente.error } : null);
-function desconectar() { set('drive_refresh', ''); set('drive_carpeta', ''); set('drive_cuenta', ''); pendiente = null; }
+function desconectar() { for (const k of ['drive_refresh', 'drive_carpeta', 'drive_cuenta', 'drive_script_url', 'drive_carpeta_url']) set(k, ''); pendiente = null; }
 
 async function token() {
   const c = config();
@@ -119,6 +119,62 @@ async function limpiarDrive(tk, carpetaId) {
   const viejos = (l.files || []).slice(EN_DRIVE * 2);
   for (const f of viejos) await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${tk}` } }).catch(() => {});
   return { total: (l.files || []).length - viejos.length, borrados: viejos.length };
+}
+
+// ---------- Apps Script en el Drive del dueño (no vence, sin cliente de Google) ----------
+const crypto = require('crypto');
+function claveScript() {
+  let k = config().drive_script_clave;
+  if (!k) { k = crypto.randomBytes(24).toString('base64url'); set('drive_script_clave', k); }
+  return k;
+}
+function codigoScript() {
+  return `// AuraNet · recibe las copias de seguridad y las guarda en tu Google Drive.
+// No cambies nada: la clave ya viene puesta y solo AuraNet la conoce.
+const CLAVE = '${claveScript()}';
+const CARPETA = '${CARPETA}';
+const GUARDAR = ${EN_DRIVE * 2}; // archivos que se quedan (cada copia son 2)
+
+function doPost(e) {
+  const d = JSON.parse(e.postData.contents);
+  if (d.clave !== CLAVE) return salida({ ok: false, error: 'Clave incorrecta' });
+  const carpeta = buscarCarpeta();
+  if (d.prueba) return salida({ ok: true, correo: Session.getEffectiveUser().getEmail(), carpeta: carpeta.getUrl() });
+  carpeta.createFile(Utilities.newBlob(Utilities.base64Decode(d.contenido), 'application/gzip', d.nombre));
+  const archivos = [];
+  const it = carpeta.getFiles();
+  while (it.hasNext()) archivos.push(it.next());
+  archivos.sort(function (a, b) { return b.getDateCreated() - a.getDateCreated(); });
+  archivos.slice(GUARDAR).forEach(function (f) { f.setTrashed(true); });
+  return salida({ ok: true, total: Math.min(archivos.length, GUARDAR), borrados: Math.max(0, archivos.length - GUARDAR) });
+}
+function buscarCarpeta() {
+  const it = DriveApp.getFoldersByName(CARPETA);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(CARPETA);
+}
+function salida(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+`;
+}
+async function llamarScript(cuerpo, url) {
+  url = url || config().drive_script_url;
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ clave: claveScript(), ...cuerpo }), redirect: 'follow' });
+  const t = await r.text();
+  let d; try { d = JSON.parse(t); } catch { throw new Error(/<html|<!DOCTYPE/i.test(t) ? 'El script no respondió bien: revisa que lo publicaste como "Aplicación web" con acceso "Cualquier persona"' : `Respuesta rara del script (HTTP ${r.status})`); }
+  if (!d.ok) throw new Error(d.error === 'Clave incorrecta' ? 'La clave del script no coincide: vuelve a copiar el código de AuraNet y publica una versión nueva' : d.error || 'El script dio error');
+  return d;
+}
+async function probarScript(url) {
+  url = String(url || '').trim();
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) throw new Error('La dirección debe ser la de la aplicación web, algo como https://script.google.com/macros/s/…/exec');
+  const d = await llamarScript({ prueba: true }, url);
+  set('drive_script_url', url); set('drive_cuenta', d.correo || ''); set('drive_carpeta_url', d.carpeta || '');
+  registrar('Google Drive conectado para copias de seguridad', { detalle: d.correo || '' });
+  return d;
+}
+async function subirConScript(archivo) {
+  return llamarScript({ nombre: path.basename(archivo), contenido: fs.readFileSync(archivo).toString('base64') });
 }
 
 // ---------- la copia ----------
@@ -168,7 +224,12 @@ async function hacerCopia({ manual = false } = {}) {
       const ls = locales(), fechas = [...new Set(ls.map((f) => f.nombre.slice(8, 24)))];
       for (const f of ls) if (!fechas.slice(0, LOCALES).includes(f.nombre.slice(8, 24))) fs.rmSync(path.join(DIR, f.nombre), { force: true });
       // 4) subir a Drive
-      if (config().drive_refresh) {
+      if (config().drive_script_url) {
+        let ult = null;
+        for (const f of [fDb, fR]) ult = await subirConScript(f);
+        res.drive = { total: ult.total, borrados: ult.borrados };
+        pasos.push('subida a Google Drive');
+      } else if (config().drive_refresh) {
         const tk = await token(), cid = await carpeta(tk);
         for (const f of [fDb, fR]) await subir(tk, cid, f);
         res.drive = await limpiarDrive(tk, cid);
@@ -184,7 +245,7 @@ async function hacerCopia({ manual = false } = {}) {
     set('respaldo_ultimo', JSON.stringify(res));
     if (res.ok) { set('respaldo_ultimo_ok', String(res.fecha)); set('respaldo_dia', hoyRD()); }
     registrar(res.ok ? 'Copia de seguridad hecha' : 'Copia de seguridad con error', { detalle: res.ok ? pasos.join(', ') : res.error });
-    if (!res.ok || (!manual && !config().drive_refresh)) avisarAdmins(res);
+    if (!res.ok || (!manual && !config().drive_refresh && !config().drive_script_url)) avisarAdmins(res);
     return res;
   })().finally(() => { corriendo = null; });
   return corriendo;
@@ -211,4 +272,4 @@ function iniciar() {
   setInterval(revisar, 10 * 60 * 1000);
 }
 
-module.exports = { iniciar, hacerCopia, estado, archivoLocal, iniciarConexion, estadoConexion, desconectar, DIR };
+module.exports = { codigoScript, probarScript, iniciar, hacerCopia, estado, archivoLocal, iniciarConexion, estadoConexion, desconectar, DIR };

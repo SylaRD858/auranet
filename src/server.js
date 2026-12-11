@@ -1597,7 +1597,7 @@ app.get('/historial', permiso('historial.ver'), (req, res) => {
 });
 
 app.get('/configuracion', permiso('config.gestionar'), (req, res) => {
-  res.render('configuracion', { morosos: sv.morososParaCorte(), copias: respaldos.estado() });
+  res.render('configuracion', { morosos: sv.morososParaCorte(), copias: respaldos.estado(), codigoScript: respaldos.codigoScript() });
 });
 // ---------- copias de seguridad ----------
 app.post('/respaldos/ajustes', permiso('config.gestionar'), (req, res) => {
@@ -1611,6 +1611,13 @@ app.post('/respaldos/ajustes', permiso('config.gestionar'), (req, res) => {
 app.post('/respaldos/hacer', permiso('config.gestionar'), async (req, res) => {
   const x = await conTimeout(respaldos.hacerCopia({ manual: true }), 240000).catch((e) => ({ ok: false, error: e.message }));
   flash(req, x.ok ? 'ok' : 'error', x.ok ? `Copia hecha: ${x.pasos.join(', ')}${x.routers && x.routers.some((r) => !r.ok) ? '. Sin respuesta: ' + x.routers.filter((r) => !r.ok).map((r) => r.nombre).join(', ') : ''}` : `La copia falló: ${x.error}`);
+  res.redirect('/configuracion#copias');
+});
+app.post('/respaldos/script', permiso('config.gestionar'), async (req, res) => {
+  try {
+    const d = await respaldos.probarScript(req.body.url);
+    flash(req, 'ok', `Google Drive conectado${d.correo ? ' (' + d.correo + ')' : ''}. Toca "Hacer copia ahora" para subir la primera.`);
+  } catch (e) { flash(req, 'error', `No se pudo conectar: ${e.message}`); }
   res.redirect('/configuracion#copias');
 });
 app.post('/respaldos/conectar', permiso('config.gestionar'), async (req, res) => {
