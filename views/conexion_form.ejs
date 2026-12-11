@@ -1,0 +1,86 @@
+<%- include('partials/top', { titulo }) %>
+<% if (error) { %><div class="aviso error"><%- icono('AlertCircle') %><div><%= error %></div></div><% } %>
+<div class="aviso info"><%- icono('Info') %><div>Conexión adicional de <a href="/clientes/<%= cl.id %>"><strong><%= cl.nombre %></strong></a> (<%= cl.codigo %>).
+  En el MikroTik aparece como <strong><%= cl.codigo %>-<%= cx.numero || 'siguiente número' %></strong>. Se cobra en la misma factura del cliente y se corta junto con él si debe.</div></div>
+<form method="post" action="<%= cx.id ? '/conexiones/' + cx.id : '/clientes/' + cl.id + '/conexiones' %>">
+<div class="tarjeta"><div class="cab"><%- icono('Network') %><h2>Conexión</h2></div><div class="cuerpo"><div class="campos">
+  <div class="campo"><label>Nombre de la conexión *</label><input name="nombre" value="<%= cx.nombre || '' %>" list="cx-nombres" placeholder="Negocio, Casa 2, Colmado…" required>
+    <datalist id="cx-nombres"><option value="Negocio"><option value="Casa 2"><option value="Colmado"><option value="Oficina"><option value="Casa de la madre"></datalist></div>
+  <div class="campo"><label>Dirección</label><input name="direccion" value="<%= cx.direccion || '' %>" placeholder="Calle, número"></div>
+  <div class="campo"><label>Sector o barrio</label><input name="sector" value="<%= cx.sector || '' %>" list="cx-sectores">
+    <datalist id="cx-sectores"><% [...new Set(sectores.map(x => x.sector))].forEach(x => { %><option value="<%= x %>"><% }) %></datalist></div>
+  <div class="campo"><label>Router *</label><select name="router_id" id="cx-router" required><option value="">— Elegir —</option>
+    <% routers.forEach(r => { %><option value="<%= r.id %>" data-servicio="<%= r.servicio || 'mixto' %>" data-amarre="<%= r.amarre || 'ninguno' %>" <%= cx.router_id == r.id ? 'selected' : '' %>><%= r.nombre %></option><% }) %></select></div>
+  <div class="campo" id="cx-campo-conexion"><label>Forma de conexión</label><select name="conexion" id="cx-conexion">
+    <option value="cola" <%= cx.conexion !== 'pppoe' ? 'selected' : '' %>>IP fija con cola simple</option><option value="pppoe" <%= cx.conexion === 'pppoe' ? 'selected' : '' %>>PPPoE</option></select></div>
+  <div class="campo"><label>Plan *</label><select name="plan_id" id="cx-plan" required><option value="">— Elegir —</option>
+    <% planes.forEach(p => { %><option value="<%= p.id %>" data-tipo="<%= p.tipo %>" <%= cx.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= dinero(p.precios && cl.zona_id && p.precios[cl.zona_id] != null ? p.precios[cl.zona_id] : p.precio) %></option><% }) %></select>
+    <div class="ayuda" id="cx-plan-ayuda"></div></div>
+  <div class="campo ancho"><label class="check"><input type="checkbox" name="gratis" value="1" <%= cx.gratis ? 'checked' : '' %>> No cobrar esta conexión</label></div>
+</div></div></div>
+
+<div class="tarjeta"><div class="cab"><%- icono('Router') %><h2>Equipo y acceso</h2></div><div class="cuerpo"><div class="campos">
+  <div class="campo ancho" id="cx-buscar"><button type="button" class="btn peq prim" id="cx-eq-btn"><%- icono('Search') %>Ver equipos en el router</button>
+    <span class="ayuda" id="cx-eq-estado">Instala primero el equipo: el router le da una IP y aquí aparece. Al elegirlo se llenan la IP y la MAC.</span>
+    <div id="cx-eq-lista" class="eq-lista" hidden></div></div>
+  <div class="campo" id="cx-campo-ip"><label>IP fija</label><input name="ip" id="cx-ip" value="<%= cx.ip || '' %>" placeholder="192.168.25.80"></div>
+  <div class="campo"><label>MAC del equipo</label><input name="mac" id="cx-mac" value="<%= cx.mac && !String(cx.mac).startsWith('!') ? cx.mac : '' %>" placeholder="24:5A:4C:0F:F1:0F" style="font-family:ui-monospace,monospace" autocomplete="off"></div>
+  <div class="campo cx-pppoe"><label>Usuario PPPoE</label><input name="pppoe_usuario" value="<%= cx.pppoe_usuario || '' %>" autocomplete="off" autocapitalize="off"></div>
+  <div class="campo cx-pppoe"><label>Clave PPPoE</label><input name="pppoe_password" value="<%= cx.pppoe_password || '' %>" autocomplete="off"></div>
+  <div class="campo"><label>Amarre de MAC</label><select name="amarre">
+    <option value="router" <%= !cx.amarre || cx.amarre === 'router' ? 'selected' : '' %>>El del router</option>
+    <option value="ninguno" <%= cx.amarre === 'ninguno' ? 'selected' : '' %>>Sin amarre</option>
+    <option value="arp" <%= cx.amarre === 'arp' ? 'selected' : '' %>>Solo ARP fijo</option>
+    <option value="dhcp" <%= cx.amarre === 'dhcp' ? 'selected' : '' %>>Solo reserva DHCP</option>
+    <option value="binding" <%= cx.amarre === 'binding' ? 'selected' : '' %>>Solo IP Binding</option>
+    <% if (cx.amarre && !['router', 'ninguno', 'arp', 'dhcp', 'binding'].includes(cx.amarre)) { %><option value="<%= cx.amarre %>" selected><%= amarreTexto(cx.amarre) %></option><% } %></select></div>
+  <div class="campo"><label>Tipo de equipo</label><select name="equipo_tipo"><option value="">—</option>
+    <% [['antena', 'Antena'], ['router', 'Router por cable'], ['onu', 'ONU (fibra)']].forEach(([v, t]) => { %><option value="<%= v %>" <%= cx.equipo_tipo === v ? 'selected' : '' %>><%= t %></option><% }) %></select></div>
+  <div class="campo"><label>Nombre del equipo</label><input name="equipo_nombre" id="cx-eq-nombre" value="<%= cx.equipo_nombre || '' %>"></div>
+  <div class="campo ancho"><label>Notas</label><input name="notas" value="<%= cx.notas || '' %>"></div>
+  <div class="campo ancho"><label class="check"><input type="checkbox" name="crear_en_router" value="1" checked> <%= cx.id ? 'Actualizar también en el MikroTik' : 'Crear en el MikroTik' %></label></div>
+</div></div></div>
+<div class="pie-form"><a class="btn" href="/clientes/<%= cl.id %>#conexiones">Cancelar</a><button class="btn prim"><%- icono('Save') %>Guardar</button></div>
+</form>
+<script>
+(function () {
+  const r = document.getElementById('cx-router'), conx = document.getElementById('cx-conexion'), plan = document.getElementById('cx-plan');
+  const todos = [...plan.options].filter((o) => o.value);
+  const serv = () => { const o = r.options[r.selectedIndex]; return o && o.value ? o.dataset.servicio : 'mixto'; };
+  const esCola = () => (serv() === 'mixto' ? conx.value === 'cola' : serv() === 'cola');
+  function pintar() {
+    document.getElementById('cx-campo-conexion').hidden = serv() !== 'mixto';
+    const cola = esCola();
+    document.querySelectorAll('.cx-pppoe').forEach((x) => (x.hidden = cola));
+    document.getElementById('cx-buscar').hidden = !cola || !r.value;
+    // Solo los planes del tipo de conexión (se quitan de verdad: en el celular las opciones ocultas siguen saliendo)
+    const elegido = plan.value, tipo = cola ? 'cola_simple' : 'pppoe'; let quitado = false;
+    todos.forEach((o) => { const ok = !r.value || o.dataset.tipo === tipo; if (!ok) { if (o.value === elegido) quitado = true; o.remove(); } else plan.appendChild(o); });
+    plan.value = quitado ? '' : elegido;
+    document.getElementById('cx-plan-ayuda').textContent = r.value ? 'Solo se ven los planes de ' + (cola ? 'cola simple' : 'PPPoE') + '.' : '';
+  }
+  r.addEventListener('change', pintar); conx.addEventListener('change', pintar); pintar();
+  // Equipos del router sin cliente
+  const btn = document.getElementById('cx-eq-btn'), est = document.getElementById('cx-eq-estado'), lista = document.getElementById('cx-eq-lista');
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[x]));
+  btn.onclick = async () => {
+    btn.disabled = true; est.textContent = 'Leyendo el router…'; lista.hidden = true;
+    try {
+      const d = await fetch('/clientes/equipos-router?router=' + r.value + '&conexion=<%= cx.id || 0 %>').then((x) => x.json());
+      if (d.error) { est.textContent = d.error; return; }
+      const eqs = d.equipos.filter((e) => e.activo);
+      if (!eqs.length) { est.textContent = 'No hay equipos conectados sin cliente en este router. ¿Ya está instalado y encendido?'; return; }
+      est.textContent = eqs.length + ' equipo(s) conectado(s) sin cliente. Toca el de esta conexión.';
+      lista.innerHTML = eqs.map((e, i) => '<button type="button" class="eq" data-i="' + i + '"><span class="eq-ip">' + esc(e.ip) + '</span><span class="eq-mac">' + esc(e.mac) + '</span><span class="eq-nom">' + (e.nombre ? esc(e.nombre) : '<i>sin nombre</i>') + '</span><span class="eq-tags"><span class="chip activo">conectado</span></span></button>').join('');
+      lista.hidden = false;
+      lista.querySelectorAll('button').forEach((b) => (b.onclick = () => {
+        const e = eqs[+b.dataset.i];
+        lista.querySelectorAll('button').forEach((x) => x.classList.toggle('sel', x === b));
+        document.getElementById('cx-ip').value = e.ip; document.getElementById('cx-mac').value = e.mac;
+        if (e.nombre) document.getElementById('cx-eq-nombre').value = e.nombre;
+      }));
+    } catch { est.textContent = 'No se pudo leer el router.'; } finally { btn.disabled = false; }
+  };
+})();
+</script>
+<%- include('partials/bottom') %>

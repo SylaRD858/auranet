@@ -18,7 +18,7 @@
     <td><% if (puede('clientes.ver')) { %><a href="/clientes/<%= f.cliente_id %>"><%= f.nombre %></a><% } else { %><%= f.nombre %><% } %> <small class="ayuda"><%= f.codigo %></small></td>
     <td><%= f.zona || '—' %></td><td><%= f.descripcion %></td><td><%= fecha(new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA')) %><br><small class="ayuda">corte <%= fecha(f.vence) %></small></td>
     <td class="num"><%= dinero(f.monto) %></td><td class="num"><%= f.estado === 'pendiente' ? dinero(f.monto - f.pagado) : '' %></td>
-    <td><span class="chip <%= f.estado === 'pagada' ? 'activo' : f.estado === 'anulada' ? 'retirado' : vencida ? 'suspendido' : 'atraso' %>"><%= f.estado === 'pagada' ? 'Pagada' : f.estado === 'anulada' ? 'Anulada' : vencida ? 'Vencida' : 'Pendiente' %></span></td>
+    <td><span class="chip <%= f.estado === 'pagada' ? 'activo' : f.estado === 'anulada' || f.estado === 'financiada' ? 'retirado' : vencida ? 'suspendido' : 'atraso' %>"><%= f.estado === 'financiada' ? 'Financiada' : f.estado === 'pagada' ? 'Pagada' : f.estado === 'anulada' ? 'Anulada' : vencida ? 'Vencida' : 'Pendiente' %></span></td>
     <td class="num"><div class="acciones" style="justify-content:flex-end">
       <a class="btn peq" href="/facturas/<%= f.id %>/ver" title="Ver / imprimir"><%- icono('Printer') %></a>
       <% if (f.estado === 'pendiente' && puede('pagos.registrar')) { %><a class="btn peq" href="/pagos/nuevo?cliente=<%= f.cliente_id %>" title="Cobrar"><%- icono('Banknote') %></a><% } %>

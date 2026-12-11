@@ -156,6 +156,42 @@
     </div></div>
   <% } %>
   <% if (puede('facturas.ver') || puede('pagos.ver')) { %>
+  <% if (puede('cargos.gestionar') || cargos.length) { %>
+  <div class="tarjeta" id="cargos"><div class="cab"><%- icono('Receipt') %><h2>Cargos extra y descuentos<%= cargos.length ? ' (' + cargos.length + ')' : '' %></h2></div><div class="cuerpo">
+    <% if (!cargos.length) { %><p class="ayuda" style="margin:0 0 8px">Nada extra: la factura lleva solo su internet<%= conexiones.length ? ' y sus conexiones' : '' %>.</p><% } %>
+    <% cargos.forEach(k => { %><div class="cargo-item">
+      <div><strong><%= k.concepto %></strong><br><small class="ayuda"><%= k.tipo === 'mensual' ? 'Cada mes, hasta quitarlo' : k.tipo === 'una_vez' ? 'Solo en la próxima factura' : 'Próxima factura: cuota ' + Math.min(k.cobradas + 1, k.cuotas) + ' de ' + k.cuotas %><%= k.nota ? ' · ' + k.nota : '' %></small></div>
+      <div class="cargo-monto <%= k.monto < 0 ? 'desc' : '' %>"><%= k.monto < 0 ? '-' + dinero(-k.monto) : dinero(k.monto) %></div>
+      <% if (puede('cargos.gestionar') && !k.financia) { %><form method="post" action="/cargos/<%= k.id %>/quitar" onsubmit="return confirm('¿Quitar «<%= k.concepto.replace(/'/g, '') %>»? Ya no saldrá en las próximas facturas.')"><button class="btn peq" title="Quitar">Quitar</button></form><% } %>
+    </div><% }) %>
+    <% if (puede('cargos.gestionar') && c.estado !== 'retirado') { %>
+    <details class="cargo-form"><summary class="enlace"><%- icono('Plus') %> Agregar cargo o descuento</summary>
+      <form method="post" action="/clientes/<%= c.id %>/cargos"><div class="campos" style="grid-template-columns:1fr 1fr">
+        <div class="campo"><label>Es un</label><select name="signo"><option value="cargo">Cargo (se suma)</option><option value="descuento">Descuento (se resta)</option></select></div>
+        <div class="campo"><label>Monto</label><input name="monto" inputmode="decimal" placeholder="300" required></div>
+        <div class="campo" style="grid-column:1/-1"><label>Concepto</label><input name="concepto" list="cargo-conceptos" placeholder="IP pública, Alquiler de router, Descuento por avería…" required>
+          <datalist id="cargo-conceptos"><option value="IP pública"><option value="Alquiler de router"><option value="Televisión"><option value="Instalación"><option value="Reconexión"><option value="Descuento por avería"><option value="Descuento promocional"></datalist></div>
+        <div class="campo"><label>¿Cuándo?</label><select name="tipo" onchange="this.form.querySelector('.cargo-cuotas').hidden = this.value !== 'cuotas'">
+          <option value="mensual">Cada mes, hasta quitarlo</option><option value="cuotas">Por unos meses</option><option value="una_vez">Solo la próxima factura</option></select></div>
+        <div class="campo cargo-cuotas" hidden><label>¿Cuántos meses?</label><input name="cuotas" type="number" min="1" max="60" value="2"></div>
+        <div class="campo" style="grid-column:1/-1"><label>Nota <small class="ayuda">(opcional)</small></label><input name="nota"></div>
+      </div><div class="pie-form"><button class="btn prim">Agregar</button></div></form>
+    </details>
+    <% if (deuda.n) { %>
+    <details class="cargo-form"><summary class="enlace"><%- icono('CalendarClock') %> Financiar la deuda (<%= dinero(deuda.t) %>)</summary>
+      <form method="post" action="/clientes/<%= c.id %>/financiar" class="fin-form" data-debe="<%= deuda.t %>"><div class="campos" style="grid-template-columns:1fr 1fr">
+        <div class="campo"><label>Cuotas (meses)</label><input name="cuotas" type="number" min="2" max="36" value="4"></div>
+        <div class="campo"><label>Recargo %</label><input name="recargo" type="number" min="0" max="100" step="0.5" value="0"></div>
+      </div>
+      <p class="ayuda fin-calc"></p>
+      <p class="ayuda">Las <%= deuda.n %> factura(s) pendiente(s) quedan como <strong>financiadas</strong>: ya no cuentan para el corte, y cada cuota sale en las próximas facturas junto con su internet. Si se atrasa con esas facturas, se corta como siempre.</p>
+      <div class="pie-form"><button class="btn prim" onclick="return confirm('¿Financiar la deuda de este cliente?')">Financiar</button></div></form>
+      <script>(function(){const f=document.querySelector('.fin-form');const calc=()=>{const d=+f.dataset.debe,n=+f.cuotas.value||1,r=+f.recargo.value||0,t=d*(1+r/100);f.querySelector('.fin-calc').innerHTML='Total <strong><%= dinero(0).replace(/[\d.,\s]+$/, "") %> '+t.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+'</strong> en <strong>'+n+' cuotas de <%= dinero(0).replace(/[\d.,\s]+$/, "") %> '+(t/n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+'</strong>.';};f.addEventListener('input',calc);calc();})();</script>
+    </details><% } %>
+    <% } %>
+  </div></div>
+  <% } %>
+
   <div class="tarjeta"><div class="cab"><%- icono('FileText') %><h2>Facturas</h2>
     <% if (puede('facturacion.gestionar') && c.estado !== 'retirado') { %><form method="post" action="/clientes/<%= c.id %>/facturar"><button class="btn peq"><%- icono('FilePlus') %>Generar factura del período</button></form><% } %>
     <% if (puede('facturas.ver') && c.plan_id) { %><a class="btn peq" href="/clientes/<%= c.id %>/factura-previa" target="_blank"><%- icono('Eye') %>Ver cómo sale la factura</a><% } %></div>
@@ -165,7 +201,7 @@
     <% facturas.forEach(f => { const vencida = f.estado === 'pendiente' && f.vence <= hoy; %>
       <tr style="<%= f.estado === 'anulada' ? 'opacity:.5' : '' %>"><td><a href="/facturas/<%= f.id %>/ver"><%= f.numero %></a></td><td><%= f.descripcion %></td><td><%= fecha(new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA')) %><br><small class="ayuda">corte <%= fecha(f.vence) %></small></td>
       <td class="num"><%= dinero(f.monto) %></td><td class="num"><%= f.estado === 'pendiente' ? dinero(f.monto - f.pagado) : '' %></td>
-      <td><span class="chip <%= f.estado === 'pagada' ? 'activo' : f.estado === 'anulada' ? 'retirado' : vencida ? 'suspendido' : 'atraso' %>"><%= f.estado === 'pagada' ? 'Pagada' : f.estado === 'anulada' ? 'Anulada' : vencida ? 'Vencida' : 'Pendiente' %></span></td></tr>
+      <td><span class="chip <%= f.estado === 'pagada' ? 'activo' : f.estado === 'anulada' || f.estado === 'financiada' ? 'retirado' : vencida ? 'suspendido' : 'atraso' %>"><%= f.estado === 'financiada' ? 'Financiada' : f.estado === 'pagada' ? 'Pagada' : f.estado === 'anulada' ? 'Anulada' : vencida ? 'Vencida' : 'Pendiente' %></span></td></tr>
     <% }) %></tbody></table><% } %>
   </div></div>
   <% } %>
@@ -205,6 +241,27 @@
     <% if (puede('mapa.ver')) { %><dt>Ubicación</dt><dd><% if (c.lat != null) { %><a href="/mapa?tipo=cliente&id=<%= c.id %>">Ver en el mapa</a> · <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=<%= c.lat %>,<%= c.lng %>">Cómo llegar</a><% } else if (puede('mapa.ubicar')) { %><a href="/mapa?tipo=cliente&id=<%= c.id %>">Ubicarlo en el mapa</a><% } else { %>—<% } %></dd><% } %>
     <% if (c.mac) { %><dt>MAC</dt><dd style="font-family:ui-monospace,monospace"><%= c.mac %> <small class="ayuda">· <%= amarreTexto(am) %><%= !esCola && am !== 'ninguno' ? ' (PPPoE amarrado)' : '' %></small></dd><% } %>
   </dl></div></div>
+
+  <div class="tarjeta" id="conexiones"><div class="cab"><%- icono('Network') %><h2>Conexiones adicionales<%= conexiones.length ? ' (' + conexiones.length + ')' : '' %></h2>
+    <% if (puede('clientes.editar_servicio') && c.estado !== 'retirado') { %><a class="btn peq" href="/clientes/<%= c.id %>/conexiones/nueva"><%- icono('Plus') %>Agregar</a><% } %></div>
+  <div class="cuerpo">
+    <% if (!conexiones.length) { %><p class="ayuda" style="margin:0">Solo tiene su conexión principal. Si el cliente tiene otra casa, un negocio u otro equipo con internet, agrégalo aquí: va en la misma factura.</p><% } %>
+    <% conexiones.forEach(x => { const xc = x.conexion === 'cola'; %>
+    <div class="conexion-item">
+      <div class="cx-cab"><strong><%= x.nombre %></strong> <small class="ayuda"><%= x.codigo %></small>
+        <span class="chip <%= x.estado %>"><%= x.estado === 'activo' ? 'Activa' : 'Suspendida' %></span><% if (x.gratis) { %> <span class="chip activo">Gratis</span><% } %></div>
+      <div class="cx-datos ayuda"><%= x.plan || 'Sin plan' %><%= x.bajada ? ' (' + x.bajada + '/' + x.subida + ')' : '' %> · <%= x.gratis ? 'no se cobra' : dinero(x.precio) + ' al mes' %><br>
+        <%= x.router || 'sin router' %> · <%= xc ? 'IP ' + (x.ip || '—') : 'PPPoE ' + (x.pppoe_usuario || '—') %><%= x.mac ? ' · ' + x.mac : '' %><% if (x.direccion || x.sector) { %><br><%= [x.direccion, x.sector].filter(Boolean).join(', ') %><% } %>
+        <% if (x.estado === 'suspendido' && x.corte === 'manual') { %><br>Suspendida a mano: no se activa sola cuando el cliente paga.<% } %></div>
+      <div class="cx-acc">
+        <% if (puede('clientes.editar_servicio')) { %><a class="btn peq" href="/conexiones/<%= x.id %>/editar"><%- icono('Pencil') %>Editar</a><% } %>
+        <% if (x.estado === 'activo' && puede('clientes.suspender')) { %><form method="post" action="/conexiones/<%= x.id %>/suspender" onsubmit="return confirm('¿Suspender la conexión <%= x.nombre.replace(/'/g, '') %>?')"><button class="btn peq"><%- icono('PowerOff') %>Suspender</button></form><% } %>
+        <% if (x.estado === 'suspendido' && puede('clientes.activar')) { %><form method="post" action="/conexiones/<%= x.id %>/activar"><button class="btn peq"><%- icono('Power') %>Activar</button></form><% } %>
+        <% if (puede('clientes.editar_servicio') && x.router_id) { %><form method="post" action="/conexiones/<%= x.id %>/sincronizar"><button class="btn peq" title="Volver a crear su cola o usuario PPPoE en el router"><%- icono('RefreshCw') %>Sincronizar</button></form><% } %>
+        <% if (puede('clientes.retirar')) { %><form method="post" action="/conexiones/<%= x.id %>/retirar" onsubmit="return confirm('¿Retirar la conexión <%= x.nombre.replace(/'/g, '') %>? Se corta en el router y deja de cobrarse.')"><button class="btn peq peligro"><%- icono('Trash2') %>Retirar</button></form><% } %>
+      </div>
+    </div><% }) %>
+  </div></div>
 
   <% if (router && (puede('clientes.activar') || puede('routers.ver'))) { %>
   <div class="tarjeta"><div class="cab"><%- icono('Router') %><h2>En el MikroTik</h2><% if (router.simulacion) { %><span class="chip sim">Simulación</span><% } %></div><div class="cuerpo">

@@ -3,13 +3,14 @@ const express = require('express');
 const session = require('express-session');
 const bcrypt = require('bcryptjs');
 const lucide = require('lucide-static');
-const { db, config, permisosDeRol, registrar, hayUsuarios, PRECIO } = require('./db');
+const { db, config, permisosDeRol, registrar, hayUsuarios, PRECIO, precioPlan } = require('./db');
 const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
 const sv = require('./servicios');
 const mk = require('./mikrotik');
 const tr = require('./trafico');
 const vpn = require('./vpn');
+const cxs = require('./conexiones');
 const fac = require('./facturacion');
 const pl = require('./planes');
 const ips = require('./ips');
@@ -455,6 +456,8 @@ app.get('/clientes/equipos-router', permiso('clientes.crear', 'clientes.editar_s
     const yo = Number(req.query.cliente) || 0;
     const usados = db.prepare("SELECT id, codigo, nombre, ip, UPPER(mac) mac FROM clientes WHERE router_id = ? AND estado != 'retirado' AND id != ?").all(r.id, yo);
     const macs = new Set(usados.map((c) => c.mac).filter(Boolean)), ipsUsadas = new Set(usados.map((c) => c.ip).filter(Boolean));
+    // Las conexiones adicionales de los clientes también cuentan como usadas (menos la que se está editando)
+    for (const x of db.prepare("SELECT ip, UPPER(mac) mac FROM cliente_conexiones WHERE estado != 'retirado' AND id != ?").all(Number(req.query.conexion) || 0)) { if (x.mac) macs.add(x.mac); if (x.ip) ipsUsadas.add(x.ip); }
     const ant = antenasRegistradas();
     const enRango = (ip) => !r.rango_ip || !ips.valido(r.rango_ip) || ips.contiene(r.rango_ip, ip);
     const num = (ip) => String(ip).split('.').reduce((a, x) => a * 256 + Number(x), 0);
@@ -541,8 +544,8 @@ function validarIp(d, id, antes = null) {
   if (cambio && d.pppoe_usuario && !/^[a-z0-9]{2,32}$/.test(d.pppoe_usuario)) return 'El usuario PPPoE solo puede tener letras minúsculas y números, sin espacios, guiones ni puntos (ej.: jperez)';
   if (d.ip && !ips.esIp(d.ip)) return `"${d.ip}" no es una IP válida`;
   if (d.ip) {
-    const otro = db.prepare("SELECT codigo, nombre FROM clientes WHERE ip = ? AND estado != 'retirado' AND id != ?").get(d.ip, id || 0);
-    if (otro) return `La IP ${d.ip} ya la tiene ${otro.nombre} (${otro.codigo})`;
+    const otro = cxs.quienUsa('ip', d.ip, { clienteId: id || 0 });
+    if (otro) return `La IP ${d.ip} ya la tiene ${otro}`;
   }
   if (d.conexion === 'cola' && !d.ip) return 'Este cliente va por IP fija (cola simple): ponle la IP';
   if (d.conexion === 'pppoe' && d.router_id && !d.pppoe_usuario) return 'Este cliente va por PPPoE: ponle usuario y contraseña';
@@ -550,9 +553,10 @@ function validarIp(d, id, antes = null) {
   const amarre = d.amarre === 'router' ? (r ? r.amarre : 'ninguno') : d.amarre;
   if (amarre !== 'ninguno' && !d.mac) return 'Este cliente va con amarre de MAC: pon la MAC de su equipo';
   if (d.mac) {
-    const otro = db.prepare("SELECT codigo, nombre FROM clientes WHERE mac = ? AND estado != 'retirado' AND id != ?").get(d.mac, id || 0);
-    if (otro) return `La MAC ${d.mac} ya la tiene ${otro.nombre} (${otro.codigo})`;
+    const otro = cxs.quienUsa('mac', d.mac, { clienteId: id || 0 });
+    if (otro) return `La MAC ${d.mac} ya la tiene ${otro}`;
   }
+  if (d.pppoe_usuario) { const otro = db.prepare("SELECT x.numero, c.codigo FROM cliente_conexiones x JOIN clientes c ON c.id = x.cliente_id WHERE x.pppoe_usuario = ? AND x.estado != 'retirado'").get(d.pppoe_usuario); if (otro) return `El usuario PPPoE ${d.pppoe_usuario} ya lo usa la conexión ${otro.codigo}-${otro.numero}`; }
   return null;
 }
 function avisoRango(d) {
@@ -592,6 +596,67 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
   }
 });
 
+// ---------- Conexiones adicionales del cliente ----------
+function formConexion(res, cl, cx, error) {
+  const o = opcionesForm();
+  res.render('conexion_form', { titulo: cx.id ? `Conexión ${cl.codigo}-${cx.numero}` : `Nueva conexión · ${cl.codigo}`, cl, cx, error, planes: o.planes, routers: o.routers, sectores: o.sectores });
+}
+app.get('/clientes/:id/conexiones/nueva', permiso('clientes.editar_servicio'), (req, res) => {
+  const cl = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
+  if (!cl) return res.status(404).render('403', { mensaje: 'Cliente no encontrado' });
+  formConexion(res, cl, { router_id: cl.router_id, amarre: 'router', sector: cl.sector }, null);
+});
+app.post('/clientes/:id/conexiones', permiso('clientes.editar_servicio'), async (req, res) => {
+  const cl = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
+  if (!cl) return res.status(404).render('403', { mensaje: 'Cliente no encontrado' });
+  const d = cxs.leer(req.body), err = cxs.validar(d) || (d.router_id && !routerOk(req, d.router_id) ? 'No tienes acceso a ese router' : null);
+  if (err) return formConexion(res, cl, d, err);
+  try {
+    const id = cxs.crear(cl.id, d), cx = db.prepare('SELECT * FROM cliente_conexiones WHERE id = ?').get(id);
+    registrar('Conexión agregada', { cliente_id: cl.id, usuario_id: req.usuario.id, detalle: `${cl.codigo}-${cx.numero} ${cx.nombre}` });
+    let extra = '';
+    if (req.body.crear_en_router) {
+      try { const r = await cxs.sincronizar(id, req.usuario.id); extra = r ? ` y creada en el MikroTik (${r.pasos.join(' · ')})` : ''; }
+      catch (e) { extra = `. Ojo: no se pudo crear en el MikroTik (${e.message})`; }
+      if (cl.estado === 'suspendido') { try { await cxs.suspender(id, req.usuario.id, 'el cliente está suspendido'); extra += '. Quedó suspendida porque el cliente está suspendido'; } catch (e) { /* nada */ } }
+    }
+    flash(req, 'ok', `Conexión ${cl.codigo}-${cx.numero} (${cx.nombre}) agregada${extra}`);
+    res.redirect(`/clientes/${cl.id}#conexiones`);
+  } catch (e) { formConexion(res, cl, d, e.message); }
+});
+app.get('/conexiones/:id/editar', permiso('clientes.editar_servicio'), (req, res) => {
+  const cx = db.prepare('SELECT * FROM cliente_conexiones WHERE id = ?').get(req.params.id);
+  if (!cx) return res.status(404).render('403', { mensaje: 'Conexión no encontrada' });
+  formConexion(res, db.prepare('SELECT * FROM clientes WHERE id = ?').get(cx.cliente_id), cx, null);
+});
+app.post('/conexiones/:id', permiso('clientes.editar_servicio'), async (req, res) => {
+  const antes = db.prepare('SELECT * FROM cliente_conexiones WHERE id = ?').get(req.params.id);
+  if (!antes) return res.status(404).render('403', { mensaje: 'Conexión no encontrada' });
+  const cl = db.prepare('SELECT * FROM clientes WHERE id = ?').get(antes.cliente_id);
+  const d = cxs.leer(req.body), err = cxs.validar(d, antes.id);
+  if (err) return formConexion(res, cl, { ...d, id: antes.id, numero: antes.numero }, err);
+  cxs.actualizar(antes.id, d);
+  let extra = '';
+  if (req.body.crear_en_router && antes.estado !== 'retirado') {
+    try { const r = await cxs.sincronizar(antes.id, req.usuario.id); extra = r ? ` y actualizada en el MikroTik (${r.pasos.join(' · ')})` : ''; }
+    catch (e) { extra = `. Ojo: no se pudo actualizar en el MikroTik (${e.message})`; }
+  }
+  registrar('Conexión editada', { cliente_id: cl.id, usuario_id: req.usuario.id, detalle: `${cl.codigo}-${antes.numero} ${d.nombre}` });
+  flash(req, 'ok', `Conexión ${cl.codigo}-${antes.numero} guardada${extra}`);
+  res.redirect(`/clientes/${cl.id}#conexiones`);
+});
+for (const [accion, perm, fn, txt] of [['suspender', 'clientes.suspender', 'suspender', 'suspendida'], ['activar', 'clientes.activar', 'activar', 'activada'], ['retirar', 'clientes.retirar', 'retirar', 'retirada'], ['sincronizar', 'clientes.editar_servicio', 'sincronizar', 'sincronizada con el MikroTik']]) {
+  app.post(`/conexiones/:id/${accion}`, permiso(perm), async (req, res) => {
+    const cx = db.prepare('SELECT * FROM cliente_conexiones WHERE id = ?').get(req.params.id);
+    if (!cx) return res.status(404).render('403', { mensaje: 'Conexión no encontrada' });
+    try {
+      const r = await cxs[fn](cx.id, req.usuario.id, 'manual');
+      flash(req, 'ok', `Conexión ${cx.nombre} ${txt}${r && r.pasos && r.pasos.length ? ': ' + r.pasos.join(' · ') : ''}`);
+    } catch (e) { flash(req, 'error', `No se pudo: ${e.message}`); }
+    res.redirect(`/clientes/${cx.cliente_id}#conexiones`);
+  });
+}
+
 app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const c = db.prepare(`SELECT c.*, p.nombre plan, ${PRECIO()} precio, p.bajada, p.subida, p.perfil_pppoe, r.nombre router, z.nombre zona_nombre
     FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN routers r ON r.id = c.router_id LEFT JOIN zonas z ON z.id = c.zona_id
@@ -629,7 +694,9 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const planesPrueba = db.prepare('SELECT * FROM planes WHERE activo = 1 AND id != ? AND tipo = ? ORDER BY precio').all(c.plan_id || 0, tipoActual);
   const estCliente = tiene(req, 'antenas.ver') ? db.prepare(`SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?`).all(c.id) : [];
   const onus = tiene(req, 'olt.ver') ? db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.cliente_id = ?').all(c.id) : [];
-  res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
+  const conexiones = cxs.deCliente(c.id).map((x) => { const p = x.plan_id && db.prepare('SELECT * FROM planes WHERE id = ?').get(x.plan_id); return { ...x, precio: x.gratis || !p ? 0 : precioPlan(p, c.zona_id) }; });
+  const cargos = db.prepare('SELECT * FROM cargos WHERE cliente_id = ? AND activo = 1 ORDER BY id').all(c.id);
+  res.render('cliente', { cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
     contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_estado rec_estado, rk.puede_consultar rec_consultar
       FROM contactos_cliente k LEFT JOIN clientes r ON r.id = k.cliente_ref LEFT JOIN contactos_cliente rk ON rk.cliente_id = k.cliente_ref AND rk.cliente_ref = k.cliente_id
       WHERE k.cliente_id = ? ORDER BY k.nombre`).all(c.id),
@@ -2162,12 +2229,50 @@ app.get('/facturacion/diseno/muestra', permiso('facturacion.gestionar'), (req, r
 });
 
 // Vista previa de la próxima factura de un cliente, sin crearla.
+// ---------- Cargos extra, descuentos y financiamiento ----------
+app.post('/clientes/:id/cargos', permiso('cargos.gestionar'), (req, res) => {
+  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
+  if (!c) return res.redirect('/clientes');
+  const b = req.body, concepto = String(b.concepto || '').trim().slice(0, 80);
+  let monto = Math.round(Math.abs(Number(String(b.monto || '').replace(/,/g, ''))) * 100) / 100;
+  const tipo = ['mensual', 'cuotas', 'una_vez'].includes(b.tipo) ? b.tipo : 'mensual', cuotas = tipo === 'cuotas' ? Math.round(Number(b.cuotas)) : null;
+  const err = !concepto ? 'Ponle un concepto (ej.: IP pública, Alquiler de router)' : !(monto > 0) ? 'Pon el monto' : tipo === 'cuotas' && !(cuotas >= 1 && cuotas <= 60) ? 'Elige cuántos meses (1 a 60)' : null;
+  if (err) { flash(req, 'error', err); return res.redirect(`/clientes/${c.id}#cargos`); }
+  if (b.signo === 'descuento') monto = -monto;
+  db.prepare('INSERT INTO cargos (cliente_id, concepto, monto, tipo, cuotas, creado_por, nota) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(c.id, concepto, monto, tipo, cuotas, req.usuario.id, String(b.nota || '').trim() || null);
+  const cuando = tipo === 'mensual' ? 'cada mes' : tipo === 'una_vez' ? 'en la próxima factura' : `por ${cuotas} mes${cuotas > 1 ? 'es' : ''}`;
+  registrar(monto < 0 ? 'Descuento agregado' : 'Cargo agregado', { cliente_id: c.id, usuario_id: req.usuario.id, detalle: `${concepto}: ${monto} ${cuando}` });
+  flash(req, 'ok', `${monto < 0 ? 'Descuento' : 'Cargo'} "${concepto}" agregado: ${res.locals.dinero(Math.abs(monto))} ${cuando}. Sale en las próximas facturas.`);
+  res.redirect(`/clientes/${c.id}#cargos`);
+});
+app.post('/cargos/:id/quitar', permiso('cargos.gestionar'), (req, res) => {
+  const k = db.prepare('SELECT * FROM cargos WHERE id = ?').get(req.params.id);
+  if (!k) return res.redirect('/clientes');
+  if (k.financia) { flash(req, 'error', 'El financiamiento de una deuda no se quita: si hace falta, anula las facturas o registra el pago.'); return res.redirect(`/clientes/${k.cliente_id}#cargos`); }
+  db.prepare('UPDATE cargos SET activo = 0 WHERE id = ?').run(k.id);
+  registrar(k.monto < 0 ? 'Descuento quitado' : 'Cargo quitado', { cliente_id: k.cliente_id, usuario_id: req.usuario.id, detalle: k.concepto });
+  flash(req, 'ok', `"${k.concepto}" quitado: ya no sale en las próximas facturas`);
+  res.redirect(`/clientes/${k.cliente_id}#cargos`);
+});
+app.post('/clientes/:id/financiar', permiso('cargos.gestionar'), (req, res) => {
+  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
+  if (!c) return res.redirect('/clientes');
+  try {
+    const r = fac.financiar(c.id, { cuotas: req.body.cuotas, recargo: req.body.recargo, usuarioId: req.usuario.id });
+    registrar('Deuda financiada', { cliente_id: c.id, usuario_id: req.usuario.id, detalle: `${r.facturas.join(', ')}: debía ${r.debe}, total ${r.total} en ${r.cuotas} cuotas de ${r.cuota}` });
+    flash(req, 'ok', `Deuda de ${res.locals.dinero(r.debe)} financiada: ${r.cuotas} cuotas de ${res.locals.dinero(r.cuota)} (total ${res.locals.dinero(r.total)}). Las facturas ${r.facturas.join(', ')} ya no cuentan para el corte.`);
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(`/clientes/${c.id}#cargos`);
+});
+
 app.get('/clientes/:id/factura-previa', permiso('facturas.ver'), (req, res) => {
   const c = db.prepare(`SELECT c.*, z.nombre zona, p.nombre plan, p.bajada, p.subida, p.precio precio_general, ${PRECIO()} precio
     FROM clientes c LEFT JOIN zonas z ON z.id = c.zona_id LEFT JOIN planes p ON p.id = c.plan_id WHERE c.id = ?`).get(req.params.id);
   if (!c) return res.redirect('/clientes');
   const cic = fac.ciclo(fac.metodoDe(c), fac.hoy());
-  const f = { id: 0, numero: 'VISTA PREVIA', estado: 'pendiente', monto: c.precio || 0, pagado: 0, emision: cic.emision, vence: cic.vence,
+  const lineas = fac.lineasDe(c).map((x) => ({ ...x, concepto: x.concepto + (x.detalle ? ` (${x.detalle})` : '') }));
+  const f = { id: 0, numero: 'VISTA PREVIA', estado: 'pendiente', monto: fac.totalDe(lineas), pagado: 0, emision: cic.emision, vence: cic.vence, lineas, periodoTxt: `${fac.nombrePeriodo(cic.periodo)} (${fac.rangoPeriodo(cic.periodo)})`,
     descripcion: c.plan ? `Internet ${c.plan} · ${fac.nombrePeriodo(cic.periodo)} (${fac.rangoPeriodo(cic.periodo)})` : 'Sin plan',
     nombre: c.nombre, codigo: c.codigo, telefono: c.telefono, cedula: c.cedula, direccion: [c.direccion, c.sector].filter(Boolean).join(', '),
     zona: c.zona, plan: c.plan, bajada: c.bajada, subida: c.subida, cid: c.id };
@@ -2188,6 +2293,8 @@ app.get('/facturas/:id/ver', (req, res) => {
   const [vy, vm] = f.vence.split('-');
   const pagos = db.prepare(`SELECT pg.fecha, pf.monto, u.nombre cobrador FROM pago_factura pf JOIN pagos pg ON pg.id = pf.pago_id
     LEFT JOIN usuarios u ON u.id = pg.usuario_id WHERE pf.factura_id = ? AND pg.anulado = 0 ORDER BY pg.fecha`).all(f.id);
+  f.lineas = db.prepare('SELECT * FROM factura_lineas WHERE factura_id = ? ORDER BY orden, id').all(f.id);
+  f.periodoTxt = `${fac.nombrePeriodo(f.periodo)} (${fac.rangoPeriodo(f.periodo)})`;
   res.render('factura', { f, limite, fechaPago: `${vy}-${vm}-01`, pagos, propio, muestra: !!req.query.vista });
 });
 

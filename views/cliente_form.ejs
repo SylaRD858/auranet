@@ -55,9 +55,11 @@
   <% } else { %>
   <div id="eq-antena"><div class="ayuda"><%= puede('antenas.ver') ? 'No hay antenas conectadas a tus AP sin cliente (o los AP no se han leído todavía).' : '' %></div></div>
   <% } %>
+    <% if (c.id) { %><div class="aviso info" style="margin:6px 0"><%- icono('Info') %><div><% if (c.ip || c.mac) { %>Equipo actual: <strong><%= [c.ip, c.mac && !String(c.mac).startsWith('!') ? c.mac : ''].filter(Boolean).join(' · ') %></strong>. Elegir otro equipo <strong>reemplaza</strong> este.<br><% } %>
+      ¿El cliente tiene <strong>otra casa, negocio u otro equipo</strong> con internet? No lo cambies aquí: agrégalo en su ficha → <a href="/clientes/<%= c.id %>/conexiones/nueva">Conexiones adicionales → Agregar</a>.</div></div><% } %>
     <div id="eq-nota" class="ayuda" hidden></div>
     <div id="eq-cable"><div id="eq-buscar" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-      <button type="button" class="btn peq prim" id="eq-btn"><%- icono('Search') %>Ver equipos en el router</button>
+      <button type="button" class="btn peq prim" id="eq-btn"><%- icono('Search') %><%= c.id && (c.ip || c.mac) ? 'Cambiar por otro equipo del router' : 'Ver equipos en el router' %></button>
       <span class="ayuda" id="eq-estado">Instala primero el equipo: el router le da una IP y aquí aparece. Al elegirlo se llenan la IP y la MAC.</span>
     </div>
     <div id="eq-lista" class="eq-lista" hidden></div></div>

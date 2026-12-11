@@ -111,22 +111,71 @@ function transaccion(fn) {
   try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 
+// ---------- Renglones de la factura y cargos extra ----------
+db.exec(`CREATE TABLE IF NOT EXISTS factura_lineas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, factura_id INTEGER NOT NULL REFERENCES facturas(id),
+  concepto TEXT NOT NULL, monto REAL NOT NULL, tipo TEXT NOT NULL, ref_id INTEGER, orden INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_factura_lineas ON factura_lineas (factura_id);
+CREATE TABLE IF NOT EXISTS cargos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, cliente_id INTEGER NOT NULL REFERENCES clientes(id),
+  concepto TEXT NOT NULL,
+  monto REAL NOT NULL,                 -- negativo = descuento
+  tipo TEXT NOT NULL,                  -- mensual (cada mes hasta quitarlo) | cuotas (N meses) | una_vez (la próxima factura)
+  cuotas INTEGER, cobradas INTEGER NOT NULL DEFAULT 0,
+  financia INTEGER NOT NULL DEFAULT 0, -- 1 = es el financiamiento de una deuda
+  activo INTEGER NOT NULL DEFAULT 1, nota TEXT,
+  creado TEXT NOT NULL DEFAULT (datetime('now','localtime')), creado_por INTEGER
+);`);
+
+const plataDe = (n) => Math.round(Number(n || 0) * 100) / 100;
+// Lo que se le cobra al cliente en un ciclo: su plan, sus conexiones adicionales y sus cargos/descuentos.
+function lineasDe(c) {
+  require('./conexiones'); // crea su tabla si hace falta
+  const l = [];
+  const plan = c.plan_id ? db.prepare('SELECT * FROM planes WHERE id = ?').get(c.plan_id) : null;
+  if (plan && !c.gratis) { const p = precioPlan(plan, c.zona_id); if (p > 0) l.push({ concepto: `Internet ${plan.nombre}`, detalle: plan.bajada ? `${plan.bajada}/${plan.subida}` : '', monto: p, tipo: 'plan', ref_id: plan.id }); }
+  for (const x of db.prepare("SELECT x.*, p.nombre plan, p.bajada, p.subida FROM cliente_conexiones x LEFT JOIN planes p ON p.id = x.plan_id WHERE x.cliente_id = ? AND x.estado != 'retirado' AND x.gratis = 0 ORDER BY x.numero").all(c.id)) {
+    const pl = x.plan_id && db.prepare('SELECT * FROM planes WHERE id = ?').get(x.plan_id);
+    const p = pl ? precioPlan(pl, c.zona_id) : 0;
+    if (p > 0) l.push({ concepto: `Internet ${x.plan} · ${x.nombre} (${c.codigo}-${x.numero})`, detalle: x.bajada ? `${x.bajada}/${x.subida}` : '', monto: p, tipo: 'conexion', ref_id: x.id });
+  }
+  for (const k of db.prepare('SELECT * FROM cargos WHERE cliente_id = ? AND activo = 1 ORDER BY monto < 0, id').all(c.id)) {
+    if (k.tipo === 'cuotas' && k.cobradas >= k.cuotas) continue;
+    const concepto = k.tipo === 'cuotas' ? `${k.concepto} (cuota ${k.cobradas + 1} de ${k.cuotas})` : k.concepto;
+    l.push({ concepto, monto: plataDe(k.monto), tipo: k.monto < 0 ? 'descuento' : 'cargo', ref_id: k.id });
+  }
+  return l;
+}
+const totalDe = (l) => Math.max(0, plataDe(l.reduce((s, x) => s + x.monto, 0)));
+
 // Crea la factura del ciclo vigente para un cliente si no la tiene. Devuelve la factura o null.
 function facturarCliente(c, fecha = hoy()) {
-  if (c.estado === 'retirado' || c.gratis) return null; // los clientes gratis no se facturan
-  const plan = c.plan_id ? db.prepare('SELECT * FROM planes WHERE id = ?').get(c.plan_id) : null;
-  if (plan) plan.precio = precioPlan(plan, c.zona_id);
-  if (!plan || !(plan.precio > 0)) return null;
+  if (c.estado === 'retirado') return null;
+  const lineas = lineasDe(c);  // un cliente gratis solo paga sus otras conexiones y cargos, si tiene
+  if (!lineas.some((x) => x.monto > 0)) return null;
+  const monto = totalDe(lineas);
+  if (!(monto > 0)) return null;
   const met = metodoDe(c);
   const cic = ciclo(met, fecha);
   if (db.prepare("SELECT 1 FROM facturas WHERE cliente_id = ? AND periodo = ? AND estado != 'anulada'").get(c.id, cic.periodo)) return null;
   // Cliente traído de otro sistema sin facturas todavía: si ya tiene pagado ese período, no se le factura.
   const tieneFacturas = db.prepare("SELECT 1 FROM facturas WHERE cliente_id = ? AND estado != 'anulada'").get(c.id);
   if (!tieneFacturas && c.pagado_hasta && c.pagado_hasta > cic.vence) return null;
-  const desc = `Internet ${plan.nombre} · ${nombrePeriodo(cic.periodo)} (${rangoPeriodo(cic.periodo)})`;
+  const principal = lineas.find((x) => x.tipo === 'plan') || lineas.find((x) => x.tipo === 'conexion') || lineas[0];
+  const mas = lineas.length - 1;
+  const desc = `${principal.concepto} · ${nombrePeriodo(cic.periodo)} (${rangoPeriodo(cic.periodo)})${mas > 0 ? ` + ${mas} más` : ''}`;
   const info = db.prepare(`INSERT INTO facturas (numero, cliente_id, periodo, descripcion, monto, emision, vence)
-    VALUES (?, ?, ?, ?, ?, ?, ?)`).run(siguienteNumero(), c.id, cic.periodo, desc, plan.precio, cic.emision, cic.vence);
+    VALUES (?, ?, ?, ?, ?, ?, ?)`).run(siguienteNumero(), c.id, cic.periodo, desc, monto, cic.emision, cic.vence);
   const f = db.prepare('SELECT * FROM facturas WHERE id = ?').get(info.lastInsertRowid);
+  const insL = db.prepare('INSERT INTO factura_lineas (factura_id, concepto, monto, tipo, ref_id, orden) VALUES (?, ?, ?, ?, ?, ?)');
+  lineas.forEach((x, i) => insL.run(f.id, x.concepto + (x.detalle ? ` (${x.detalle})` : ''), x.monto, x.tipo, x.ref_id || null, i));
+  // Cuotas y cargos de una sola vez: se cuentan como cobrados
+  for (const x of lineas) if (x.tipo === 'cargo' || x.tipo === 'descuento') {
+    const k = db.prepare('SELECT * FROM cargos WHERE id = ?').get(x.ref_id);
+    if (k.tipo === 'cuotas') db.prepare('UPDATE cargos SET cobradas = cobradas + 1, activo = CASE WHEN cobradas + 1 >= cuotas THEN 0 ELSE 1 END WHERE id = ?').run(k.id);
+    if (k.tipo === 'una_vez') db.prepare('UPDATE cargos SET cobradas = 1, activo = 0 WHERE id = ?').run(k.id);
+  }
   // Saldo a favor del cliente
   const saldo = db.prepare('SELECT saldo_favor FROM clientes WHERE id = ?').get(c.id).saldo_favor || 0;
   if (saldo > 0) {
@@ -208,6 +257,10 @@ function anularFactura(facturaId) {
     db.prepare('UPDATE clientes SET saldo_favor = saldo_favor + ? WHERE id = ?').run(f.pagado, f.cliente_id); // lo pagado pasa a saldo
   }
   db.prepare("UPDATE facturas SET estado = 'anulada' WHERE id = ?").run(facturaId);
+  // Las cuotas y cargos de una vez de esa factura se vuelven a cobrar en la próxima
+  for (const x of db.prepare("SELECT ref_id FROM factura_lineas WHERE factura_id = ? AND tipo IN ('cargo','descuento')").all(facturaId)) {
+    db.prepare("UPDATE cargos SET cobradas = MAX(0, cobradas - 1), activo = 1 WHERE id = ? AND tipo IN ('cuotas','una_vez')").run(x.ref_id);
+  }
   db.prepare('DELETE FROM pago_factura WHERE factura_id = ?').run(facturaId);
   actualizarPagadoHasta(f.cliente_id);
   return f;
@@ -233,7 +286,28 @@ function deuda(clienteId) {
   return db.prepare("SELECT COALESCE(SUM(monto - pagado), 0) t, COUNT(*) n FROM facturas WHERE cliente_id = ? AND estado = 'pendiente'").get(clienteId);
 }
 
+// Financiar la deuda: las facturas pendientes quedan "financiadas" (ya no cuentan para el corte)
+// y lo que se debe, con su recargo, se cobra en N cuotas en las próximas facturas.
+function financiar(clienteId, { cuotas, recargo = 0, usuarioId = null } = {}) {
+  cuotas = Math.round(Number(cuotas)); recargo = Number(recargo) || 0;
+  if (!(cuotas >= 2 && cuotas <= 36)) throw new Error('Elige entre 2 y 36 cuotas');
+  if (!(recargo >= 0 && recargo <= 100)) throw new Error('El recargo va de 0 a 100 %');
+  return transaccion(() => {
+    const pend = db.prepare("SELECT * FROM facturas WHERE cliente_id = ? AND estado = 'pendiente'").all(clienteId);
+    const debe = plataDe(pend.reduce((s, f) => s + f.monto - f.pagado, 0));
+    if (!(debe > 0)) throw new Error('El cliente no tiene deuda pendiente');
+    const total = plataDe(debe * (1 + recargo / 100)), cuota = plataDe(total / cuotas);
+    for (const f of pend) db.prepare("UPDATE facturas SET estado = 'financiada' WHERE id = ?").run(f.id);
+    const concepto = `Financiamiento de deuda (${pend.map((f) => f.numero).join(', ')}${recargo ? ` + ${recargo} %` : ''})`;
+    const id = Number(db.prepare("INSERT INTO cargos (cliente_id, concepto, monto, tipo, cuotas, financia, creado_por, nota) VALUES (?, ?, ?, 'cuotas', ?, 1, ?, ?)")
+      .run(clienteId, concepto, cuota, cuotas, usuarioId, `Debía ${debe.toLocaleString('en-US', { minimumFractionDigits: 2 })}; total con recargo ${total.toLocaleString('en-US', { minimumFractionDigits: 2 })}`).lastInsertRowid);
+    actualizarPagadoHasta(clienteId);
+    return { id, debe, total, cuota, cuotas, facturas: pend.map((f) => f.numero) };
+  });
+}
+
 module.exports = {
+  lineasDe, totalDe, financiar,
   ciclo, metodoDe, metodoGeneral, generar, generarAutomatico, facturarCliente, aplicarPago, revertirPago, anularFactura,
   vencidas, paraCorte, cumpleCorte, deuda, actualizarPagadoHasta, nombrePeriodo, rangoPeriodo, hoy,
 };

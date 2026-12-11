@@ -47,6 +47,7 @@ const MODULOS = [
       { clave: 'finanzas.reportes', nombre: 'Ver reportes de ingresos' },
       { clave: 'facturas.ver', nombre: 'Ver facturas' },
       { clave: 'facturas.anular', nombre: 'Anular facturas' },
+      { clave: 'cargos.gestionar', nombre: 'Cargos extra, descuentos y financiar deudas' },
       { clave: 'facturacion.gestionar', nombre: 'Configurar facturación (métodos, zonas, generar facturas)' },
     ],
   },

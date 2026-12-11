@@ -86,15 +86,20 @@
       <div>Fecha de pago: <strong><%= fecha(fechaPago) %></strong></div>
       <div>Fecha de vencimiento: <strong><%= fecha(limite) %></strong></div>
       <div>Suspensión: <%= fecha(f.vence) %> 12:00 a.m.</div>
-      <div>Estado: <strong><%= f.estado === 'pagada' ? 'Pagada' : f.estado === 'anulada' ? 'Anulada' : f.pagado > 0 ? 'Abonada, pendiente de pago' : 'Pendiente de pago' %></strong></div>
+      <div>Estado: <strong><%= f.estado === 'pagada' ? 'Pagada' : f.estado === 'anulada' ? 'Anulada' : f.estado === 'financiada' ? 'Financiada (se paga en cuotas)' : f.pagado > 0 ? 'Abonada, pendiente de pago' : 'Pendiente de pago' %></strong></div>
     </div>
   </div>
 
   <table>
     <thead><tr><th>DESCRIPCIÓN</th><th style="width:110px">PRECIO</th><th style="width:80px">CANTIDAD</th><th style="width:130px">TOTAL</th></tr></thead>
     <tbody>
+      <% if (f.lineas && f.lineas.length) { f.lineas.forEach((l, i) => { %>
+      <tr> <td class="izq"><%= l.concepto.replace(/^Internet /, 'Plan de Internet: ') %><%= i === 0 && f.periodoTxt ? ' · ' + f.periodoTxt : '' %></td>
+        <td><%= l.monto < 0 ? '-' + dinero(-l.monto) : dinero(l.monto) %></td><td>1</td><td><%= l.monto < 0 ? '-' + dinero(-l.monto) : dinero(l.monto) %></td></tr>
+      <% }) } else { %>
       <tr> <td class="izq"><%= cfg.fac_concepto %><%= f.zona ? ': ' + f.zona : '' %> · <%= f.descripcion.replace(/^Internet /, 'Plan de Internet: ') %><% if (f.bajada) { %> (<%= f.bajada %>/<%= f.subida %>)<% } %></td>
         <td><%= dinero(f.monto) %></td><td>1</td><td><%= dinero(f.monto) %></td></tr>
+      <% } %>
     </tbody>
   </table>
   <table class="totales">
@@ -102,7 +107,7 @@
     <% if (cfg.fac_mostrar_impuestos === '1') { %><tr><td></td><td class="et">DESCUENTO</td><td class="v"><%= dinero(0) %></td></tr>
     <tr><td></td><td class="et">IMPUESTOS 0 %</td><td class="v"><%= dinero(0) %></td></tr><% } %>
     <% if (f.pagado > 0 && f.estado !== 'anulada') { %><tr><td></td><td class="et">PAGADO</td><td class="v">-<%= dinero(f.pagado) %></td></tr><% } %>
-    <tr class="grand"><td></td><td class="et">TOTAL A PAGAR</td><td class="v"><%= dinero(f.estado === 'anulada' ? 0 : f.monto - f.pagado) %></td></tr>
+    <tr class="grand"><td></td><td class="et">TOTAL A PAGAR</td><td class="v"><%= dinero(f.estado === 'anulada' || f.estado === 'financiada' ? 0 : f.monto - f.pagado) %></td></tr>
   </table>
 
   <% if (pagos.length) { %>

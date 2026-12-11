@@ -28,6 +28,7 @@ async function suspenderCliente(id, usuario_id, motivo = 'manual') {
   const r = await mk.suspender(router, c, plan);
   db.prepare("UPDATE clientes SET estado = 'suspendido' WHERE id = ?").run(id);
   registrar('Servicio suspendido', { cliente_id: id, usuario_id, detalle: `${motivo}. ${r.pasos.join('. ')}` });
+  r.pasos.push(...(await require('./conexiones').conCliente(id, 'suspender', usuario_id, motivo)));
   return r;
 }
 
@@ -36,6 +37,7 @@ async function activarCliente(id, usuario_id, motivo = 'manual') {
   const r = await mk.activar(router, c, plan);
   db.prepare("UPDATE clientes SET estado = 'activo' WHERE id = ?").run(id);
   registrar('Servicio activado', { cliente_id: id, usuario_id, detalle: `${motivo}. ${r.pasos.join('. ')}` });
+  r.pasos.push(...(await require('./conexiones').conCliente(id, 'activar', usuario_id, motivo)));
   return r;
 }
 
