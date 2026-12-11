@@ -349,7 +349,7 @@
 
   <% /* Cómo se conecta el cliente decide su equipo: PPPoE = fibra (ONU), cola simple = antena o router por cable */
      const esPppoe = c.conexion ? c.conexion === 'pppoe' : !!c.pppoe_usuario;
-     const usaAntena = antenas.length || estCliente.length || !esPppoe; %>
+     const usaAntena = antenas.length || estCliente.length || (!esPppoe && c.equipo_tipo !== 'router'); %>
   <% if (puede('antenas.ver') && usaAntena) { %>
   <div class="tarjeta"><div class="cab"><%- icono('RadioTower') %><h2>Antena</h2><% if (puede('antenas.gestionar')) { %><a class="btn peq" href="/antenas?cliente=<%= c.id %>"><%- icono('Plus') %>Agregar</a><% } %></div><div class="cuerpo">
     <% if (!antenas.length && !estCliente.length) { %><p class="ayuda" style="margin:0">No tiene antena registrada.</p><% } %>
