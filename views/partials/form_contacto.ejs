@@ -1,3 +1,9 @@
+<div class="campo ancho busca-ref" style="margin-top:8px">
+  <label>¿Ya es cliente? <small class="ayuda">(búscalo y se enlazan las dos fichas)</small></label>
+  <input type="hidden" name="c_ref" value="<%= k.cliente_ref || '' %>">
+  <div class="ref-elegido" <%= k.cliente_ref ? '' : 'hidden' %>><span class="chip activo"><%- icono('Link') %> Cliente <span class="ref-txt"><%= k.ref_codigo || '' %> <%= k.cliente_ref ? k.nombre : '' %></span></span> <a href="#" class="ref-quitar">Quitar enlace</a></div>
+  <div class="ref-buscar" <%= k.cliente_ref ? 'hidden' : '' %>><input type="search" class="ref-q" placeholder="Nombre, código o teléfono del cliente…" autocomplete="off"><div class="ref-lista"></div></div>
+</div>
 <div class="campos" style="grid-template-columns:1fr 1fr;margin-top:8px">
   <div class="campo"><label>Nombre</label><input name="c_nombre" value="<%= k.nombre || '' %>" required placeholder="Alberto"></div>
   <div class="campo"><label>Relación</label><input name="c_relacion" value="<%= k.relacion || '' %>" list="relaciones" placeholder="Nieto, esposo, hija…"></div>

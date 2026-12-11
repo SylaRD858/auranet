@@ -349,3 +349,9 @@ summary.enlace svg { width: 15px; height: 15px; }
 .llave { display: inline-block; width: 14px; height: 10px; border-radius: 3px; vertical-align: middle; }
 .sugerida-llave { border: 2px dashed #16a34a; }
 @media (max-width: 760px) { .banda-fila { grid-template-columns: 90px 1fr; } }
+
+.busca-ref .ref-lista { display: grid; gap: 4px; margin-top: 6px; }
+.busca-ref .ref-lista button { text-align: left; padding: 8px 10px; border: 1px solid var(--borde); border-radius: 8px; background: #fff; cursor: pointer; font: inherit; }
+.busca-ref .ref-lista button:hover { border-color: #1f6feb; background: #f5f9ff; }
+.busca-ref .ref-lista small { color: var(--suave); }
+a.chip { text-decoration: none; }

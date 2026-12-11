@@ -30,10 +30,11 @@
     <% if (c.notas) { %><dt>Notas</dt><dd><%= c.notas %></dd><% } %>
   </dl></div></div>
   <div class="tarjeta" id="contactos"><div class="cab"><%- icono('Users') %><h2>Familiares y autorizados</h2></div><div class="cuerpo">
-    <% if (!contactos.length) { %><p class="ayuda" style="margin:0 0 8px">Nadie más registrado. Agrega aquí a quien suele escribir o llamar por este servicio (esposo, hijos, nietos, encargado…).</p><% } %>
+    <% if (!contactos.length && !esContactoDe.length) { %><p class="ayuda" style="margin:0 0 8px">Nadie más registrado. Agrega aquí a quien suele escribir o llamar por este servicio (esposo, hijos, nietos, encargado…).</p><% } %>
     <% contactos.forEach(k => { %>
     <div class="contacto">
       <div style="flex:1"><strong><%= k.nombre %></strong><% if (k.relacion) { %> <small class="ayuda">· <%= k.relacion %></small><% } %>
+        <% if (k.cliente_ref) { %> <a class="chip activo" href="/clientes/<%= k.cliente_ref %>" title="También es cliente">Cliente <%= k.ref_codigo %><%= k.ref_estado && k.ref_estado !== 'activo' ? ' · ' + k.ref_estado : '' %></a><% } %>
         <% if (k.telefono) { %><br><a href="tel:<%= k.telefono %>"><%= k.telefono %></a> · <a target="_blank" rel="noopener" href="https://wa.me/<%= (d => d.length === 10 ? '1' + d : d)(String(k.telefono).replace(/\D/g, '')) %>">WhatsApp</a><% } %>
         <div style="margin-top:3px"><% if (k.puede_reportar) { %><span class="chip activo">Reporta averías</span><% } %> <% if (k.puede_consultar) { %><span class="chip atraso">Consulta pagos y datos</span><% } %><% if (!k.puede_reportar && !k.puede_consultar) { %><span class="chip retirado">Sin permisos</span><% } %></div>
         <% if (k.notas) { %><small class="ayuda"><%= k.notas %></small><% } %></div>
@@ -46,8 +47,10 @@
     <% if (puede('clientes.editar')) { %><form method="post" action="/clientes/<%= c.id %>/contactos" class="form-contacto" hidden><input type="hidden" name="cid" value="<%= k.id %>">
       <%- include('partials/form_contacto', { k }) %><div class="pie-form"><button class="btn peq prim">Guardar</button></div></form><% } %>
     <% }) %>
+    <% if (esContactoDe.length) { %><div class="aviso info" style="margin:10px 0 0"><%- icono('Link') %><div><strong>También es familiar o autorizado de:</strong>
+      <% esContactoDe.forEach(t => { %><div><a href="/clientes/<%= t.id %>"><%= t.nombre %></a> <small class="ayuda"><%= t.codigo %><%= t.relacion ? ' · aparece como ' + t.relacion : '' %><%= t.puede_consultar ? ' · puede consultar sus pagos' : '' %></small></div><% }) %></div></div><% } %>
     <% if (puede('clientes.editar')) { %>
-    <details style="margin-top:8px" <%= contactos.length ? '' : 'open' %>><summary class="enlace"><%- icono('UserPlus') %> Agregar familiar o autorizado</summary>
+    <details style="margin-top:8px" <%= contactos.length || esContactoDe.length ? '' : 'open' %>><summary class="enlace"><%- icono('UserPlus') %> Agregar familiar o autorizado</summary>
       <form method="post" action="/clientes/<%= c.id %>/contactos" class="form-contacto"><%- include('partials/form_contacto', { k: { puede_reportar: 1 } }) %><div class="pie-form"><button class="btn peq prim">Agregar</button></div></form>
     </details><% } %>
   </div></div>
@@ -275,4 +278,30 @@
   <% } %>
 </div>
 </div>
+<script>
+// Familiar o autorizado que ya es cliente: buscar y enlazar.
+document.querySelectorAll('.busca-ref').forEach((caja) => {
+  const f = caja.closest('form'), ref = caja.querySelector('[name=c_ref]'), q = caja.querySelector('.ref-q'), lista = caja.querySelector('.ref-lista');
+  const elegido = caja.querySelector('.ref-elegido'), buscar = caja.querySelector('.ref-buscar'), txt = caja.querySelector('.ref-txt');
+  const esc = (t) => String(t || '').replace(/[&<>"]/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[x]));
+  let t = null;
+  q.addEventListener('input', () => {
+    clearTimeout(t);
+    if (q.value.trim().length < 2) { lista.innerHTML = ''; return; }
+    t = setTimeout(async () => {
+      const r = await fetch('/contactos/buscar-cliente?de=<%= c.id %>&q=' + encodeURIComponent(q.value.trim())).then((x) => x.json()).catch(() => []);
+      lista.innerHTML = r.length ? r.map((c, i) => '<button type="button" data-i="' + i + '"><strong>' + esc(c.nombre) + '</strong> <small>' + esc(c.codigo) + (c.telefono ? ' · ' + esc(c.telefono) : '') + (c.direccion ? ' · ' + esc(c.direccion) : '') + '</small></button>').join('') : '<div class="ayuda">Ningún cliente con eso. Llena los datos abajo.</div>';
+      lista.querySelectorAll('button').forEach((b) => b.onclick = () => {
+        const c = r[+b.dataset.i];
+        ref.value = c.id; txt.textContent = c.codigo + ' ' + c.nombre;
+        f.querySelector('[name=c_nombre]').value = c.nombre;
+        if (c.telefono) f.querySelector('[name=c_telefono]').value = c.telefono;
+        elegido.hidden = false; buscar.hidden = true; lista.innerHTML = ''; q.value = '';
+        f.querySelector('[name=c_relacion]').focus();
+      });
+    }, 250);
+  });
+  caja.querySelector('.ref-quitar').onclick = (e) => { e.preventDefault(); ref.value = ''; elegido.hidden = true; buscar.hidden = false; };
+});
+</script>
 <%- include('partials/bottom') %>

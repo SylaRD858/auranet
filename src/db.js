@@ -192,6 +192,8 @@ function migrarPermisos(clave, pares) {
     notas TEXT, creado TEXT NOT NULL DEFAULT (datetime('now','localtime')), creado_por INTEGER
   )`);
   db.exec('CREATE INDEX IF NOT EXISTS contactos_cliente_c ON contactos_cliente (cliente_id)');
+  // Un familiar o autorizado puede ser también cliente: queda enlazado a su ficha.
+  if (!db.prepare('PRAGMA table_info(contactos_cliente)').all().some((c) => c.name === 'cliente_ref')) db.exec('ALTER TABLE contactos_cliente ADD COLUMN cliente_ref INTEGER REFERENCES clientes(id)');
   // Ubicación en el mapa
   for (const t of ['clientes', 'routers']) {
     const cs = db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
