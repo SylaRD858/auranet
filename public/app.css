@@ -383,3 +383,13 @@ input[type=radio], input[type=checkbox] { width: auto; flex: none; }
 .busca-lista input[type=search] { flex: 1; min-width: 0; border: 0; outline: none; padding: 6px 2px; background: transparent; }
 .busca-lista svg { width: 18px; height: 18px; color: var(--suave); flex: none; }
 @media (max-width: 600px) { .perfil > div { display: none; } .superior .titulo { min-width: 0; } }
+
+/* Tarjetas de resumen que se pueden tocar */
+button.stat { font: inherit; text-align: left; width: 100%; cursor: pointer; }
+.stat-clic { cursor: pointer; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
+.stat-clic:hover { border-color: #9cc0f5; box-shadow: 0 2px 10px rgba(31,111,235,.08); }
+.stat-clic.abierta { border-color: var(--azul); box-shadow: 0 0 0 2px rgba(31,111,235,.15); }
+.stat-clic .ver-mas { color: var(--azul); font-weight: 600; }
+.panel-stat h3.sub, #p-conectados h3.sub { font-size: 14px; margin: 6px 0 8px; }
+#equipos-router .cab, #p-conectados .cab, #p-clientes .cab { flex-wrap: wrap; row-gap: 8px; }
+@media (max-width: 600px) { #equipos-router .cab .rangos { margin-left: 0 !important; width: 100%; } #equipos-router .cab .rangos button { flex: 1; } }

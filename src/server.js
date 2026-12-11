@@ -362,7 +362,12 @@ function listaClientes(q, filtro, req) {
 app.get('/clientes', permiso('clientes.ver'), (req, res) => {
   const q = String(req.query.q || '').trim();
   const filtro = req.query.filtro || 'todos';
-  res.render('clientes', { lista: listaClientes(q, filtro, req), q, filtro, hoy: sv.hoy() });
+  let lista = listaClientes(q, filtro, req), routerF = null;
+  if (Number(req.query.router)) {
+    routerF = db.prepare('SELECT id, nombre FROM routers WHERE id = ?').get(Number(req.query.router));
+    if (routerF) { const ids = new Set(db.prepare('SELECT id FROM clientes WHERE router_id = ?').all(routerF.id).map((x) => x.id)); lista = lista.filter((c) => ids.has(c.id)); }
+  }
+  res.render('clientes', { lista, q, filtro, routerF, hoy: sv.hoy() });
 });
 
 function opcionesForm() {
@@ -445,7 +450,13 @@ app.get('/clientes/mac-del-equipo', permiso('clientes.crear', 'clientes.editar_s
   try { res.json((await conTimeout(mk.macPorIp(r, String(req.query.ip || '').trim()), 8000)) || {}); } catch { res.json({}); }
 });
 app.get('/clientes/nuevo', permiso('clientes.crear'), (req, res) => {
-  res.render('cliente_form', { c: {}, ...opcionesForm(), error: null });
+  const q = req.query, pre = {};
+  if (q.router) pre.router_id = Number(q.router) || null;
+  if (q.ip && /^[\d.]+$/.test(q.ip)) pre.ip = q.ip;
+  if (q.mac && /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(q.mac)) pre.mac = q.mac.toUpperCase();
+  if (['antena', 'router', 'onu'].includes(q.equipo)) pre.equipo_tipo = q.equipo;
+  if (q.nombre_equipo) pre.equipo_nombre = String(q.nombre_equipo).slice(0, 80);
+  res.render('cliente_form', { c: pre, ...opcionesForm(), error: null });
 });
 
 function leerCliente(b) {
@@ -996,10 +1007,45 @@ app.get('/routers/:id/ver', permiso('routers.ver'), async (req, res) => {
     ORDER BY CASE a.tipo WHEN 'ptp' THEN 0 WHEN 'ap' THEN 1 ELSE 2 END, a.nombre`).all(r.id).filter((a) => ant.visible(a, req.zonas))
     .map((a) => ({ ...a, d: a.ultima ? JSON.parse(a.ultima) : null, n: db.prepare('SELECT COUNT(*) n FROM estaciones WHERE antena_id = ? AND conectada = 1').get(a.id).n })) : [];
   const zonas = db.prepare('SELECT id, nombre FROM zonas WHERE router_id = ? ORDER BY nombre').all(r.id);
+  const clientesR = tiene(req, 'clientes.ver') ? db.prepare(`SELECT c.id, c.codigo, c.nombre, c.ip, c.pppoe_usuario, c.estado, c.gratis, p.nombre plan, z.nombre zona_nombre
+    FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN zonas z ON z.id = c.zona_id WHERE c.router_id = ? AND c.estado != 'retirado' ${zonaSql(req)} ORDER BY c.estado, c.nombre`).all(r.id) : [];
   const caida = r.simulacion ? null : caidas.caidoDesde('router', r.id);
-  res.render('router', { r, rango, RANGOS: tr.RANGOS, cli, antenas, zonas, calificar: ant.calificar, caida, historialCaidas: caidas.historial('router', r.id, 15), disp: caidas.resumen('router', r.id, 30),
+  res.render('router', { r, rango, RANGOS: tr.RANGOS, cli, clientesR, antenas, zonas, calificar: ant.calificar, caida, historialCaidas: caidas.historial('router', r.id, 15), disp: caidas.resumen('router', r.id, 30),
     serie: tiene(req, 'trafico.ver') ? tr.serieTiempo(`red:${r.id}`, rango) : null, salud: tr.salud(r.id, rango), ifaces: tiene(req, 'trafico.ver') ? tr.interfaces(r.id, rango) : [],
     conectados: tr.conectadosAhora(r.id), enVpn: r.conexion === 'vpn' ? await vpn.estado().catch(() => null) : null });
+});
+// Todos los equipos con IP en el router (préstamos DHCP + ARP) y a quién pertenecen.
+app.get('/routers/:id/equipos', permiso('routers.ver'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !routerOk(req, r.id)) return res.json({ error: 'Router no encontrado' });
+  if (r.simulacion) return res.json({ error: 'El router está en modo simulación: no se le consulta nada' });
+  try {
+    const lista = await conTimeout(mk.equiposEnRouter(r), 12000);
+    const clis = db.prepare("SELECT id, codigo, nombre, ip, UPPER(mac) mac, estado FROM clientes WHERE estado != 'retirado'").all();
+    const porMac = new Map(clis.filter((c) => c.mac).map((c) => [c.mac.replace(/^!/, ''), c])), porIp = new Map(clis.filter((c) => c.ip).map((c) => [ipNorm(c.ip), c]));
+    const ants = db.prepare('SELECT id, nombre, ip, tipo, ultima FROM antenas').all();
+    const antPor = (ip, mac) => ants.find((a) => ipNorm(a.ip) === ipNorm(ip) || (() => { try { return (JSON.parse(a.ultima || '{}').macs || []).some((m) => String(m).toUpperCase() === mac); } catch { return false; } })());
+    const num = (ip) => String(ip).split('.').reduce((a, x) => a * 256 + Number(x), 0);
+    const equipos = lista.map((e) => {
+      const c = porMac.get(e.mac) || porIp.get(ipNorm(e.ip)), a = c ? null : antPor(e.ip, e.mac);
+      return { ...e, activo: !!e.activo, cliente: c ? { id: c.id, codigo: c.codigo, nombre: c.nombre, estado: c.estado, porIp: !porMac.get(e.mac) } : null,
+        antena: a ? { id: a.id, nombre: a.nombre, tipo: a.tipo } : null };
+    }).sort((x, y) => (!!x.cliente || !!x.antena) - (!!y.cliente || !!y.antena) || (y.activo - x.activo) || num(x.ip) - num(y.ip));
+    res.json({ equipos, puedeCrear: tiene(req, 'clientes.crear') });
+  } catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
+});
+// Sesiones PPPoE y colas simples, con el cliente de cada una.
+app.get('/routers/:id/sesiones', permiso('routers.ver'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !routerOk(req, r.id)) return res.json({ error: 'Router no encontrado' });
+  if (r.simulacion) return res.json({ error: 'El router está en modo simulación: no se le consulta nada' });
+  try {
+    const d = await conTimeout(mk.sesionesRouter(r), 10000);
+    const clis = db.prepare("SELECT id, codigo, nombre, ip, pppoe_usuario FROM clientes WHERE router_id = ? AND estado != 'retirado'").all(r.id);
+    const porUsr = new Map(clis.filter((c) => c.pppoe_usuario).map((c) => [c.pppoe_usuario, c])), porIp = new Map(clis.filter((c) => c.ip).map((c) => [ipNorm(c.ip), c]));
+    const ref = (c) => c ? { id: c.id, codigo: c.codigo, nombre: c.nombre } : null;
+    res.json({ pppoe: d.pppoe.map((x) => ({ ...x, cliente: ref(porUsr.get(x.usuario)) })), colas: d.colas.map((q) => ({ ...q, cliente: ref(porIp.get(ipNorm(q.ip))) })) });
+  } catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
 });
 app.get('/routers/:id/vivo', permiso('routers.ver'), async (req, res) => {
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);

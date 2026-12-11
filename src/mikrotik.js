@@ -371,6 +371,7 @@ async function equiposEnRouter(router) {
       const v = segundos(l['last-seen']);
       if (v != null && (e.vistoHace == null || v < e.vistoHace)) e.vistoHace = v;
       if (l.dynamic !== 'true') e.amarres.push('DHCP');
+      e.lease = { estado: l.status || '', fijo: l.dynamic !== 'true', expira: l['expires-after'] || '', servidor: l.server || '', bloqueado: l['block-access'] === 'true', desactivado: l.disabled === 'true' };
     }
     for (const a of arps) {
       if (!a['mac-address'] || !a.address || mias.has(a.address)) continue;
@@ -382,6 +383,23 @@ async function equiposEnRouter(router) {
     }
     for (const b of bindings) if (b['mac-address'] && porMac.has(String(b['mac-address']).toUpperCase())) de(b['mac-address']).amarres.push('Binding');
     return [...porMac.values()].filter((e) => e.ip && /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(e.mac) && !esWan(e.ip, e.interfaz));
+  } finally {
+    api.close().catch(() => {});
+  }
+}
+
+// Quién está conectado ahora: sesiones PPPoE activas y colas simples.
+async function sesionesRouter(router) {
+  const api = await conectar(router);
+  try {
+    const [ppp, colas] = await Promise.all([
+      consultar(api, '/ppp/active/print').catch(() => []),
+      consultar(api, '/queue/simple/print').catch(() => []),
+    ]);
+    return {
+      pppoe: ppp.map((x) => ({ usuario: x.name || '', ip: x.address || '', mac: String(x['caller-id'] || '').toUpperCase(), activo: x.uptime || '' })),
+      colas: colas.map((q) => ({ nombre: q.name || '', ip: String(q.target || '').split(',')[0].split('/')[0], limite: q['max-limit'] || '', apagada: q.disabled === 'true', comentario: q.comment || '' })),
+    };
   } finally {
     api.close().catch(() => {});
   }
@@ -649,4 +667,4 @@ async function reiniciar(router) {
     return [`Orden de reinicio enviada (estaba encendido ${r.uptime || '—'})`];
   });
 }
-module.exports = { conectar, consultar, segundos, equiposEnRouter, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { conectar, consultar, segundos, equiposEnRouter, sesionesRouter, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };

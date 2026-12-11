@@ -18,11 +18,31 @@
 <div class="aviso error" id="err-vivo" style="display:none"><%- icono('AlertCircle') %><div id="err-txt"></div></div>
 
 <div class="stats">
-  <div class="stat"><span class="bola b-azul"><%- icono('Cpu') %></span><div><div class="num" id="v-cpu"><%= salud.length ? salud[salud.length - 1].cpu + '%' : '—' %></div><div class="lbl">CPU <span id="v-mem-l"><%= salud.length && salud[salud.length - 1].mem != null ? '· memoria ' + salud[salud.length - 1].mem + '%' : '' %></span></div></div></div>
-  <div class="stat"><span class="bola b-verde"><%- icono('Plug') %></span><div><div class="num" id="v-con"><%= conectados %></div><div class="lbl">Clientes conectados (PPPoE)<span id="v-colas"></span></div></div></div>
-  <div class="stat"><span class="bola b-azul"><%- icono('Users') %></span><div><div class="num"><%= cli.total || 0 %></div><div class="lbl"><%= cli.activos || 0 %> activos · <%= cli.suspendidos || 0 %> suspendidos</div></div></div>
-  <div class="stat"><span class="bola b-ambar"><%- icono('Clock') %></span><div><div class="num" id="v-up" style="font-size:18px">—</div><div class="lbl" id="v-ver"><%= r.lectura ? 'Última lectura ' + new Date(r.lectura * 1000).toLocaleTimeString('es-DO', { timeZone: 'America/Santo_Domingo' }) : 'Encendido' %></div></div></div>
+  <a class="stat stat-clic" href="#salud" title="Ver la gráfica de CPU y memoria"><span class="bola b-azul"><%- icono('Cpu') %></span><div><div class="num" id="v-cpu"><%= salud.length ? salud[salud.length - 1].cpu + '%' : '—' %></div><div class="lbl">CPU <span id="v-mem-l"><%= salud.length && salud[salud.length - 1].mem != null ? '· memoria ' + salud[salud.length - 1].mem + '%' : '' %></span></div></div></a>
+  <% const sv = r.servicio || 'mixto'; %>
+  <button type="button" class="stat stat-clic" data-panel="p-conectados" title="Ver quién está conectado"><span class="bola b-verde"><%- icono('Plug') %></span><div>
+    <% if (sv === 'cola') { %><div class="num" id="v-colasN">—</div><div class="lbl">Colas simples en el router <span class="ver-mas">· ver</span></div><span id="v-con" hidden></span><span id="v-colas" hidden></span>
+    <% } else if (sv === 'pppoe') { %><div class="num" id="v-con"><%= conectados %></div><div class="lbl">Conectados por PPPoE <span class="ver-mas">· ver</span></div><span id="v-colas" hidden></span>
+    <% } else { %><div class="num" id="v-con"><%= conectados %></div><div class="lbl">Conectados por PPPoE<span id="v-colas"></span> <span class="ver-mas">· ver</span></div><% } %>
+  </div></button>
+  <button type="button" class="stat stat-clic" data-panel="p-clientes" title="Ver los clientes de este router"><span class="bola b-azul"><%- icono('Users') %></span><div><div class="num"><%= cli.total || 0 %></div><div class="lbl"><%= cli.activos || 0 %> activos · <%= cli.suspendidos || 0 %> suspendidos <span class="ver-mas">· ver</span></div></div></button>
+  <a class="stat stat-clic" href="#historial-caidas" title="Ver si se ha caído"><span class="bola b-ambar"><%- icono('Clock') %></span><div><div class="num" id="v-up" style="font-size:18px">—</div><div class="lbl" id="v-ver"><%= r.lectura ? 'Última lectura ' + new Date(r.lectura * 1000).toLocaleTimeString('es-DO', { timeZone: 'America/Santo_Domingo' }) : 'Encendido' %></div></div></a>
 </div>
+<div class="tarjeta panel-stat" id="p-clientes" hidden><div class="cab"><%- icono('Users') %><h2>Clientes de este router (<%= clientesR.length %>)</h2><a class="enlace" style="margin-left:auto" href="/clientes?router=<%= r.id %>">Abrir en Clientes</a></div>
+  <div class="cuerpo sin tabla-scroll"><% if (!clientesR.length) { %><div class="vacio">Este router no tiene clientes todavía</div><% } else { %>
+  <table><thead><tr><th>Cliente</th><th>Plan</th><th><%= (r.servicio || 'mixto') === 'cola' ? 'IP' : 'PPPoE / IP' %></th><th>Zona</th><th>Estado</th></tr></thead><tbody>
+  <% clientesR.forEach(c => { %><tr><td><a href="/clientes/<%= c.id %>"><strong><%= c.nombre %></strong></a><br><small class="ayuda"><%= c.codigo %></small></td>
+    <td><%= c.plan || '—' %><% if (c.gratis) { %> <span class="chip activo">Gratis</span><% } %></td><td><%= [c.pppoe_usuario, c.ip].filter(Boolean).join(' · ') || '—' %></td><td><%= c.zona_nombre || '—' %></td>
+    <td><span class="chip <%= c.estado %>"><%= c.estado === 'activo' ? 'Activo' : c.estado === 'suspendido' ? 'Suspendido' : c.estado %></span></td></tr><% }) %>
+  </tbody></table><% } %></div></div>
+<div class="tarjeta panel-stat" id="p-conectados" hidden><div class="cab"><%- icono('Plug') %><h2 id="pc-titulo">Conectados ahora</h2><button type="button" class="btn peq" id="pc-recargar" style="margin-left:auto"><%- icono('RefreshCw') %> Actualizar</button></div>
+  <div class="cuerpo sin tabla-scroll" id="pc-cuerpo"><div class="vacio">Leyendo el router…</div></div></div>
+
+<div class="tarjeta" id="equipos-router"><div class="cab"><%- icono('Network') %><h2>Equipos con IP en este router</h2>
+  <div class="rangos" id="eqr-filtro" style="margin-left:auto"><button type="button" data-f="libres" class="activo">Sin asignar</button><button type="button" data-f="todos">Todos</button></div></div>
+  <div class="cuerpo sin tabla-scroll"><div class="ayuda" style="padding:0 0 8px">Préstamos del DHCP y equipos que el router ve por ARP. "Sin asignar" son los que todavía no son de ningún cliente ni antena: desde aquí puedes crearle el cliente con su IP y MAC ya puestas.</div>
+  <div id="eqr-lista"><button type="button" class="btn prim" id="eqr-leer"><%- icono('Search') %> Leer equipos del router</button></div></div></div>
+
 
 <div id="caja-vivo" style="display:none">
   <div class="tarjeta"><div class="cab"><%- icono('Activity') %><h2>Tráfico en vivo</h2><select id="sel-if" style="width:auto;margin-left:auto"></select></div>
@@ -52,7 +72,7 @@
   <div class="rangos"><% Object.entries(RANGOS).forEach(([k2, x]) => { %><a href="?rango=<%= k2 %>" class="<%= k2 === rango ? 'activo' : '' %>"><%= x.texto.replace('Últimas ', '').replace('Últimos ', '') %></a><% }) %></div></div>
   <div class="cuerpo"><div id="g-red"></div><div class="ayuda"><a href="/trafico?router=<%= r.id %>&rango=<%= rango %>">Ver más en Ancho de banda</a> (clientes que más consumen e interfaces).</div></div></div>
 <% } %>
-<div class="tarjeta"><div class="cab"><%- icono('Cpu') %><h2>CPU, memoria y conectados</h2></div><div class="cuerpo"><div id="g-salud"></div></div></div>
+<div class="tarjeta" id="salud"><div class="cab"><%- icono('Cpu') %><h2>CPU, memoria y conectados</h2></div><div class="cuerpo"><div id="g-salud"></div></div></div>
 
 <script src="/static/graficos.js"></script>
 <script>
@@ -81,6 +101,7 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
       document.getElementById('v-cpu').textContent = d.cpu + '%';
       document.getElementById('v-mem-l').textContent = d.mem != null ? '· memoria ' + d.mem + '%' + (d.temperatura ? ' · ' + d.temperatura + ' °C' : '') : '';
       document.getElementById('v-con').textContent = d.pppoe;
+      const vcn = document.getElementById('v-colasN'); if (vcn) vcn.textContent = d.colas;
       document.getElementById('v-colas').textContent = d.colas ? ' · ' + d.colas + ' colas simples' : '';
       document.getElementById('v-up').textContent = String(d.uptime || '—').replace(/w/, ' sem ').replace(/d/, ' d ').replace(/h/, ' h ').replace(/m.*$/, ' min');
       document.getElementById('v-ver').textContent = [d.modelo, 'RouterOS ' + d.version].filter(Boolean).join(' · ');
@@ -121,6 +142,60 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
   document.addEventListener('visibilitychange', () => { if (document.hidden && activo) b.click(); });
   b.click();
 })();
+
+(function () {
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[x]));
+  const servicio = <%- json(r.servicio || 'mixto') %>, puedeVer = <%- json(puede('clientes.ver')) %>;
+  const cliLink = (c) => c ? (puedeVer ? '<a href="/clientes/' + c.id + '"><strong>' + esc(c.nombre) + '</strong></a>' : '<strong>' + esc(c.nombre) + '</strong>') + ' <small class="ayuda">' + esc(c.codigo) + '</small>' : '<span class="chip atraso">Sin cliente</span>';
+  // Tarjetas de arriba: abren su detalle
+  document.querySelectorAll('.stat-clic[data-panel]').forEach((b) => b.addEventListener('click', () => {
+    const p = document.getElementById(b.dataset.panel), abrir = p.hidden;
+    document.querySelectorAll('.panel-stat').forEach((x) => (x.hidden = true));
+    document.querySelectorAll('.stat-clic').forEach((x) => x.classList.remove('abierta'));
+    if (abrir) { p.hidden = false; b.classList.add('abierta'); p.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (p.id === 'p-conectados') conectados(); }
+  }));
+  async function conectados() {
+    const cu = document.getElementById('pc-cuerpo'); cu.innerHTML = '<div class="vacio">Leyendo el router…</div>';
+    const d = await fetch('/routers/<%= r.id %>/sesiones').then((x) => x.json()).catch(() => ({ error: 'No se pudo leer el router' }));
+    if (d.error) { cu.innerHTML = '<div class="vacio">' + esc(d.error) + '</div>'; return; }
+    let h = '';
+    if (servicio !== 'cola') h += '<h3 class="sub">PPPoE conectados (' + d.pppoe.length + ')</h3>' + (d.pppoe.length ? '<table><thead><tr><th>Cliente</th><th>Usuario</th><th>IP</th><th>MAC</th><th>Conectado hace</th></tr></thead><tbody>' +
+      d.pppoe.map((x) => '<tr><td>' + cliLink(x.cliente) + '</td><td>' + esc(x.usuario) + '</td><td>' + esc(x.ip) + '</td><td><small>' + esc(x.mac) + '</small></td><td>' + esc(x.activo) + '</td></tr>').join('') + '</tbody></table>' : '<div class="vacio">Nadie conectado por PPPoE</div>');
+    if (servicio !== 'pppoe') h += '<h3 class="sub">Colas simples (' + d.colas.length + ')</h3>' + (d.colas.length ? '<table><thead><tr><th>Cliente</th><th>Cola</th><th>IP</th><th>Límite</th><th></th></tr></thead><tbody>' +
+      d.colas.map((q) => '<tr' + (q.apagada ? ' style="opacity:.55"' : '') + '><td>' + cliLink(q.cliente) + '</td><td>' + esc(q.nombre) + (q.comentario ? '<br><small class="ayuda">' + esc(q.comentario) + '</small>' : '') + '</td><td>' + esc(q.ip) + '</td><td>' + esc(q.limite) + '</td><td>' + (q.apagada ? '<span class="chip retirado">Apagada</span>' : '') + '</td></tr>').join('') + '</tbody></table>' : '<div class="vacio">No hay colas simples</div>');
+    cu.innerHTML = h;
+  }
+  document.getElementById('pc-recargar').onclick = conectados;
+  // Equipos con IP (DHCP + ARP)
+  const lista = document.getElementById('eqr-lista'); let datos = null, filtro = 'libres';
+  const hace = (s) => s == null ? '' : s < 60 ? 'hace ' + s + ' s' : s < 3600 ? 'hace ' + Math.round(s / 60) + ' min' : s < 86400 ? 'hace ' + Math.round(s / 3600) + ' h' : 'hace ' + Math.round(s / 86400) + ' días';
+  function pintar() {
+    if (!datos) return;
+    const ver = datos.equipos.filter((e) => filtro === 'todos' || (!e.cliente && !e.antena));
+    const libres = datos.equipos.filter((e) => !e.cliente && !e.antena).length;
+    document.querySelector('#eqr-filtro [data-f=libres]').textContent = 'Sin asignar (' + libres + ')';
+    document.querySelector('#eqr-filtro [data-f=todos]').textContent = 'Todos (' + datos.equipos.length + ')';
+    if (!ver.length) { lista.innerHTML = '<div class="vacio">' + (filtro === 'libres' ? 'Todos los equipos de este router ya están asignados' : 'El router no tiene equipos con IP') + '</div>'; return; }
+    lista.innerHTML = '<table><thead><tr><th>Equipo</th><th>IP</th><th>DHCP</th><th>Estado</th><th>Amarre</th><th>Asignado a</th></tr></thead><tbody>' + ver.map((e) => {
+      const l = e.lease;
+      const dhcp = l ? (l.fijo ? '<span class="chip">Reservada</span>' : '<span class="chip">Dinámica</span>') + (l.expira ? '<br><small class="ayuda">vence en ' + esc(l.expira) + '</small>' : '') : '<small class="ayuda">Solo ARP</small>';
+      const crear = datos.puedeCrear ? '<a class="btn peq prim" href="/clientes/nuevo?router=<%= r.id %>&ip=' + encodeURIComponent(e.ip) + '&mac=' + encodeURIComponent(e.mac) + '&equipo=router' + (e.nombre ? '&nombre_equipo=' + encodeURIComponent(e.nombre) : '') + '">Crear cliente</a>' : '<span class="chip atraso">Sin asignar</span>';
+      const asig = e.cliente ? cliLink(e.cliente) + (e.cliente.porIp ? '<br><small class="ayuda">por la IP (la MAC no coincide)</small>' : '') : e.antena ? '<a href="/antenas/' + e.antena.id + '">' + esc(e.antena.nombre) + '</a> <small class="ayuda">antena</small>' : crear;
+      return '<tr><td><strong>' + esc(e.nombre || 'Sin nombre') + '</strong><br><small class="ayuda">' + esc(e.mac) + (e.interfaz ? ' · ' + esc(e.interfaz) : '') + '</small></td><td>' + esc(e.ip) + '</td><td>' + dhcp + '</td>' +
+        '<td>' + (e.activo ? '<span class="chip activo">Conectado</span>' : '<span class="chip suspendido">Apagado</span>' + (e.vistoHace != null ? '<br><small class="ayuda">' + hace(e.vistoHace) + '</small>' : '')) + '</td>' +
+        '<td>' + (e.amarres.length ? esc(e.amarres.join(' + ')) : '<small class="ayuda">Ninguno</small>') + '</td><td>' + asig + '</td></tr>';
+    }).join('') + '</tbody></table>';
+  }
+  async function leer() {
+    lista.innerHTML = '<div class="vacio">Leyendo el router…</div>';
+    const d = await fetch('/routers/<%= r.id %>/equipos').then((x) => x.json()).catch(() => ({ error: 'No se pudo leer el router' }));
+    if (d.error) { lista.innerHTML = '<div class="vacio">' + esc(d.error) + ' <button type="button" class="btn peq" id="eqr-otra">Reintentar</button></div>'; document.getElementById('eqr-otra').onclick = leer; return; }
+    datos = d; pintar();
+  }
+  document.getElementById('eqr-leer').onclick = leer;
+  document.querySelectorAll('#eqr-filtro button').forEach((b) => b.onclick = () => { filtro = b.dataset.f; document.querySelectorAll('#eqr-filtro button').forEach((x) => x.classList.toggle('activo', x === b)); if (datos) pintar(); else leer(); });
+  <% if (!r.simulacion) { %>leer();<% } else { %>lista.innerHTML = '<div class="vacio">El router está en modo simulación: no se le consulta nada</div>';<% } %>
+})();
 </script>
-<% if (!r.simulacion) { %><%- include('partials/vigilancia_historial', { tipo: 'router', eq: r, caida, historialCaidas, disp, puedeVig: puede('routers.gestionar') || puede('tickets.atender') }) %><% } %>
+<% if (!r.simulacion) { %><div id="historial-caidas"></div><%- include('partials/vigilancia_historial', { tipo: 'router', eq: r, caida, historialCaidas, disp, puedeVig: puede('routers.gestionar') || puede('tickets.atender') }) %><% } %>
 <%- include('partials/bottom') %>

@@ -1,12 +1,13 @@
 <%- include('partials/top', { titulo: filtro === 'morosos' ? 'Morosos' : 'Clientes' }) %>
 <div class="filtros">
   <% [['todos','Todos'],['activos','Activos'],['suspendidos','Suspendidos'],['morosos','Morosos'],['retirados','Retirados']].forEach(([k,t]) => { %>
-    <a href="/clientes?filtro=<%= k %><%= q ? '&q=' + encodeURIComponent(q) : '' %>" class="<%= filtro === k ? 'activo' : '' %>"><%= t %></a>
+    <a href="/clientes?filtro=<%= k %><%= q ? '&q=' + encodeURIComponent(q) : '' %><%= routerF ? '&router=' + routerF.id : '' %>" class="<%= filtro === k ? 'activo' : '' %>"><%= t %></a>
   <% }) %>
   <span class="esp"></span>
   <% if (puede('clientes.crear')) { %><a class="btn prim" href="/clientes/nuevo"><%- icono('UserPlus') %>Nuevo cliente</a><% } %>
 </div>
-<form class="busca-lista" method="get" action="/clientes"><input type="hidden" name="filtro" value="<%= filtro %>"><%- icono('Search') %><input type="search" name="q" value="<%= q || '' %>" placeholder="Buscar por nombre, código, cédula, teléfono, PPPoE, IP o zona…" enterkeyhint="search"><button class="btn peq prim">Buscar</button></form>
+<form class="busca-lista" method="get" action="/clientes"><input type="hidden" name="filtro" value="<%= filtro %>"><% if (routerF) { %><input type="hidden" name="router" value="<%= routerF.id %>"><% } %><%- icono('Search') %><input type="search" name="q" value="<%= q || '' %>" placeholder="Buscar por nombre, código, cédula, teléfono, PPPoE, IP o zona…" enterkeyhint="search"><button class="btn peq prim">Buscar</button></form>
+<% if (routerF) { %><div class="aviso info"><%- icono('Router') %><div>Solo clientes del router <strong><%= routerF.nombre %></strong> · <a href="/clientes?filtro=<%= filtro %><%= q ? '&q=' + encodeURIComponent(q) : '' %>">ver todos</a></div></div><% } %>
 <% if (q) { %><div class="aviso info"><%- icono('Search') %><div>Resultados para «<%= q %>» · <a href="/clientes?filtro=<%= filtro %>">quitar búsqueda</a></div></div><% } %>
 <div class="tarjeta"><div class="cuerpo sin tabla-scroll">
 <% if (!lista.length) { %><div class="vacio">No hay clientes aquí</div><% } else { %>
