@@ -177,11 +177,15 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
     document.querySelector('#eqr-filtro [data-f=todos]').textContent = 'Todos (' + datos.equipos.length + ')';
     if (!ver.length) { lista.innerHTML = '<div class="vacio">' + (filtro === 'libres' ? 'Todos los equipos de este router ya están asignados' : 'El router no tiene equipos con IP') + '</div>'; return; }
     lista.innerHTML = '<table><thead><tr><th>Equipo</th><th>IP</th><th>DHCP</th><th>Estado</th><th>Amarre</th><th>Asignado a</th></tr></thead><tbody>' + ver.map((e) => {
+      // Nombre: comentario del lease/ARP; si no tiene, el nombre de su cola simple; si no, el nombre del equipo.
+      const titulo = e.comentario || (e.cola && (e.cola.comentario || e.cola.nombre)) || e.host || 'Sin nombre';
+      const de = e.comentario ? 'comentario' : e.cola ? 'cola simple' : e.host ? 'nombre del equipo' : '';
+      const extra = [e.cola && titulo !== e.cola.nombre ? 'cola: ' + e.cola.nombre : '', e.host && titulo !== e.host ? 'equipo: ' + e.host : ''].filter(Boolean).join(' · ');
       const l = e.lease;
       const dhcp = l ? (l.fijo ? '<span class="chip">Reservada</span>' : '<span class="chip">Dinámica</span>') + (l.expira ? '<br><small class="ayuda">vence en ' + esc(l.expira) + '</small>' : '') : '<small class="ayuda">Solo ARP</small>';
-      const crear = datos.puedeCrear ? '<a class="btn peq prim" href="/clientes/nuevo?router=<%= r.id %>&ip=' + encodeURIComponent(e.ip) + '&mac=' + encodeURIComponent(e.mac) + '&equipo=router' + (e.nombre ? '&nombre_equipo=' + encodeURIComponent(e.nombre) : '') + '">Crear cliente</a>' : '<span class="chip atraso">Sin asignar</span>';
+      const crear = datos.puedeCrear ? '<a class="btn peq prim" href="/clientes/nuevo?router=<%= r.id %>&ip=' + encodeURIComponent(e.ip) + '&mac=' + encodeURIComponent(e.mac) + '&equipo=router' + (e.host ? '&nombre_equipo=' + encodeURIComponent(e.host) : '') + (titulo !== 'Sin nombre' && titulo !== e.host ? '&nombre=' + encodeURIComponent(titulo) : '') + '">Crear cliente</a>' : '<span class="chip atraso">Sin asignar</span>';
       const asig = e.cliente ? cliLink(e.cliente) + (e.cliente.porIp ? '<br><small class="ayuda">por la IP (la MAC no coincide)</small>' : '') : e.antena ? '<a href="/antenas/' + e.antena.id + '">' + esc(e.antena.nombre) + '</a> <small class="ayuda">antena</small>' : crear;
-      return '<tr><td><strong>' + esc(e.nombre || 'Sin nombre') + '</strong><br><small class="ayuda">' + esc(e.mac) + (e.interfaz ? ' · ' + esc(e.interfaz) : '') + '</small></td><td>' + esc(e.ip) + '</td><td>' + dhcp + '</td>' +
+      return '<tr><td><strong>' + esc(titulo) + '</strong>' + (de ? ' <small class="ayuda">(' + de + ')</small>' : '') + (extra ? '<br><small class="ayuda">' + esc(extra) + '</small>' : '') + '<br><small class="ayuda">' + esc(e.mac) + (e.interfaz ? ' · ' + esc(e.interfaz) : '') + '</small></td><td>' + esc(e.ip) + '</td><td>' + dhcp + '</td>' +
         '<td>' + (e.activo ? '<span class="chip activo">Conectado</span>' : '<span class="chip suspendido">Apagado</span>' + (e.vistoHace != null ? '<br><small class="ayuda">' + hace(e.vistoHace) + '</small>' : '')) + '</td>' +
         '<td>' + (e.amarres.length ? esc(e.amarres.join(' + ')) : '<small class="ayuda">Ninguno</small>') + '</td><td>' + asig + '</td></tr>';
     }).join('') + '</tbody></table>';

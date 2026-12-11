@@ -456,6 +456,7 @@ app.get('/clientes/nuevo', permiso('clientes.crear'), (req, res) => {
   if (q.mac && /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(q.mac)) pre.mac = q.mac.toUpperCase();
   if (['antena', 'router', 'onu'].includes(q.equipo)) pre.equipo_tipo = q.equipo;
   if (q.nombre_equipo) pre.equipo_nombre = String(q.nombre_equipo).slice(0, 80);
+  if (q.nombre) pre.nombre = String(q.nombre).trim().slice(0, 80);
   res.render('cliente_form', { c: pre, ...opcionesForm(), error: null });
 });
 
@@ -1020,7 +1021,8 @@ app.get('/routers/:id/equipos', permiso('routers.ver'), async (req, res) => {
   if (!r || !routerOk(req, r.id)) return res.json({ error: 'Router no encontrado' });
   if (r.simulacion) return res.json({ error: 'El router está en modo simulación: no se le consulta nada' });
   try {
-    const lista = await conTimeout(mk.equiposEnRouter(r), 12000);
+    const [lista, ses] = await Promise.all([conTimeout(mk.equiposEnRouter(r), 12000), conTimeout(mk.sesionesRouter(r), 12000).catch(() => ({ colas: [] }))]);
+    const colaDe = new Map(ses.colas.filter((q) => q.ip).map((q) => [ipNorm(q.ip), q]));
     const clis = db.prepare("SELECT id, codigo, nombre, ip, UPPER(mac) mac, estado FROM clientes WHERE estado != 'retirado'").all();
     const porMac = new Map(clis.filter((c) => c.mac).map((c) => [c.mac.replace(/^!/, ''), c])), porIp = new Map(clis.filter((c) => c.ip).map((c) => [ipNorm(c.ip), c]));
     const ants = db.prepare('SELECT id, nombre, ip, tipo, ultima FROM antenas').all();
@@ -1028,7 +1030,8 @@ app.get('/routers/:id/equipos', permiso('routers.ver'), async (req, res) => {
     const num = (ip) => String(ip).split('.').reduce((a, x) => a * 256 + Number(x), 0);
     const equipos = lista.map((e) => {
       const c = porMac.get(e.mac) || porIp.get(ipNorm(e.ip)), a = c ? null : antPor(e.ip, e.mac);
-      return { ...e, activo: !!e.activo, cliente: c ? { id: c.id, codigo: c.codigo, nombre: c.nombre, estado: c.estado, porIp: !porMac.get(e.mac) } : null,
+      const q = colaDe.get(ipNorm(e.ip));
+      return { ...e, activo: !!e.activo, cola: q ? { nombre: q.nombre, comentario: q.comentario, limite: q.limite } : null, cliente: c ? { id: c.id, codigo: c.codigo, nombre: c.nombre, estado: c.estado, porIp: !porMac.get(e.mac) } : null,
         antena: a ? { id: a.id, nombre: a.nombre, tipo: a.tipo } : null };
     }).sort((x, y) => (!!x.cliente || !!x.antena) - (!!y.cliente || !!y.antena) || (y.activo - x.activo) || num(x.ip) - num(y.ip));
     res.json({ equipos, puedeCrear: tiene(req, 'clientes.crear') });

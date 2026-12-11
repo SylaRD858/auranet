@@ -366,6 +366,8 @@ async function equiposEnRouter(router) {
       if (!l['mac-address'] || !l.address) continue;
       const e = de(l['mac-address']);
       e.ip = e.ip || l.address; e.nombre = e.nombre || l['host-name'] || l.comment || '';
+      if (l.comment && !e.comentario) e.comentario = l.comment;
+      if (l['host-name'] && !e.host) e.host = l['host-name'];
       e.interfaz = e.interfaz || l.server;
       if (l.status === 'bound') e.activo = true;
       const v = segundos(l['last-seen']);
@@ -377,6 +379,7 @@ async function equiposEnRouter(router) {
       if (!a['mac-address'] || !a.address || mias.has(a.address)) continue;
       const e = de(a['mac-address']);
       e.ip = e.ip || a.address; e.interfaz = e.interfaz || a.interface;
+      if (a.comment && !e.comentario) e.comentario = a.comment;
       const dinamica = a.dynamic === 'true';
       if (dinamica && a.complete !== 'false' && a.invalid !== 'true' && !/failed|incomplete/.test(a.status || '')) { e.activo = true; e.vistoHace = 0; }
       if (!dinamica) e.amarres.push('ARP');
