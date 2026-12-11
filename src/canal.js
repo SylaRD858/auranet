@@ -92,7 +92,12 @@ function cambiar(antenaId, nueva, usuarioId) {
       paso('Guardando una copia de la configuración actual…');
       await s('cp /tmp/system.cfg /tmp/system.cfg.auranet && cp /tmp/system.cfg /etc/persistent/system.cfg.auranet 2>/dev/null; echo ok');
       paso(`Cambiando a ${nueva} MHz y aplicando (los clientes se desconectan unos segundos)…`);
-      await s(`sed -i 's/^radio\\.1\\.freq=.*/radio.1.freq=${nueva}/' /tmp/system.cfg && grep '^radio.1.freq=' /tmp/system.cfg && ${APLICAR}`, 15000).catch(() => {});
+      // airOS 8 guarda también el centro del canal (radio.1.center.1.freq); se mueve igual, con la misma separación.
+      const centroAntes = Number(cfg['radio.1.center.1.freq']) || null;
+      const centroNuevo = centroAntes ? nueva + (centroAntes - antes) : null;
+      const sedCentro = centroNuevo ? ` -e 's/^radio\\.1\\.center\\.1\\.freq=.*/radio.1.center.1.freq=${centroNuevo}/'` : '';
+      if (centroNuevo) paso(`El centro del canal pasa de ${centroAntes} a ${centroNuevo} MHz.`);
+      await s(`sed -i -e 's/^radio\\.1\\.freq=.*/radio.1.freq=${nueva}/'${sedCentro} /tmp/system.cfg && grep -E '^radio.1.(center.1.)?freq=' /tmp/system.cfg && ${APLICAR}`, 15000).catch(() => {});
       const dfs = nueva > 5250 && nueva < 5730;
       const espera = dfs ? Math.max(ESPERA_SEG, 150) : ESPERA_SEG;
       paso(dfs ? `Es un canal DFS: el AP escucha 1 minuto si hay radar antes de transmitir. Esperando ${espera} s…` : `Esperando ${espera} s a que el radio vuelva y los clientes se reconecten…`);
