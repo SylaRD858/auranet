@@ -163,4 +163,69 @@ function resumen() {
   };
 }
 
-module.exports = { trasLectura, umbrales, malaSenal, cargaAPs, historialAP, resumen, DEF };
+// ---------- frecuencias: choques entre tus AP y canal sugerido ----------
+const BANDA_5 = [5150, 5850];
+function distKm(a, b) {
+  if (a.lat == null || b.lat == null) return null;
+  const R = 6371, r = (x) => (x * Math.PI) / 180, dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng);
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLo / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+// Dos AP "se oyen" si están en la misma torre/router o a menos de 5 km.
+const cerca = (a, b) => { const d = distKm(a, b); return d != null ? d < 5 : a.router_id && a.router_id === b.router_id; };
+function rango(a) { const c = a.centro || a.frecuencia, w = a.ancho || 20; return [c - w / 2, c + w / 2]; }
+// Separación en MHz entre los bordes de dos canales (negativa = se pisan)
+const separacion = (a, b) => { const [a1, a2] = rango(a), [b1, b2] = rango(b); return Math.max(a1, b1) > Math.min(a2, b2) ? Math.max(a1, b1) - Math.min(a2, b2) : -(Math.min(a2, b2) - Math.max(a1, b1)); };
+
+function frecuencias() {
+  const lista = db.prepare("SELECT id, nombre, tipo, router_id, zona_id, zonas_extra, lat, lng, ultima, enlace_id FROM antenas WHERE tipo IN ('ap', 'ptp')").all()
+    .map((a) => { let d = {}; try { d = JSON.parse(a.ultima || '{}'); } catch { /* nada */ } return { ...a, ultima: undefined, frecuencia: d.frecuencia, centro: d.centro, ancho: d.ancho, ruido: d.ruido, potencia: d.potencia, modo: d.modo }; })
+    .filter((a) => a.frecuencia > 2000);
+  for (const a of lista) {
+    a.choques = [];
+    for (const b of lista) {
+      if (a === b || !cerca(a, b) || Math.abs((a.centro || a.frecuencia) - (b.centro || b.frecuencia)) > 200) continue;
+      if (a.enlace_id === b.id || b.enlace_id === a.id) continue; // las dos puntas del mismo enlace van en la misma frecuencia
+      const sep = separacion(a, b);
+      if (sep < 10) a.choques.push({ id: b.id, nombre: b.nombre, sep, km: distKm(a, b) });
+    }
+    a.choques.sort((x, y) => x.sep - y.sep);
+    a.ruidoAlto = a.ruido != null && a.ruido > -85;
+  }
+  // Sugerencias de una en una: cada canal sugerido cuenta para el siguiente, así no se vuelven a pisar.
+  const plan = new Map(lista.map((a) => [a, { ...a }]));
+  const pendientes = lista.filter((a) => a.choques.some((c) => c.sep < 0) || a.ruidoAlto)
+    // primero el que más choca (y los AP antes que los enlaces, que son más difíciles de mover)
+    .sort((x, y) => (x.tipo === 'ptp') - (y.tipo === 'ptp') || y.choques.filter((c) => c.sep < 0).length - x.choques.filter((c) => c.sep < 0).length);
+  for (const a of pendientes) {
+    if (a.tipo === 'ptp' && a.enlace_id && pendientes.some((p) => p.id === a.enlace_id && p.sugerida)) continue; // la otra punta ya tiene
+    // Si con lo ya sugerido este equipo quedó libre (y no tiene ruido alto), no hace falta moverlo.
+    const yo = plan.get(a), aun = [...plan.values()].some((b) => b.id !== a.id && cerca(yo, b) && a.enlace_id !== b.id && b.enlace_id !== a.id && separacion(yo, b) < 0);
+    if (!aun && !a.ruidoAlto) continue;
+    a.sugerida = sugerir(a, [...plan.values()].filter((p) => p.id !== a.id));
+    if (a.sugerida) {
+      plan.set(a, { ...a, frecuencia: a.sugerida.frecuencia, centro: a.sugerida.frecuencia });
+      const otra = a.enlace_id ? lista.find((x) => x.id === a.enlace_id) : lista.find((x) => x.enlace_id === a.id);
+      if (otra) plan.set(otra, { ...otra, frecuencia: a.sugerida.frecuencia, centro: a.sugerida.frecuencia });
+    }
+  }
+  return lista.sort((x, y) => (x.frecuencia || 0) - (y.frecuencia || 0));
+}
+// Canal que queda más lejos de los AP vecinos, en la misma parte de la banda si se puede
+// (las antenas de los clientes suelen tener la lista de búsqueda limitada a esa parte).
+const SEGMENTOS = [[5150, 5250], [5250, 5350], [5470, 5725], [5725, 5850]]; // UNII-1, 2, 2C, 3
+function sugerir(a, otros) {
+  const w = a.ancho || 20, actual = a.centro || a.frecuencia;
+  const seg = SEGMENTOS.find(([x, y]) => actual >= x && actual <= y) || [actual - 100, actual + 100];
+  const vecinos = otros.filter((b) => cerca(a, b) && a.enlace_id !== b.id && b.enlace_id !== a.id);
+  let mejor = null;
+  for (let c = seg[0] + w / 2; c <= seg[1] - w / 2; c += 5) {
+    const prueba = { ...a, centro: c, frecuencia: c };
+    const sep = vecinos.length ? Math.min(...vecinos.map((b) => separacion(prueba, b))) : 999;
+    const puntos = Math.min(sep, 40) - Math.abs(c - actual) / 100;
+    if (!mejor || puntos > mejor.puntos) mejor = { frecuencia: c, sep, puntos };
+  }
+  return mejor && mejor.sep >= 0 && mejor.frecuencia !== actual ? { frecuencia: mejor.frecuencia, sep: mejor.sep } : null;
+}
+
+module.exports = { frecuencias, trasLectura, umbrales, malaSenal, cargaAPs, historialAP, resumen, DEF };

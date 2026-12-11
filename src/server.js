@@ -953,7 +953,8 @@ app.get('/calidad', permiso('antenas.ver'), (req, res) => {
   const idsAP = new Set(aps.map((a) => a.id));
   const malos = calidad.malaSenal().filter((m) => idsAP.has(m.antena_id));
   const apSel = req.query.ap ? aps.find((a) => a.id === Number(req.query.ap)) : null;
-  res.render('calidad', { aps, malos, apSel, hist: apSel ? calidad.historialAP(apSel.id, 24) : [], u: calidad.umbrales() });
+  const frec = calidad.frecuencias().filter(ver);
+  res.render('calidad', { aps, malos, apSel, frec, hist: apSel ? calidad.historialAP(apSel.id, 24) : [], u: calidad.umbrales() });
 });
 app.post('/calidad/ajustes', permiso('config.gestionar'), (req, res) => {
   const b = req.body, put = db.prepare('INSERT OR REPLACE INTO config (valor, clave) VALUES (?, ?)');

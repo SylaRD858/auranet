@@ -334,3 +334,18 @@ summary.enlace svg { width: 15px; height: 15px; }
 @media (max-width: 420px) { .stats { grid-template-columns: 1fr !important; } }
 
 @media (min-width: 761px) { .valor-movil { display: contents; } }
+
+/* mapa de frecuencias */
+.banda { position: relative; }
+.banda-marca { position: absolute; top: 0; transform: translateX(-50%); font-size: 11px; color: var(--suave); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.banda-pista { background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), #f1f3f7 calc(10% - 1px) 10%); }
+.banda-fila { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 10px; height: 26px; position: relative; }
+.banda-nombre { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #fff; position: relative; z-index: 1; }
+.banda-pista { position: relative; height: 14px; }
+.banda-canal { position: absolute; top: 0; height: 14px; border-radius: 4px; background: #257de0; opacity: .85; }
+.banda-canal.mal { background: #dc2626; }
+.banda-canal.cerca { background: #f59e0b; }
+.banda-canal.sugerida { background: transparent; border: 2px dashed #16a34a; opacity: 1; box-sizing: border-box; }
+.llave { display: inline-block; width: 14px; height: 10px; border-radius: 3px; vertical-align: middle; }
+.sugerida-llave { border: 2px dashed #16a34a; }
+@media (max-width: 760px) { .banda-fila { grid-template-columns: 90px 1fr; } }

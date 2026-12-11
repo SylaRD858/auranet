@@ -116,6 +116,8 @@ function normalizar(st, estaciones, version) {
     ssid: w.essid || '',
     frecuencia: num(w.frequency),
     ancho: num(w.chanbw),
+    // Centro real del canal (en 40/80 MHz no es la frecuencia principal)
+    centro: num(w.center1_freq) || null,
     potencia: num(w.txpower),
     distancia: num(w.distance) ?? (sta0 ? num(sta0.distance) : null),
     senal,
