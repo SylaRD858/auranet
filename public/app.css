@@ -481,3 +481,6 @@ body.ordenando .contenido { padding-bottom: 110px; }
 .cargo-form form { margin-top: 8px; padding: 10px; border: 1px solid var(--borde); border-radius: 10px; background: #fafbfd; }
 .tres > *, .dos > * { min-width: 0; }
 @media (max-width: 900px) { td { overflow-wrap: anywhere; } }
+.amarre-caja .check { display: flex; align-items: center; gap: 6px; font-weight: 400; }
+.am-opciones { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 4px 0 0 26px; }
+.am-opciones.apagado { opacity: .45; }

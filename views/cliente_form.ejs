@@ -70,13 +70,7 @@
   <div class="campo" id="campo-mac"><label>MAC del equipo del cliente <span id="mac-oblig"></span></label>
     <input name="mac" id="mac" value="<%= c.mac && !String(c.mac).startsWith('!') ? c.mac : '' %>" placeholder="24:5A:4C:0F:F1:0F" autocomplete="off" style="font-family:ui-monospace,monospace">
     <div class="ayuda" id="mac-ayuda"></div></div>
-  <div class="campo" id="campo-amarre"><label>Amarre de MAC</label><select name="amarre" id="amarre">
-    <option value="router" <%= !c.amarre || c.amarre === 'router' ? 'selected' : '' %> id="op-amarre-router">El del router</option>
-    <option value="ninguno" <%= c.amarre === 'ninguno' ? 'selected' : '' %>>Sin amarre</option>
-    <option value="arp" <%= c.amarre === 'arp' ? 'selected' : '' %>>Solo ARP fijo</option>
-    <option value="dhcp" <%= c.amarre === 'dhcp' ? 'selected' : '' %>>Solo reserva DHCP</option>
-    <option value="binding" <%= c.amarre === 'binding' ? 'selected' : '' %>>Solo IP Binding</option>
-    <% if (c.amarre && !['router', 'ninguno', 'arp', 'dhcp', 'binding'].includes(c.amarre)) { %><option value="<%= c.amarre %>" selected><%= amarreTexto(c.amarre) %></option><% } %></select></div>
+  <%- include('partials/amarre', { valor: c.amarre, routerSel: 'select[name=router_id]' }) %>
   <%- include('partials/ubicacion', { lat: c.lat, lng: c.lng }) %>
   <div class="campo"><label>Facturación</label><select name="metodo_id" id="metodo_id">
     <option value="" id="op-zona">La de su zona</option>

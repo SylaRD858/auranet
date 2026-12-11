@@ -27,13 +27,7 @@
   <div class="campo"><label>MAC del equipo</label><input name="mac" id="cx-mac" value="<%= cx.mac && !String(cx.mac).startsWith('!') ? cx.mac : '' %>" placeholder="24:5A:4C:0F:F1:0F" style="font-family:ui-monospace,monospace" autocomplete="off"></div>
   <div class="campo cx-pppoe"><label>Usuario PPPoE</label><input name="pppoe_usuario" value="<%= cx.pppoe_usuario || '' %>" autocomplete="off" autocapitalize="off"></div>
   <div class="campo cx-pppoe"><label>Clave PPPoE</label><input name="pppoe_password" value="<%= cx.pppoe_password || '' %>" autocomplete="off"></div>
-  <div class="campo"><label>Amarre de MAC</label><select name="amarre">
-    <option value="router" <%= !cx.amarre || cx.amarre === 'router' ? 'selected' : '' %>>El del router</option>
-    <option value="ninguno" <%= cx.amarre === 'ninguno' ? 'selected' : '' %>>Sin amarre</option>
-    <option value="arp" <%= cx.amarre === 'arp' ? 'selected' : '' %>>Solo ARP fijo</option>
-    <option value="dhcp" <%= cx.amarre === 'dhcp' ? 'selected' : '' %>>Solo reserva DHCP</option>
-    <option value="binding" <%= cx.amarre === 'binding' ? 'selected' : '' %>>Solo IP Binding</option>
-    <% if (cx.amarre && !['router', 'ninguno', 'arp', 'dhcp', 'binding'].includes(cx.amarre)) { %><option value="<%= cx.amarre %>" selected><%= amarreTexto(cx.amarre) %></option><% } %></select></div>
+  <%- include('partials/amarre', { valor: cx.amarre, routerSel: '#cx-router' }) %>
   <div class="campo"><label>Tipo de equipo</label><select name="equipo_tipo"><option value="">—</option>
     <% [['antena', 'Antena'], ['router', 'Router por cable'], ['onu', 'ONU (fibra)']].forEach(([v, t]) => { %><option value="<%= v %>" <%= cx.equipo_tipo === v ? 'selected' : '' %>><%= t %></option><% }) %></select></div>
   <div class="campo"><label>Nombre del equipo</label><input name="equipo_nombre" id="cx-eq-nombre" value="<%= cx.equipo_nombre || '' %>"></div>
