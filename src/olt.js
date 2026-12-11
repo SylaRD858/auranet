@@ -147,19 +147,67 @@ function onuWeb(csv, ponPedido) {
     rx, tx: vivo ? numero(f[14]) : null, temp: vivo ? numero(f[11]) : null, distancia };
 }
 
-function postWeb(destino, cuerpo, cookie, tiempo = 10000) {
+// Petición como la hace el navegador. Algunas OLT cortan la conexión si faltan cabeceras de navegador
+// o si llega con keep-alive; por eso se manda con Connection: close y, si cuelga, se reintenta en HTTP/1.0 crudo.
+function cabecerasWeb(destino, cuerpo, cookie) {
+  const host = destino.hostHeader || destino.host;
+  return { Host: host, 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+    'Content-Type': 'uni_mars_ap', 'X-Requested-With': 'XMLHttpRequest', Accept: '*/*', Origin: `http://${host}`, Referer: `http://${host}/`,
+    'Content-Length': String(Buffer.byteLength(cuerpo)), Connection: 'close', ...(cookie ? { Cookie: cookie } : {}) };
+}
+function errorWeb(e) {
+  const m = String(e && e.message || e);
+  if (/timeout|ETIMEDOUT|EHOSTUNREACH/i.test(m)) return new Error('La página web de la OLT no respondió (revisa el acceso en el router)');
+  if (/ECONNREFUSED/.test(m) || (e && e.code === 'ECONNREFUSED')) return new Error('La OLT rechazó la conexión web (revisa el puerto web)');
+  if (/hang up|ECONNRESET|vacía/i.test(m)) return new Error('La OLT cortó la conexión sin responder');
+  return new Error(m);
+}
+function postHttp(destino, cuerpo, cookie, tiempo) {
   const http = require('http');
   return new Promise((ok, mal) => {
-    const req = http.request({ host: destino.host, port: destino.port, path: '/sw.cgi', method: 'POST',
-      headers: { 'Content-Type': 'uni_mars_ap', 'X-Requested-With': 'XMLHttpRequest', Accept: '*/*', 'Content-Length': Buffer.byteLength(cuerpo), ...(cookie ? { Cookie: cookie } : {}) } }, (r) => {
+    const req = http.request({ host: destino.host, port: destino.port, path: '/sw.cgi', method: 'POST', agent: false, headers: cabecerasWeb(destino, cuerpo, cookie) }, (r) => {
       let d = ''; r.setEncoding('latin1');
       r.on('data', (c) => { d += c; });
       r.on('end', () => ok({ status: r.statusCode, cuerpo: d, cookie: (r.headers['set-cookie'] || []).map((c) => c.split(';')[0]).join('; ') }));
+      r.on('error', mal);
     });
     req.setTimeout(tiempo, () => req.destroy(new Error('timeout')));
-    req.on('error', (e) => mal(new Error(/timeout|ETIMEDOUT|EHOSTUNREACH/i.test(e.message) ? 'La página web de la OLT no respondió (revisa el acceso en el router)' : e.code === 'ECONNREFUSED' ? 'La OLT rechazó la conexión web (revisa el puerto web)' : e.message)));
+    req.on('error', mal);
     req.end(cuerpo);
   });
+}
+// HTTP/1.0 escrito a mano, todo en un solo paquete (servidores embebidos muy simples)
+function postCrudo(destino, cuerpo, cookie, tiempo) {
+  const net = require('net');
+  return new Promise((ok, mal) => {
+    const h = cabecerasWeb(destino, cuerpo, cookie);
+    delete h['X-Requested-With']; delete h.Origin;
+    const pedido = `POST /sw.cgi HTTP/1.0\r\n${Object.entries(h).map(([k, v]) => `${k}: ${v}`).join('\r\n')}\r\n\r\n${cuerpo}`;
+    const so = net.connect({ host: destino.host, port: destino.port }, () => so.write(pedido));
+    const partes = [];
+    so.setTimeout(tiempo, () => so.destroy(new Error('timeout')));
+    so.on('data', (c) => partes.push(c));
+    so.on('error', mal);
+    so.on('close', () => {
+      const t = Buffer.concat(partes).toString('latin1');
+      if (!t) return mal(new Error('respuesta vacía'));
+      const i = t.indexOf('\r\n\r\n');
+      const cab = i >= 0 ? t.slice(0, i) : '';
+      const status = Number((cab.match(/^HTTP\/\d\.\d\s+(\d+)/) || [])[1]) || 200;
+      const cookie2 = [...cab.matchAll(/^set-cookie:\s*([^;\r\n]+)/gim)].map((m) => m[1]).join('; ');
+      ok({ status, cuerpo: i >= 0 ? t.slice(i + 4) : t, cookie: cookie2 });
+    });
+  });
+}
+let modoWeb = 'http'; // se recuerda el modo que funcionó
+async function postWeb(destino, cuerpo, cookie, tiempo = 10000) {
+  const orden = modoWeb === 'crudo' ? [postCrudo, postHttp] : [postHttp, postCrudo];
+  let ultimo;
+  for (const f of orden) {
+    try { const r = await f(destino, cuerpo, cookie, tiempo); modoWeb = f === postCrudo ? 'crudo' : 'http'; return r; }
+    catch (e) { ultimo = e; if (/timeout|ECONNREFUSED|EHOSTUNREACH/i.test(String(e.message)) || e.code === 'ECONNREFUSED') break; }
+  }
+  throw errorWeb(ultimo);
 }
 
 async function consultarWeb(destino, usuario, clave, { postFn = postWeb, maxPon = 8 } = {}) {
@@ -185,12 +233,12 @@ async function consultarWeb(destino, usuario, clave, { postFn = postWeb, maxPon 
 
 function destino(o) {
   const web = o.lectura === 'web';
-  if (o.acceso === 'directa') return { host: o.ip, port: web ? o.puerto_web || 80 : o.puerto_snmp };
+  if (o.acceso === 'directa') return { host: o.ip, port: web ? o.puerto_web || 80 : o.puerto_snmp, hostHeader: o.ip };
   const r = o.router_id ? db.prepare('SELECT * FROM routers WHERE id = ?').get(o.router_id) : null;
   if (!r || r.conexion !== 'vpn' || !r.vpn_ip) throw new Error('Para entrar por el router, el router tiene que estar conectado por VPN');
   const pn = web ? o.puerto_nat_web : o.puerto_nat;
   if (!pn) throw new Error('Falta crear el acceso en el router (botón "Rehacer acceso")');
-  return { host: r.vpn_ip, port: pn };
+  return { host: r.vpn_ip, port: pn, hostHeader: o.ip };
 }
 
 function puertoLibre() {
