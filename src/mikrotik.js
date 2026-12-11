@@ -454,6 +454,32 @@ async function borrarEquipos(router, equipos, probar) {
   }
 }
 
+// Colas simples a mano (las de clientes de AuraNet se manejan desde el cliente).
+const limiteOk = (v) => /^\d+(\.\d+)?[kKmMgG]?$/.test(String(v || '').trim());
+async function colaGuardar(router, id, d) {
+  const nombre = String(d.nombre || '').trim().slice(0, 60), ip = String(d.ip || '').trim();
+  if (!nombre) throw new Error('Ponle nombre a la cola');
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) throw new Error('IP inválida');
+  if (!limiteOk(d.subida) || !limiteOk(d.bajada)) throw new Error('Velocidad inválida: usa por ejemplo 8M o 512k');
+  const datos = [`=name=${nombre}`, `=target=${ip}/32`, `=max-limit=${String(d.subida).trim()}/${String(d.bajada).trim()}`, `=comment=${String(d.comentario || '').trim().slice(0, 100)}`];
+  return conRouter(router, [`Simulación: ${id ? 'editar' : 'crear'} cola ${nombre} (${ip})`], async (api) => {
+    const todas = await consultar(api, '/queue/simple/print');
+    if (todas.some((q) => q['.id'] !== id && q.name === nombre)) throw new Error(`Ya hay una cola llamada "${nombre}"`);
+    if (todas.some((q) => q['.id'] !== id && String(q.target || '').split(',').some((t) => t.split('/')[0] === ip))) throw new Error(`Ya hay otra cola para la IP ${ip}`);
+    if (id) { if (!todas.some((q) => q['.id'] === id)) throw new Error('Esa cola ya no existe en el router'); await api.write('/queue/simple/set', [`=.id=${id}`, ...datos]); return [`Cola ${nombre} guardada`]; }
+    await api.write('/queue/simple/add', datos); return [`Cola ${nombre} creada`];
+  });
+}
+async function colaAccion(router, id, accion) {
+  return conRouter(router, [`Simulación: ${accion} cola`], async (api) => {
+    const q = (await consultar(api, '/queue/simple/print')).find((x) => x['.id'] === id);
+    if (!q) throw new Error('Esa cola ya no existe en el router');
+    if (accion === 'borrar') await api.write('/queue/simple/remove', [`=.id=${id}`]);
+    else await api.write(accion === 'apagar' ? '/queue/simple/disable' : '/queue/simple/enable', [`=.id=${id}`]);
+    return [`Cola ${q.name} ${accion === 'borrar' ? 'borrada' : accion === 'apagar' ? 'desactivada' : 'activada'}`];
+  });
+}
+
 // Quién está conectado ahora: sesiones PPPoE activas y colas simples.
 async function sesionesRouter(router) {
   const api = await conectar(router);
@@ -464,7 +490,7 @@ async function sesionesRouter(router) {
     ]);
     return {
       pppoe: ppp.map((x) => ({ usuario: x.name || '', ip: x.address || '', mac: String(x['caller-id'] || '').toUpperCase(), activo: x.uptime || '' })),
-      colas: colas.map((q) => ({ nombre: q.name || '', ip: String(q.target || '').split(',')[0].split('/')[0], limite: q['max-limit'] || '', apagada: q.disabled === 'true', comentario: q.comment || '' })),
+      colas: colas.map((q) => ({ id: q['.id'], nombre: q.name || '', ip: String(q.target || '').split(',')[0].split('/')[0], limite: q['max-limit'] || '', apagada: q.disabled === 'true', comentario: q.comment || '' })),
     };
   } finally {
     api.close().catch(() => {});
@@ -733,4 +759,4 @@ async function reiniciar(router) {
     return [`Orden de reinicio enviada (estaba encendido ${r.uptime || '—'})`];
   });
 }
-module.exports = { conectar, consultar, segundos, equiposEnRouter, sesionesRouter, borrarEquipos, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { conectar, consultar, segundos, equiposEnRouter, sesionesRouter, borrarEquipos, colaGuardar, colaAccion, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };

@@ -1155,6 +1155,22 @@ app.post('/routers/:id/equipos/borrar', permiso('routers.gestionar'), async (req
     res.json({ ok: true, probar, simulado: out.simulado, porEquipo: out.porEquipo, protegidos });
   } catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
 });
+// Colas simples a mano: crear, editar, desactivar/activar y borrar. Las de clientes de AuraNet se cambian desde el cliente (su plan).
+app.post('/routers/:id/colas', permiso('routers.gestionar'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !routerOk(req, r.id)) return res.status(404).json({ error: 'Router no encontrado' });
+  const b = req.body, id = String(b.id || '').trim() || null, accion = b.accion || 'guardar';
+  const ipCola = String(b.ip_actual || b.ip || '').trim();
+  const cli = ipCola && db.prepare("SELECT id, codigo, nombre FROM clientes WHERE router_id = ? AND ip = ? AND estado != 'retirado'").get(r.id, ipCola);
+  if (cli && id) return res.json({ error: `Esa cola es del cliente ${cli.codigo} ${cli.nombre}: cámbiala desde su ficha (plan, suspender o retirar) para que AuraNet no la desajuste.` });
+  if (cli && !id) return res.json({ error: `La IP ${ipCola} ya es del cliente ${cli.codigo} ${cli.nombre}.` });
+  try {
+    const out = accion === 'guardar' ? await conTimeout(mk.colaGuardar(r, id, b), 15000) : await conTimeout(mk.colaAccion(r, id, accion), 15000);
+    registrar(accion === 'borrar' ? 'Cola simple borrada' : accion === 'guardar' ? (id ? 'Cola simple editada' : 'Cola simple creada') : 'Cola simple ' + (accion === 'apagar' ? 'desactivada' : 'activada'),
+      { usuario_id: req.usuario.id, detalle: `${r.nombre}: ${out.pasos.join(', ')}${accion === 'guardar' ? ` (${b.ip}, ${b.subida}/${b.bajada})` : ''}` });
+    res.json({ ok: true, pasos: out.pasos, simulado: out.simulado });
+  } catch (e) { res.json({ error: e.message || 'No se pudo cambiar la cola' }); }
+});
 // Sesiones PPPoE y colas simples, con el cliente de cada una.
 app.get('/routers/:id/sesiones', permiso('routers.ver'), async (req, res) => {
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
@@ -1165,7 +1181,7 @@ app.get('/routers/:id/sesiones', permiso('routers.ver'), async (req, res) => {
     const clis = db.prepare("SELECT id, codigo, nombre, ip, pppoe_usuario FROM clientes WHERE router_id = ? AND estado != 'retirado'").all(r.id);
     const porUsr = new Map(clis.filter((c) => c.pppoe_usuario).map((c) => [c.pppoe_usuario, c])), porIp = new Map(clis.filter((c) => c.ip).map((c) => [ipNorm(c.ip), c]));
     const ref = (c) => c ? { id: c.id, codigo: c.codigo, nombre: c.nombre } : null;
-    res.json({ pppoe: d.pppoe.map((x) => ({ ...x, cliente: ref(porUsr.get(x.usuario)) })), colas: d.colas.map((q) => ({ ...q, cliente: ref(porIp.get(ipNorm(q.ip))) })) });
+    res.json({ pppoe: d.pppoe.map((x) => ({ ...x, cliente: ref(porUsr.get(x.usuario)) })), colas: d.colas.map((q) => ({ ...q, cliente: ref(porIp.get(ipNorm(q.ip))) })), puedeGestionar: tiene(req, 'routers.gestionar') });
   } catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
 });
 app.get('/routers/:id/vivo', permiso('routers.ver'), async (req, res) => {

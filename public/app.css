@@ -458,3 +458,8 @@ body.ordenando .contenido { padding-bottom: 110px; }
 .btn-ordenar { order: -9999; align-self: flex-end; display: block; width: fit-content; margin: -8px 0 8px auto; border: 0; background: none; color: var(--azul); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; padding: 4px 2px; }
 .btn-ordenar:hover { text-decoration: underline; }
 @media print { .btn-ordenar { display: none; } }
+.subtabs { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 18px 0; border-bottom: 1px solid var(--borde); }
+.subtabs button { border: 0; background: none; font: inherit; font-weight: 600; color: var(--suave); padding: 8px 4px 10px; margin-right: 10px; border-bottom: 3px solid transparent; cursor: pointer; }
+.subtabs button.activo { color: var(--azul); border-bottom-color: var(--azul); }
+.colas-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0 8px; }
+.colas-cab h3 { margin: 0 !important; }
