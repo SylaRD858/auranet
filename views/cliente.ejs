@@ -347,7 +347,9 @@
   </div></div>
   <% } %>
 
-  <% if (puede('antenas.ver')) { %>
+  <% /* Antena: solo si el cliente usa antena o ya tiene una registrada (no en clientes de fibra/PPPoE con ONU) */
+     const usaAntena = antenas.length || estCliente.length || c.equipo_tipo === 'antena' || (!c.equipo_tipo && (router ? router.servicio : 'mixto') !== 'pppoe' && !onus.length); %>
+  <% if (puede('antenas.ver') && usaAntena) { %>
   <div class="tarjeta"><div class="cab"><%- icono('RadioTower') %><h2>Antena</h2><% if (puede('antenas.gestionar')) { %><a class="btn peq" href="/antenas?cliente=<%= c.id %>"><%- icono('Plus') %>Agregar</a><% } %></div><div class="cuerpo">
     <% if (!antenas.length && !estCliente.length) { %><p class="ayuda" style="margin:0">No tiene antena registrada.</p><% } %>
     <% estCliente.forEach(e => { %>

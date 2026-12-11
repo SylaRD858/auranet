@@ -6,6 +6,11 @@
   let btn = null;
   let datos = P.datos || { grupos: {}, cerradas: [] };
   datos.grupos = datos.grupos || {}; datos.cerradas = datos.cerradas || [];
+  // Orden guardado con la forma vieja (rejillaN por posición): se pasa a r0, r1… en el mismo orden
+  if (!Object.keys(datos.grupos).some((k) => /^r\d+$/.test(k))) {
+    Object.keys(datos.grupos).filter((k) => /^rejilla\d+$/.test(k)).sort((a, b) => parseInt(a.slice(7), 10) - parseInt(b.slice(7), 10))
+      .forEach((k, i) => { datos.grupos['r' + i] = datos.grupos[k]; delete datos.grupos[k]; });
+  }
 
   const esTarjeta = (el) => el.classList && !el.classList.contains('btn-ordenar') && el.classList.contains('tarjeta') && !el.hidden && !el.classList.contains('panel-stat');
   const slug = (t) => String(t || '').toLowerCase().replace(/\(.*?\)/g, '').replace(/\d+/g, '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
@@ -13,7 +18,10 @@
   function clave(card) {
     if (card.dataset.ordKey) return card.dataset.ordKey;
     const h = card.querySelector('h2, h3, summary');
-    let k = card.id || slug(h ? h.textContent : '') || 'seccion';
+    // Solo el título fijo: sin contadores, etiquetas ni lo que va después de "·" (cambia de un cliente a otro)
+    let txt = '';
+    if (h) { const cl = h.cloneNode(true); cl.querySelectorAll('small, .chip, .ayuda, span, svg').forEach((x) => x.remove()); txt = cl.textContent.split('·')[0]; }
+    let k = card.id || slug(txt) || 'seccion';
     let n = k, i = 2; while (usados.has(n)) n = k + '-' + i++;
     usados.add(n); card.dataset.ordKey = n; return n;
   }
@@ -22,11 +30,14 @@
   const grupos = [];
   const sueltas = [...main.children].filter(esTarjeta);
   if (sueltas.length >= 2) grupos.push({ id: 'pagina', cont: main, hijos: () => [...main.children], cards: sueltas });
-  [...main.children].forEach((el, n) => {
+  // Las rejillas se cuentan entre ellas (no por la posición en la página: un aviso arriba la cambiaría)
+  let nRej = 0;
+  [...main.children].forEach((el) => {
     if (!el.classList.contains('dos') && !el.classList.contains('tres')) return;
+    const n = nRej++;
     const hijos = () => [...el.children].flatMap((c) => (esTarjeta(c) ? [c] : c.tagName === 'DIV' && !c.classList.contains('tarjeta') ? [...c.children] : [c]));
     const cards = hijos().filter(esTarjeta);
-    if (cards.length >= 2) grupos.push({ id: 'rejilla' + n, cont: el, rejilla: true, hijos, cards });
+    if (cards.length >= 2) grupos.push({ id: 'r' + n, cont: el, rejilla: true, hijos, cards });
   });
   if (!grupos.length) return;
   grupos.forEach((g) => g.cards.forEach(clave));
@@ -51,11 +62,14 @@
     document.querySelectorAll('[data-ord-key]').forEach((c) => c.classList.toggle('contraida', datos.cerradas.includes(c.dataset.ordKey) && !c.classList.contains('abierta-temp')));
   }
 
-  let t = null;
-  function guardar() {
-    clearTimeout(t);
-    t = setTimeout(() => fetch('/prefs/orden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clave: P.clave, datos }) }).catch(() => {}), 400);
-  }
+  let t = null, pendiente = false;
+  const enviar = () => { pendiente = false; clearTimeout(t);
+    const cuerpo = JSON.stringify({ clave: P.clave, datos });
+    return fetch('/prefs/orden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: cuerpo, keepalive: true }).catch(() => {}); };
+  function guardar() { pendiente = true; clearTimeout(t); t = setTimeout(enviar, 300); }
+  // Si se sale de la página antes de que se guarde, se guarda igual
+  window.addEventListener('pagehide', () => { if (pendiente) enviar(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && pendiente) enviar(); });
 
   // Tarjeta contraída: tocar su título la abre un momento (sin cambiar lo guardado).
   document.addEventListener('click', (e) => {
@@ -117,6 +131,7 @@
     aplicar(); marcar();
   }
   function salir() {
+    if (pendiente) enviar();
     modo = false; document.body.classList.remove('ordenando'); btn.innerHTML = '⇅ Ordenar secciones';
     document.querySelectorAll('.ord-ctl').forEach((x) => x.remove());
     if (barra) barra.remove(); barra = null;
