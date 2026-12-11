@@ -105,4 +105,18 @@ function scriptQuitar() {
   ].join('\n');
 }
 
-module.exports = { disponible, preparar, quitar, estado, script, scriptQuitar, SERVIDOR, PUERTO };
+// Al arrancar, vuelve a dar de alta en la VPN a todos los routers con sus claves guardadas en la base de datos.
+// En un servidor nuevo (restaurado desde una copia) así los routers entran solos, sin pegarles el código otra vez,
+// siempre que el servidor tenga la misma IP pública (IP reservada en Oracle).
+async function resincronizar() {
+  if (!process.env.VPN_AYUDANTE && !require('fs').existsSync(HELPER)) return { omitido: true };
+  const rs = db.prepare("SELECT id, nombre, vpn_usuario, vpn_clave, vpn_ip FROM routers WHERE conexion = 'vpn' AND vpn_usuario IS NOT NULL AND vpn_clave IS NOT NULL AND vpn_ip IS NOT NULL").all();
+  let ok = 0; const fallos = [];
+  for (const r of rs) {
+    try { await ayudante(['agregar', r.vpn_usuario, r.vpn_ip], r.vpn_clave + '\n'); ok++; } catch (e) { fallos.push(`${r.nombre}: ${e.message}`); }
+  }
+  if (fallos.length) console.error('VPN: no se pudo dar de alta a', fallos.join('; '));
+  return { ok, fallos };
+}
+
+module.exports = { disponible, preparar, quitar, estado, script, scriptQuitar, SERVIDOR, PUERTO, resincronizar };

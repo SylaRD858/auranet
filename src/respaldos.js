@@ -1,4 +1,5 @@
-// Copias de seguridad: cada noche guarda la base de datos completa y la configuración de los routers,
+// Copias de seguridad: cada 6 horas guarda la base de datos completa (todo el sistema) y, una vez por noche, también
+// la configuración de los routers;
 // deja las últimas copias en el servidor y las sube a una carpeta propia en Google Drive.
 // Google Drive se conecta con el flujo "de dispositivo" (código en google.com/device) y el permiso
 // drive.file: el sistema solo ve los archivos que él mismo crea, nunca el resto del Drive.
@@ -9,9 +10,10 @@ const { db, config, registrar, DATA_DIR } = require('./db');
 
 const DIR = path.join(DATA_DIR, 'respaldos');
 fs.mkdirSync(DIR, { recursive: true });
-const LOCALES = 7;          // copias que se quedan en el servidor
+const LOCALES = 12;         // copias que se quedan en el servidor (3 días)
 const EN_DRIVE = 30;        // copias que se quedan en Drive
-const HORA = 3;             // 3:00 a. m. (hora de RD)
+const HORA = 3;             // 3:00 a. m. (hora de RD): la copia completa, con los routers
+const TURNOS = [3, 9, 15, 21]; // horas de las copias de la base de datos
 const ALCANCE = 'https://www.googleapis.com/auth/drive.file';
 const CARPETA = 'AuraNet · copias de seguridad';
 
@@ -214,7 +216,15 @@ async function configRouters() {
 }
 
 let corriendo = null;
-async function hacerCopia({ manual = false } = {}) {
+// Turno actual: "2026-12-11 09" (la última hora de copia ya pasada hoy, o la de las 21 de ayer).
+function turnoActual() {
+  const h = horaRD(), hoy = hoyRD();
+  const t = [...TURNOS].reverse().find((x) => x <= h);
+  if (t != null) return `${hoy} ${String(t).padStart(2, '0')}`;
+  const ayer = new Date(Date.now() - 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' });
+  return `${ayer} ${TURNOS[TURNOS.length - 1]}`;
+}
+async function hacerCopia({ manual = false, conRouters = true } = {}) {
   if (corriendo) return corriendo;
   corriendo = (async () => {
     const t0 = Date.now(), s = sello(), pasos = [];
@@ -229,24 +239,26 @@ async function hacerCopia({ manual = false } = {}) {
       fs.rmSync(tmp, { force: true });
       res.archivos.push({ nombre: path.basename(fDb), bytes: fs.statSync(fDb).size });
       pasos.push('base de datos');
-      // 2) configuración de los routers
+      // 2) configuración de los routers (solo en la copia de la noche y en las manuales)
+      if (conRouters) {
       const cr = await Promise.race([configRouters(), new Promise((_, no) => setTimeout(() => no(new Error('Los routers tardaron demasiado')), 120000))]).catch((e) => ({ error: e.message, routers: [] }));
       fs.writeFileSync(fR, zlib.gzipSync(Buffer.from(JSON.stringify(cr)), { level: 9 }));
       res.archivos.push({ nombre: path.basename(fR), bytes: fs.statSync(fR).size });
       res.routers = (cr.routers || []).map((r) => ({ nombre: r.nombre, ok: !r.error, error: r.error }));
       pasos.push(`config. de ${(cr.routers || []).filter((r) => !r.error).length} router(s)`);
+      }
       // 3) quedarse con las últimas en el servidor
       const ls = locales(), fechas = [...new Set(ls.map((f) => f.nombre.slice(8, 24)))];
       for (const f of ls) if (!fechas.slice(0, LOCALES).includes(f.nombre.slice(8, 24))) fs.rmSync(path.join(DIR, f.nombre), { force: true });
       // 4) subir a Drive
       if (config().drive_script_url) {
         let ult = null;
-        for (const f of [fDb, fR]) ult = await subirConScript(f);
+        for (const f of [fDb, fR]) if (fs.existsSync(f)) ult = await subirConScript(f);
         res.drive = { total: ult.total, borrados: ult.borrados };
         pasos.push('subida a Google Drive');
       } else if (config().drive_refresh) {
         const tk = await token(), cid = await carpeta(tk);
-        for (const f of [fDb, fR]) await subir(tk, cid, f);
+        for (const f of [fDb, fR]) if (fs.existsSync(f)) await subir(tk, cid, f);
         res.drive = await limpiarDrive(tk, cid);
         pasos.push('subida a Google Drive');
       }
@@ -258,7 +270,7 @@ async function hacerCopia({ manual = false } = {}) {
     res.segundos = Math.round((Date.now() - t0) / 1000);
     res.pasos = pasos;
     set('respaldo_ultimo', JSON.stringify(res));
-    if (res.ok) { set('respaldo_ultimo_ok', String(res.fecha)); set('respaldo_dia', hoyRD()); }
+    if (res.ok) { set('respaldo_ultimo_ok', String(res.fecha)); set('respaldo_turno', turnoActual()); if (conRouters) set('respaldo_dia', hoyRD()); }
     registrar(res.ok ? 'Copia de seguridad hecha' : 'Copia de seguridad con error', { detalle: res.ok ? pasos.join(', ') : res.error });
     if (!res.ok || (!manual && !config().drive_refresh && !config().drive_script_url)) avisarAdmins(res);
     return res;
@@ -276,12 +288,14 @@ function avisarAdmins(res) {
 
 function iniciar() {
   // Revisa cada 10 min: a partir de las 3 a. m., si hoy no se ha hecho, la hace.
+  // Cada 6 horas (3, 9, 15 y 21 h) copia la base de datos; la de las 3 a. m. lleva también los routers.
   const revisar = () => {
     const c = config();
-    if (c.respaldo_auto === '0' || c.respaldo_dia === hoyRD() || horaRD() < HORA) return;
+    if (c.respaldo_auto === '0' || c.respaldo_turno === turnoActual()) return;
     let u = null; try { u = c.respaldo_ultimo ? JSON.parse(c.respaldo_ultimo) : null; } catch { /* nada */ }
     if (u && !u.ok && Date.now() - u.fecha < 60 * 60 * 1000) return; // si falló, reintenta cada hora
-    hacerCopia().catch(() => {});
+    const conRouters = c.respaldo_dia !== hoyRD() && horaRD() >= HORA;
+    hacerCopia({ conRouters }).catch(() => {});
   };
   setTimeout(revisar, 60 * 1000);
   setInterval(revisar, 10 * 60 * 1000);

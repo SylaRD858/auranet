@@ -2293,6 +2293,7 @@ if (require.main === module) {
   ant.iniciar();
   olt.iniciar();
   respaldos.iniciar();
+  setTimeout(() => vpn.resincronizar().catch((e) => console.error('VPN:', e.message)), 15000);
   app.listen(PORT, () => console.log(`AuraNet en http://localhost:${PORT}`));
 }
 module.exports = app;

@@ -39,7 +39,7 @@
       <% if (u.routers && u.routers.some(r => !r.ok)) { %><br><small>Routers sin respuesta en esa copia: <%= u.routers.filter(r => !r.ok).map(r => r.nombre).join(', ') %></small><% } %></div></div>
   <% } else { %><div class="aviso error"><%- icono('AlertCircle') %><div><strong>La última copia falló</strong> (<%= new Date(u.fecha).toLocaleString('es-DO', { timeZone: 'America/Santo_Domingo', dateStyle: 'medium', timeStyle: 'short' }) %>): <%= u.error %></div></div><% } %>
 
-  <p style="margin-top:0">Cada noche, a partir de las <strong>3:00 a. m.</strong>, se guarda la <strong>base de datos completa</strong> (clientes, pagos, facturas, tickets, ajustes) y la <strong>configuración de cada router</strong> (IP, colas, PPPoE, firewall, DHCP…). En el servidor quedan las últimas 7; en Google Drive, las últimas 30.</p>
+  <p style="margin-top:0"><strong>Cada 6 horas</strong> (3 a. m., 9 a. m., 3 p. m. y 9 p. m.) se guarda la <strong>base de datos completa</strong>: todo el sistema (clientes, pagos, facturas, tickets, usuarios, antenas, ajustes y las claves de la VPN de los routers). La de las <strong>3 a. m.</strong> lleva además la <strong>configuración de cada router</strong> (IP, colas, PPPoE, firewall, DHCP…). En el servidor quedan las últimas 12 (3 días); en Google Drive, las últimas 60 archivos (unos 12 días). El programa en sí está guardado en GitHub. Cómo levantar todo en un servidor nuevo: <a href="https://github.com/SylaRD858/auranet/blob/main/RECUPERACION.md" target="_blank" rel="noopener">guía de recuperación</a>.</p>
 
   <h3 style="margin:16px 0 8px;font-size:15px">Google Drive</h3>
   <% if (copias.conectado) { %>
@@ -70,7 +70,7 @@
     <% copias.locales.forEach(f => { %><tr><td><%= f.nombre.includes('routers') ? 'Routers' : 'Base de datos' %> · <small class="ayuda"><%= new Date(f.fecha).toLocaleString('es-DO', { timeZone: 'America/Santo_Domingo', dateStyle: 'medium', timeStyle: 'short' }) %></small></td><td><%= kb(f.bytes) %></td>
       <td><a class="btn peq" href="/respaldos/descargar/<%= encodeURIComponent(f.nombre) %>"><%- icono('Download') %>Descargar</a></td></tr><% }) %>
   </tbody></table><% } %>
-  <form method="post" action="/respaldos/ajustes" style="margin-top:12px"><label class="check"><input type="checkbox" name="respaldo_auto" value="1" <%= copias.auto ? 'checked' : '' %> onchange="this.form.submit()"> Hacer la copia automática cada noche</label></form>
+  <form method="post" action="/respaldos/ajustes" style="margin-top:12px"><label class="check"><input type="checkbox" name="respaldo_auto" value="1" <%= copias.auto ? 'checked' : '' %> onchange="this.form.submit()"> Hacer las copias automáticas (cada 6 horas)</label></form>
   <p class="ayuda" style="margin-bottom:0">Las copias tienen los datos de los clientes y las claves de los equipos: no compartas esa carpeta. Para restaurar una copia, avísame y lo hacemos juntos.</p>
 </div></div>
 
