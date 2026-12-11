@@ -167,12 +167,49 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
     if (servicio !== 'cola') h += '<h3 class="sub">PPPoE conectados (' + d.pppoe.length + ')</h3>' + (d.pppoe.length ? '<table><thead><tr><th>Cliente</th><th>Usuario</th><th>IP</th><th>MAC</th><th>Conectado hace</th></tr></thead><tbody>' +
       d.pppoe.map((x) => '<tr><td>' + cliLink(x.cliente) + '</td><td>' + esc(x.usuario) + '</td><td>' + esc(x.ip) + '</td><td><small>' + esc(x.mac) + '</small></td><td>' + esc(x.activo) + '</td></tr>').join('') + '</tbody></table>' : '<div class="vacio">Nadie conectado por PPPoE</div>');
     colasDatos = d.colas;
-    if (servicio !== 'pppoe') h += '<div class="colas-cab"><h3 class="sub">Colas simples (' + d.colas.length + ')</h3>' + (d.puedeGestionar ? '<button type="button" class="btn peq prim" data-cola="nueva">+ Nueva cola</button>' : '') + '</div>' + (d.colas.length ? '<table><thead><tr><th>Cliente</th><th>Cola</th><th>IP</th><th>Subida / bajada</th><th></th></tr></thead><tbody>' +
-      d.colas.map((q, i) => '<tr' + (q.apagada ? ' style="opacity:.6"' : '') + '><td>' + cliLink(q.cliente) + '</td><td>' + esc(q.nombre) + (q.comentario ? '<br><small class="ayuda">' + esc(q.comentario) + '</small>' : '') + '</td><td>' + esc(q.ip) + '</td><td>' + esc(lim(q.limite)) + (q.apagada ? '<br><span class="chip retirado">Desactivada</span>' : '') + '</td><td>' +
+    const selCol = d.puedeGestionar && d.colas.some((q) => !q.cliente);
+    for (const x of [...colSel]) if (!d.colas.some((q) => q.id === x && !q.cliente)) colSel.delete(x);
+    if (servicio !== 'pppoe') h += '<div class="colas-cab"><h3 class="sub">Colas simples (' + d.colas.length + ')</h3>' + (d.puedeGestionar ? '<button type="button" class="btn peq prim" data-cola="nueva">+ Nueva cola</button>' : '') + '</div>' + (d.colas.length ? '<table><thead><tr>' + (selCol ? '<th class="col-chk"><input type="checkbox" class="cq-todos" title="Seleccionar todas"></th>' : '') + '<th>Cliente</th><th>Cola</th><th>IP</th><th>Subida / bajada</th><th></th></tr></thead><tbody>' +
+      d.colas.map((q, i) => '<tr' + (q.apagada ? ' style="opacity:.6"' : '') + '>' + (selCol ? '<td class="col-chk">' + (q.cliente ? '' : '<label class="chk-sel"><input type="checkbox" class="cq-chk" value="' + i + '"' + (colSel.has(q.id) ? ' checked' : '') + '><span class="solo-movil"> Seleccionar</span></label>') + '</td>' : '') + '<td>' + cliLink(q.cliente) + '</td><td>' + esc(q.nombre) + (q.comentario ? '<br><small class="ayuda">' + esc(q.comentario) + '</small>' : '') + '</td><td>' + esc(q.ip) + '</td><td>' + esc(lim(q.limite)) + (q.apagada ? '<br><span class="chip retirado">Desactivada</span>' : '') + '</td><td>' +
         (!d.puedeGestionar ? '' : q.cliente ? '<small class="ayuda">Se cambia desde la ficha del cliente</small>' :
           '<div class="eqr-acc"><button type="button" class="btn peq" data-cola="editar" data-i="' + i + '">Editar</button><button type="button" class="btn peq" data-cola="' + (q.apagada ? 'activar' : 'apagar') + '" data-i="' + i + '">' + (q.apagada ? 'Activar' : 'Desactivar') + '</button><button type="button" class="btn peq peligro" data-cola="borrar" data-i="' + i + '">Borrar</button></div>') + '</td></tr>').join('') + '</tbody></table>' : '<div class="vacio">No hay colas simples</div>');
     cu.innerHTML = h;
+    barraColas();
   }
+  // Selección de varias colas
+  const colSel = new Set();
+  function barraColas() {
+    const cu = document.getElementById('pc-cuerpo');
+    let bar = document.getElementById('cq-barra');
+    if (!bar) { bar = document.createElement('div'); bar.id = 'cq-barra'; bar.className = 'eqr-barra'; cu.before(bar); }
+    bar.hidden = !colSel.size;
+    bar.innerHTML = '<span><strong>' + colSel.size + '</strong> cola(s) seleccionada(s)</span><button type="button" class="btn peq" data-varias="nada">Quitar selección</button><button type="button" class="btn peq" data-varias="apagar">Desactivar</button><button type="button" class="btn peq" data-varias="activar">Activar</button><button type="button" class="btn peq peligro-lleno" data-varias="borrar">Borrar</button>';
+    bar.onclick = async (ev) => {
+      const b = ev.target.closest('[data-varias]'); if (!b) return;
+      const acc = b.dataset.varias;
+      if (acc === 'nada') { colSel.clear(); conectadosPintarSel(); return; }
+      const qs = colasDatos.filter((q) => colSel.has(q.id));
+      const t = { apagar: ['Desactivar', 'Sí, desactivar', 'prim'], activar: ['Activar', 'Sí, activar', 'prim'], borrar: ['Borrar del router', 'Sí, borrar todas', 'peligro-lleno'] }[acc];
+      const m = modal('<h3>¿' + t[0] + ' ' + qs.length + ' cola(s)?</h3><ul class="lista-borrar">' + qs.map((q) => '<li><strong>' + esc(q.nombre) + '</strong> <small class="ayuda">' + esc(q.ip) + ' · ' + esc(lim(q.limite)) + '</small></li>').join('') + '</ul>' +
+        (acc === 'borrar' ? '<p class="ayuda">Esto no se puede deshacer desde AuraNet.</p>' : '') + '<div class="pie-form"><button type="button" class="btn" id="m-no">No</button><button type="button" class="btn ' + t[2] + '" id="m-si">' + t[1] + '</button></div>');
+      m.querySelector('#m-no').onclick = () => (m.hidden = true);
+      m.querySelector('#m-si').onclick = async () => {
+        m.querySelector('#m-si').disabled = true; m.querySelector('#m-si').textContent = 'Un momento…';
+        const d = await fetch('/routers/<%= r.id %>/colas/varias', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ accion: acc, colas: JSON.stringify(qs.map((q) => ({ id: q.id, ip: q.ip }))) }) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo hablar con el servidor' }));
+        m.hidden = true;
+        if (d.error) { alert(d.error); return; }
+        colSel.clear();
+        avisoCola((d.simulado ? 'Simulación: ' : '') + d.pasos.length + ' cola(s) ' + d.verbo + (d.saltadas ? ' · ' + d.saltadas + ' de clientes no se tocaron' : '') + '.');
+        conectados();
+      };
+    };
+  }
+  function conectadosPintarSel() { document.querySelectorAll('#pc-cuerpo .cq-chk').forEach((x) => { x.checked = colSel.has(colasDatos[Number(x.value)].id); }); const t = document.querySelector('#pc-cuerpo .cq-todos'); if (t) t.checked = false; barraColas(); }
+  document.getElementById('pc-cuerpo').addEventListener('change', (ev) => {
+    const c = ev.target;
+    if (c.matches('.cq-chk')) { const id = colasDatos[Number(c.value)].id; c.checked ? colSel.add(id) : colSel.delete(id); barraColas(); }
+    if (c.matches('.cq-todos')) { document.querySelectorAll('#pc-cuerpo .cq-chk').forEach((x) => { x.checked = c.checked; const id = colasDatos[Number(x.value)].id; c.checked ? colSel.add(id) : colSel.delete(id); }); barraColas(); }
+  });
   // 8000000/23000000 -> 8M / 23M
   function vel(v) { if (!/^\d+$/.test(String(v).trim())) return String(v || '').trim(); v = Number(v); if (!v) return '0'; if (v % 1e6 === 0) return v / 1e6 + 'M'; if (v >= 1e6) return (v / 1e6).toFixed(1).replace(/\.0$/, '') + 'M'; if (v % 1e3 === 0) return v / 1e3 + 'k'; return String(v); }
   function lim(t) { const p = String(t || '').split('/'); return p.length === 2 && /^\d+$/.test(p[0]) && /^\d+$/.test(p[1]) ? vel(p[0]) + ' / ' + vel(p[1]) : t || '—'; }

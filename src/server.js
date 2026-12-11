@@ -1155,6 +1155,24 @@ app.post('/routers/:id/equipos/borrar', permiso('routers.gestionar'), async (req
     res.json({ ok: true, probar, simulado: out.simulado, porEquipo: out.porEquipo, protegidos });
   } catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
 });
+// Varias colas a la vez (desactivar, activar o borrar). Nunca las de clientes de AuraNet.
+app.post('/routers/:id/colas/varias', permiso('routers.gestionar'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !routerOk(req, r.id)) return res.status(404).json({ error: 'Router no encontrado' });
+  const accion = ['apagar', 'activar', 'borrar'].includes(req.body.accion) ? req.body.accion : null;
+  if (!accion) return res.json({ error: 'Acción inválida' });
+  let colas = []; try { colas = JSON.parse(req.body.colas || '[]'); } catch { /* nada */ }
+  colas = colas.filter((c) => c && c.id).slice(0, 300);
+  const ipsCli = new Set(db.prepare("SELECT ip FROM clientes WHERE router_id = ? AND estado != 'retirado' AND ip IS NOT NULL").all(r.id).map((c) => c.ip));
+  const ok = colas.filter((c) => !ipsCli.has(String(c.ip || '')));
+  if (!ok.length) return res.json({ error: 'No hay colas para cambiar (las de clientes no se tocan desde aquí)' });
+  try {
+    const out = await conTimeout(mk.colaAccionVarias(r, ok.map((c) => String(c.id)), accion), 30000);
+    const verbo = { apagar: 'desactivadas', activar: 'activadas', borrar: 'borradas' }[accion];
+    registrar('Colas simples ' + verbo, { usuario_id: req.usuario.id, detalle: `${r.nombre}: ${out.pasos.join(', ')}` });
+    res.json({ ok: true, pasos: out.pasos, simulado: out.simulado, saltadas: colas.length - ok.length, verbo });
+  } catch (e) { res.json({ error: e.message || 'No se pudo cambiar las colas' }); }
+});
 // Colas simples a mano: crear, editar, desactivar/activar y borrar. Las de clientes de AuraNet se cambian desde el cliente (su plan).
 app.post('/routers/:id/colas', permiso('routers.gestionar'), async (req, res) => {
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);

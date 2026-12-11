@@ -470,6 +470,21 @@ async function colaGuardar(router, id, d) {
     await api.write('/queue/simple/add', datos); return [`Cola ${nombre} creada`];
   });
 }
+async function colaAccionVarias(router, ids, accion) {
+  return conRouter(router, ids.map(() => `Simulación: ${accion} cola`), async (api) => {
+    const todas = await consultar(api, '/queue/simple/print'), pasos = [];
+    for (const id of ids) {
+      const q = todas.find((x) => x['.id'] === id);
+      if (!q) { pasos.push('una cola ya no existía'); continue; }
+      try {
+        if (accion === 'borrar') await api.write('/queue/simple/remove', [`=.id=${id}`]);
+        else await api.write(accion === 'apagar' ? '/queue/simple/disable' : '/queue/simple/enable', [`=.id=${id}`]);
+        pasos.push(q.name);
+      } catch (e) { pasos.push(`${q.name} (falló: ${e.message})`); }
+    }
+    return pasos;
+  });
+}
 async function colaAccion(router, id, accion) {
   return conRouter(router, [`Simulación: ${accion} cola`], async (api) => {
     const q = (await consultar(api, '/queue/simple/print')).find((x) => x['.id'] === id);
@@ -759,4 +774,4 @@ async function reiniciar(router) {
     return [`Orden de reinicio enviada (estaba encendido ${r.uptime || '—'})`];
   });
 }
-module.exports = { conectar, consultar, segundos, equiposEnRouter, sesionesRouter, borrarEquipos, colaGuardar, colaAccion, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { conectar, consultar, segundos, equiposEnRouter, sesionesRouter, borrarEquipos, colaGuardar, colaAccion, colaAccionVarias, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
