@@ -385,7 +385,34 @@ async function equiposEnRouter(router) {
       if (!dinamica) e.amarres.push('ARP');
     }
     for (const b of bindings) if (b['mac-address'] && porMac.has(String(b['mac-address']).toUpperCase())) de(b['mac-address']).amarres.push('Binding');
-    return [...porMac.values()].filter((e) => e.ip && /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(e.mac) && !esWan(e.ip, e.interfaz));
+    const lista = [...porMac.values()].filter((e) => e.ip && /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(e.mac) && !esWan(e.ip, e.interfaz));
+    // Equipos con IP fija (ARP fija / préstamo reservado sin renovar): el router no crea ARP dinámica para ellos,
+    // así que se mira el tráfico de su cola simple y, si no hay, se les hace ping desde el router.
+    const dudosos = lista.filter((e) => !e.activo);
+    if (dudosos.length) {
+      const colas = await consultar(api, '/queue/simple/print').catch(() => []);
+      const ipDe = (x) => String(x || '').split('/')[0];
+      const rate = new Map();
+      for (const q of colas) {
+        const r = String(q.rate || '0/0').split('/').map(Number);
+        for (const t of String(q.target || '').split(',')) rate.set(ipDe(t), (r[0] || 0) + (r[1] || 0));
+      }
+      const sinTrafico = [];
+      for (const e of dudosos) {
+        if ((rate.get(e.ip) || 0) > 2000) { e.activo = true; e.vistoHace = 0; e.por = 'tráfico'; } else sinTrafico.push(e);
+      }
+      // Ping (1 paquete) en tandas de 10, como mucho 80 equipos.
+      const ping = async (e) => {
+        try {
+          const r = await Promise.race([api.write('/ping', [`=address=${e.ip}`, '=count=1', '=interval=1']), new Promise((_, no) => setTimeout(() => no(new Error('t')), 2500))]);
+          if ((r || []).some((x) => Number(x.received) > 0 || (x.time && !x.status))) { e.activo = true; e.vistoHace = 0; e.por = 'ping'; }
+        } catch { /* sin respuesta */ }
+      };
+      const cola = sinTrafico.slice(0, 80);
+      for (let i = 0; i < cola.length; i += 10) await Promise.all(cola.slice(i, i + 10).map(ping));
+      for (const e of sinTrafico) if (!e.activo) e.sinRespuesta = cola.includes(e);
+    }
+    return lista;
   } finally {
     api.close().catch(() => {});
   }

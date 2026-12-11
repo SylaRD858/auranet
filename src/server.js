@@ -428,7 +428,7 @@ app.get('/clientes/equipos-router', permiso('clientes.crear', 'clientes.editar_s
   if (!r || !routerOk(req, r.id)) return res.json({ error: 'Router no encontrado' });
   if (r.simulacion) return res.json({ error: `${r.nombre} está en modo simulación: no se pueden leer sus equipos` });
   try {
-    const lista = await conTimeout(mk.equiposEnRouter(r), 12000);
+    const lista = await conTimeout(mk.equiposEnRouter(r), 30000);
     const yo = Number(req.query.cliente) || 0;
     const usados = db.prepare("SELECT id, codigo, nombre, ip, UPPER(mac) mac FROM clientes WHERE router_id = ? AND estado != 'retirado' AND id != ?").all(r.id, yo);
     const macs = new Set(usados.map((c) => c.mac).filter(Boolean)), ipsUsadas = new Set(usados.map((c) => c.ip).filter(Boolean));
@@ -1055,7 +1055,7 @@ app.get('/routers/:id/equipos', permiso('routers.ver'), async (req, res) => {
   if (!r || !routerOk(req, r.id)) return res.json({ error: 'Router no encontrado' });
   if (r.simulacion) return res.json({ error: 'El router está en modo simulación: no se le consulta nada' });
   try {
-    const [lista, ses] = await Promise.all([conTimeout(mk.equiposEnRouter(r), 12000), conTimeout(mk.sesionesRouter(r), 12000).catch(() => ({ colas: [] }))]);
+    const [lista, ses] = await Promise.all([conTimeout(mk.equiposEnRouter(r), 30000), conTimeout(mk.sesionesRouter(r), 12000).catch(() => ({ colas: [] }))]);
     const colaDe = new Map(ses.colas.filter((q) => q.ip).map((q) => [ipNorm(q.ip), q]));
     const clis = db.prepare("SELECT id, codigo, nombre, ip, UPPER(mac) mac, estado FROM clientes WHERE estado != 'retirado'").all();
     const porMac = new Map(clis.filter((c) => c.mac).map((c) => [c.mac.replace(/^!/, ''), c])), porIp = new Map(clis.filter((c) => c.ip).map((c) => [ipNorm(c.ip), c]));
