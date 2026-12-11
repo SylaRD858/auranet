@@ -199,7 +199,8 @@ function postCrudo(destino, cuerpo, cookie, tiempo) {
     });
   });
 }
-let modoWeb = 'http'; // se recuerda el modo que funcionó
+let modoWeb = 'http';
+let unidadWeb = 1; // sysUnit que respondió la última vez // se recuerda el modo que funcionó
 async function postWeb(destino, cuerpo, cookie, tiempo = 10000) {
   const orden = modoWeb === 'crudo' ? [postCrudo, postHttp] : [postHttp, postCrudo];
   let ultimo;
@@ -219,15 +220,29 @@ async function consultarWeb(destino, usuario, clave, { postFn = postWeb, maxPon 
   if (Number(v.value) !== 0) throw new Error('La OLT no aceptó el usuario o la contraseña de su página web');
   const cookie = login.cookie;
   const onus = [];
+  const pedir = (p, unidad) => postFn(destino, `get=info${unidad == null ? '' : `&sysUnit=${unidad}`}&ponport=${p}&displayfunc=displayAll`, cookie);
+  // sysUnit lo pone la página principal; se prueba 1, 0 y sin él, y se recuerda el que respondió.
+  let unidad = unidadWeb;
+  let primera = null;
+  for (const u of [unidadWeb, ...[1, 0, null].filter((x) => x !== unidadWeb)]) {
+    const r = await pedir(1, u);
+    if (r.status === 503) throw new Error('La OLT cerró la sesión web (vuelve a intentar)');
+    if (!primera) primera = r;
+    if (/<portitem\b|onu\s*=/i.test(r.cuerpo)) { unidad = u; primera = r; unidadWeb = u; break; }
+  }
   for (let p = 1; p <= maxPon; p++) {
     let r;
-    try { r = await postFn(destino, `get=info&sysUnit=1&ponport=${p}&displayfunc=displayAll`, cookie); } catch (e) { if (p === 1) throw e; break; }
-    if (r.status === 503) throw new Error('La OLT cerró la sesión web (vuelve a intentar)');
+    if (p === 1) r = primera;
+    else { try { r = await pedir(p, unidad); } catch (e) { break; } }
     const puertos = itemsXml(r.cuerpo, 'portitem').map((i) => Number(i.ponport)).filter(Boolean);
-    if (puertos.length && !puertos.includes(p)) break; // ese PON no existe: la OLT devolvió otro
+    if (p > 1 && puertos.length && !puertos.includes(p)) break; // ese PON no existe: la OLT devolvió otro
     const filas = itemsXml(r.cuerpo).filter((i) => i.onu != null);
     if (!filas.length && !puertos.length && p > 4) break;
     for (const f of filas) { const u = onuWeb(f.onu, p); if (u) onus.push(u); }
+  }
+  if (!onus.length) {
+    const t = String(primera && primera.cuerpo || '').replace(/\s+/g, ' ').trim();
+    throw new Error(`Entró a la OLT pero la lista vino vacía. Respuesta del PON 1 (código ${primera && primera.status}): ${t.slice(0, 300) || '(vacía)'}`);
   }
   onus.sort((a, b) => a.pon - b.pon || a.onu - b.onu);
   return { sistema: { modelo: '', firmware: '', nombre: '', uptime: null }, onus, web: true };
