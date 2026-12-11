@@ -86,8 +86,9 @@ function validar(d, conexionId = 0) {
   if (d.conexion === 'pppoe' && !d.pppoe_usuario) return 'Esta conexión va por PPPoE: ponle usuario y contraseña';
   if (d.pppoe_usuario && !/^[a-z0-9]{2,32}$/.test(d.pppoe_usuario)) return 'El usuario PPPoE solo puede tener letras minúsculas y números';
   if (d.mac && d.mac.startsWith('!')) return `"${d.mac.slice(1)}" no es una MAC válida`;
-  const amarre = d.amarre === 'router' ? r.amarre || 'ninguno' : d.amarre;
-  if (amarre !== 'ninguno' && !d.mac) return 'Esta conexión va con amarre de MAC: pon la MAC de su equipo';
+  d.amarre = 'router'; // el amarre lo manda el router
+  const amarre = d.conexion === 'cola' ? r.amarre || 'ninguno' : 'ninguno';
+  if (amarre !== 'ninguno' && !d.mac) return 'El router amarra los equipos: pon la MAC del equipo de esta conexión';
   for (const [campo, txt] of [['ip', 'La IP'], ['mac', 'La MAC'], ['pppoe_usuario', 'El usuario PPPoE']]) {
     const q = quienUsa(campo, d[campo], { conexionId }); if (q) return `${txt} ${d[campo]} ya la tiene ${q}`;
   }

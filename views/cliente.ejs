@@ -233,7 +233,7 @@
     <dt>Debe</dt><dd><%= deuda.n ? dinero(deuda.t) + ' (' + deuda.n + ' factura' + (deuda.n > 1 ? 's' : '') + ')' : 'Al día' %></dd>
     <% if (c.saldo_favor > 0) { %><dt>Saldo a favor</dt><dd><%= dinero(c.saldo_favor) %></dd><% } %>
     <dt>Router</dt><dd><%= c.router || '—' %></dd>
-    <% const esCola = c.conexion ? c.conexion === 'cola' : !c.pppoe_usuario; const am = c.mac ? (c.amarre && c.amarre !== 'router' ? c.amarre : (router && router.amarre) || 'ninguno') : 'ninguno'; %>
+    <% const esCola = c.conexion ? c.conexion === 'cola' : !c.pppoe_usuario; const am = c.mac && esCola ? (router && router.amarre) || 'ninguno' : 'ninguno'; %>
     <dt>Conexión</dt><dd><%= esCola ? 'IP fija con cola simple' : 'PPPoE' %></dd>
     <% if (!esCola) { %><dt>Usuario PPPoE</dt><dd><%= c.pppoe_usuario || '—' %></dd>
     <% if (puede('clientes.ver_pppoe')) { %><dt>Clave PPPoE</dt><dd><%= c.pppoe_password || '—' %></dd><% } %><% } %>

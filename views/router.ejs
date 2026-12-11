@@ -293,34 +293,55 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
     const opt = (arr, sel, f) => arr.map((x) => '<option value="' + x.id + '"' + (x.id === sel ? ' selected' : '') + '>' + esc(f(x)) + '</option>').join('');
     const tr = document.createElement('tr'); tr.className = 'fila-asignar';
     tr.innerHTML = '<td colspan="6"><div class="asignar-caja"><strong>¿Qué es ' + (titulo ? esc(titulo) + ' (' + esc(e.ip) + ')' : 'el equipo ' + esc(e.ip)) + '?</strong>' +
-      '<div class="radios as-tipo">' + [['router', 'Un router de la red'], ['antena', 'Una antena registrada'], ['cliente', 'Un cliente que ya existe'], ['otro', 'Otro equipo']].map(([k, t]) => '<label><input type="radio" name="as-tipo" value="' + k + '"' + ((a.tipo || 'router') === k ? ' checked' : '') + '> ' + t + '</label>').join('') + '</div>' +
+      '<div class="radios as-tipo">' + [['cliente', 'Un cliente que ya existe'], ['router', 'Un router de la red'], ['antena', 'Una antena registrada'], ['otro', 'Otro equipo']].map(([k, t]) => '<label><input type="radio" name="as-tipo" value="' + k + '"' + ((a.tipo || 'cliente') === k ? ' checked' : '') + '> ' + t + '</label>').join('') + '</div>' +
       '<div class="as-p" data-p="router"><select class="as-router"><option value="">— Elegir router —</option>' + opt(datos.routers, a.tipo === 'router' ? a.ref_id : null, (x) => x.nombre) + '</select><div class="ayuda">Por ejemplo, el router de otro sector que recibe internet de este.</div></div>' +
       '<div class="as-p" data-p="antena"><select class="as-antena"><option value="">— Elegir antena —</option>' + opt(datos.antenas, a.tipo === 'antena' ? a.ref_id : null, (x) => x.nombre + ' · ' + x.ip) + '</select>' +
         (datos.puedeAntena ? '<div class="ayuda">¿No está registrada? <a href="/antenas?ip=' + encodeURIComponent(e.ip) + '&nombre=' + encodeURIComponent(titulo) + '&router=<%= r.id %>&tipo=ptp#f-antena">Registrarla como antena nueva</a> (receptor de enlace, AP…).</div>' : '') + '</div>' +
-      '<div class="as-p" data-p="cliente"><input type="search" class="as-q" placeholder="Buscar cliente por nombre, código o teléfono…"><input type="hidden" class="as-cli" value="' + (a.tipo === 'cliente' ? a.ref_id : '') + '"><div class="as-res">' + (a.tipo === 'cliente' ? '<span class="chip activo">' + esc(a.codigo + ' ' + a.nombre) + '</span>' : '') + '</div><div class="ayuda">Un segundo equipo de un cliente (otro router, cámara…).</div></div>' +
+      '<div class="as-p" data-p="cliente"><input type="search" class="as-q" placeholder="Buscar cliente por nombre, código o teléfono…"><input type="hidden" class="as-cli" value=""><div class="as-res"></div>' +
+        (datos.puedeServicio ? '<div class="as-servicio" hidden><div class="radios"><label><input type="radio" name="as-modo" value="principal" checked> Es su conexión principal</label><label><input type="radio" name="as-modo" value="adicional"> Es otra conexión del cliente (otra casa, negocio…)</label></div>' +
+          '<div class="campos" style="grid-template-columns:1fr 1fr;margin-top:6px"><div class="campo"><label>Plan</label><select class="as-plan"><option value="">— Elegir —</option>' + datos.planes.map((p) => '<option value="' + p.id + '">' + esc(p.nombre) + ' (' + esc(p.bajada) + '/' + esc(p.subida) + ')</option>').join('') + '</select></div>' +
+          '<div class="campo as-cx-nombre" hidden><label>Nombre de la conexión</label><input class="as-cxn" list="cx-nombres-r" placeholder="Negocio, Casa 2…"><datalist id="cx-nombres-r"><option value="Negocio"><option value="Casa 2"><option value="Colmado"></datalist></div></div>' +
+          '<div class="ayuda">Se le pone esta IP y MAC, el plan y se crea su cola en el MikroTik con el amarre del router (' + esc(datos.amarreRouter) + ').</div></div>' : '<div class="ayuda">No tienes permiso para cambiar el servicio de clientes.</div>') + '</div>' +
       '<div class="as-p" data-p="otro"><div class="campos" style="grid-template-columns:1fr 1fr"><div class="campo"><label>Qué es</label><input class="as-clase" list="as-clases" value="' + esc(a.tipo === 'otro' ? a.clase : '') + '" placeholder="Receptor de otro sector, switch, cámara…"></div>' +
         '<div class="campo"><label>Nombre</label><input class="as-nombre" value="' + esc(a.tipo === 'otro' ? a.nombre : titulo) + '"></div></div></div>' +
       '<div class="campo"><label>Nota <small class="ayuda">(opcional)</small></label><input class="as-nota" value="' + esc(a.nota || '') + '" placeholder="Ej.: llega por el PTP de la loma"></div>' +
       '<div class="pie-form">' + (e.asignado ? '<button type="button" class="btn peq as-quitar">Quitar asignación</button>' : '') + '<button type="button" class="btn peq as-cancelar">Cancelar</button><button type="button" class="btn peq prim as-guardar">Guardar</button></div><div class="as-error ayuda" style="color:var(--rojo)"></div></div></td>';
     fila.after(tr);
     const caja = tr.querySelector('.asignar-caja'), tipoAct = () => caja.querySelector('[name=as-tipo]:checked').value;
-    const mostrar = () => caja.querySelectorAll('.as-p').forEach((p) => (p.hidden = p.dataset.p !== tipoAct()));
+    const mostrar = () => { caja.querySelectorAll('.as-p').forEach((p) => (p.hidden = p.dataset.p !== tipoAct())); caja.querySelector('.as-nota').closest('.campo').hidden = tipoAct() === 'cliente'; };
     caja.querySelectorAll('[name=as-tipo]').forEach((x) => (x.onchange = mostrar)); mostrar();
     let tq = null; const q = caja.querySelector('.as-q'), res = caja.querySelector('.as-res'), cli = caja.querySelector('.as-cli');
     q.oninput = () => { clearTimeout(tq); if (q.value.trim().length < 2) return; tq = setTimeout(async () => {
       const r2 = await fetch('/contactos/buscar-cliente?q=' + encodeURIComponent(q.value.trim())).then((x) => x.json()).catch(() => []);
       res.innerHTML = r2.length ? r2.map((c) => '<button type="button" class="as-elegir" data-id="' + c.id + '" data-t="' + esc(c.codigo + ' ' + c.nombre) + '">' + esc(c.nombre) + ' <small>' + esc(c.codigo) + '</small></button>').join('') : '<span class="ayuda">Ningún cliente con eso</span>';
-      res.querySelectorAll('.as-elegir').forEach((x) => (x.onclick = () => { cli.value = x.dataset.id; res.innerHTML = '<span class="chip activo">' + esc(x.dataset.t) + '</span>'; q.value = ''; }));
+      res.querySelectorAll('.as-elegir').forEach((x) => (x.onclick = () => {
+        cli.value = x.dataset.id; res.innerHTML = '<span class="chip activo">' + esc(x.dataset.t) + '</span>'; q.value = '';
+        const sv = caja.querySelector('.as-servicio'); if (sv) sv.hidden = false;
+      }));
     }, 250); };
     const enviar = async (cuerpo) => {
       const d = await fetch('/routers/<%= r.id %>/equipos/asignar', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(cuerpo) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo guardar' }));
       if (d.error) { caja.querySelector('.as-error').textContent = d.error; return; }
       leer();
     };
+    caja.querySelectorAll('[name=as-modo]').forEach((x) => (x.onchange = () => { caja.querySelector('.as-cx-nombre').hidden = caja.querySelector('[name=as-modo]:checked').value !== 'adicional'; }));
     caja.querySelector('.as-cancelar').onclick = () => tr.remove();
     const qb = caja.querySelector('.as-quitar'); if (qb) qb.onclick = () => enviar({ mac: e.mac, ip: e.ip, quitar: '1' });
-    caja.querySelector('.as-guardar').onclick = () => {
-      const t = tipoAct(), refs = { router: caja.querySelector('.as-router').value, antena: caja.querySelector('.as-antena').value, cliente: cli.value };
+    caja.querySelector('.as-guardar').onclick = async () => {
+      const t = tipoAct();
+      if (t === 'cliente') {
+        if (!cli.value) { caja.querySelector('.as-error').textContent = 'Busca y elige el cliente'; return; }
+        if (!datos.puedeServicio) return;
+        const modo = caja.querySelector('[name=as-modo]:checked').value, plan = caja.querySelector('.as-plan').value;
+        if (!plan) { caja.querySelector('.as-error').textContent = 'Elige el plan'; return; }
+        const g = caja.querySelector('.as-guardar'); g.disabled = true; g.textContent = 'Asignando…';
+        const d = await fetch('/routers/<%= r.id %>/equipos/asignar-cliente', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ cliente_id: cli.value, ip: e.ip, mac: e.mac, plan_id: plan, modo, nombre: caja.querySelector('.as-cxn').value, equipo_tipo: 'router', equipo_nombre: e.host || '' }) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo hablar con el servidor' }));
+        g.disabled = false; g.textContent = 'Guardar';
+        if (d.error) { caja.querySelector('.as-error').textContent = d.error; return; }
+        aviso(d.texto || d.aviso); leer(); return;
+      }
+      const refs = { router: caja.querySelector('.as-router').value, antena: caja.querySelector('.as-antena').value, cliente: cli.value };
       enviar({ mac: e.mac, ip: e.ip, tipo: t, ref_id: refs[t] || '', nombre: caja.querySelector('.as-nombre').value, clase: caja.querySelector('.as-clase').value, nota: caja.querySelector('.as-nota').value });
     };
   });

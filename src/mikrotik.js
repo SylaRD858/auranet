@@ -71,9 +71,10 @@ function amarreLimpio(v) {
   return l.length ? Object.keys(AMARRES).filter((k) => l.includes(k)).join(',') : 'ninguno';
 }
 const amarreTexto = (a) => (a && a !== 'ninguno' ? a.split(',').map((k) => AMARRES[k] || k).join(' + ') : 'sin amarre');
+// El amarre lo manda el router (se configura al agregarlo). En PPPoE no se amarra: la IP la da el perfil del usuario.
 function amarreDe(router, cliente) {
-  const a = cliente.amarre && cliente.amarre !== 'router' ? cliente.amarre : (router && router.amarre) || 'ninguno';
-  return cliente.mac ? a : 'ninguno';
+  if (!cliente.mac || !esColaC(cliente, null)) return 'ninguno';
+  return (router && router.amarre) || 'ninguno';
 }
 // Cola simple: ARP estático o reserva DHCP con la MAC del cliente (se marcan "AuraNet <código>").
 async function amarreEn(api, router, cliente) {

@@ -558,8 +558,9 @@ function validarIp(d, id, antes = null) {
   if (d.conexion === 'cola' && !d.ip) return 'Este cliente va por IP fija (cola simple): ponle la IP';
   if (d.conexion === 'pppoe' && d.router_id && !d.pppoe_usuario) return 'Este cliente va por PPPoE: ponle usuario y contraseña';
   if (d.mac && d.mac.startsWith('!')) return `"${d.mac.slice(1)}" no es una MAC válida (ej.: 24:5A:4C:0F:F1:0F)`;
-  const amarre = d.amarre === 'router' ? (r ? r.amarre : 'ninguno') : d.amarre;
-  if (amarre !== 'ninguno' && !d.mac) return 'Este cliente va con amarre de MAC: pon la MAC de su equipo';
+  d.amarre = 'router'; // el amarre lo manda el router
+  const amarre = d.conexion === 'cola' && r ? r.amarre || 'ninguno' : 'ninguno';
+  if (amarre !== 'ninguno' && !d.mac) return `El router amarra los equipos (${mk.amarreTexto ? mk.amarreTexto(amarre) : amarre}): pon la MAC del equipo del cliente`;
   if (d.mac) {
     const otro = cxs.quienUsa('mac', d.mac, { clienteId: id || 0 });
     if (otro) return `La MAC ${d.mac} ya la tiene ${otro}`;
@@ -1172,7 +1173,9 @@ app.get('/routers/:id/equipos', permiso('routers.ver'), async (req, res) => {
     }).sort((x, y) => (!!(x.cliente || x.antena || x.asignado)) - (!!(y.cliente || y.antena || y.asignado)) || (y.activo - x.activo) || num(x.ip) - num(y.ip));
     res.json({ equipos, puedeCrear: tiene(req, 'clientes.crear'), puedeAsignar: tiene(req, 'routers.gestionar'), puedeAntena: tiene(req, 'antenas.gestionar'),
       routers: db.prepare('SELECT id, nombre FROM routers WHERE id != ? ORDER BY nombre').all(r.id),
-      antenas: db.prepare("SELECT id, nombre, ip, tipo FROM antenas ORDER BY CASE tipo WHEN 'ptp' THEN 0 WHEN 'ap' THEN 1 ELSE 2 END, nombre").all() });
+      antenas: db.prepare("SELECT id, nombre, ip, tipo FROM antenas ORDER BY CASE tipo WHEN 'ptp' THEN 0 WHEN 'ap' THEN 1 ELSE 2 END, nombre").all(),
+      planes: db.prepare("SELECT id, nombre, bajada, subida, precio FROM planes WHERE activo = 1 AND tipo = 'cola_simple' ORDER BY precio").all(),
+      puedeServicio: tiene(req, 'clientes.editar_servicio'), amarreRouter: mk.amarreTexto(r.amarre || 'ninguno') });
   } catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
 });
 // Decir qué es un equipo del router que no es un cliente nuevo: otro router, una antena, un cliente existente u otro equipo.
@@ -1263,6 +1266,40 @@ app.post('/routers/:id/colas', permiso('routers.gestionar'), async (req, res) =>
       { usuario_id: req.usuario.id, detalle: `${r.nombre}: ${out.pasos.join(', ')}${accion === 'guardar' ? ` (${b.ip}, ${b.subida}/${b.bajada})` : ''}` });
     res.json({ ok: true, pasos: out.pasos, simulado: out.simulado });
   } catch (e) { res.json({ error: e.message || 'No se pudo cambiar la cola' }); }
+});
+// Darle a un cliente que ya existe el equipo encontrado en el router: como su conexión principal o como una conexión adicional.
+// Se le pone la IP y la MAC, el plan, y se crea su cola con el amarre del router.
+app.post('/routers/:id/equipos/asignar-cliente', permiso('clientes.editar_servicio'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !routerOk(req, r.id)) return res.status(404).json({ error: 'Router no encontrado' });
+  const b = req.body, cl = db.prepare("SELECT * FROM clientes WHERE id = ? AND estado != 'retirado'").get(Number(b.cliente_id) || 0);
+  if (!cl) return res.json({ error: 'Elige el cliente' });
+  if (!zonaOk(req, cl.id)) return res.json({ error: 'Ese cliente es de una zona que no tienes asignada' });
+  const ip = String(b.ip || '').trim(), mac = String(b.mac || '').toUpperCase().trim(), planId = Number(b.plan_id) || null;
+  if (r.servicio === 'pppoe') return res.json({ error: 'Este router es PPPoE: el cliente se conecta con su usuario, no se le asigna un equipo por IP' });
+  try {
+    if (b.modo === 'adicional') {
+      const d = cxs.leer({ nombre: b.nombre || 'Conexión 2', router_id: r.id, plan_id: planId, conexion: 'cola', ip, mac, equipo_tipo: b.equipo_tipo || 'router', equipo_nombre: b.equipo_nombre });
+      const err = cxs.validar(d); if (err) return res.json({ error: err });
+      const id = cxs.crear(cl.id, d), cx = db.prepare('SELECT * FROM cliente_conexiones WHERE id = ?').get(id);
+      registrar('Conexión agregada', { cliente_id: cl.id, usuario_id: req.usuario.id, detalle: `${cl.codigo}-${cx.numero} ${cx.nombre} desde ${r.nombre} (${ip} · ${mac})` });
+      let pasos = [];
+      try { const sr = await cxs.sincronizar(id, req.usuario.id); pasos = sr ? sr.pasos : []; if (cl.estado === 'suspendido') await cxs.suspender(id, req.usuario.id, 'el cliente está suspendido'); }
+      catch (e) { return res.json({ ok: true, aviso: `Conexión ${cl.codigo}-${cx.numero} agregada, pero no se pudo crear en el MikroTik: ${e.message}` }); }
+      return res.json({ ok: true, texto: `Conexión ${cl.codigo}-${cx.numero} (${cx.nombre}) agregada a ${cl.nombre}. ${pasos.join(' · ')}` });
+    }
+    // Conexión principal: el cliente pasa a este router con esta IP/MAC (y el plan elegido)
+    const d = { ...cl, router_id: r.id, ip, mac, plan_id: planId || cl.plan_id, conexion: 'cola', pppoe_usuario: null, pppoe_password: null };
+    const err = validarIp(d, cl.id, cl); if (err) return res.json({ error: err });
+    const antes = [cl.router_id !== r.id ? 'router' : '', cl.ip && cl.ip !== ip ? `IP ${cl.ip}` : ''].filter(Boolean);
+    db.prepare("UPDATE clientes SET router_id = ?, ip = ?, mac = ?, plan_id = ?, conexion = 'cola', amarre = 'router', pppoe_usuario = NULL, pppoe_password = NULL, equipo_tipo = COALESCE(?, equipo_tipo), equipo_nombre = COALESCE(?, equipo_nombre) WHERE id = ?")
+      .run(r.id, ip, d.mac, d.plan_id, b.equipo_tipo || null, b.equipo_nombre || null, cl.id);
+    registrar('Equipo asignado al cliente', { cliente_id: cl.id, usuario_id: req.usuario.id, detalle: `${r.nombre}: ${ip} · ${mac}${antes.length ? ' (antes: ' + antes.join(', ') + ')' : ''}` });
+    let pasos = [];
+    try { const sr = await sv.sincronizarCliente(cl.id, req.usuario.id); pasos = sr ? sr.pasos : []; }
+    catch (e) { return res.json({ ok: true, aviso: `${cl.nombre} quedó con ${ip}, pero no se pudo crear en el MikroTik: ${e.message}` }); }
+    res.json({ ok: true, texto: `${cl.nombre} (${cl.codigo}) quedó con ${ip} · ${mac}. ${pasos.join(' · ')}${antes.length ? ` Ojo: antes tenía otro ${antes.join(' y ')}; revisa que no quede su cola vieja.` : ''}` });
+  } catch (e) { res.json({ error: e.message }); }
 });
 // Sesiones PPPoE y colas simples, con el cliente de cada una.
 app.get('/routers/:id/sesiones', permiso('routers.ver'), async (req, res) => {
