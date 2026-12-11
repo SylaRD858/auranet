@@ -1376,6 +1376,20 @@ function onusDeRouter(routerId) {
 }
 const onuDeMac = (onus, mac) => mac ? (onus.find((u) => macHex(u.mac) === macHex(mac)) || onus.find((u) => macCerca(u.mac, mac))) : null;
 
+// Un usuario PPPoE que ya existe en el router y no es de nadie: datos para llenar el formulario del cliente (incluye su contraseña).
+app.get('/routers/:id/pppoe-secreto', permiso('clientes.crear', 'clientes.editar_servicio'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !routerOk(req, r.id) || r.simulacion) return res.json({ error: 'Router no disponible' });
+  const nombre = String(req.query.usuario || '');
+  const otro = cxs.quienUsa('pppoe_usuario', nombre, { clienteId: Number(req.query.cliente) || 0 });
+  if (otro) return res.json({ error: `ese usuario ya lo tiene ${otro}` });
+  try {
+    const s = (await conTimeout(mk.usuariosPppoe(r, { conClave: true, usuario: nombre }), 10000)).find((x) => x.usuario === nombre);
+    if (!s) return res.json({ error: 'ya no está en el router' });
+    const pl = planPorPerfil(s.perfil);
+    res.json({ usuario: s.usuario, clave: s.clave, ipFija: s.ipFija || '', comentario: s.comentario || '', plan_id: pl ? pl.id : null, plan: pl ? pl.nombre : '', perfil: s.perfil });
+  } catch (e) { res.json({ error: e.message }); }
+});
 // ONU sin cliente en las OLT de este router (para elegir el equipo al instalar un cliente de fibra).
 // Si alguna ya está conectada por PPPoE (caller-id = MAC de la ONU o muy cercana), se dice con qué usuario.
 app.get('/routers/:id/onus-libres', permiso('clientes.ver'), async (req, res) => {

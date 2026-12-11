@@ -32,13 +32,6 @@
   <div class="campo" id="campo-conexion"><label>Cómo se conecta</label><select name="conexion" id="conexion">
     <option value="pppoe" <%= (c.conexion || (c.id && !c.pppoe_usuario ? 'cola' : 'pppoe')) === 'pppoe' ? 'selected' : '' %>>PPPoE</option>
     <option value="cola" <%= (c.conexion || (c.id && !c.pppoe_usuario ? 'cola' : 'pppoe')) === 'cola' ? 'selected' : '' %>>IP fija con cola simple</option></select></div>
-  <div class="campo solo-pppoe"><label>Usuario PPPoE</label><input name="pppoe_usuario" id="pppoe_usuario" value="<%= c.pppoe_usuario || '' %>" autocomplete="off" <%= c.id ? '' : 'placeholder="jperez"' %> <%= c.pppoe_existente ? 'readonly' : '' %>>
-    <% if (c.pppoe_existente) { %><input type="hidden" name="pppoe_existente" value="<%= c.pppoe_existente %>"><div class="ayuda">Este usuario ya existe en el router: se toman su contraseña, perfil e IP tal como están.</div><% } %>
-    <div class="ayuda" id="usuario-ayuda">Solo minúsculas y números, sin espacios, guiones ni puntos (ej.: jperez).<%= c.id ? '' : ' Se sugiere con el nombre; puedes cambiarlo.' %></div></div>
-  <div class="campo solo-pppoe"><label>Contraseña PPPoE</label>
-    <div style="display:flex;gap:6px"><input name="pppoe_password" id="pppoe_password" value="<%= puede('clientes.ver_pppoe') || !c.id ? (c.pppoe_password || '') : '' %>" autocomplete="off" <%= c.id && !puede('clientes.ver_pppoe') ? 'placeholder=(oculta)' : '' %>>
-    <button type="button" class="btn peq" id="gen-clave" title="Generar una contraseña nueva">Generar</button></div>
-    <div class="ayuda"><%= c.id ? 'Si la cambias, marca abajo "Actualizar también en el MikroTik".' : 'Generada al azar. Puedes cambiarla.' %></div></div>
   <div class="campo ancho" id="campo-equipo"><label>Equipo del cliente<% if (puede('mapa.ver')) { %> <a href="/torre" target="_blank" style="font-weight:600;margin-left:6px;font-size:13px">¿Dónde está el AP? Buscar con la cámara</a><% } %></label>
     <div class="radios" style="gap:16px;margin-bottom:10px">
       <label class="check"><input type="radio" name="equipo_tipo" value="antena" <%= c.equipo_tipo === 'antena' || !c.equipo_tipo ? 'checked' : '' %>> Antena</label>
@@ -80,6 +73,14 @@
   <div class="campo" id="campo-mac"><label>MAC del equipo del cliente <span id="mac-oblig"></span></label>
     <input name="mac" id="mac" value="<%= c.mac && !String(c.mac).startsWith('!') ? c.mac : '' %>" placeholder="24:5A:4C:0F:F1:0F" autocomplete="off" style="font-family:ui-monospace,monospace">
     <div class="ayuda" id="mac-ayuda"></div></div>
+  <div class="campo solo-pppoe"><label>Usuario PPPoE</label><input name="pppoe_usuario" id="pppoe_usuario" value="<%= c.pppoe_usuario || '' %>" autocomplete="off" <%= c.id ? '' : 'placeholder="jperez"' %> <%= c.pppoe_existente ? 'readonly' : '' %>>
+    <input type="hidden" name="pppoe_existente" id="pppoe_existente" value="<%= c.pppoe_existente || '' %>">
+    <div class="ayuda" id="usuario-existe" <%= c.pppoe_existente ? '' : 'hidden' %>>Este usuario ya existe en el router: se toman su contraseña, perfil e IP tal como están.</div>
+    <div class="ayuda" id="usuario-ayuda">Solo minúsculas y números, sin espacios, guiones ni puntos (ej.: jperez).<%= c.id ? '' : ' Se sugiere con el nombre; puedes cambiarlo.' %></div></div>
+  <div class="campo solo-pppoe"><label>Contraseña PPPoE</label>
+    <div style="display:flex;gap:6px"><input name="pppoe_password" id="pppoe_password" value="<%= puede('clientes.ver_pppoe') || !c.id ? (c.pppoe_password || '') : '' %>" autocomplete="off" <%= c.id && !puede('clientes.ver_pppoe') ? 'placeholder=(oculta)' : '' %>>
+    <button type="button" class="btn peq" id="gen-clave" title="Generar una contraseña nueva">Generar</button></div>
+    <div class="ayuda" id="clave-ayuda"><%= c.id ? 'Si la cambias, marca abajo "Actualizar también en el MikroTik".' : c.pppoe_existente ? 'La misma que tiene en el router.' : 'Generada al azar. Puedes cambiarla.' %></div></div>
   <input type="hidden" name="amarre" id="amarre" value="router"><span id="op-amarre-router" hidden></span>
   <%- include('partials/ubicacion', { lat: c.lat, lng: c.lng }) %>
   <div class="campo"><label>Facturación</label><select name="metodo_id" id="metodo_id">
@@ -239,9 +240,28 @@
           document.getElementById('equipo_nombre').value = 'ONU PON ' + u.pon + '/' + u.onu;
           onuEst.innerHTML = 'Elegida la <strong>ONU PON ' + u.pon + ' / ' + u.onu + '</strong> (' + escO(u.mac) + (u.rx != null && u.estado === 'en_linea' ? ' · ' + u.rx + ' dBm' : '') + '). Al guardar queda vinculada al cliente.' +
             (u.rx != null && u.rx < -27 ? ' <strong style="color:var(--rojo)">Ojo: la señal está baja, revisa conectores y fusiones antes de irte.</strong>' : '') +
-            (u.pppoe && u.pppoe.libre ? ' Esta ONU ya navega con el usuario <strong>' + escO(u.pppoe.usuario) + '</strong>: si es el de este cliente, mejor créalo desde Routers → Usuarios PPPoE sin cliente para no cambiarle la contraseña.' : '');
+            (u.pppoe && !u.pppoe.libre ? ' Ojo: esta ONU navega con el usuario <strong>' + escO(u.pppoe.usuario) + '</strong>, que ya es de otro cliente.' : '');
+          if (u.pppoe && u.pppoe.libre) usarSecreto(u.pppoe.usuario, u.pppoe.ip);
         });
       } catch (er) { onuEst.textContent = 'No se pudo buscar la ONU.'; } finally { onuBtn.disabled = onuLeer.disabled = false; }
+    }
+    // La ONU ya navega con un usuario PPPoE que no es de nadie: se toman su usuario, contraseña, plan (por perfil) e IP fija del router.
+    async function usarSecreto(nombreU, ipActual) {
+      const o = r.options[r.selectedIndex]; if (!o || !o.value) return;
+      const d = await fetch('/routers/' + o.value + '/pppoe-secreto?usuario=' + encodeURIComponent(nombreU)).then((x) => x.json()).catch(() => ({ error: 'No se pudo leer el router' }));
+      const av = document.getElementById('usuario-existe');
+      if (d.error) { av.hidden = false; av.textContent = 'No se pudo traer el usuario ' + nombreU + ': ' + d.error; return; }
+      usuario.value = d.usuario; usuario.readOnly = true; clave.value = d.clave || ''; document.getElementById('clave-ayuda').textContent = 'La misma que tiene en el router.'; document.getElementById('pppoe_existente').value = d.usuario;
+      if (d.plan_id) { const pl = document.querySelector('[name=plan_id]'); pl.value = String(d.plan_id); pl.dispatchEvent(new Event('change')); }
+      if (d.ipFija) { ip.value = d.ipFija; }
+      if (!nombre.value.trim() && d.comentario) nombre.value = d.comentario;
+      av.hidden = false;
+      av.innerHTML = 'Se tomó el usuario <strong>' + escO(d.usuario) + '</strong> que ya existe en el router, con su misma contraseña' + (d.plan ? ' y su plan (' + escO(d.plan) + ')' : '') + '. No se le cambia nada al guardar.' +
+        (d.ipFija ? ' IP fija: ' + escO(d.ipFija) + '.' : ipActual ? ' Ahora navega con la IP ' + escO(ipActual) + ' (se la da el perfil PPPoE; no hace falta ponerla fija).' : '') +
+        ' <a href="#" id="usuario-otro">Usar otro usuario</a>';
+      document.getElementById('usuario-otro').onclick = (ev) => { ev.preventDefault(); usuario.readOnly = false; usuario.value = ''; document.getElementById('pppoe_existente').value = ''; generar(); document.getElementById('clave-ayuda').textContent = 'Generada al azar. Puedes cambiarla.'; document.getElementById('usuario-ayuda').hidden = false; av.hidden = true; usuario.focus(); };
+      document.getElementById('usuario-ayuda').hidden = true;
+      usuario.closest('.campo').scrollIntoView({ block: 'nearest' });
     }
     onuBtn.addEventListener('click', () => buscarOnu(false));
     onuLeer.addEventListener('click', () => buscarOnu(true));
@@ -288,7 +308,7 @@
     let usuarioTocado = !!usuario.value, espera;
     usuario.addEventListener('input', () => { usuarioTocado = true; });
     nombre.addEventListener('input', () => {
-      if (usuarioTocado) return;
+      if (usuarioTocado || usuario.readOnly) return;
       clearTimeout(espera);
       espera = setTimeout(async () => {
         const r = await fetch('/clientes/sugerir-usuario?nombre=' + encodeURIComponent(nombre.value)).then(x => x.json()).catch(() => null);
