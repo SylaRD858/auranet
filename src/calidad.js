@@ -103,25 +103,26 @@ function trasLectura(ap) {
   for (const e of est) {
     const h = ultLan.all(e.mac, LAN_SEGUIDAS).map((x) => x.lan);
     const a = abiertaLan.get(e.mac);
-    const malo = h.length >= LAN_SEGUIDAS && h.every((x) => x !== 'ok') ? h[0] : null;
+    // Solo los 10 Mbps son avería. "Desconectado" suele ser el router del cliente apagado o sin luz: eso se sigue aparte (apagados), sin ticket.
+    const malo = h.length >= LAN_SEGUIDAS && h.every((x) => x === '10') ? '10' : null;
     if (!a && malo) {
       const txt = LAN_TXT[malo] || malo;
       const id = Number(db.prepare("INSERT INTO alertas_calidad (tipo, antena_id, mac, cliente_id, inicio, valor, peor) VALUES ('lan', ?, ?, ?, ?, ?, ?)")
         .run(ap.id, e.mac, e.cliente_id || null, t, txt, malo === 'desconectado' ? 0 : 10).lastInsertRowid);
       nuevas.push({ id, e, txt, tipo: 'lan' });
-    } else if (a && h.length && h[0] === 'ok' && h[1] === 'ok') {
+    } else if (a && h.length && h[0] !== '10' && h[1] !== '10') {
       db.prepare('UPDATE alertas_calidad SET fin = ? WHERE id = ?').run(t, a.id);
       // Se anota en su ticket (sin avisar) que el puerto ya está bien, para que el técnico lo sepa antes de ir.
       const tq = a.ticket_id && db.prepare("SELECT id FROM tickets WHERE id = ? AND estado IN ('abierto','en_proceso','en_espera')").get(a.ticket_id);
-      if (tq) db.prepare("INSERT INTO ticket_eventos (ticket_id, usuario_id, tipo, texto, fecha) VALUES (?, NULL, 'nota', ?, ?)").run(tq.id, 'El puerto LAN volvió a estar bien (conectado a 100 Mbps o más). Revisa con el cliente si ya se puede cerrar.', t);
-    } else if (a && h[0] && h[0] !== 'ok') {
-      db.prepare('UPDATE alertas_calidad SET valor = ?, peor = ? WHERE id = ?').run(LAN_TXT[h[0]] || h[0], h[0] === 'desconectado' ? 0 : 10, a.id);
+      if (tq) db.prepare("INSERT INTO ticket_eventos (ticket_id, usuario_id, tipo, texto, fecha) VALUES (?, NULL, 'nota', ?, ?)").run(tq.id, 'El puerto LAN ya no está a 10 Mbps. Revisa con el cliente si ya se puede cerrar.', t);
+    } else if (a && h[0] === '10') {
       if (a.ticket_id && e.cliente_id) {
         const tq = db.prepare('SELECT estado, resuelto FROM tickets WHERE id = ?').get(a.ticket_id);
-        if (tq && !['abierto', 'en_proceso', 'en_espera'].includes(tq.estado) && tq.resuelto && t - tq.resuelto > 12 * 3600) nuevas.push({ id: a.id, e, txt: LAN_TXT[h[0]] || h[0], tipo: 'lan' });
+        if (tq && !['abierto', 'en_proceso', 'en_espera'].includes(tq.estado) && tq.resuelto && t - tq.resuelto > 12 * 3600) nuevas.push({ id: a.id, e, txt: LAN_TXT['10'], tipo: 'lan' });
       }
     }
   }
+  try { seguirApagados(ap, t); } catch (err) { console.error('Apagados:', err.message); }
   // Las de equipos que ya no están conectados a este AP se cierran.
   db.prepare(`UPDATE alertas_calidad SET fin = ? WHERE tipo = 'lan' AND fin IS NULL AND antena_id = ? AND mac NOT IN (${est.map(() => '?').join(',') || "''"})`).run(t, ap.id, ...est.map((e) => e.mac));
   db.prepare(`UPDATE alertas_calidad SET fin = ? WHERE tipo = 'senal' AND fin IS NULL AND antena_id = ? AND mac NOT IN (${est.map(() => '?').join(',') || "''"})`).run(t, ap.id, ...est.map((e) => e.mac));
@@ -159,6 +160,95 @@ function trasLectura(ap) {
       for (const n of nuevas) { try { ticketSenal(ap, n); } catch (e) { console.error('Ticket de calidad:', e.message); } }
     } catch (e) { console.error('Avisos de calidad:', e.message); }
   }
+}
+
+// ---------- equipos de clientes apagados ----------
+// No abre tickets: solo lleva la cuenta de cuándo y cuánto se apagan, y si se apagan varios del mismo AP o sector a la vez
+// (corte de luz probable) o uno solo (puede ser avería o que lo apagaron). Más adelante la IA de WhatsApp usará esto para escribirle al cliente.
+db.exec(`CREATE TABLE IF NOT EXISTS apagados (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  mac TEXT NOT NULL, cliente_id INTEGER, antena_id INTEGER, sector TEXT, zona_id INTEGER,
+  como TEXT NOT NULL,                 -- antena (la antena se fue del AP) | lan (antena encendida, router del cliente apagado/desconectado)
+  inicio INTEGER NOT NULL, fin INTEGER,
+  grupo INTEGER,                      -- id del primer apagado del grupo si se fueron varios a la vez
+  causa TEXT,                         -- luz (varios a la vez) | solo (solo este equipo)
+  consultar INTEGER NOT NULL DEFAULT 0, consultado INTEGER
+);
+CREATE INDEX IF NOT EXISTS ix_apagados_abiertos ON apagados (fin, mac);
+CREATE INDEX IF NOT EXISTS ix_apagados_inicio ON apagados (inicio);`);
+const JUNTOS = 5 * 60;          // se fueron con menos de 5 min de diferencia
+const MIN_GRUPO = 3;            // al menos 3 equipos del mismo AP o sector
+const APAGADO_MIN = 5 * 60;     // 5 min o menos apagado no cuenta (un reinicio)
+function seguirApagados(ap, t) {
+  const est = db.prepare(`SELECT e.*, c.sector, c.zona_id FROM estaciones e JOIN clientes c ON c.id = e.cliente_id AND c.estado = 'activo' WHERE e.antena_id = ?`).all(ap.id);
+  const abierto = db.prepare('SELECT * FROM apagados WHERE mac = ? AND fin IS NULL');
+  for (const e of est) {
+    const como = !e.conectada ? 'antena' : estadoLan(e.lan) === 'desconectado' ? 'lan' : null;
+    const a = abierto.get(e.mac);
+    if (como && !a) {
+      // Se apagó: el momento real es la última vez que se vio bien (si fue hace poco), si no ahora.
+      const desde = !e.conectada && e.visto && t - e.visto < 15 * 60 ? e.visto : t;
+      const id = Number(db.prepare('INSERT INTO apagados (mac, cliente_id, antena_id, sector, zona_id, como, inicio) VALUES (?,?,?,?,?,?,?)')
+        .run(e.mac, e.cliente_id, ap.id, e.sector || null, e.zona_id || null, como, desde).lastInsertRowid);
+      agrupar(id);
+    } else if (a && !como) {
+      if (t - a.inicio <= APAGADO_MIN) db.prepare('DELETE FROM apagados WHERE id = ?').run(a.id);   // fue un reinicio
+      else db.prepare('UPDATE apagados SET fin = ? WHERE id = ?').run(t, a.id);
+    } else if (a && como && a.como !== como) {
+      db.prepare('UPDATE apagados SET como = ? WHERE id = ?').run(como, a.id);
+    }
+  }
+  // Volvió la luz al resto del grupo hace más de 20 min y este sigue apagado: ya no es la luz, es solo este equipo.
+  for (const a of db.prepare("SELECT * FROM apagados WHERE fin IS NULL AND antena_id = ? AND causa = 'luz'").all(ap.id)) {
+    const otros = db.prepare('SELECT COUNT(*) n, SUM(fin IS NULL) abiertos, MAX(fin) ult FROM apagados WHERE grupo = ? AND id != ?').get(a.grupo, a.id);
+    if (otros.n && !otros.abiertos && t - otros.ult > 20 * 60) db.prepare("UPDATE apagados SET causa = 'solo' WHERE id = ?").run(a.id);
+  }
+  // Uno solo, apagado más de 30 min y no es su costumbre (apagarlo de noche): queda para que la IA le pregunte.
+  for (const a of db.prepare("SELECT * FROM apagados WHERE fin IS NULL AND antena_id = ? AND causa = 'solo' AND consultar = 0 AND ? - inicio > 1800").all(ap.id, t)) {
+    if (!costumbreNocturna(a.cliente_id, a.inicio)) db.prepare('UPDATE apagados SET consultar = 1 WHERE id = ?').run(a.id);
+  }
+}
+// ¿Se fueron otros del mismo AP o sector casi a la vez? Entonces es un grupo (corte de luz probable).
+function agrupar(id) {
+  const a = db.prepare('SELECT * FROM apagados WHERE id = ?').get(id);
+  const juntos = db.prepare(`SELECT * FROM apagados WHERE id != ? AND ABS(inicio - ?) <= ? AND (antena_id = ? OR (? IS NOT NULL AND sector = ?) OR (? IS NOT NULL AND zona_id = ? AND ? IS NULL))`)
+    .all(a.id, a.inicio, JUNTOS, a.antena_id, a.sector, a.sector, a.zona_id, a.zona_id, a.sector);
+  if (juntos.length + 1 >= MIN_GRUPO) {
+    const g = Math.min(a.id, ...juntos.map((x) => x.grupo || x.id));
+    const ids = [a.id, ...juntos.map((x) => x.id)];
+    db.prepare(`UPDATE apagados SET grupo = ?, causa = 'luz', consultar = 0 WHERE id IN (${ids.map(() => '?').join(',')}) OR grupo IN (${ids.map(() => '?').join(',')})`).run(g, ...ids, ...ids);
+  } else {
+    db.prepare("UPDATE apagados SET causa = 'solo' WHERE id = ?").run(a.id);
+  }
+}
+// Hora de RD (0-23) de un momento
+const horaRD = (ts) => Number(new Date(ts * 1000).toLocaleString('en-US', { timeZone: 'America/Santo_Domingo', hour: 'numeric', hourCycle: 'h23' }));
+const esNoche = (ts) => { const h = horaRD(ts); return h >= 21 || h < 7; };
+// El cliente suele apagar de noche: la mayoría de sus apagados sueltos de los últimos 30 días empezaron de noche.
+function costumbreNocturna(clienteId, inicio) {
+  if (!esNoche(inicio)) return false;
+  const h = db.prepare("SELECT inicio FROM apagados WHERE cliente_id = ? AND causa = 'solo' AND fin IS NOT NULL AND inicio > ?").all(clienteId, inicio - 30 * 86400);
+  return h.length >= 3 && h.filter((x) => esNoche(x.inicio)).length / h.length >= 0.7;
+}
+// Para la página: apagados ahora (agrupados) e historial corto con lo aprendido de cada cliente.
+function apagadosAhora() {
+  return db.prepare(`SELECT p.*, c.nombre cliente, c.codigo, c.telefono, an.nombre ap, e.nombre equipo, e.ip FROM apagados p LEFT JOIN clientes c ON c.id = p.cliente_id
+    LEFT JOIN antenas an ON an.id = p.antena_id LEFT JOIN estaciones e ON e.mac = p.mac WHERE p.fin IS NULL ORDER BY p.causa = 'solo', p.grupo, p.inicio`).all();
+}
+function apagadosResumen(dias = 30) {
+  const desde = ahora() - dias * 86400;
+  const grupos = db.prepare(`SELECT g.*, an.nombre ap FROM (SELECT grupo, MIN(inicio) inicio, MAX(COALESCE(fin, 0)) fin, SUM(fin IS NULL) abiertos, COUNT(*) n,
+      GROUP_CONCAT(DISTINCT sector) sectores, MIN(antena_id) antena_id FROM apagados WHERE grupo IS NOT NULL AND inicio > ? GROUP BY grupo) g
+    LEFT JOIN antenas an ON an.id = g.antena_id ORDER BY g.inicio DESC LIMIT 15`).all(desde);
+  const clientes = db.prepare(`SELECT p.cliente_id, c.nombre cliente, c.codigo, COUNT(*) veces, SUM(causa = 'solo') solos, SUM(causa = 'luz') luz,
+      ROUND(AVG(COALESCE(fin, strftime('%s','now')) - inicio)) dur_media, MAX(inicio) ultimo
+    FROM apagados p JOIN clientes c ON c.id = p.cliente_id WHERE inicio > ? GROUP BY p.cliente_id HAVING solos >= 1 ORDER BY solos DESC, veces DESC LIMIT 20`).all(desde)
+    .map((x) => ({ ...x, deNoche: (() => { const h = db.prepare("SELECT inicio FROM apagados WHERE cliente_id = ? AND causa = 'solo' AND inicio > ?").all(x.cliente_id, desde); return h.length >= 3 && h.filter((y) => esNoche(y.inicio)).length / h.length >= 0.7; })() }));
+  return { grupos, clientes };
+}
+// Para la IA de WhatsApp (cuando exista): clientes apagados solos que conviene consultar.
+function paraConsultar() {
+  return db.prepare(`SELECT p.*, c.nombre cliente, c.telefono FROM apagados p JOIN clientes c ON c.id = p.cliente_id WHERE p.fin IS NULL AND p.consultar = 1 AND p.consultado IS NULL`).all();
 }
 
 // Ticket de mala señal de un cliente:
@@ -208,6 +298,7 @@ function limpiar() {
   db.prepare('DELETE FROM estacion_lecturas WHERE ts < ?').run(corte);
   db.prepare('DELETE FROM ap_carga WHERE ts < ?').run(corte);
   db.prepare('DELETE FROM alertas_calidad WHERE fin IS NOT NULL AND fin < ?').run(ahora() - 60 * 86400);
+  db.prepare('DELETE FROM apagados WHERE fin IS NOT NULL AND fin < ?').run(ahora() - 90 * 86400);
 }
 setInterval(() => { try { limpiar(); } catch { /* nada */ } }, 6 * 3600 * 1000).unref();
 
@@ -318,4 +409,4 @@ function sugerir(a, otros) {
   return mejor && mejor.sep >= 0 && mejor.frecuencia !== actual ? { frecuencia: mejor.frecuencia, sep: mejor.sep } : null;
 }
 
-module.exports = { frecuencias, trasLectura, umbrales, malaSenal, lanMala, estadoLan, cargaAPs, historialAP, resumen, DEF };
+module.exports = { frecuencias, trasLectura, umbrales, malaSenal, lanMala, estadoLan, apagadosAhora, apagadosResumen, paraConsultar, cargaAPs, historialAP, resumen, DEF };

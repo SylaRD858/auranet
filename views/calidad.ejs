@@ -80,8 +80,8 @@
 <div class="cuerpo ayuda" style="padding-top:0">Lo normal es corregirlo alineando la antena del cliente hacia el AP (usa <strong>Orientar</strong> en la instalación), limpiando obstáculos o cambiando el AP si está saturado o con un canal ocupado.</div>
 </div>
 
-<div class="tarjeta"><div class="cab"><%- icono('Cable') %><h2>Puerto LAN con problema</h2><span class="ayuda" style="margin-left:auto">A 10 Mbps o desconectado durante ~10 min</span></div>
-<% if (!lanMal.length) { %><div class="cuerpo ayuda">Ninguna antena de cliente con el puerto LAN a 10 Mbps o desconectado. 👍</div><% } else { %>
+<div class="tarjeta"><div class="cab"><%- icono('Cable') %><h2>Puerto LAN con problema</h2><span class="ayuda" style="margin-left:auto">A 10 Mbps durante ~10 min</span></div>
+<% if (!lanMal.length) { %><div class="cuerpo ayuda">Ninguna antena de cliente con el puerto LAN a 10 Mbps. 👍</div><% } else { %>
 <table><thead><tr><th>Cliente</th><th>AP</th><th>Problema</th><th>Desde</th><th></th></tr></thead><tbody>
 <% lanMal.forEach(m => { %><tr>
   <td><% if (m.cliente_id) { %><a href="/clientes/<%= m.cliente_id %>"><strong><%= m.cliente %></strong></a> <small class="ayuda"><%= m.codigo %></small><% } else { %><strong><%= m.equipo || m.mac %></strong> <small class="ayuda">sin cliente</small><% } %><br><small class="ayuda"><%= m.ip || m.mac %></small></td>
@@ -90,7 +90,28 @@
   <td><%= horaTxt(m.inicio) %><br><small class="ayuda">hace <%= durTxt(Date.now() / 1000 - m.inicio) %></small></td>
   <td><% if (m.ticket_id) { %><a class="btn peq" href="/tickets/<%= m.ticket_id %>"><%- icono('Ticket') %>Ver ticket</a><% } else if (m.cliente_id && puede('tickets.crear')) { %><a class="btn peq" href="/tickets/nuevo?cliente=<%= m.cliente_id %>"><%- icono('Wrench') %>Ticket</a><% } %></td></tr><% }) %>
 </tbody></table><% } %>
-<div class="cuerpo ayuda" style="padding-top:0"><strong>10 Mbps</strong> casi siempre es el cable o el conector (RJ45) dañado o mal ponchado: el cliente navega lento aunque la señal sea buena. <strong>Desconectado</strong> es que no hay nada conectado al puerto, o el router del cliente está apagado o dañado.</div>
+<div class="cuerpo ayuda" style="padding-top:0"><strong>10 Mbps</strong> casi siempre es el cable o el conector (RJ45) dañado o mal ponchado: el cliente navega lento aunque la señal sea buena. Si el puerto está <strong>desconectado</strong> (router del cliente apagado o sin luz) no se abre ticket: sale abajo en <strong>Equipos apagados</strong>.</div>
+</div>
+
+<div class="tarjeta"><div class="cab"><%- icono('PowerOff') %><h2>Equipos de clientes apagados (<%= apagados.length %>)</h2><span class="ayuda" style="margin-left:auto">No abre tickets: solo lleva la cuenta</span></div>
+<% if (!apagados.length) { %><div class="cuerpo ayuda">Ningún equipo de cliente apagado ahora mismo.</div><% } else { %>
+<table><thead><tr><th>Cliente</th><th>AP</th><th>Qué se apagó</th><th>Desde</th><th>Causa probable</th></tr></thead><tbody>
+<% apagados.forEach(p => { %><tr>
+  <td><a href="/clientes/<%= p.cliente_id %>"><strong><%= p.cliente %></strong></a> <small class="ayuda"><%= p.codigo %></small><% if (p.sector) { %><br><small class="ayuda"><%= p.sector %></small><% } %></td>
+  <td><a href="/antenas/<%= p.antena_id %>"><%= p.ap %></a></td>
+  <td><%= p.como === 'antena' ? 'La antena (no llega al AP)' : 'Su router (puerto LAN sin conexión)' %></td>
+  <td><%= horaTxt(p.inicio) %><br><small class="ayuda">hace <%= durTxt(Date.now() / 1000 - p.inicio) %></small></td>
+  <td><% if (p.causa === 'luz') { %><span class="chip atraso">Corte de luz probable</span><br><small class="ayuda">varios equipos se fueron a la vez</small><% } else { %><span class="chip">Solo este equipo</span><% if (p.consultar) { %><br><small class="ayuda">para preguntarle al cliente</small><% } %><% } %></td></tr><% }) %>
+</tbody></table><% } %>
+<% if (apagRes.grupos.length) { %><div class="cuerpo" style="padding-top:4px"><strong style="font-size:14px">Cortes de luz probables (30 días)</strong>
+  <table><thead><tr><th>Cuándo</th><th>Dónde</th><th>Equipos</th><th>Duró</th></tr></thead><tbody>
+  <% apagRes.grupos.forEach(g => { %><tr><td><%= horaTxt(g.inicio) %></td><td><%= g.ap || '' %><%= g.sectores ? ' · ' + g.sectores : '' %></td><td><%= g.n %></td>
+    <td><%= g.abiertos ? 'sigue · ' + durTxt(Date.now() / 1000 - g.inicio) : durTxt(g.fin - g.inicio) %></td></tr><% }) %></tbody></table></div><% } %>
+<% if (apagRes.clientes.length) { %><div class="cuerpo" style="padding-top:4px"><strong style="font-size:14px">Clientes que se apagan solos (30 días)</strong>
+  <table><thead><tr><th>Cliente</th><th>Veces solo</th><th>Con corte de luz</th><th>Duración media</th><th>Costumbre</th></tr></thead><tbody>
+  <% apagRes.clientes.forEach(c => { %><tr><td><a href="/clientes/<%= c.cliente_id %>"><%= c.cliente %></a> <small class="ayuda"><%= c.codigo %></small></td><td><%= c.solos %></td><td><%= c.luz %></td>
+    <td><%= durTxt(c.dur_media) %></td><td><%= c.deNoche ? 'Lo apaga de noche' : '—' %></td></tr><% }) %></tbody></table></div><% } %>
+<div class="cuerpo ayuda" style="padding-top:0">Si <strong>3 o más equipos</strong> del mismo AP o sector se apagan con menos de 5 minutos de diferencia, se toma como <strong>corte de luz</strong>. Si se apaga uno solo más de 30 minutos y no es su costumbre de noche, queda marcado para que, cuando esté lista, la IA de WhatsApp le pregunte al cliente si todo está bien. Apagados de 5 minutos o menos (reinicios) no cuentan.</div>
 </div>
 
 <% if (puede('config.gestionar')) { %>

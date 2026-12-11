@@ -1162,7 +1162,9 @@ app.get('/calidad', permiso('antenas.ver'), (req, res) => {
   const apSel = req.query.ap ? aps.find((a) => a.id === Number(req.query.ap)) : null;
   const frec = calidad.frecuencias().filter(ver);
   const lanMal = calidad.lanMala().filter((m) => idsAP.has(m.antena_id));
-  res.render('calidad', { aps, malos, lanMal, apSel, frec, hist: apSel ? calidad.historialAP(apSel.id, 24) : [], u: calidad.umbrales() });
+  const verCli = (x) => !x.antena_id || idsAP.has(x.antena_id);
+  const apagados = calidad.apagadosAhora().filter(verCli), apagRes = calidad.apagadosResumen(30);
+  res.render('calidad', { aps, malos, lanMal, apagados, apagRes, apSel, frec, hist: apSel ? calidad.historialAP(apSel.id, 24) : [], u: calidad.umbrales() });
 });
 // ---------- cambiar la frecuencia de un AP o enlace ----------
 function antenaVisible(req, id) {
