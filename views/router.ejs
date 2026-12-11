@@ -41,6 +41,7 @@
 <div class="tarjeta" id="equipos-router"><div class="cab"><%- icono('Network') %><h2>Equipos con IP en este router</h2>
   <div class="rangos" id="eqr-filtro" style="margin-left:auto"><button type="button" data-f="libres" class="activo">Sin asignar</button><button type="button" data-f="todos">Todos</button></div></div>
   <div class="cuerpo sin tabla-scroll"><div class="ayuda" style="padding:0 0 8px">Préstamos del DHCP y equipos que el router ve por ARP. "Sin asignar" son los que todavía no son de ningún cliente ni antena: desde aquí puedes crearle el cliente con su IP y MAC ya puestas.</div>
+  <datalist id="as-clases"><option value="Receptor de otro sector"><option value="Enlace PTP"><option value="Switch"><option value="Cámara"><option value="Repetidor"><option value="Servidor"><option value="Equipo de la oficina"></datalist>
   <div id="eqr-lista"><button type="button" class="btn prim" id="eqr-leer"><%- icono('Search') %> Leer equipos del router</button></div></div></div>
 
 
@@ -171,8 +172,9 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
   const hace = (s) => s == null ? '' : s < 60 ? 'hace ' + s + ' s' : s < 3600 ? 'hace ' + Math.round(s / 60) + ' min' : s < 86400 ? 'hace ' + Math.round(s / 3600) + ' h' : 'hace ' + Math.round(s / 86400) + ' días';
   function pintar() {
     if (!datos) return;
-    const ver = datos.equipos.filter((e) => filtro === 'todos' || (!e.cliente && !e.antena));
-    const libres = datos.equipos.filter((e) => !e.cliente && !e.antena).length;
+    const libre = (e) => !e.cliente && !e.antena && !e.asignado;
+    const ver = datos.equipos.filter((e) => filtro === 'todos' || libre(e));
+    const libres = datos.equipos.filter(libre).length;
     document.querySelector('#eqr-filtro [data-f=libres]').textContent = 'Sin asignar (' + libres + ')';
     document.querySelector('#eqr-filtro [data-f=todos]').textContent = 'Todos (' + datos.equipos.length + ')';
     if (!ver.length) { lista.innerHTML = '<div class="vacio">' + (filtro === 'libres' ? 'Todos los equipos de este router ya están asignados' : 'El router no tiene equipos con IP') + '</div>'; return; }
@@ -184,12 +186,60 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
       const l = e.lease;
       const dhcp = l ? (l.fijo ? '<span class="chip">Reservada</span>' : '<span class="chip">Dinámica</span>') + (l.expira ? '<br><small class="ayuda">vence en ' + esc(l.expira) + '</small>' : '') : '<small class="ayuda">Solo ARP</small>';
       const crear = datos.puedeCrear ? '<a class="btn peq prim" href="/clientes/nuevo?router=<%= r.id %>&ip=' + encodeURIComponent(e.ip) + '&mac=' + encodeURIComponent(e.mac) + '&equipo=router' + (e.host ? '&nombre_equipo=' + encodeURIComponent(e.host) : '') + (titulo !== 'Sin nombre' && titulo !== e.host ? '&nombre=' + encodeURIComponent(titulo) : '') + '">Crear cliente</a>' : '<span class="chip atraso">Sin asignar</span>';
-      const asig = e.cliente ? cliLink(e.cliente) + (e.cliente.porIp ? '<br><small class="ayuda">por la IP (la MAC no coincide)</small>' : '') : e.antena ? '<a href="/antenas/' + e.antena.id + '">' + esc(e.antena.nombre) + '</a> <small class="ayuda">antena</small>' : crear;
+      const CL = { router: 'Router', antena: 'Antena', cliente: 'Cliente', otro: 'Equipo' };
+      const a = e.asignado;
+      const asigTxt = a ? (a.tipo === 'router' ? '<a href="/routers/' + a.ref_id + '/ver"><strong>' + esc(a.nombre) + '</strong></a> <small class="ayuda">router</small>'
+          : a.tipo === 'antena' ? '<a href="/antenas/' + a.ref_id + '"><strong>' + esc(a.nombre) + '</strong></a> <small class="ayuda">antena</small>'
+          : a.tipo === 'cliente' ? cliLink({ id: a.ref_id, nombre: a.nombre, codigo: a.codigo })
+          : '<strong>' + esc(a.nombre) + '</strong>' + (a.clase ? ' <small class="ayuda">' + esc(a.clase) + '</small>' : '')) + (a.nota ? '<br><small class="ayuda">' + esc(a.nota) + '</small>' : '') : '';
+      const btnAsig = datos.puedeAsignar ? '<button type="button" class="btn peq" data-asignar="' + esc(e.mac) + '">' + (a ? 'Cambiar' : 'Asignar a…') + '</button>' : '';
+      const asig = a ? asigTxt + '<div style="margin-top:4px">' + btnAsig + '</div>' : e.cliente ? cliLink(e.cliente) + (e.cliente.porIp ? '<br><small class="ayuda">por la IP (la MAC no coincide)</small>' : '') : e.antena ? '<a href="/antenas/' + e.antena.id + '">' + esc(e.antena.nombre) + '</a> <small class="ayuda">antena</small>' : '<div class="eqr-acc">' + crear + btnAsig + '</div>';
       return '<tr><td><strong>' + esc(titulo) + '</strong>' + (de ? ' <small class="ayuda">(' + de + ')</small>' : '') + (extra ? '<br><small class="ayuda">' + esc(extra) + '</small>' : '') + '<br><small class="ayuda">' + esc(e.mac) + (e.interfaz ? ' · ' + esc(e.interfaz) : '') + '</small></td><td>' + esc(e.ip) + '</td><td>' + dhcp + '</td>' +
         '<td>' + (e.activo ? '<span class="chip activo">Conectado</span>' : '<span class="chip suspendido">Apagado</span>' + (e.vistoHace != null ? '<br><small class="ayuda">' + hace(e.vistoHace) + '</small>' : '')) + '</td>' +
         '<td>' + (e.amarres.length ? esc(e.amarres.join(' + ')) : '<small class="ayuda">Ninguno</small>') + '</td><td>' + asig + '</td></tr>';
     }).join('') + '</tbody></table>';
   }
+  // Asignar un equipo a: otro router, una antena, un cliente existente u otro equipo de la red
+  lista.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-asignar]'); if (!b) return;
+    const e = datos.equipos.find((x) => x.mac === b.dataset.asignar); if (!e) return;
+    const fila = b.closest('tr'); const ya = fila.nextElementSibling && fila.nextElementSibling.classList.contains('fila-asignar');
+    lista.querySelectorAll('.fila-asignar').forEach((x) => x.remove()); if (ya) return;
+    const a = e.asignado || {}, titulo = e.comentario || (e.cola && (e.cola.comentario || e.cola.nombre)) || e.host || '';
+    const opt = (arr, sel, f) => arr.map((x) => '<option value="' + x.id + '"' + (x.id === sel ? ' selected' : '') + '>' + esc(f(x)) + '</option>').join('');
+    const tr = document.createElement('tr'); tr.className = 'fila-asignar';
+    tr.innerHTML = '<td colspan="6"><div class="asignar-caja"><strong>¿Qué es ' + (titulo ? esc(titulo) + ' (' + esc(e.ip) + ')' : 'el equipo ' + esc(e.ip)) + '?</strong>' +
+      '<div class="radios as-tipo">' + [['router', 'Un router de la red'], ['antena', 'Una antena registrada'], ['cliente', 'Un cliente que ya existe'], ['otro', 'Otro equipo']].map(([k, t]) => '<label><input type="radio" name="as-tipo" value="' + k + '"' + ((a.tipo || 'router') === k ? ' checked' : '') + '> ' + t + '</label>').join('') + '</div>' +
+      '<div class="as-p" data-p="router"><select class="as-router"><option value="">— Elegir router —</option>' + opt(datos.routers, a.tipo === 'router' ? a.ref_id : null, (x) => x.nombre) + '</select><div class="ayuda">Por ejemplo, el router de otro sector que recibe internet de este.</div></div>' +
+      '<div class="as-p" data-p="antena"><select class="as-antena"><option value="">— Elegir antena —</option>' + opt(datos.antenas, a.tipo === 'antena' ? a.ref_id : null, (x) => x.nombre + ' · ' + x.ip) + '</select>' +
+        (datos.puedeAntena ? '<div class="ayuda">¿No está registrada? <a href="/antenas?ip=' + encodeURIComponent(e.ip) + '&nombre=' + encodeURIComponent(titulo) + '&router=<%= r.id %>&tipo=ptp#f-antena">Registrarla como antena nueva</a> (receptor de enlace, AP…).</div>' : '') + '</div>' +
+      '<div class="as-p" data-p="cliente"><input type="search" class="as-q" placeholder="Buscar cliente por nombre, código o teléfono…"><input type="hidden" class="as-cli" value="' + (a.tipo === 'cliente' ? a.ref_id : '') + '"><div class="as-res">' + (a.tipo === 'cliente' ? '<span class="chip activo">' + esc(a.codigo + ' ' + a.nombre) + '</span>' : '') + '</div><div class="ayuda">Un segundo equipo de un cliente (otro router, cámara…).</div></div>' +
+      '<div class="as-p" data-p="otro"><div class="campos" style="grid-template-columns:1fr 1fr"><div class="campo"><label>Qué es</label><input class="as-clase" list="as-clases" value="' + esc(a.tipo === 'otro' ? a.clase : '') + '" placeholder="Receptor de otro sector, switch, cámara…"></div>' +
+        '<div class="campo"><label>Nombre</label><input class="as-nombre" value="' + esc(a.tipo === 'otro' ? a.nombre : titulo) + '"></div></div></div>' +
+      '<div class="campo"><label>Nota <small class="ayuda">(opcional)</small></label><input class="as-nota" value="' + esc(a.nota || '') + '" placeholder="Ej.: llega por el PTP de la loma"></div>' +
+      '<div class="pie-form">' + (e.asignado ? '<button type="button" class="btn peq as-quitar">Quitar asignación</button>' : '') + '<button type="button" class="btn peq as-cancelar">Cancelar</button><button type="button" class="btn peq prim as-guardar">Guardar</button></div><div class="as-error ayuda" style="color:var(--rojo)"></div></div></td>';
+    fila.after(tr);
+    const caja = tr.querySelector('.asignar-caja'), tipoAct = () => caja.querySelector('[name=as-tipo]:checked').value;
+    const mostrar = () => caja.querySelectorAll('.as-p').forEach((p) => (p.hidden = p.dataset.p !== tipoAct()));
+    caja.querySelectorAll('[name=as-tipo]').forEach((x) => (x.onchange = mostrar)); mostrar();
+    let tq = null; const q = caja.querySelector('.as-q'), res = caja.querySelector('.as-res'), cli = caja.querySelector('.as-cli');
+    q.oninput = () => { clearTimeout(tq); if (q.value.trim().length < 2) return; tq = setTimeout(async () => {
+      const r2 = await fetch('/contactos/buscar-cliente?q=' + encodeURIComponent(q.value.trim())).then((x) => x.json()).catch(() => []);
+      res.innerHTML = r2.length ? r2.map((c) => '<button type="button" class="as-elegir" data-id="' + c.id + '" data-t="' + esc(c.codigo + ' ' + c.nombre) + '">' + esc(c.nombre) + ' <small>' + esc(c.codigo) + '</small></button>').join('') : '<span class="ayuda">Ningún cliente con eso</span>';
+      res.querySelectorAll('.as-elegir').forEach((x) => (x.onclick = () => { cli.value = x.dataset.id; res.innerHTML = '<span class="chip activo">' + esc(x.dataset.t) + '</span>'; q.value = ''; }));
+    }, 250); };
+    const enviar = async (cuerpo) => {
+      const d = await fetch('/routers/<%= r.id %>/equipos/asignar', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(cuerpo) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo guardar' }));
+      if (d.error) { caja.querySelector('.as-error').textContent = d.error; return; }
+      leer();
+    };
+    caja.querySelector('.as-cancelar').onclick = () => tr.remove();
+    const qb = caja.querySelector('.as-quitar'); if (qb) qb.onclick = () => enviar({ mac: e.mac, ip: e.ip, quitar: '1' });
+    caja.querySelector('.as-guardar').onclick = () => {
+      const t = tipoAct(), refs = { router: caja.querySelector('.as-router').value, antena: caja.querySelector('.as-antena').value, cliente: cli.value };
+      enviar({ mac: e.mac, ip: e.ip, tipo: t, ref_id: refs[t] || '', nombre: caja.querySelector('.as-nombre').value, clase: caja.querySelector('.as-clase').value, nota: caja.querySelector('.as-nota').value });
+    };
+  });
   async function leer() {
     lista.innerHTML = '<div class="vacio">Leyendo el router…</div>';
     const d = await fetch('/routers/<%= r.id %>/equipos').then((x) => x.json()).catch(() => ({ error: 'No se pudo leer el router' }));

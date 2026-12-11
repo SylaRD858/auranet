@@ -393,3 +393,13 @@ button.stat { font: inherit; text-align: left; width: 100%; cursor: pointer; }
 .panel-stat h3.sub, #p-conectados h3.sub { font-size: 14px; margin: 6px 0 8px; }
 #equipos-router .cab, #p-conectados .cab, #p-clientes .cab { flex-wrap: wrap; row-gap: 8px; }
 @media (max-width: 600px) { #equipos-router .cab .rangos { margin-left: 0 !important; width: 100%; } #equipos-router .cab .rangos button { flex: 1; } }
+
+.eqr-acc { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.fila-asignar td { background: #f5f9ff; }
+.asignar-caja { display: grid; gap: 10px; padding: 6px 2px; }
+.asignar-caja .radios { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.asignar-caja .radios label { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; cursor: pointer; }
+.asignar-caja .pie-form { display: flex; gap: 6px; justify-content: flex-end; }
+.asignar-caja .as-res { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.asignar-caja .as-res button { border: 1px solid var(--borde); border-radius: 8px; background: #fff; padding: 6px 10px; cursor: pointer; font: inherit; }
+.asignar-caja .as-p[hidden] { display: none; }

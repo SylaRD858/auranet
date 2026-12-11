@@ -26,7 +26,7 @@
   <% }) %></tbody></table><% } %>
 </div></div>
 
-<% if (puede('antenas.gestionar')) { const e = editar || { tipo: 'cpe', puerto_web: webComun ? webComun.puerto_web : 443, protocolo: webComun ? webComun.protocolo : 'auto', usuario: 'ubnt', acceso: 'nat', cliente_id: clientePre, router_id: routers.length === 1 ? routers[0].id : null }; %>
+<% if (puede('antenas.gestionar')) { const e = editar || Object.assign({ tipo: 'cpe', puerto_web: webComun ? webComun.puerto_web : 443, protocolo: webComun ? webComun.protocolo : 'auto', usuario: 'ubnt', acceso: 'nat', cliente_id: clientePre, router_id: routers.length === 1 ? routers[0].id : null }, Object.fromEntries(Object.entries(typeof pre !== 'undefined' ? pre : {}).filter(([, v]) => v !== undefined))); %>
 <div class="tarjeta"><div class="cab"><%- icono(editar ? 'Pencil' : 'Plus') %><h2><%= editar ? 'Editar antena' : 'Agregar antena' %></h2></div><div class="cuerpo">
   <form method="post" action="/antenas" id="f-antena">
     <% if (editar) { %><input type="hidden" name="id" value="<%= e.id %>"><% } %>

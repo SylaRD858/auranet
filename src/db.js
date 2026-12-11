@@ -184,6 +184,17 @@ function migrarPermisos(clave, pares) {
     // Equipo del cliente (antena, router por cable u ONU); la MAC está en "mac". Se enlaza con el inventario por la MAC.
     'equipo_tipo TEXT', 'equipo_nombre TEXT']) if (!cc.includes(c.split(' ')[0])) db.exec(`ALTER TABLE clientes ADD COLUMN ${c}`);
   // Familiares y personas autorizadas de cada cliente
+  // Equipos que aparecen con IP en un router y que no son clientes: otros routers, receptores de otro sector, switches, cámaras…
+  db.exec(`CREATE TABLE IF NOT EXISTS equipos_red (
+    id INTEGER PRIMARY KEY,
+    router_id INTEGER NOT NULL REFERENCES routers(id),
+    mac TEXT NOT NULL, ip TEXT,
+    tipo TEXT NOT NULL,            -- router | antena | cliente | otro
+    ref_id INTEGER,                -- id del router, antena o cliente
+    nombre TEXT, clase TEXT, nota TEXT,
+    creado TEXT NOT NULL DEFAULT (datetime('now','localtime')), creado_por INTEGER,
+    UNIQUE (router_id, mac)
+  )`);
   db.exec(`CREATE TABLE IF NOT EXISTS contactos_cliente (
     id INTEGER PRIMARY KEY,
     cliente_id INTEGER NOT NULL REFERENCES clientes(id),

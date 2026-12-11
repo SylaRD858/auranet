@@ -436,7 +436,8 @@ app.get('/clientes/equipos-router', permiso('clientes.crear', 'clientes.editar_s
     const enRango = (ip) => !r.rango_ip || !ips.valido(r.rango_ip) || ips.contiene(r.rango_ip, ip);
     const num = (ip) => String(ip).split('.').reduce((a, x) => a * 256 + Number(x), 0);
     // No se filtra por el rango: el equipo puede tener todavía una IP del DHCP fuera del rango de IP fijas.
-    const libres = lista.filter((e) => !macs.has(e.mac) && !ipsUsadas.has(e.ip) && !ant.es(e.ip, e.mac))
+    const yaRed = new Set(db.prepare('SELECT mac FROM equipos_red WHERE router_id = ?').all(r.id).map((x) => x.mac));
+    const libres = lista.filter((e) => !macs.has(e.mac) && !ipsUsadas.has(e.ip) && !ant.es(e.ip, e.mac) && !yaRed.has(e.mac))
       .map((e) => ({ ...e, activo: !!e.activo, amarrado: e.amarres.length > 0, fueraRango: !enRango(e.ip) }))
       .sort((a, b) => (b.activo - a.activo) || (a.amarrado - b.amarrado) || ((a.vistoHace ?? 9e9) - (b.vistoHace ?? 9e9)) || num(a.ip) - num(b.ip));
     res.json({ equipos: libres, ocultos: lista.length - libres.length });
@@ -931,6 +932,8 @@ app.get('/antenas', permiso('antenas.ver'), (req, res) => {
     webComun: db.prepare("SELECT protocolo, puerto_web, COUNT(*) n FROM antenas WHERE error IS NULL AND protocolo != 'auto' GROUP BY protocolo, puerto_web ORDER BY n DESC LIMIT 1").get() || null,
     clientes: db.prepare(`SELECT id, codigo, nombre FROM clientes c WHERE estado != 'retirado' ${zonaSql(req)} ORDER BY nombre`).all(),
     clientePre: req.query.cliente ? Number(req.query.cliente) : null,
+    pre: { ip: /^[\d.]+$/.test(req.query.ip || '') ? req.query.ip : undefined, nombre: req.query.nombre ? String(req.query.nombre).slice(0, 80) : undefined,
+      router_id: Number(req.query.router) || undefined, tipo: ['ap', 'cpe', 'ptp'].includes(req.query.tipo) ? req.query.tipo : undefined },
   });
 });
 app.post('/antenas', permiso('antenas.gestionar'), async (req, res) => {
@@ -1028,14 +1031,46 @@ app.get('/routers/:id/equipos', permiso('routers.ver'), async (req, res) => {
     const ants = db.prepare('SELECT id, nombre, ip, tipo, ultima FROM antenas').all();
     const antPor = (ip, mac) => ants.find((a) => ipNorm(a.ip) === ipNorm(ip) || (() => { try { return (JSON.parse(a.ultima || '{}').macs || []).some((m) => String(m).toUpperCase() === mac); } catch { return false; } })());
     const num = (ip) => String(ip).split('.').reduce((a, x) => a * 256 + Number(x), 0);
+    const asig = new Map(db.prepare(`SELECT q.*, r2.nombre r_nombre, a2.nombre a_nombre, c2.nombre c_nombre, c2.codigo c_codigo FROM equipos_red q
+      LEFT JOIN routers r2 ON q.tipo = 'router' AND r2.id = q.ref_id LEFT JOIN antenas a2 ON q.tipo = 'antena' AND a2.id = q.ref_id LEFT JOIN clientes c2 ON q.tipo = 'cliente' AND c2.id = q.ref_id
+      WHERE q.router_id = ?`).all(r.id).map((q) => [q.mac, q]));
     const equipos = lista.map((e) => {
+      const m = asig.get(e.mac), q = colaDe.get(ipNorm(e.ip)), cola = q ? { nombre: q.nombre, comentario: q.comentario, limite: q.limite } : null;
+      if (m) return { ...e, activo: !!e.activo, cola, asignado: { id: m.id, tipo: m.tipo, ref_id: m.ref_id, nombre: m.r_nombre || m.a_nombre || m.c_nombre || m.nombre || '', codigo: m.c_codigo || '', clase: m.clase || '', nota: m.nota || '' } };
       const c = porMac.get(e.mac) || porIp.get(ipNorm(e.ip)), a = c ? null : antPor(e.ip, e.mac);
-      const q = colaDe.get(ipNorm(e.ip));
-      return { ...e, activo: !!e.activo, cola: q ? { nombre: q.nombre, comentario: q.comentario, limite: q.limite } : null, cliente: c ? { id: c.id, codigo: c.codigo, nombre: c.nombre, estado: c.estado, porIp: !porMac.get(e.mac) } : null,
+      return { ...e, activo: !!e.activo, cola, cliente: c ? { id: c.id, codigo: c.codigo, nombre: c.nombre, estado: c.estado, porIp: !porMac.get(e.mac) } : null,
         antena: a ? { id: a.id, nombre: a.nombre, tipo: a.tipo } : null };
-    }).sort((x, y) => (!!x.cliente || !!x.antena) - (!!y.cliente || !!y.antena) || (y.activo - x.activo) || num(x.ip) - num(y.ip));
-    res.json({ equipos, puedeCrear: tiene(req, 'clientes.crear') });
+    }).sort((x, y) => (!!(x.cliente || x.antena || x.asignado)) - (!!(y.cliente || y.antena || y.asignado)) || (y.activo - x.activo) || num(x.ip) - num(y.ip));
+    res.json({ equipos, puedeCrear: tiene(req, 'clientes.crear'), puedeAsignar: tiene(req, 'routers.gestionar'), puedeAntena: tiene(req, 'antenas.gestionar'),
+      routers: db.prepare('SELECT id, nombre FROM routers WHERE id != ? ORDER BY nombre').all(r.id),
+      antenas: db.prepare("SELECT id, nombre, ip, tipo FROM antenas ORDER BY CASE tipo WHEN 'ptp' THEN 0 WHEN 'ap' THEN 1 ELSE 2 END, nombre").all() });
   } catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
+});
+// Decir qué es un equipo del router que no es un cliente nuevo: otro router, una antena, un cliente existente u otro equipo.
+app.post('/routers/:id/equipos/asignar', permiso('routers.gestionar'), (req, res) => {
+  const r = db.prepare('SELECT id, nombre FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !routerOk(req, r.id)) return res.status(404).json({ error: 'Router no encontrado' });
+  const b = req.body, mac = String(b.mac || '').toUpperCase().trim(), ip = String(b.ip || '').trim() || null;
+  if (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac)) return res.json({ error: 'MAC inválida' });
+  if (b.quitar) {
+    const q = db.prepare('SELECT * FROM equipos_red WHERE router_id = ? AND mac = ?').get(r.id, mac);
+    db.prepare('DELETE FROM equipos_red WHERE router_id = ? AND mac = ?').run(r.id, mac);
+    if (q) registrar('Equipo de la red sin asignar', { usuario_id: req.usuario.id, detalle: `${r.nombre}: ${mac} (${ip || ''}) ya no está asignado` });
+    return res.json({ ok: true });
+  }
+  const tipo = ['router', 'antena', 'cliente', 'otro'].includes(b.tipo) ? b.tipo : null;
+  if (!tipo) return res.json({ error: 'Elige qué es el equipo' });
+  const ref = Number(b.ref_id) || null, nombre = String(b.nombre || '').trim().slice(0, 80) || null, clase = String(b.clase || '').trim().slice(0, 40) || null, nota = String(b.nota || '').trim().slice(0, 200) || null;
+  let txt;
+  if (tipo === 'router') { const x = ref && db.prepare('SELECT nombre FROM routers WHERE id = ?').get(ref); if (!x) return res.json({ error: 'Elige el router' }); txt = 'router ' + x.nombre; }
+  if (tipo === 'antena') { const x = ref && db.prepare('SELECT nombre FROM antenas WHERE id = ?').get(ref); if (!x) return res.json({ error: 'Elige la antena' }); txt = 'antena ' + x.nombre; }
+  if (tipo === 'cliente') { const x = ref && db.prepare("SELECT nombre, codigo FROM clientes WHERE id = ? AND estado != 'retirado'").get(ref); if (!x) return res.json({ error: 'Elige el cliente' }); txt = 'cliente ' + x.codigo + ' ' + x.nombre; }
+  if (tipo === 'otro') { if (!nombre) return res.json({ error: 'Ponle un nombre al equipo' }); txt = (clase ? clase + ' ' : '') + nombre; }
+  db.prepare(`INSERT INTO equipos_red (router_id, mac, ip, tipo, ref_id, nombre, clase, nota, creado_por) VALUES (?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(router_id, mac) DO UPDATE SET ip=excluded.ip, tipo=excluded.tipo, ref_id=excluded.ref_id, nombre=excluded.nombre, clase=excluded.clase, nota=excluded.nota`)
+    .run(r.id, mac, ip, tipo, tipo === 'otro' ? null : ref, tipo === 'otro' ? nombre : null, tipo === 'otro' ? clase : null, nota, req.usuario.id);
+  registrar('Equipo de la red asignado', { usuario_id: req.usuario.id, cliente_id: tipo === 'cliente' ? ref : null, detalle: `${r.nombre}: ${mac} (${ip || ''}) es ${txt}` });
+  res.json({ ok: true });
 });
 // Sesiones PPPoE y colas simples, con el cliente de cada una.
 app.get('/routers/:id/sesiones', permiso('routers.ver'), async (req, res) => {
