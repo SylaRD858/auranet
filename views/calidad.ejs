@@ -80,6 +80,19 @@
 <div class="cuerpo ayuda" style="padding-top:0">Lo normal es corregirlo alineando la antena del cliente hacia el AP (usa <strong>Orientar</strong> en la instalación), limpiando obstáculos o cambiando el AP si está saturado o con un canal ocupado.</div>
 </div>
 
+<div class="tarjeta"><div class="cab"><%- icono('Cable') %><h2>Puerto LAN con problema</h2><span class="ayuda" style="margin-left:auto">A 10 Mbps o desconectado durante ~10 min</span></div>
+<% if (!lanMal.length) { %><div class="cuerpo ayuda">Ninguna antena de cliente con el puerto LAN a 10 Mbps o desconectado. 👍</div><% } else { %>
+<table><thead><tr><th>Cliente</th><th>AP</th><th>Problema</th><th>Desde</th><th></th></tr></thead><tbody>
+<% lanMal.forEach(m => { %><tr>
+  <td><% if (m.cliente_id) { %><a href="/clientes/<%= m.cliente_id %>"><strong><%= m.cliente %></strong></a> <small class="ayuda"><%= m.codigo %></small><% } else { %><strong><%= m.equipo || m.mac %></strong> <small class="ayuda">sin cliente</small><% } %><br><small class="ayuda"><%= m.ip || m.mac %></small></td>
+  <td><a href="/antenas/<%= m.antena_id %>"><%= m.ap %></a></td>
+  <td><span class="chip <%= m.peor === 0 ? 'retirado' : 'suspendido' %>"><%= m.peor === 0 ? 'Desconectado' : '10 Mbps' %></span><br><small class="ayuda"><%= m.valor %></small></td>
+  <td><%= horaTxt(m.inicio) %><br><small class="ayuda">hace <%= durTxt(Date.now() / 1000 - m.inicio) %></small></td>
+  <td><% if (m.ticket_id) { %><a class="btn peq" href="/tickets/<%= m.ticket_id %>"><%- icono('Ticket') %>Ver ticket</a><% } else if (m.cliente_id && puede('tickets.crear')) { %><a class="btn peq" href="/tickets/nuevo?cliente=<%= m.cliente_id %>"><%- icono('Wrench') %>Ticket</a><% } %></td></tr><% }) %>
+</tbody></table><% } %>
+<div class="cuerpo ayuda" style="padding-top:0"><strong>10 Mbps</strong> casi siempre es el cable o el conector (RJ45) dañado o mal ponchado: el cliente navega lento aunque la señal sea buena. <strong>Desconectado</strong> es que no hay nada conectado al puerto, o el router del cliente está apagado o dañado.</div>
+</div>
+
 <% if (puede('config.gestionar')) { %>
 <details class="tarjeta"><summary class="cab" style="cursor:pointer"><%- icono('SlidersHorizontal') %><h2>Umbrales y avisos</h2></summary>
 <form method="post" action="/calidad/ajustes" class="cuerpo"><div class="campos">

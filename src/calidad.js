@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS alertas_calidad (
 );
 CREATE INDEX IF NOT EXISTS ix_alertas_abiertas ON alertas_calidad (tipo, fin);
 `);
+if (!db.prepare('PRAGMA table_info(estacion_lecturas)').all().some((c) => c.name === 'lan')) db.exec('ALTER TABLE estacion_lecturas ADD COLUMN lan TEXT');
 if (!db.prepare('PRAGMA table_info(alertas_calidad)').all().some((c) => c.name === 'ticket_id')) db.exec('ALTER TABLE alertas_calidad ADD COLUMN ticket_id INTEGER');
 
 const ahora = () => Math.floor(Date.now() / 1000);
@@ -38,6 +39,17 @@ function umbrales() {
   return { senal: n('calidad_senal'), ccq: n('calidad_ccq'), uso: n('calidad_uso'), avisar: (c.calidad_avisar ?? DEF.calidad_avisar) !== '0' };
 }
 const VENTANA = 30 * 60;     // mala señal sostenida 30 min
+const LAN_SEGUIDAS = 5;      // puerto LAN malo 5 lecturas seguidas (~10 min)
+// Estado del puerto LAN de la antena del cliente: 'desconectado' (ningún puerto con cable), '10' (enlazado a 10 Mbps: cable o conector malo), o null si está bien / no se sabe.
+function estadoLan(lanTxt) {
+  let l = []; try { l = typeof lanTxt === 'string' ? JSON.parse(lanTxt || '[]') : (lanTxt || []); } catch { return null; }
+  if (!l.length) return null;
+  const con = l.filter((p) => p.conectado);
+  if (!con.length) return 'desconectado';
+  if (con.some((p) => p.velocidad && p.velocidad <= 10)) return '10';
+  return null;
+}
+const LAN_TXT = { desconectado: 'puerto LAN desconectado (sin cable o el router del cliente apagado)', 10: 'puerto LAN a 10 Mbps (cable o conector dañado)' };
 const MIN_LECT = 3;          // y al menos 3 lecturas
 const SAT_SEGUIDAS = 3;      // AP saturado 3 lecturas seguidas (~6 min)
 const GUARDAR_DIAS = 7;
@@ -46,8 +58,8 @@ const GUARDAR_DIAS = 7;
 function trasLectura(ap) {
   const t = ahora(), u = umbrales();
   const est = db.prepare('SELECT * FROM estaciones WHERE antena_id = ? AND conectada = 1').all(ap.id);
-  const ins = db.prepare('INSERT OR REPLACE INTO estacion_lecturas (mac, ts, senal, ccq, calidad, bps_bajada, cap_bajada) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  for (const e of est) ins.run(e.mac, t, e.senal, e.ccq, e.calidad, e.bps_bajada, e.cap_bajada);
+  const ins = db.prepare('INSERT OR REPLACE INTO estacion_lecturas (mac, ts, senal, ccq, calidad, bps_bajada, cap_bajada, lan) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  for (const e of est) ins.run(e.mac, t, e.senal, e.ccq, e.calidad, e.bps_bajada, e.cap_bajada, estadoLan(e.lan) || 'ok');
 
   // --- carga del AP: tráfico hacia los clientes contra la capacidad típica de sus enlaces ---
   const caps = est.map((e) => e.cap_bajada).filter((x) => x > 0).sort((a, b) => a - b);
@@ -85,7 +97,33 @@ function trasLectura(ap) {
       }
     }
   }
+  // --- puerto LAN de la antena del cliente: 10 Mbps o desconectado varias lecturas seguidas ---
+  const ultLan = db.prepare('SELECT lan FROM estacion_lecturas WHERE mac = ? AND lan IS NOT NULL ORDER BY ts DESC LIMIT ?');
+  const abiertaLan = db.prepare("SELECT * FROM alertas_calidad WHERE tipo = 'lan' AND mac = ? AND fin IS NULL");
+  for (const e of est) {
+    const h = ultLan.all(e.mac, LAN_SEGUIDAS).map((x) => x.lan);
+    const a = abiertaLan.get(e.mac);
+    const malo = h.length >= LAN_SEGUIDAS && h.every((x) => x !== 'ok') ? h[0] : null;
+    if (!a && malo) {
+      const txt = LAN_TXT[malo] || malo;
+      const id = Number(db.prepare("INSERT INTO alertas_calidad (tipo, antena_id, mac, cliente_id, inicio, valor, peor) VALUES ('lan', ?, ?, ?, ?, ?, ?)")
+        .run(ap.id, e.mac, e.cliente_id || null, t, txt, malo === 'desconectado' ? 0 : 10).lastInsertRowid);
+      nuevas.push({ id, e, txt, tipo: 'lan' });
+    } else if (a && h.length && h[0] === 'ok' && h[1] === 'ok') {
+      db.prepare('UPDATE alertas_calidad SET fin = ? WHERE id = ?').run(t, a.id);
+      // Se anota en su ticket (sin avisar) que el puerto ya está bien, para que el técnico lo sepa antes de ir.
+      const tq = a.ticket_id && db.prepare("SELECT id FROM tickets WHERE id = ? AND estado IN ('abierto','en_proceso','en_espera')").get(a.ticket_id);
+      if (tq) db.prepare("INSERT INTO ticket_eventos (ticket_id, usuario_id, tipo, texto, fecha) VALUES (?, NULL, 'nota', ?, ?)").run(tq.id, 'El puerto LAN volvió a estar bien (conectado a 100 Mbps o más). Revisa con el cliente si ya se puede cerrar.', t);
+    } else if (a && h[0] && h[0] !== 'ok') {
+      db.prepare('UPDATE alertas_calidad SET valor = ?, peor = ? WHERE id = ?').run(LAN_TXT[h[0]] || h[0], h[0] === 'desconectado' ? 0 : 10, a.id);
+      if (a.ticket_id && e.cliente_id) {
+        const tq = db.prepare('SELECT estado, resuelto FROM tickets WHERE id = ?').get(a.ticket_id);
+        if (tq && !['abierto', 'en_proceso', 'en_espera'].includes(tq.estado) && tq.resuelto && t - tq.resuelto > 12 * 3600) nuevas.push({ id: a.id, e, txt: LAN_TXT[h[0]] || h[0], tipo: 'lan' });
+      }
+    }
+  }
   // Las de equipos que ya no están conectados a este AP se cierran.
+  db.prepare(`UPDATE alertas_calidad SET fin = ? WHERE tipo = 'lan' AND fin IS NULL AND antena_id = ? AND mac NOT IN (${est.map(() => '?').join(',') || "''"})`).run(t, ap.id, ...est.map((e) => e.mac));
   db.prepare(`UPDATE alertas_calidad SET fin = ? WHERE tipo = 'senal' AND fin IS NULL AND antena_id = ? AND mac NOT IN (${est.map(() => '?').join(',') || "''"})`).run(t, ap.id, ...est.map((e) => e.mac));
 
   // --- AP saturado ---
@@ -118,7 +156,7 @@ function trasLectura(ap) {
         db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)').run(clave, String(Date.now()));
       }
       // La mala señal de un cliente no manda avisos sueltos: abre (o actualiza) su ticket; el ticket avisa una sola vez.
-      for (const n of nuevas) { try { ticketSenal(ap, n); } catch (e) { console.error('Ticket de señal:', e.message); } }
+      for (const n of nuevas) { try { ticketSenal(ap, n); } catch (e) { console.error('Ticket de calidad:', e.message); } }
     } catch (e) { console.error('Avisos de calidad:', e.message); }
   }
 }
@@ -128,17 +166,19 @@ function trasLectura(ap) {
 //  - si no, se crea uno (eso avisa a los técnicos una vez). Si tuvo uno parecido cerrado en los últimos 60 días,
 //    el nuevo lo menciona y cita lo que se hizo entonces y su última nota.
 function ticketSenal(ap, n) {
-  const tk = require('./tickets'), e = n.e, t = ahora();
-  const abierto = db.prepare(`SELECT id, numero FROM tickets WHERE cliente_id = ? AND categoria = 'senal' AND estado IN ('abierto','en_proceso','en_espera') ORDER BY id DESC LIMIT 1`).get(e.cliente_id);
+  const tk = require('./tickets'), e = n.e, t = ahora(), cat = n.tipo === 'lan' ? 'lan' : 'senal';
+  const abierto = db.prepare(`SELECT id, numero FROM tickets WHERE cliente_id = ? AND categoria = ? AND estado IN ('abierto','en_proceso','en_espera') ORDER BY id DESC LIMIT 1`).get(e.cliente_id, cat);
   if (abierto) {
     const ultNota = db.prepare("SELECT MAX(fecha) f FROM ticket_eventos WHERE ticket_id = ? AND tipo = 'nota' AND usuario_id IS NULL").get(abierto.id).f || 0;
-    if (t - ultNota > 86400) db.prepare("INSERT INTO ticket_eventos (ticket_id, usuario_id, tipo, texto, fecha) VALUES (?, NULL, 'nota', ?, ?)").run(abierto.id, `Sigue con mala señal: ${n.txt} (en ${ap.nombre}).`, t);
+    if (t - ultNota > 86400) db.prepare("INSERT INTO ticket_eventos (ticket_id, usuario_id, tipo, texto, fecha) VALUES (?, NULL, 'nota', ?, ?)").run(abierto.id, `${cat === 'lan' ? 'Sigue con el' : 'Sigue con mala señal:'} ${n.txt} (en ${ap.nombre}).`, t);
     db.prepare('UPDATE alertas_calidad SET ticket_id = ? WHERE id = ?').run(abierto.id, n.id);
     return abierto.id;
   }
-  const previo = db.prepare(`SELECT id, numero, estado, solucion, resuelto FROM tickets WHERE cliente_id = ? AND categoria = 'senal' AND estado NOT IN ('abierto','en_proceso','en_espera')
-    AND COALESCE(resuelto, actualizado, creado) > ? ORDER BY COALESCE(resuelto, actualizado, creado) DESC LIMIT 1`).get(e.cliente_id, t - 60 * 86400);
-  let desc = `Detectado automáticamente: mala señal sostenida (${n.txt}) en ${ap.nombre}${e.ip ? ', equipo ' + e.ip : ''}.`;
+  const previo = db.prepare(`SELECT id, numero, estado, solucion, resuelto FROM tickets WHERE cliente_id = ? AND categoria = ? AND estado NOT IN ('abierto','en_proceso','en_espera')
+    AND COALESCE(resuelto, actualizado, creado) > ? ORDER BY COALESCE(resuelto, actualizado, creado) DESC LIMIT 1`).get(e.cliente_id, cat, t - 60 * 86400);
+  let desc = cat === 'lan'
+    ? `Detectado automáticamente: la antena del cliente tiene el ${n.txt}, en ${ap.nombre}${e.ip ? ', equipo ' + e.ip : ''}.`
+    : `Detectado automáticamente: mala señal sostenida (${n.txt}) en ${ap.nombre}${e.ip ? ', equipo ' + e.ip : ''}.`;
   if (previo) {
     const nota = db.prepare("SELECT texto FROM ticket_eventos WHERE ticket_id = ? AND tipo = 'nota' ORDER BY fecha DESC LIMIT 1").get(previo.id);
     const fecha = previo.resuelto ? new Date(previo.resuelto * 1000).toLocaleDateString('es-DO', { timeZone: 'America/Santo_Domingo', day: 'numeric', month: 'short' }) : '';
@@ -146,7 +186,7 @@ function ticketSenal(ap, n) {
     if (previo.solucion) desc += `\nLo que se hizo: «${previo.solucion.slice(0, 400)}»`;
     if (nota && nota.texto && nota.texto !== previo.solucion) desc += `\nÚltima nota: «${nota.texto.slice(0, 400)}»`;
   }
-  const nuevo = tk.crear({ cliente_id: e.cliente_id, categoria: 'senal', prioridad: previo ? 'alta' : 'normal', antena_id: ap.id, descripcion: desc }, null);
+  const nuevo = tk.crear({ cliente_id: e.cliente_id, categoria: cat, prioridad: previo ? 'alta' : 'normal', antena_id: ap.id, descripcion: desc }, null);
   db.prepare('UPDATE alertas_calidad SET ticket_id = ? WHERE id = ?').run(nuevo.id, n.id);
   return nuevo.id;
 }
@@ -176,6 +216,11 @@ function malaSenal() {
   return db.prepare(`SELECT a.*, e.nombre equipo, e.senal, e.ccq, e.calidad, e.ip, e.id estacion_id, an.nombre ap, an.router_id, c.nombre cliente, c.codigo, c.zona_id
     FROM alertas_calidad a JOIN estaciones e ON e.mac = a.mac JOIN antenas an ON an.id = a.antena_id LEFT JOIN clientes c ON c.id = a.cliente_id
     WHERE a.tipo = 'senal' AND a.fin IS NULL ORDER BY a.peor`).all();
+}
+function lanMala() {
+  return db.prepare(`SELECT a.*, e.nombre equipo, e.ip, e.lan, an.nombre ap, an.router_id, c.nombre cliente, c.codigo, c.zona_id
+    FROM alertas_calidad a JOIN estaciones e ON e.mac = a.mac JOIN antenas an ON an.id = a.antena_id LEFT JOIN clientes c ON c.id = a.cliente_id
+    WHERE a.tipo = 'lan' AND a.fin IS NULL ORDER BY a.inicio`).all();
 }
 function cargaAPs() {
   const t = ahora();
@@ -273,4 +318,4 @@ function sugerir(a, otros) {
   return mejor && mejor.sep >= 0 && mejor.frecuencia !== actual ? { frecuencia: mejor.frecuencia, sep: mejor.sep } : null;
 }
 
-module.exports = { frecuencias, trasLectura, umbrales, malaSenal, cargaAPs, historialAP, resumen, DEF };
+module.exports = { frecuencias, trasLectura, umbrales, malaSenal, lanMala, estadoLan, cargaAPs, historialAP, resumen, DEF };

@@ -1161,7 +1161,8 @@ app.get('/calidad', permiso('antenas.ver'), (req, res) => {
   const malos = calidad.malaSenal().filter((m) => idsAP.has(m.antena_id));
   const apSel = req.query.ap ? aps.find((a) => a.id === Number(req.query.ap)) : null;
   const frec = calidad.frecuencias().filter(ver);
-  res.render('calidad', { aps, malos, apSel, frec, hist: apSel ? calidad.historialAP(apSel.id, 24) : [], u: calidad.umbrales() });
+  const lanMal = calidad.lanMala().filter((m) => idsAP.has(m.antena_id));
+  res.render('calidad', { aps, malos, lanMal, apSel, frec, hist: apSel ? calidad.historialAP(apSel.id, 24) : [], u: calidad.umbrales() });
 });
 // ---------- cambiar la frecuencia de un AP o enlace ----------
 function antenaVisible(req, id) {
