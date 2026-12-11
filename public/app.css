@@ -366,3 +366,9 @@ a.chip { text-decoration: none; }
 .autorizado-en .aut-form, .autorizado-en .aut-vuelta form { margin-top: 8px; background: #fff; border-radius: 8px; padding: 10px; }
 .autorizado-en .aut-vuelta { margin-top: 6px; }
 .autorizado-en .pie-form { display: flex; gap: 6px; justify-content: flex-end; }
+
+/* Casillas y radios nunca se estiran a todo el ancho (en el celular rompía las tarjetas) */
+input[type=radio], input[type=checkbox] { width: auto; flex: none; }
+.op-tipo input { width: auto; flex: none; margin: 3px 0 0; }
+.op-tipo span { flex: 1; min-width: 0; }
+@media (max-width: 700px) { .opciones-tipo { grid-template-columns: 1fr; } }
