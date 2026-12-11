@@ -67,10 +67,15 @@ const anteriores = new Map(); // routerId -> { t, contadores: Map(nombreInterfaz
 async function leerRouter(router) {
   const t = ahora();
   const datos = await mk.leerTodo(router);
-  const clientes = db.prepare("SELECT id, codigo, pppoe_usuario, ip, conexion FROM clientes WHERE router_id = ? AND estado != 'retirado'").all(router.id);
-  const porUsuario = new Map(clientes.filter((c) => c.pppoe_usuario && c.conexion !== 'cola').map((c) => [c.pppoe_usuario, c.id]));
+  // Cada cliente es la serie "c:<id>"; cada conexión adicional, "x:<id>" (con código C0010-2…)
+  const clientes = db.prepare("SELECT id, codigo, pppoe_usuario, ip, conexion, 'c:' || id serie FROM clientes WHERE router_id = ? AND estado != 'retirado'").all(router.id);
+  try {
+    clientes.push(...db.prepare(`SELECT x.id, c.codigo || '-' || x.numero codigo, x.pppoe_usuario, x.ip, x.conexion, 'x:' || x.id serie FROM cliente_conexiones x
+      JOIN clientes c ON c.id = x.cliente_id WHERE x.router_id = ? AND x.estado != 'retirado'`).all(router.id));
+  } catch { /* sin conexiones adicionales todavía */ }
+  const porUsuario = new Map(clientes.filter((c) => c.pppoe_usuario && c.conexion !== 'cola').map((c) => [c.pppoe_usuario, c.serie]));
   const colaCli = clientes.filter((c) => c.ip && (c.conexion === 'cola' || !c.pppoe_usuario));
-  const porIp = new Map(colaCli.map((c) => [`${c.ip}/32`, c.id])), porCom = new Map(colaCli.map((c) => [`AuraNet ${c.codigo}`, c.id]));
+  const porIp = new Map(colaCli.map((c) => [`${c.ip}/32`, c.serie])), porCom = new Map(colaCli.map((c) => [`AuraNet ${c.codigo}`, c.serie]));
   const previo = anteriores.get(router.id);
   const contadores = new Map();
 
@@ -89,9 +94,9 @@ async function leerRouter(router) {
       if (drx === 0 && dtx === 0) continue;
       if (itf.type === 'pppoe-in') {
         const usuario = String(itf.name).replace(/^<pppoe-/, '').replace(/>$/, '');
-        const cid = porUsuario.get(usuario);
-        if (!cid) continue;
-        sumar(`c:${cid}`, t, drx, dtx, dt);
+        const serie = porUsuario.get(usuario);
+        if (!serie) continue;
+        sumar(serie, t, drx, dtx, dt);
         redRx += drx; redTx += dtx;
       } else {
         sumar(`i:${router.id}:${itf.name}`, t, drx, dtx, dt);
@@ -110,8 +115,8 @@ async function leerRouter(router) {
       const drx = up >= ant.rx ? up - ant.rx : up, dtx = down >= ant.tx ? down - ant.tx : down;
       if (!drx && !dtx) continue;
       redRx += drx; redTx += dtx;
-      const cid = porCom.get(q.comment) || porIp.get(objetivo);
-      if (cid) sumar(`c:${cid}`, t, drx, dtx, dt);
+      const serie = porCom.get(q.comment) || porIp.get(objetivo);
+      if (serie) sumar(serie, t, drx, dtx, dt);
     }
     if (previo && dt <= 600) sumar(`red:${router.id}`, t, redRx, redTx, dt);
 
@@ -126,8 +131,9 @@ async function leerRouter(router) {
     const abiertaPorCliente = new Map(abiertas.map((a) => [a.cliente_id, a]));
     const activosIds = new Set();
     for (const a of datos.activos) {
-      const cid = porUsuario.get(a.name);
-      if (!cid) continue;
+      const ser = porUsuario.get(a.name);
+      if (!ser || !ser.startsWith('c:')) continue; // las sesiones se guardan solo de la conexión principal
+      const cid = Number(ser.slice(2));
       activosIds.add(cid);
       const inicio = t - segundosUptime(a.uptime);
       const ab = abiertaPorCliente.get(cid);

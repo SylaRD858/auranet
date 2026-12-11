@@ -84,16 +84,17 @@
 
 
   <% if (consumo) { %>
-  <div class="tarjeta"><div class="cab"><%- icono('Activity') %><h2>Consumo de internet</h2>
+  <div class="tarjeta"><div class="cab"><%- icono('Activity') %><h2>Consumo de internet <small class="ayuda" id="c-servicio-nombre" style="font-weight:400"><%= consumoServicios.length > 1 ? '· Principal' : '' %></small></h2>
     <div class="rangos" id="c-rangos"><button data-r="24h" class="activo">24 h</button><button data-r="7d">7 días</button><button data-r="30d">30 días</button><button data-r="12m">12 meses</button></div></div>
+    <% if (consumoServicios.length > 1) { %><div class="subtabs" id="c-servicios"><% consumoServicios.forEach((x, i) => { %><button type="button" data-i="<%= i %>" class="<%= i ? '' : 'activo' %>" title="<%= x.detalle %>"><%= x.nombre %><br><small class="ayuda" style="font-weight:400"><%= x.detalle %></small></button><% }) %></div><% } %>
     <div class="cuerpo">
       <div class="vivo" style="margin-bottom:16px">
         <div><div class="v-lbl"><span class="pulso" id="v-pulso" style="display:none"></span>Ahora · bajada</div><div class="v-num" id="v-bajada">—</div>
-          <% if (consumo.plan_bps) { %><div class="medidor"><i id="v-medidor" style="width:0"></i></div><div class="ayuda">de <%= bps(consumo.plan_bps) %> del plan</div><% } %></div>
+          <div class="medidor" id="v-med-caja" <%= consumo.plan_bps ? '' : 'hidden' %>><i id="v-medidor" style="width:0"></i></div><div class="ayuda" id="v-plan"><%= consumo.plan_bps ? 'de ' + bps(consumo.plan_bps) + ' del plan' : '' %></div></div>
         <div><div class="v-lbl">Ahora · subida</div><div class="v-num" id="v-subida">—</div></div>
-        <div><div class="v-lbl">Hoy</div><div class="v-num"><%= bytes(consumo.hoy.tx + consumo.hoy.rx) %></div><div class="ayuda">↓ <%= bytes(consumo.hoy.tx) %> · ↑ <%= bytes(consumo.hoy.rx) %></div></div>
-        <div><div class="v-lbl">Este mes</div><div class="v-num"><%= bytes(consumo.mes.tx + consumo.mes.rx) %></div><div class="ayuda">↓ <%= bytes(consumo.mes.tx) %> · ↑ <%= bytes(consumo.mes.rx) %></div></div>
-        <div><div class="v-lbl">Pico 24 h</div><div class="v-num"><%= bps(consumo.dia.pico_tx) %></div><div class="ayuda">↑ <%= bps(consumo.dia.pico_rx) %></div></div>
+        <div><div class="v-lbl">Hoy</div><div class="v-num" id="t-hoy"><%= bytes(consumo.hoy.tx + consumo.hoy.rx) %></div><div class="ayuda" id="t-hoy2">↓ <%= bytes(consumo.hoy.tx) %> · ↑ <%= bytes(consumo.hoy.rx) %></div></div>
+        <div><div class="v-lbl">Este mes</div><div class="v-num" id="t-mes"><%= bytes(consumo.mes.tx + consumo.mes.rx) %></div><div class="ayuda" id="t-mes2">↓ <%= bytes(consumo.mes.tx) %> · ↑ <%= bytes(consumo.mes.rx) %></div></div>
+        <div><div class="v-lbl">Pico 24 h</div><div class="v-num" id="t-pico"><%= bps(consumo.dia.pico_tx) %></div><div class="ayuda" id="t-pico2">↑ <%= bps(consumo.dia.pico_rx) %></div></div>
       </div>
       <div class="ayuda" id="v-motivo" style="margin:-8px 0 12px"></div>
       <div id="g-cliente"></div>
@@ -115,11 +116,25 @@
   <script src="/static/graficos.js"></script>
   <script>
   (function () {
-    const G = Grafico, C = G.COLORES, id = <%= c.id %>, planBps = <%= consumo.plan_bps %>;
+    const G = Grafico, C = G.COLORES, id = <%= c.id %>, SERV = <%- json(consumoServicios) %>;
+    let planBps = <%= consumo.plan_bps %>, cx = 0, rango = '24h', gen = 0;
     const cont = document.getElementById('g-cliente');
+    const $ = (x) => document.getElementById(x);
+    document.querySelectorAll('#c-servicios button').forEach((b) => b.onclick = () => {
+      document.querySelectorAll('#c-servicios button').forEach((x) => x.classList.toggle('activo', x === b));
+      const sv = SERV[+b.dataset.i]; cx = sv.id; planBps = sv.plan_bps || 0; gen++;
+      $('c-servicio-nombre').textContent = '· ' + sv.nombre;
+      $('t-hoy').textContent = G.bytes(sv.hoy.tx + sv.hoy.rx); $('t-hoy2').textContent = '↓ ' + G.bytes(sv.hoy.tx) + ' · ↑ ' + G.bytes(sv.hoy.rx);
+      $('t-mes').textContent = G.bytes(sv.mes.tx + sv.mes.rx); $('t-mes2').textContent = '↓ ' + G.bytes(sv.mes.tx) + ' · ↑ ' + G.bytes(sv.mes.rx);
+      $('t-pico').textContent = G.bps(sv.dia.pico_tx); $('t-pico2').textContent = '↑ ' + G.bps(sv.dia.pico_rx);
+      $('v-med-caja').hidden = !planBps; $('v-plan').textContent = planBps ? 'de ' + G.bps(planBps) + ' del plan' : '';
+      $('v-bajada').textContent = '—'; $('v-subida').textContent = '—'; fallos = 0;
+      cargar(rango); vivo();
+    });
     function cargar(r) {
+      rango = r;
       cont.classList.add('cargando');
-      fetch('/trafico/cliente/' + id + '?rango=' + r).then(x => x.json()).then(d => {
+      fetch('/trafico/cliente/' + id + '?rango=' + r + (cx ? '&cx=' + cx : '')).then(x => x.json()).then(d => {
         cont.classList.remove('cargando');
         G.lineas(cont, { ts: d.ts, fmtValor: G.bps, fmtEje: G.tiempo(r === '24h' ? 'hora' : 'dia'), fmtTiempo: G.tiempo(r === '12m' ? 'dia' : 'diahora'), alto: 240,
           series: [{ nombre: 'Bajada', color: C.bajada, valores: d.tx }, { nombre: 'Subida', color: C.subida, valores: d.rx }],
@@ -130,19 +145,21 @@
       document.querySelectorAll('#c-rangos button').forEach(x => x.classList.toggle('activo', x === b)); cargar(b.dataset.r);
     });
     cargar('24h');
-    let fallos = 0;
+    var fallos = 0;
     function vivo() {
-      if (document.hidden) return setTimeout(vivo, 3000);
-      fetch('/trafico/cliente/' + id + '/vivo').then(x => x.json()).then(v => {
+      const mio = gen;
+      if (document.hidden) return setTimeout(() => mio === gen && vivo(), 3000);
+      fetch('/trafico/cliente/' + id + '/vivo' + (cx ? '?cx=' + cx : '')).then(x => x.json()).then(v => {
+        if (mio !== gen) return;
         const m = document.getElementById('v-motivo');
-        if (!v.disponible) { m.textContent = 'En vivo: ' + v.motivo; document.getElementById('v-pulso').style.display = 'none'; if (++fallos > 3) return; return setTimeout(vivo, 10000); }
+        if (!v.disponible) { m.textContent = 'En vivo: ' + v.motivo; document.getElementById('v-pulso').style.display = 'none'; if (++fallos > 3) return; return setTimeout(() => mio === gen && vivo(), 10000); }
         fallos = 0; m.textContent = '';
         document.getElementById('v-pulso').style.display = '';
         document.getElementById('v-bajada').textContent = G.bps(v.bajada);
         document.getElementById('v-subida').textContent = G.bps(v.subida);
         const med = document.getElementById('v-medidor'); if (med && planBps) med.style.width = Math.min(100, v.bajada / planBps * 100) + '%';
-        setTimeout(vivo, 2000);
-      }).catch(() => setTimeout(vivo, 10000));
+        setTimeout(() => mio === gen && vivo(), 2000);
+      }).catch(() => setTimeout(() => mio === gen && vivo(), 10000));
     }
     vivo();
   })();
@@ -225,7 +242,7 @@
 </div>
 
 <div>
-  <div class="tarjeta ficha"><div class="cab"><%- icono('Wifi') %><h2>Servicio</h2></div><div class="cuerpo"><dl>
+  <div class="tarjeta ficha"><div class="cab"><%- icono('Wifi') %><h2>Servicio</h2></div><div class="cuerpo"><% if (conexiones.length) { %><div class="serv-sub">Conexión principal · <%= c.codigo %></div><% } %><dl>
     <dt>Plan</dt><dd><%= c.plan || '—' %><% if (c.bajada) { %> <small class="ayuda">(<%= c.bajada %>/<%= c.subida %>)</small><% } %></dd>
     <dt>Mensualidad</dt><dd><%= c.precio ? dinero(c.precio) : '—' %></dd>
     <dt>Facturación</dt><dd><%= metodo.nombre %> <small class="ayuda">(<%= metodoPropio ? 'propia' : 'de su zona' %>)</small><br>
@@ -239,8 +256,27 @@
     <% if (puede('clientes.ver_pppoe')) { %><dt>Clave PPPoE</dt><dd><%= c.pppoe_password || '—' %></dd><% } %><% } %>
     <dt>IP</dt><dd><%= c.ip || '—' %></dd>
     <% if (puede('mapa.ver')) { %><dt>Ubicación</dt><dd><% if (c.lat != null) { %><a href="/mapa?tipo=cliente&id=<%= c.id %>">Ver en el mapa</a> · <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=<%= c.lat %>,<%= c.lng %>">Cómo llegar</a><% } else if (puede('mapa.ubicar')) { %><a href="/mapa?tipo=cliente&id=<%= c.id %>">Ubicarlo en el mapa</a><% } else { %>—<% } %></dd><% } %>
-    <% if (c.mac) { %><dt>MAC</dt><dd style="font-family:ui-monospace,monospace"><%= c.mac %> <small class="ayuda">· <%= amarreTexto(am) %><%= !esCola && am !== 'ninguno' ? ' (PPPoE amarrado)' : '' %></small></dd><% } %>
-  </dl></div></div>
+    <% if (c.mac) { %><dt>MAC</dt><dd style="font-family:ui-monospace,monospace"><%= c.mac %> <small class="ayuda">· <%= amarreTexto(am) %></small></dd><% } %>
+  </dl>
+  <% if (conexiones.length) { %>
+    <div class="serv-otras"><strong>Otras conexiones (<%= conexiones.length %>)</strong>
+    <% conexiones.forEach(x => { const xc = x.conexion === 'cola'; %><div class="serv-otra">
+      <div><a href="#conexiones"><strong><%= x.nombre %></strong></a> <small class="ayuda"><%= x.codigo %></small> <span class="chip <%= x.estado %>"><%= x.estado === 'activo' ? 'Activa' : 'Suspendida' %></span><% if (x.gratis) { %> <span class="chip activo">Gratis</span><% } %></div>
+      <dl><dt>Plan</dt><dd><%= x.plan || '—' %><% if (x.bajada) { %> <small class="ayuda">(<%= x.bajada %>/<%= x.subida %>)</small><% } %></dd>
+        <dt>Mensualidad</dt><dd><%= x.gratis ? 'No se cobra' : dinero(x.precio) %></dd>
+        <dt>Router</dt><dd><%= x.router || '—' %></dd>
+        <dt>Conexión</dt><dd><%= xc ? 'IP fija con cola simple' : 'PPPoE' %></dd>
+        <% if (!xc) { %><dt>Usuario PPPoE</dt><dd><%= x.pppoe_usuario || '—' %></dd><% if (puede('clientes.ver_pppoe')) { %><dt>Clave PPPoE</dt><dd><%= x.pppoe_password || '—' %></dd><% } %><% } %>
+        <dt>IP</dt><dd><%= x.ip || '—' %></dd>
+        <% if (x.mac) { %><dt>MAC</dt><dd style="font-family:ui-monospace,monospace"><%= x.mac %></dd><% } %>
+        <% if (x.direccion || x.sector) { %><dt>Dirección</dt><dd><%= [x.direccion, x.sector].filter(Boolean).join(', ') %></dd><% } %>
+        <% if (puede('mapa.ver') && x.lat != null) { %><dt>Ubicación</dt><dd><a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=<%= x.lat %>,<%= x.lng %>">Cómo llegar</a></dd><% } %>
+      </dl></div><% }) %>
+    <% const totalMes = (c.gratis ? 0 : (c.precio || 0)) + conexiones.reduce((t, x) => t + (x.gratis ? 0 : x.precio), 0); %>
+    <div class="serv-total"><span>Total de internet al mes</span><strong><%= dinero(totalMes) %></strong></div>
+    </div>
+  <% } %>
+  </div></div>
 
   <div class="tarjeta" id="conexiones"><div class="cab"><%- icono('Network') %><h2>Conexiones adicionales<%= conexiones.length ? ' (' + conexiones.length + ')' : '' %></h2>
     <% if (puede('clientes.editar_servicio') && c.estado !== 'retirado') { %><a class="btn peq" href="/clientes/<%= c.id %>/conexiones/nueva"><%- icono('Plus') %>Agregar</a><% } %></div>
@@ -253,6 +289,20 @@
       <div class="cx-datos ayuda"><%= x.plan || 'Sin plan' %><%= x.bajada ? ' (' + x.bajada + '/' + x.subida + ')' : '' %> · <%= x.gratis ? 'no se cobra' : dinero(x.precio) + ' al mes' %><br>
         <%= x.router || 'sin router' %> · <%= xc ? 'IP ' + (x.ip || '—') : 'PPPoE ' + (x.pppoe_usuario || '—') %><%= x.mac ? ' · ' + x.mac : '' %><% if (x.direccion || x.sector) { %><br><%= [x.direccion, x.sector].filter(Boolean).join(', ') %><% } %>
         <% if (x.estado === 'suspendido' && x.corte === 'manual') { %><br>Suspendida a mano: no se activa sola cuando el cliente paga.<% } %></div>
+      <% const er = x.enRouter; if (er || x.errorRouter) { %><div class="cx-router">
+        <% if (x.errorRouter) { %><span class="punto off"></span> <span class="ayuda">No se pudo leer el router: <%= x.errorRouter %></span>
+        <% } else if (er.simulacion) { %><span class="ayuda">Router en modo simulación</span>
+        <% } else if (er.cola && !er.existe) { %><span class="punto off"></span> <strong>No existe su cola en el router</strong> <span class="ayuda">· toca Sincronizar</span>
+        <% } else if (er.cola) { const ml = String(er.maxLimit || '0/0').split('/'); %>
+          <div class="estado-router"><span class="punto <%= er.cortado ? 'off' : er.conectado ? 'on' : 'off' %>"></span><strong><%= er.cortado ? 'Cortado (en la lista de corte)' : er.conectado ? 'En línea' : 'Sin actividad' %></strong></div>
+          <div class="ficha"><dl><dt>Cola</dt><dd><%= er.nombre %><%= er.deshabilitado ? ' (deshabilitada)' : '' %></dd>
+            <dt>Velocidad</dt><dd>↓ <%= bps(ml[1]) %> · ↑ <%= bps(ml[0]) %></dd>
+            <dt>Usando ahora</dt><dd>↓ <%= bps(er.bajada) %> · ↑ <%= bps(er.subida) %></dd>
+            <dt>MAC en el router</dt><dd style="font-family:ui-monospace,monospace"><%= er.arpMac || '—' %><% if (er.arpMac) { %> <small class="ayuda">· <%= er.arpFijo ? 'ARP fijo' : 'ARP dinámico' %></small><% } %></dd></dl></div>
+        <% } else if (!er.existe) { %><span class="punto off"></span> <strong>El usuario PPPoE no existe en el router</strong>
+        <% } else { %><div class="estado-router"><span class="punto <%= er.conectado ? 'on' : 'off' %>"></span><strong><%= er.conectado ? 'Conectado' : 'Desconectado' %></strong></div>
+          <div class="ficha"><dl><% if (er.conectado) { %><dt>IP actual</dt><dd><%= er.ip %></dd><dt>Tiempo</dt><dd><%= er.uptime %></dd><% } %><dt>Perfil</dt><dd><%= er.perfil %></dd></dl></div>
+        <% } %></div><% } %>
       <div class="cx-acc">
         <% if (puede('clientes.editar_servicio')) { %><a class="btn peq" href="/conexiones/<%= x.id %>/editar"><%- icono('Pencil') %>Editar</a><% } %>
         <% if (x.estado === 'activo' && puede('clientes.suspender')) { %><form method="post" action="/conexiones/<%= x.id %>/suspender" onsubmit="return confirm('¿Suspender la conexión <%= x.nombre.replace(/'/g, '') %>?')"><button class="btn peq"><%- icono('PowerOff') %>Suspender</button></form><% } %>
@@ -264,7 +314,9 @@
   </div></div>
 
   <% if (router && (puede('clientes.activar') || puede('routers.ver'))) { %>
-  <div class="tarjeta"><div class="cab"><%- icono('Router') %><h2>En el MikroTik</h2><% if (router.simulacion) { %><span class="chip sim">Simulación</span><% } %></div><div class="cuerpo">
+  <div class="tarjeta"><div class="cab"><%- icono('Router') %><h2>En el MikroTik<%= conexiones.length ? ' · conexión principal' : '' %></h2><% if (router.simulacion) { %><span class="chip sim">Simulación</span><% } %></div><div class="cuerpo">
+    <div class="cx-cab" style="margin-bottom:8px"><strong><%= c.plan || 'Sin plan' %></strong> <small class="ayuda"><%= c.codigo %> · <%= router.nombre %></small>
+      <span class="chip <%= c.estado %>"><%= c.estado === 'activo' ? 'Activo' : c.estado === 'suspendido' ? 'Suspendido' : c.estado %></span><% if (c.gratis) { %> <span class="chip activo">Gratis</span><% } %></div>
     <% if (router.simulacion) { %><p class="ayuda" style="margin:0">Este router está en modo simulación: las acciones se registran pero no se envían. Desactívalo en Routers cuando lo conectes.</p>
     <% } else if (errorRouter) { %><div class="aviso error" style="margin:0"><%- icono('AlertCircle') %><div><%= errorRouter %></div></div>
     <% } else if (enRouter && enRouter.cola && !enRouter.existe) { %><div class="aviso error" style="margin:0"><%- icono('AlertCircle') %><div><%= enRouter.motivo || 'No existe la cola simple de este cliente en el router' %>. <% if (puede('clientes.editar_servicio')) { %>Edita el cliente y marca "Actualizar también en el MikroTik" para crearla.<% } %></div></div>
@@ -286,6 +338,12 @@
         <dt>Usuario</dt><dd><%= enRouter.deshabilitado ? 'Deshabilitado' : 'Habilitado' %></dd>
       </dl></div>
     <% } %>
+    <% if (c.estado !== 'retirado') { %><div class="cx-acc" style="margin-top:10px">
+      <% if (puede('clientes.editar_servicio')) { %><a class="btn peq" href="/clientes/<%= c.id %>/editar"><%- icono('Pencil') %>Editar</a><% } %>
+      <% if (c.estado === 'activo' && puede('clientes.suspender')) { %><form method="post" action="/clientes/<%= c.id %>/suspender" onsubmit="return confirm('¿Suspender a este cliente?<%= conexiones.length ? ' También se suspenden sus ' + conexiones.length + ' conexión(es) adicional(es).' : '' %>')"><button class="btn peq"><%- icono('PowerOff') %>Suspender</button></form><% } %>
+      <% if (c.estado === 'suspendido' && puede('clientes.activar')) { %><form method="post" action="/clientes/<%= c.id %>/activar"><button class="btn peq"><%- icono('Power') %>Activar</button></form><% } %>
+      <% if (puede('clientes.editar_servicio')) { %><form method="post" action="/clientes/<%= c.id %>/sincronizar"><button class="btn peq" title="Volver a crear su cola o usuario PPPoE en el router"><%- icono('RefreshCw') %>Sincronizar</button></form><% } %>
+    </div><% } %>
   </div></div>
   <% } %>
 

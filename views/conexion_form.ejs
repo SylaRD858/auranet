@@ -16,6 +16,7 @@
   <div class="campo"><label>Plan *</label><select name="plan_id" id="cx-plan" required><option value="">— Elegir —</option>
     <% planes.forEach(p => { %><option value="<%= p.id %>" data-tipo="<%= p.tipo %>" <%= cx.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= dinero(p.precios && cl.zona_id && p.precios[cl.zona_id] != null ? p.precios[cl.zona_id] : p.precio) %></option><% }) %></select>
     <div class="ayuda" id="cx-plan-ayuda"></div></div>
+  <%- include('partials/ubicacion', { lat: cx.lat, lng: cx.lng }) %>
   <div class="campo ancho"><label class="check"><input type="checkbox" name="gratis" value="1" <%= cx.gratis ? 'checked' : '' %>> No cobrar esta conexión</label></div>
 </div></div></div>
 

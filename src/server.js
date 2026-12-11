@@ -704,8 +704,24 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const estCliente = tiene(req, 'antenas.ver') ? db.prepare(`SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?`).all(c.id) : [];
   const onus = tiene(req, 'olt.ver') ? db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.cliente_id = ?').all(c.id) : [];
   const conexiones = cxs.deCliente(c.id).map((x) => { const p = x.plan_id && db.prepare('SELECT * FROM planes WHERE id = ?').get(x.plan_id); return { ...x, precio: x.gratis || !p ? 0 : precioPlan(p, c.zona_id) }; });
+  // Estado de cada conexión adicional en su router (en paralelo, sin demorar la ficha)
+  if (tiene(req, 'clientes.activar') || tiene(req, 'routers.ver')) {
+    await Promise.all(conexiones.map(async (x) => {
+      if (!x.router_id || (!x.ip && !x.pppoe_usuario)) return;
+      const { router: rx, como } = cxs.datos(x.id);
+      if (rx.simulacion) { x.enRouter = { simulacion: true }; return; }
+      try { x.enRouter = await conTimeout(mk.estadoEnRouter(rx, como), 5000); } catch (e) { x.errorRouter = e.message; }
+    }));
+  }
+  // Consumo de cada servicio (principal y conexiones) para cambiar de una a otra en la gráfica
+  const consumoServicios = consumo ? [{ id: 0, nombre: 'Principal', detalle: [c.plan, c.conexion === 'cola' || !c.pppoe_usuario ? c.ip : c.pppoe_usuario].filter(Boolean).join(' · '), hoy: consumo.hoy, mes: consumo.mes, dia: consumo.dia, plan_bps: consumo.plan_bps },
+    ...conexiones.map((x) => {
+      const t = tr.ahora(), d = new Date(), mesIni = Math.floor(new Date(d.getFullYear(), d.getMonth(), 1).getTime() / 1000);
+      return { id: x.id, nombre: x.nombre, detalle: [x.codigo, x.plan, x.conexion === 'cola' ? x.ip : x.pppoe_usuario].filter(Boolean).join(' · '),
+        hoy: tr.totales(`x:${x.id}`, tr.inicioDia(t)), mes: tr.totales(`x:${x.id}`, mesIni), dia: tr.totales(`x:${x.id}`, t - 86400), plan_bps: velocidad(x.bajada) };
+    })] : [];
   const cargos = db.prepare('SELECT * FROM cargos WHERE cliente_id = ? AND activo = 1 ORDER BY id').all(c.id);
-  res.render('cliente', { cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
+  res.render('cliente', { consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
     contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_estado rec_estado, rk.puede_consultar rec_consultar
       FROM contactos_cliente k LEFT JOIN clientes r ON r.id = k.cliente_ref LEFT JOIN contactos_cliente rk ON rk.cliente_id = k.cliente_ref AND rk.cliente_ref = k.cliente_id
       WHERE k.cliente_id = ? ORDER BY k.nombre`).all(c.id),
@@ -857,6 +873,13 @@ async function accionServicio(req, res, fn, okTxt) {
   }
   volver(req, res, `/clientes/${req.params.id}`);
 }
+app.post('/clientes/:id/sincronizar', permiso('clientes.editar_servicio'), async (req, res) => {
+  try {
+    const r = await sv.sincronizarCliente(Number(req.params.id), req.usuario.id);
+    flash(req, 'ok', r ? `Sincronizado con el MikroTik: ${r.pasos.join(' · ')}` : 'No hay nada que sincronizar: le falta router, plan o IP/usuario');
+  } catch (e) { flash(req, 'error', `No se pudo sincronizar: ${e.message}`); }
+  res.redirect(`/clientes/${req.params.id}`);
+});
 app.post('/clientes/:id/activar', permiso('clientes.activar'), (req, res) => accionServicio(req, res, sv.activarCliente, 'Servicio activado'));
 app.post('/clientes/:id/suspender', permiso('clientes.suspender'), (req, res) => accionServicio(req, res, sv.suspenderCliente, 'Servicio suspendido'));
 
@@ -1681,6 +1704,12 @@ app.get('/mapa/datos', permiso('mapa.ver'), (req, res) => {
       e.antena_id ap, e.senal, e.conectada
     FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN estaciones e ON e.cliente_id = c.id
     WHERE c.estado != 'retirado' ${zonaSql(req)}`).all(hoy);
+  // Conexiones adicionales con ubicación propia: salen como un punto más del cliente
+  clientes.push(...db.prepare(`SELECT c.id, c.codigo || '-' || x.numero codigo, c.nombre || ' · ' || x.nombre nombre, CASE WHEN x.estado = 'suspendido' THEN 'suspendido' ELSE c.estado END estado,
+      x.lat, x.lng, c.zona_id, x.router_id, x.ip, c.telefono, x.direccion, p.nombre plan,
+      (SELECT COUNT(*) FROM facturas f WHERE f.cliente_id = c.id AND f.estado = 'pendiente' AND f.vence < ?) vencidas, x.id cx
+    FROM cliente_conexiones x JOIN clientes c ON c.id = x.cliente_id LEFT JOIN planes p ON p.id = x.plan_id
+    WHERE x.estado != 'retirado' AND c.estado != 'retirado' AND x.lat IS NOT NULL ${zonaSql(req)}`).all(hoy));
   const antenas = db.prepare(`SELECT a.id, a.nombre, a.tipo, a.ip, a.lat, a.lng, a.zona_id, a.router_id, a.cliente_id, a.enlace_id, a.error, a.zonas_extra, a.modelo,
       (SELECT COUNT(*) FROM estaciones s WHERE s.antena_id = a.id AND s.conectada = 1) conectados, a.ultima FROM antenas a`).all()
     .filter((a) => ant.visible(a, req.zonas))
@@ -2375,18 +2404,23 @@ app.get('/trafico', permiso('trafico.ver'), (req, res) => {
 });
 
 // Datos de una serie para los gráficos del cliente (equipo con permiso o el propio cliente).
+// Conexión adicional pedida con ?cx= (debe ser del mismo cliente)
+const cxDe = (clienteId, cx) => (Number(cx) ? db.prepare('SELECT * FROM cliente_conexiones WHERE id = ? AND cliente_id = ?').get(Number(cx), clienteId) : null);
 app.get('/trafico/cliente/:id', (req, res) => {
   const id = Number(req.params.id);
   const propio = req.cliente && req.cliente.id === id;
   if (!propio && !tiene(req, 'trafico.ver')) return res.status(403).json({ error: 'Sin acceso' });
-  res.json(tr.serieTiempo(`c:${id}`, req.query.rango));
+  const x = cxDe(id, req.query.cx);
+  res.json(tr.serieTiempo(x ? `x:${x.id}` : `c:${id}`, req.query.rango));
 });
 
 app.get('/trafico/cliente/:id/vivo', async (req, res) => {
   const id = Number(req.params.id);
   const propio = req.cliente && req.cliente.id === id;
   if (!propio && !tiene(req, 'trafico.ver')) return res.status(403).json({ error: 'Sin acceso' });
-  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
+  let c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
+  const x = c && cxDe(id, req.query.cx);
+  if (x) c = cxs.datos(x.id).como;
   const router = c && c.router_id ? db.prepare('SELECT * FROM routers WHERE id = ?').get(c.router_id) : null;
   const cola = c && mk.esColaC(c, null);
   if (!c || !router || (cola ? !c.ip : !c.pppoe_usuario)) return res.json({ disponible: false, motivo: cola ? 'Sin router o sin IP' : 'Sin router o usuario PPPoE' });

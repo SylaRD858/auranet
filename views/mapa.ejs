@@ -123,7 +123,7 @@
       if (!conUbic(c)) { sin.push(['cliente', c]); continue; }
       const est = estadoCli(c); n[est]++;
       const m = L.circleMarker([c.lat, c.lng], { radius: 7, color: '#fff', weight: 2, fillColor: COL[est], fillOpacity: 1 }).bindPopup(() => popCliente(c)).bindTooltip(esc(c.nombre));
-      capas[est].addLayer(m); porClave['cliente:' + c.id] = m; puntos.push([c.lat, c.lng]);
+      capas[est].addLayer(m); if (!c.cx) porClave['cliente:' + c.id] = m; puntos.push([c.lat, c.lng]);
       const ap = c.ap && antPorId.get(c.ap);
       if (ap && conUbic(ap)) capas.lineas.addLayer(L.polyline([[c.lat, c.lng], [ap.lat, ap.lng]], { color: c.conectada ? '#8a94a6' : '#d64545', weight: 1.5, dashArray: '4 4', opacity: .8 }));
     }

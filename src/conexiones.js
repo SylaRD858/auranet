@@ -25,6 +25,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS cliente_conexiones (
   UNIQUE (cliente_id, numero)
 )`);
 
+for (const col of ['lat', 'lng']) if (!db.prepare('PRAGMA table_info(cliente_conexiones)').all().some((c) => c.name === col)) db.exec(`ALTER TABLE cliente_conexiones ADD COLUMN ${col} REAL`);
+
 const codigo = (cl, cx) => `${cl.codigo}-${cx.numero}`;
 // Lo que el MikroTik necesita, con la forma de un cliente.
 function comoCliente(cl, cx) {
@@ -58,6 +60,9 @@ function leer(b) {
     equipo_nombre: String(b.equipo_nombre || '').trim().slice(0, 80) || null,
     direccion: String(b.direccion || '').trim() || null, sector: String(b.sector || '').trim() || null,
     gratis: b.gratis ? 1 : 0, notas: String(b.notas || '').trim() || null,
+    ...(() => { const lat = Number(b.lat), lng = Number(b.lng);
+      return b.lat !== '' && b.lat != null && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng)
+        ? { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 } : { lat: null, lng: null }; })(),
   };
 }
 
@@ -144,14 +149,14 @@ async function conCliente(clienteId, accion, usuarioId, motivo) {
 
 function crear(clienteId, d) {
   const n = (db.prepare('SELECT MAX(numero) n FROM cliente_conexiones WHERE cliente_id = ?').get(clienteId).n || 1) + 1;
-  const info = db.prepare(`INSERT INTO cliente_conexiones (cliente_id, numero, nombre, router_id, plan_id, conexion, ip, mac, amarre, pppoe_usuario, pppoe_password, equipo_tipo, equipo_nombre, direccion, sector, gratis, notas)
-    VALUES (@cliente_id, @numero, @nombre, @router_id, @plan_id, @conexion, @ip, @mac, @amarre, @pppoe_usuario, @pppoe_password, @equipo_tipo, @equipo_nombre, @direccion, @sector, @gratis, @notas)`)
+  const info = db.prepare(`INSERT INTO cliente_conexiones (cliente_id, numero, nombre, router_id, plan_id, conexion, ip, mac, amarre, pppoe_usuario, pppoe_password, equipo_tipo, equipo_nombre, direccion, sector, gratis, notas, lat, lng)
+    VALUES (@cliente_id, @numero, @nombre, @router_id, @plan_id, @conexion, @ip, @mac, @amarre, @pppoe_usuario, @pppoe_password, @equipo_tipo, @equipo_nombre, @direccion, @sector, @gratis, @notas, @lat, @lng)`)
     .run({ ...d, cliente_id: clienteId, numero: n });
   return Number(info.lastInsertRowid);
 }
 function actualizar(id, d) {
   db.prepare(`UPDATE cliente_conexiones SET nombre=@nombre, router_id=@router_id, plan_id=@plan_id, conexion=@conexion, ip=@ip, mac=@mac, amarre=@amarre, pppoe_usuario=@pppoe_usuario,
-    pppoe_password=@pppoe_password, equipo_tipo=@equipo_tipo, equipo_nombre=@equipo_nombre, direccion=@direccion, sector=@sector, gratis=@gratis, notas=@notas WHERE id=@id`).run({ ...d, id });
+    pppoe_password=@pppoe_password, equipo_tipo=@equipo_tipo, equipo_nombre=@equipo_nombre, direccion=@direccion, sector=@sector, gratis=@gratis, notas=@notas, lat=@lat, lng=@lng WHERE id=@id`).run({ ...d, id });
 }
 
 module.exports = { codigo, comoCliente, datos, deCliente, leer, validar, quienUsa, sincronizar, suspender, activar, retirar, conCliente, crear, actualizar };

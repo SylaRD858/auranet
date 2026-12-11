@@ -484,3 +484,12 @@ body.ordenando .contenido { padding-bottom: 110px; }
 .amarre-caja .check { display: flex; align-items: center; gap: 6px; font-weight: 400; }
 .am-opciones { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 4px 0 0 26px; }
 .am-opciones.apagado { opacity: .45; }
+
+.cx-router { margin: 6px 0 8px; padding: 8px 10px; background: #f7f9fc; border-radius: 8px; }
+.cx-router .ficha dl { margin-top: 6px; }
+.serv-sub { font-size: 12px; font-weight: 700; color: var(--suave); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+.serv-otras { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--borde); }
+.serv-otra { margin-top: 10px; padding: 10px; border: 1px solid var(--borde); border-radius: 10px; }
+.serv-otra dl { margin-top: 8px; }
+.serv-total { display: flex; justify-content: space-between; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--borde); }
+#c-servicios button { text-align: left; line-height: 1.3; }
