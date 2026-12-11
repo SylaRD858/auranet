@@ -191,11 +191,13 @@ function postCrudo(destino, cuerpo, cookie, tiempo) {
     so.on('close', () => {
       const t = Buffer.concat(partes).toString('latin1');
       if (!t) return mal(new Error('respuesta vacía'));
-      const i = t.indexOf('\r\n\r\n');
-      const cab = i >= 0 ? t.slice(0, i) : '';
+      // Algunas OLT separan las cabeceras con \n y no con \r\n
+      const sep = t.match(/\r?\n\r?\n/);
+      const tieneCab = /^HTTP\/\d/.test(t) && sep;
+      const cab = tieneCab ? t.slice(0, sep.index) : '';
       const status = Number((cab.match(/^HTTP\/\d\.\d\s+(\d+)/) || [])[1]) || 200;
       const cookie2 = [...cab.matchAll(/^set-cookie:\s*([^;\r\n]+)/gim)].map((m) => m[1]).join('; ');
-      ok({ status, cuerpo: i >= 0 ? t.slice(i + 4) : t, cookie: cookie2 });
+      ok({ status, cuerpo: tieneCab ? t.slice(sep.index + sep[0].length) : t, cookie: cookie2 });
     });
   });
 }
@@ -242,7 +244,7 @@ async function consultarWeb(destino, usuario, clave, { postFn = postWeb, maxPon 
   }
   if (!onus.length) {
     const t = String(primera && primera.cuerpo || '').replace(/\s+/g, ' ').trim();
-    throw new Error(`Entró a la OLT pero la lista vino vacía. Respuesta del PON 1 (código ${primera && primera.status}): ${t.slice(0, 300) || '(vacía)'}`);
+    throw new Error(`Entró a la OLT pero la lista vino vacía. Respuesta del PON 1 (código ${primera && primera.status}): ${t.slice(0, 300) || '(vacía)'} · Sesión: ${cookie ? 'con cookie' : 'sin cookie'}`);
   }
   onus.sort((a, b) => a.pon - b.pon || a.onu - b.onu);
   return { sistema: { modelo: '', firmware: '', nombre: '', uptime: null }, onus, web: true };
