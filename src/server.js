@@ -2480,6 +2480,18 @@ if (require.main === module) {
   olt.iniciar();
   respaldos.iniciar();
   setTimeout(() => vpn.resincronizar().catch((e) => console.error('VPN:', e.message)), 15000);
+  // Una vez: los IP Binding creados como "regular" se pasan a "bypassed" (si no, al cliente le sale el hotspot)
+  setTimeout(async () => {
+    if (config().arreglo_bindings_bypassed === '1') return;
+    let todoOk = true;
+    for (const r of db.prepare("SELECT * FROM routers WHERE simulacion = 0 AND amarre LIKE '%binding%'").all()) {
+      try {
+        const l = await conTimeout(mk.arreglarBindings(r), 30000);
+        if (l.length) registrar('IP Binding corregidos', { detalle: `${r.nombre}: ${l.length} pasados a bypassed (${l.join(', ')})` });
+      } catch (e) { todoOk = false; console.error('Bindings', r.nombre, e.message); }
+    }
+    if (todoOk) db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('arreglo_bindings_bypassed', '1')").run();
+  }, 25000);
   app.listen(PORT, () => console.log(`AuraNet en http://localhost:${PORT}`));
 }
 module.exports = app;

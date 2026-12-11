@@ -87,9 +87,9 @@ async function amarreEn(api, router, cliente) {
   if (tipos.includes('ninguno') || !cliente.ip) return pasos;
   const mac = cliente.mac.toUpperCase();
   if (tipos.includes('binding')) {
-    // IP Binding del hotspot: la MAC queda pegada a su IP (type=regular no salta el hotspot ni lo bloquea).
+    // IP Binding del hotspot: la MAC queda pegada a su IP y "bypassed" hace que navegue sin la página de login del hotspot.
     for (const r of bindings) if (r.comment !== com && (String(r['mac-address'] || '').toUpperCase() === mac || r.address === cliente.ip)) await api.write('/ip/hotspot/ip-binding/remove', [`=.id=${r['.id']}`]);
-    await api.write('/ip/hotspot/ip-binding/add', [`=mac-address=${mac}`, `=address=${cliente.ip}`, `=to-address=${cliente.ip}`, '=type=regular', `=comment=${com}`]);
+    await api.write('/ip/hotspot/ip-binding/add', [`=mac-address=${mac}`, `=address=${cliente.ip}`, `=to-address=${cliente.ip}`, '=type=bypassed', `=comment=${com}`]);
     pasos.push(`IP Binding ${cliente.ip} → ${mac}`);
   }
   if (tipos.includes('arp')) {
@@ -496,6 +496,21 @@ async function colaAccion(router, id, accion) {
   });
 }
 
+// Arregla los IP Binding de AuraNet que quedaron como "regular" (les salía la página del hotspot): los pasa a "bypassed".
+async function arreglarBindings(router) {
+  if (router.simulacion) return [];
+  const api = await conectar(router);
+  try {
+    let bs = [];
+    try { bs = await consultar(api, '/ip/hotspot/ip-binding/print'); } catch { return []; }
+    const malos = bs.filter((b) => /^AuraNet C\d/.test(b.comment || '') && b.type === 'regular');
+    for (const b of malos) await api.write('/ip/hotspot/ip-binding/set', [`=.id=${b['.id']}`, '=type=bypassed']);
+    return malos.map((b) => `${b.comment.replace('AuraNet ', '')} (${b.address || b['mac-address']})`);
+  } finally {
+    api.close().catch(() => {});
+  }
+}
+
 // Quién está conectado ahora: sesiones PPPoE activas y colas simples.
 async function sesionesRouter(router) {
   const api = await conectar(router);
@@ -775,4 +790,4 @@ async function reiniciar(router) {
     return [`Orden de reinicio enviada (estaba encendido ${r.uptime || '—'})`];
   });
 }
-module.exports = { conectar, consultar, segundos, equiposEnRouter, sesionesRouter, borrarEquipos, colaGuardar, colaAccion, colaAccionVarias, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { conectar, consultar, segundos, equiposEnRouter, sesionesRouter, borrarEquipos, colaGuardar, colaAccion, colaAccionVarias, arreglarBindings, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
