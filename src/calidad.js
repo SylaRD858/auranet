@@ -25,6 +25,11 @@ CREATE INDEX IF NOT EXISTS ix_alertas_abiertas ON alertas_calidad (tipo, fin);
 `);
 
 const ahora = () => Math.floor(Date.now() / 1000);
+// Arreglo: la primera versión calculaba la capacidad 1000 veces más baja (todos los AP salían saturados).
+if (!config().calidad_arreglo_capacidad) {
+  db.exec("DELETE FROM ap_carga; UPDATE alertas_calidad SET fin = strftime('%s','now') WHERE tipo = 'saturado' AND fin IS NULL;");
+  db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('calidad_arreglo_capacidad', '1')").run();
+}
 const DEF = { calidad_senal: '-75', calidad_ccq: '70', calidad_uso: '80', calidad_avisar: '1' };
 function umbrales() {
   const c = config();
@@ -46,7 +51,7 @@ function trasLectura(ap) {
   // --- carga del AP: tráfico hacia los clientes contra la capacidad típica de sus enlaces ---
   const caps = est.map((e) => e.cap_bajada).filter((x) => x > 0).sort((a, b) => a - b);
   const trafico = est.reduce((a, e) => a + (e.bps_bajada || 0), 0);
-  const capacidad = caps.length ? caps[Math.floor(caps.length / 2)] * 1000 : null; // mediana (kbps → bps)
+  const capacidad = caps.length ? Math.round(caps[Math.floor(caps.length / 2)] * 1e6) : null; // mediana (viene en Mbps → bps)
   const uso = capacidad ? Math.min(100, (trafico / capacidad) * 100) : null;
   db.prepare('INSERT OR REPLACE INTO ap_carga (antena_id, ts, trafico, capacidad, uso, estaciones) VALUES (?, ?, ?, ?, ?, ?)').run(ap.id, t, trafico, capacidad, uso, est.length);
 
