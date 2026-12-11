@@ -367,7 +367,9 @@
     <% }) %>
   </div></div>
   <% } %>
-  <% if (onus.length || onusLibres.length) { %>
+  <% /* Fibra: si ya tiene ONU, o si es un cliente PPPoE que no usa antena ni router por cable (nunca en cola simple) */
+     const usaFibra = onus.length || c.equipo_tipo === 'onu' || (c.conexion !== 'cola' && !!c.pppoe_usuario && !['antena', 'router'].includes(c.equipo_tipo) && !antenas.length && !estCliente.length); %>
+  <% if (usaFibra && (onus.length || onusLibres.length)) { %>
   <div class="tarjeta" id="fibra"><div class="cab"><%- icono('Cable') %><h2>Fibra (ONU)</h2></div><div class="cuerpo">
     <% const haceOnu = (t) => { const m = Math.max(1, Math.round((Date.now() / 1000 - t) / 60)); return m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + ' d'; };
        onus.forEach((u, i) => { const k = calOnu(u.rx, u.estado); const vivo = u.estado === 'en_linea'; %>
