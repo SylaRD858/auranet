@@ -214,6 +214,12 @@ function frecuencias() {
       if (otra) plan.set(otra, { ...otra, frecuencia: a.sugerida.frecuencia, centro: a.sugerida.frecuencia });
     }
   }
+  // A los que chocan pero no hace falta moverlos: con qué cambio se arreglan.
+  for (const a of lista) {
+    if (a.sugerida || !a.choques.some((c) => c.sep < 0)) continue;
+    const otro = a.choques.filter((c) => c.sep < 0).map((c) => lista.find((x) => x.id === c.id)).find((x) => x && x.sugerida);
+    if (otro) a.seArreglaCon = { id: otro.id, nombre: otro.nombre, frecuencia: otro.sugerida.frecuencia };
+  }
   return lista.sort((x, y) => (x.frecuencia || 0) - (y.frecuencia || 0));
 }
 // Canal que queda más lejos de los AP vecinos, en la misma parte de la banda si se puede
