@@ -33,6 +33,7 @@
       <li>Se guarda la configuración actual, se cambia <strong>solo la frecuencia</strong> y se aplica sin reiniciar todo el equipo.</li>
       <li>Los clientes se desconectan <strong>unos segundos</strong>. Solo vuelven si esa frecuencia está en la <strong>lista de búsqueda</strong> de sus antenas.</li>
       <li>Si la antena no vuelve, queda en otra frecuencia o se reconectan menos de la mitad de los clientes, <strong>regresa sola</strong> al canal anterior.</li>
+      <li><strong>No uses 5600–5650 MHz</strong> (radares del tiempo). Entre <strong>5250 y 5725 MHz</strong> son canales DFS: el AP tarda <strong>1 minuto</strong> en arrancar y puede saltar de canal si detecta radar. Los más tranquilos son <strong>5150–5250</strong> y <strong>5735–5850</strong>, si tu equipo y los de los clientes los tienen.</li>
       <% if (a.tipo === 'ptp') { %><li><strong>Es un enlace:</strong> cambia esta punta (la que hace de AP) y la otra la sigue si la tiene en su lista; si no, cambia las dos.</li><% } %>
     </ul>
     <label class="check"><input type="checkbox" name="confirmo" value="1" required> Revisé que las antenas de los clientes tienen esta frecuencia en su lista</label>

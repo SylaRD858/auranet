@@ -225,6 +225,7 @@ function sugerir(a, otros) {
   const vecinos = otros.filter((b) => cerca(a, b) && a.enlace_id !== b.id && b.enlace_id !== a.id);
   let mejor = null;
   for (let c = seg[0] + w / 2; c <= seg[1] - w / 2; c += 5) {
+    if (c + w / 2 > 5600 && c - w / 2 < 5650) continue;      // franja de radares del tiempo: no
     const prueba = { ...a, centro: c, frecuencia: c };
     const sep = vecinos.length ? Math.min(...vecinos.map((b) => separacion(prueba, b))) : 999;
     const puntos = Math.min(sep, 40) - Math.abs(c - actual) / 100;

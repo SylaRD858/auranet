@@ -64,6 +64,9 @@ function cambiar(antenaId, nueva, usuarioId) {
   if (!['ap', 'ptp'].includes(a.tipo)) throw new Error('Solo se cambia la frecuencia de AP y enlaces');
   nueva = Number(nueva);
   if (!(nueva >= 4900 && nueva <= 6200) || nueva % 5) throw new Error('Escribe una frecuencia válida en MHz (múltiplo de 5, ej. 5735)');
+  let dAct = {}; try { dAct = JSON.parse(a.ultima || '{}'); } catch { /* nada */ }
+  const bw = dAct.ancho || 20;
+  if (nueva + bw / 2 > 5600 && nueva - bw / 2 < 5650) throw new Error(`${nueva} MHz cae en la franja de 5600–5650 MHz (radares del tiempo): los equipos no la permiten o tardan 10 minutos en arrancar. Elige otra frecuencia.`);
   const t = trabajos.get(antenaId);
   if (t && !t.fin) throw new Error('Ya hay un cambio en curso en esta antena');
   let d0 = {}; try { d0 = JSON.parse(a.ultima || '{}'); } catch { /* nada */ }
@@ -90,8 +93,10 @@ function cambiar(antenaId, nueva, usuarioId) {
       await s('cp /tmp/system.cfg /tmp/system.cfg.auranet && cp /tmp/system.cfg /etc/persistent/system.cfg.auranet 2>/dev/null; echo ok');
       paso(`Cambiando a ${nueva} MHz y aplicando (los clientes se desconectan unos segundos)…`);
       await s(`sed -i 's/^radio\\.1\\.freq=.*/radio.1.freq=${nueva}/' /tmp/system.cfg && grep '^radio.1.freq=' /tmp/system.cfg && ${APLICAR}`, 15000).catch(() => {});
-      paso(`Esperando ${ESPERA_SEG} s a que el radio vuelva y los clientes se reconecten…`);
-      await dormir(ESPERA_SEG * 1000);
+      const dfs = nueva > 5250 && nueva < 5730;
+      const espera = dfs ? Math.max(ESPERA_SEG, 150) : ESPERA_SEG;
+      paso(dfs ? `Es un canal DFS: el AP escucha 1 minuto si hay radar antes de transmitir. Esperando ${espera} s…` : `Esperando ${espera} s a que el radio vuelva y los clientes se reconecten…`);
+      await dormir(espera * 1000);
       let est = await leerEstado(a);
       if (!est) { await dormir(30000); est = await leerEstado(a); }
       const ok = est && Number(est.frecuencia) === nueva;
@@ -103,7 +108,7 @@ function cambiar(antenaId, nueva, usuarioId) {
         await s('rm -f /tmp/system.cfg.auranet; echo ok').catch(() => {});
         db.prepare('UPDATE cambios_canal SET clientes_despues = ? WHERE id = ?').run(est.clientes, id);
       } else {
-        const motivo = !est ? 'la antena no respondió después del cambio' : !ok ? `quedó en ${est.frecuencia} MHz en vez de ${nueva} (puede que esa frecuencia no esté permitida en el equipo)` : `solo volvieron ${est.clientes} de ${clientesAntes} clientes`;
+        const motivo = !est ? 'la antena no respondió después del cambio' : !ok ? `quedó en ${est.frecuencia} MHz en vez de ${nueva} (el equipo no la aceptó: puede que no esté permitida con su código de país${dfs ? ' o que detectó radar en ese canal DFS' : ''})` : `solo volvieron ${est.clientes} de ${clientesAntes} clientes`;
         paso(`⚠ No salió bien: ${motivo}. Volviendo a ${antes} MHz…`);
         await s(`cp /tmp/system.cfg.auranet /tmp/system.cfg 2>/dev/null || cp /etc/persistent/system.cfg.auranet /tmp/system.cfg; ${APLICAR}`, 15000).catch(() => {});
         await dormir(ESPERA_SEG * 1000);
