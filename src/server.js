@@ -759,6 +759,14 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
         hoy: tr.totales(`x:${x.id}`, tr.inicioDia(t)), mes: tr.totales(`x:${x.id}`, mesIni), dia: tr.totales(`x:${x.id}`, t - 86400), plan_bps: velocidad(x.bajada) };
     })] : [];
   const cargos = db.prepare('SELECT * FROM cargos WHERE cliente_id = ? AND activo = 1 ORDER BY id').all(c.id);
+  // Orden de secciones propio por tipo de servicio: los de fibra (PPPoE) no tienen las mismas secciones que los de cola simple
+  {
+    const tipoServ = (c.conexion ? c.conexion === 'pppoe' : !!c.pppoe_usuario) ? 'pppoe' : 'cola';
+    const claveO = `orden:/clientes/:id:${tipoServ}`;
+    const f = db.prepare('SELECT valor FROM usuario_prefs WHERE usuario_id = ? AND clave = ?').get(req.usuario.id, claveO)
+      || db.prepare('SELECT valor FROM usuario_prefs WHERE usuario_id = ? AND clave = ?').get(req.usuario.id, 'orden:/clientes/:id');
+    res.locals.ordenPagina = { clave: claveO, datos: f ? JSON.parse(f.valor) : null, nombre: tipoServ === 'pppoe' ? 'todas las fichas de clientes de fibra (PPPoE)' : 'todas las fichas de clientes de cola simple (antena o router por cable)' };
+  }
   res.render('cliente', { consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
     contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_estado rec_estado, rk.puede_consultar rec_consultar
       FROM contactos_cliente k LEFT JOIN clientes r ON r.id = k.cliente_ref LEFT JOIN contactos_cliente rk ON rk.cliente_id = k.cliente_ref AND rk.cliente_ref = k.cliente_id
