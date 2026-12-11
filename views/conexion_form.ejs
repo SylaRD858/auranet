@@ -71,13 +71,13 @@
       const eqs = d.equipos.filter((e) => e.activo);
       if (!eqs.length) { est.textContent = 'No hay equipos conectados sin cliente en este router. ¿Ya está instalado y encendido?'; return; }
       est.textContent = eqs.length + ' equipo(s) conectado(s) sin cliente. Toca el de esta conexión.';
-      lista.innerHTML = eqs.map((e, i) => '<button type="button" class="eq" data-i="' + i + '"><span class="eq-ip">' + esc(e.ip) + '</span><span class="eq-mac">' + esc(e.mac) + '</span><span class="eq-nom">' + (e.nombre ? esc(e.nombre) : '<i>sin nombre</i>') + '</span><span class="eq-tags"><span class="chip activo">conectado</span></span></button>').join('');
+      lista.innerHTML = eqs.map((e, i) => '<button type="button" class="eq" data-i="' + i + '"><span class="eq-ip">' + esc(e.ip) + '</span><span class="eq-mac">' + esc(e.mac) + '</span><span class="eq-nom">' + (e.titulo ? '<strong>' + esc(e.titulo) + '</strong> <small>(' + esc(e.de) + ')</small>' : '<i>sin nombre</i>') + '</span><span class="eq-tags"><span class="chip activo">conectado</span></span></button>').join('');
       lista.hidden = false;
       lista.querySelectorAll('button').forEach((b) => (b.onclick = () => {
         const e = eqs[+b.dataset.i];
         lista.querySelectorAll('button').forEach((x) => x.classList.toggle('sel', x === b));
         document.getElementById('cx-ip').value = e.ip; document.getElementById('cx-mac').value = e.mac;
-        if (e.nombre) document.getElementById('cx-eq-nombre').value = e.nombre;
+        if (e.host || e.nombre) document.getElementById('cx-eq-nombre').value = e.host || e.nombre;
       }));
     } catch { est.textContent = 'No se pudo leer el router.'; } finally { btn.disabled = false; }
   };

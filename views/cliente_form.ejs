@@ -168,7 +168,7 @@
         d.equipos = mostrar;
         eqLista.innerHTML = d.equipos.map((e, i) => '<button type="button" class="eq' + (e.amarrado ? ' amarrado' : '') + (e.activo ? '' : ' apagado') + '" data-i="' + i + '">' +
           '<span class="eq-ip">' + esc(e.ip) + '</span><span class="eq-mac">' + esc(e.mac) + '</span>' +
-          '<span class="eq-nom">' + (e.nombre ? esc(e.nombre) : '<i>sin nombre</i>') + '</span>' +
+          '<span class="eq-nom">' + (e.titulo ? '<strong>' + esc(e.titulo) + '</strong> <small>(' + esc(e.de) + ')</small>' + (e.host && e.host !== e.titulo ? '<br><small>equipo: ' + esc(e.host) + '</small>' : '') : '<i>sin nombre</i>') + '</span>' +
           '<span class="eq-tags">' + (e.amarrado ? '<span class="chip">ya tiene ' + esc(e.amarres.join(' + ')) + '</span>' : '<span class="chip activo">sin amarre</span>') +
           (e.activo ? '<span class="chip activo">conectado</span>' : '<span class="chip suspendido">apagado · ' + hace(e.vistoHace) + '</span>') + (e.fueraRango ? '<span class="chip atraso">IP del DHCP</span>' : '') + '</span></button>').join('');
         eqLista.hidden = false;
@@ -176,7 +176,10 @@
           const e = d.equipos[+b.dataset.i];
           eqLista.querySelectorAll('button').forEach((x) => x.classList.toggle('sel', x === b));
           mac.value = e.mac; mac.dispatchEvent(new Event('input'));
-          eqNombre.value = e.nombre || '';
+          eqNombre.value = e.host || e.nombre || '';
+          // Si el cliente todavía no tiene nombre, se toma el del comentario o la cola (se puede cambiar)
+          const nom = document.querySelector('[name=nombre]');
+          if (nom && !nom.value.trim() && (e.comentario || e.cola)) nom.value = e.comentario || e.cola;
           if (e.fueraRango) {
             ip.value = '';
             libre(false).then(() => { ayuda.textContent = 'El equipo tiene ' + e.ip + ' (se la dio el DHCP, fuera del rango de IP fijas). Se le puso la próxima IP fija libre; al guardar, el router le reserva esa y el equipo la toma al renovar o reiniciar.'; });

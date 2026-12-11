@@ -452,7 +452,15 @@ app.get('/clientes/equipos-router', permiso('clientes.crear', 'clientes.editar_s
   if (!r || !routerOk(req, r.id)) return res.json({ error: 'Router no encontrado' });
   if (r.simulacion) return res.json({ error: `${r.nombre} está en modo simulación: no se pueden leer sus equipos` });
   try {
-    const lista = await conTimeout(mk.equiposEnRouter(r), 30000);
+    const [lista, ses] = await Promise.all([conTimeout(mk.equiposEnRouter(r), 30000), conTimeout(mk.sesionesRouter(r), 12000).catch(() => ({ colas: [] }))]);
+    // Nombre de cada equipo: el comentario del lease/ARP, o el de su cola simple, o el que da el propio equipo
+    const colaDe = new Map(ses.colas.filter((q) => q.ip).map((q) => [ipNorm(q.ip), q]));
+    for (const e of lista) {
+      const q = colaDe.get(ipNorm(e.ip));
+      if (q) e.cola = q.comentario && !/^AuraNet /.test(q.comentario) ? q.comentario : q.nombre;
+      e.titulo = e.comentario || e.cola || e.host || '';
+      e.de = e.comentario ? 'comentario' : e.cola ? 'cola simple' : e.host ? 'nombre del equipo' : '';
+    }
     const yo = Number(req.query.cliente) || 0;
     const usados = db.prepare("SELECT id, codigo, nombre, ip, UPPER(mac) mac FROM clientes WHERE router_id = ? AND estado != 'retirado' AND id != ?").all(r.id, yo);
     const macs = new Set(usados.map((c) => c.mac).filter(Boolean)), ipsUsadas = new Set(usados.map((c) => c.ip).filter(Boolean));
