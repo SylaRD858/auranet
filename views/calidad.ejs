@@ -74,7 +74,7 @@
   <td><strong style="color:<%= m.senal != null && m.senal < u.senal ? '#dc2626' : 'inherit' %>"><%= m.senal != null ? m.senal + ' dBm' : '—' %></strong></td>
   <td><%= m.ccq != null && m.ccq > 0 ? Math.round(m.ccq) + '%' : (m.calidad != null ? 'airMAX ' + m.calidad + '%' : '—') %></td>
   <td><%= horaTxt(m.inicio) %><br><small class="ayuda">hace <%= durTxt(Date.now() / 1000 - m.inicio) %></small></td>
-  <td><% if (m.cliente_id && puede('tickets.crear')) { %><a class="btn peq" href="/tickets/nuevo?cliente=<%= m.cliente_id %>"><%- icono('Wrench') %>Ticket</a><% } %>
+  <td><% if (m.ticket_id) { %><a class="btn peq" href="/tickets/<%= m.ticket_id %>"><%- icono('Ticket') %>Ver ticket</a><% } else if (m.cliente_id && puede('tickets.crear')) { %><a class="btn peq" href="/tickets/nuevo?cliente=<%= m.cliente_id %>"><%- icono('Wrench') %>Ticket</a><% } %>
     <% if (puede('mapa.ver')) { %><a class="btn peq" href="/torre?ap=<%= m.antena_id %>"><%- icono('Compass') %>Orientar</a><% } %></td></tr><% }) %>
 </tbody></table><% } %>
 <div class="cuerpo ayuda" style="padding-top:0">Lo normal es corregirlo alineando la antena del cliente hacia el AP (usa <strong>Orientar</strong> en la instalación), limpiando obstáculos o cambiando el AP si está saturado o con un canal ocupado.</div>

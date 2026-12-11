@@ -81,6 +81,7 @@ const CATEGORIAS = {
   instalacion: 'Instalación nueva',
   wifi: 'Cambio de clave o nombre del WiFi',
   torre: 'Avería en torre o enlace',
+  senal: 'Mala señal',
   otro: 'Otro',
 };
 const PRIORIDADES = { baja: 'Baja', normal: 'Normal', alta: 'Alta', urgente: 'Urgente' };

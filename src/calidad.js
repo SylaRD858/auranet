@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS alertas_calidad (
 );
 CREATE INDEX IF NOT EXISTS ix_alertas_abiertas ON alertas_calidad (tipo, fin);
 `);
+if (!db.prepare('PRAGMA table_info(alertas_calidad)').all().some((c) => c.name === 'ticket_id')) db.exec('ALTER TABLE alertas_calidad ADD COLUMN ticket_id INTEGER');
 
 const ahora = () => Math.floor(Date.now() / 1000);
 // Arreglo: la primera versión calculaba la capacidad 1000 veces más baja (todos los AP salían saturados).
@@ -77,6 +78,11 @@ function trasLectura(ap) {
       db.prepare('UPDATE alertas_calidad SET fin = ? WHERE id = ?').run(t, a.id);
     } else if (a) {
       db.prepare('UPDATE alertas_calidad SET valor = ?, peor = MIN(COALESCE(peor, 0), ?) WHERE id = ?').run(txt, s != null ? s : -q, a.id);
+      // Cerraron su ticket pero el problema sigue 12 h después: ticket nuevo que cita el anterior.
+      if (a.ticket_id && e.cliente_id) {
+        const tq = db.prepare('SELECT estado, resuelto FROM tickets WHERE id = ?').get(a.ticket_id);
+        if (tq && !['abierto', 'en_proceso', 'en_espera'].includes(tq.estado) && tq.resuelto && t - tq.resuelto > 12 * 3600) nuevas.push({ id: a.id, e, txt });
+      }
     }
   }
   // Las de equipos que ya no están conectados a este AP se cierran.
@@ -105,17 +111,44 @@ function trasLectura(ap) {
     try {
       const tk = require('./tickets');
       const quien = interesados(ap.router_id);
-      if (satNueva) tk.avisar(quien, { titulo: `🟠 AP ${ap.nombre} saturado`, texto: satNueva, url: `/calidad?ap=${ap.id}` });
-      if (nuevas.length) {
-        const nombres = nuevas.map((n) => (n.e.cliente_id ? (db.prepare('SELECT nombre FROM clientes WHERE id = ?').get(n.e.cliente_id) || {}).nombre : null) || n.e.nombre || n.e.mac);
-        tk.avisar(quien, {
-          titulo: `🟡 ${nuevas.length === 1 ? 'Mala señal' : nuevas.length + ' clientes con mala señal'} en ${ap.nombre}`,
-          texto: nuevas.length === 1 ? `${nombres[0]}: ${nuevas[0].txt}` : nombres.slice(0, 5).join(', ') + (nombres.length > 5 ? '…' : ''),
-          url: `/calidad?ap=${ap.id}`,
-        });
+      // Un aviso de saturación por AP cada 6 horas como mucho.
+      const clave = `calidad_aviso_sat_${ap.id}`, ult = Number(config()[clave] || 0);
+      if (satNueva && Date.now() - ult > 6 * 3600e3) {
+        tk.avisar(quien, { titulo: `🟠 AP ${ap.nombre} saturado`, texto: satNueva, url: `/calidad?ap=${ap.id}` });
+        db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)').run(clave, String(Date.now()));
       }
+      // La mala señal de un cliente no manda avisos sueltos: abre (o actualiza) su ticket; el ticket avisa una sola vez.
+      for (const n of nuevas) { try { ticketSenal(ap, n); } catch (e) { console.error('Ticket de señal:', e.message); } }
     } catch (e) { console.error('Avisos de calidad:', e.message); }
   }
+}
+
+// Ticket de mala señal de un cliente:
+//  - si ya tiene uno abierto, solo se anota (sin avisar) que sigue con el problema, como mucho una vez al día;
+//  - si no, se crea uno (eso avisa a los técnicos una vez). Si tuvo uno parecido cerrado en los últimos 60 días,
+//    el nuevo lo menciona y cita lo que se hizo entonces y su última nota.
+function ticketSenal(ap, n) {
+  const tk = require('./tickets'), e = n.e, t = ahora();
+  const abierto = db.prepare(`SELECT id, numero FROM tickets WHERE cliente_id = ? AND categoria = 'senal' AND estado IN ('abierto','en_proceso','en_espera') ORDER BY id DESC LIMIT 1`).get(e.cliente_id);
+  if (abierto) {
+    const ultNota = db.prepare("SELECT MAX(fecha) f FROM ticket_eventos WHERE ticket_id = ? AND tipo = 'nota' AND usuario_id IS NULL").get(abierto.id).f || 0;
+    if (t - ultNota > 86400) db.prepare("INSERT INTO ticket_eventos (ticket_id, usuario_id, tipo, texto, fecha) VALUES (?, NULL, 'nota', ?, ?)").run(abierto.id, `Sigue con mala señal: ${n.txt} (en ${ap.nombre}).`, t);
+    db.prepare('UPDATE alertas_calidad SET ticket_id = ? WHERE id = ?').run(abierto.id, n.id);
+    return abierto.id;
+  }
+  const previo = db.prepare(`SELECT id, numero, estado, solucion, resuelto FROM tickets WHERE cliente_id = ? AND categoria = 'senal' AND estado NOT IN ('abierto','en_proceso','en_espera')
+    AND COALESCE(resuelto, actualizado, creado) > ? ORDER BY COALESCE(resuelto, actualizado, creado) DESC LIMIT 1`).get(e.cliente_id, t - 60 * 86400);
+  let desc = `Detectado automáticamente: mala señal sostenida (${n.txt}) en ${ap.nombre}${e.ip ? ', equipo ' + e.ip : ''}.`;
+  if (previo) {
+    const nota = db.prepare("SELECT texto FROM ticket_eventos WHERE ticket_id = ? AND tipo = 'nota' ORDER BY fecha DESC LIMIT 1").get(previo.id);
+    const fecha = previo.resuelto ? new Date(previo.resuelto * 1000).toLocaleDateString('es-DO', { timeZone: 'America/Santo_Domingo', day: 'numeric', month: 'short' }) : '';
+    desc += `\n\n⚠ Avería reciente con el mismo problema: ${previo.numero} (${previo.estado}${fecha ? ' el ' + fecha : ''}).`;
+    if (previo.solucion) desc += `\nLo que se hizo: «${previo.solucion.slice(0, 400)}»`;
+    if (nota && nota.texto && nota.texto !== previo.solucion) desc += `\nÚltima nota: «${nota.texto.slice(0, 400)}»`;
+  }
+  const nuevo = tk.crear({ cliente_id: e.cliente_id, categoria: 'senal', prioridad: previo ? 'alta' : 'normal', antena_id: ap.id, descripcion: desc }, null);
+  db.prepare('UPDATE alertas_calidad SET ticket_id = ? WHERE id = ?').run(nuevo.id, n.id);
+  return nuevo.id;
 }
 
 function interesados(routerId) {
