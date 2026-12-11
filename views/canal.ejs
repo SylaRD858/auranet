@@ -1,7 +1,7 @@
 <%- include('partials/top', { titulo: 'Frecuencia · ' + a.nombre }) %>
 <div class="cab-cliente">
   <span class="avatar"><%- icono('Radio') %></span>
-  <div><h1>Cambiar frecuencia</h1><div class="sub"><a href="/antenas/<%= a.id %>"><%= a.nombre %></a> · <%= a.tipo === 'ap' ? 'AP' : 'Enlace' %><%= r ? ' · ' + r.nombre : '' %></div></div>
+  <div><h1>Cambiar frecuencia y ancho</h1><div class="sub"><a href="/antenas/<%= a.id %>"><%= a.nombre %></a> · <%= a.tipo === 'ap' ? 'AP' : 'Enlace' %><%= r ? ' · ' + r.nombre : '' %></div></div>
   <div class="acciones"><a class="btn" href="/calidad#frecuencias"><%- icono('ArrowLeft') %>Calidad de la red</a></div>
 </div>
 
@@ -25,12 +25,16 @@
 <div class="tarjeta"><div class="cab"><%- icono('Radio') %><h2>Nueva frecuencia</h2></div><div class="cuerpo">
   <% if (r && r.simulacion && a.acceso !== 'directa') { %><div class="aviso info"><%- icono('Info') %><div><%= r.nombre %> está en modo simulación: no se puede cambiar.</div></div>
   <% } else { %>
-  <form method="post" action="/antenas/<%= a.id %>/canal" data-nombre="<%= a.nombre %>" onsubmit="return confirm('Se va a cambiar ' + this.dataset.nombre + ' a ' + this.frecuencia.value + ' MHz. Sus clientes se desconectan unos segundos. ¿Seguir?')">
+  <form method="post" action="/antenas/<%= a.id %>/canal" data-nombre="<%= a.nombre %>" onsubmit="return confirm('Se va a cambiar ' + this.dataset.nombre + ' a ' + this.frecuencia.value + ' MHz con ' + this.ancho.value + ' MHz de ancho. Sus clientes se desconectan unos segundos. ¿Seguir?')">
     <div class="campos">
-      <div class="campo"><label>Frecuencia (MHz)</label><input name="frecuencia" type="number" step="5" min="4900" max="6200" required value="<%= sugerida %>" <%= enCurso ? 'disabled' : '' %>></div>
+      <div class="campo"><label>Frecuencia (MHz)</label><input name="frecuencia" type="number" step="5" min="4900" max="6200" required value="<%= sugerida || d.frecuencia || '' %>" <%= enCurso ? 'disabled' : '' %>></div>
+      <div class="campo"><label>Ancho de canal</label><select name="ancho" <%= enCurso ? 'disabled' : '' %>>
+        <% (a.tipo === 'ptp' ? [20, 40, 80] : [20, 40]).forEach(w => { %><option value="<%= w %>" <%= (d.ancho || 20) === w ? 'selected' : '' %>><%= w %> MHz<%= (d.ancho || 20) === w ? ' (actual)' : '' %></option><% }) %></select>
+        <div class="ayuda"><%= a.tipo === 'ptp' ? 'En enlaces: 80 MHz da la mayor velocidad si el canal está limpio.' : 'En AP: 20 o 40 MHz. Más ancho = más velocidad, pero más ruido y menos alcance; con muchos clientes lejos, 20 MHz suele ser lo más estable.' %></div></div>
     </div>
     <ul class="ayuda" style="line-height:1.7;padding-left:18px">
-      <li>Se guarda la configuración actual, se cambia <strong>solo la frecuencia</strong> y se aplica sin reiniciar todo el equipo.</li>
+      <li>Se guarda la configuración actual, se cambia <strong>solo la frecuencia y el ancho</strong> y se aplica sin reiniciar todo el equipo.</li>
+      <li>Cambiar el <strong>ancho</strong> desde aquí funciona en equipos <strong>airOS 8 (AC)</strong>. Las antenas de los clientes con ancho en "automático" lo siguen solas.</li>
       <li>Los clientes se desconectan <strong>unos segundos</strong>. Solo vuelven si esa frecuencia está en la <strong>lista de búsqueda</strong> de sus antenas.</li>
       <li>Si la antena no vuelve, queda en otra frecuencia o se reconectan menos de la mitad de los clientes, <strong>regresa sola</strong> al canal anterior.</li>
       <li><strong>No uses 5600–5650 MHz</strong> (radares del tiempo). Entre <strong>5250 y 5725 MHz</strong> son canales DFS: el AP tarda <strong>1 minuto</strong> en arrancar y puede saltar de canal si detecta radar. Los más tranquilos son <strong>5150–5250</strong> y <strong>5735–5850</strong>, si tu equipo y los de los clientes los tienen.</li>
@@ -48,11 +52,11 @@
 <table><thead><tr><th>Fecha</th><th>Cambio</th><th>Clientes</th><th>Resultado</th><th></th></tr></thead><tbody>
 <% historial.forEach(h => { %><tr>
   <td><%= horaTxt(h.inicio) %><br><small class="ayuda"><%= h.usuario || '' %></small></td>
-  <td><%= h.antes || '?' %> → <strong><%= h.despues %></strong> MHz</td>
+  <td><%= h.antes || '?' %> → <strong><%= h.despues %></strong> MHz<% if (h.ancho_despues && h.ancho_antes !== h.ancho_despues) { %><br><small class="ayuda">ancho <%= h.ancho_antes || '?' %> → <strong><%= h.ancho_despues %></strong> MHz</small><% } %></td>
   <td><%= h.clientes_antes != null ? h.clientes_antes : '?' %> → <%= h.clientes_despues != null ? h.clientes_despues : '?' %></td>
   <td><span class="chip <%= h.resultado === 'aplicado' ? 'activo' : h.resultado === 'en_curso' ? 'prueba' : 'suspendido' %>"><%= { aplicado: 'Aplicado', revertido: 'Revertido', error: 'Error', en_curso: 'En curso' }[h.resultado] || h.resultado %></span><br><small class="ayuda"><%= h.detalle %></small></td>
   <td><% if (h.resultado === 'aplicado' && h.antes && !enCurso && h === historial[0]) { %>
-    <form method="post" action="/antenas/<%= a.id %>/canal" onsubmit="return confirm('¿Volver a <%= h.antes %> MHz?')"><input type="hidden" name="frecuencia" value="<%= h.antes %>"><input type="hidden" name="confirmo" value="1"><button class="btn peq"><%- icono('Undo2') %>Volver a <%= h.antes %></button></form><% } %></td></tr><% }) %>
+    <form method="post" action="/antenas/<%= a.id %>/canal" onsubmit="return confirm('¿Volver a <%= h.antes %> MHz<%= h.ancho_antes ? ' con ' + h.ancho_antes + ' MHz de ancho' : '' %>?')"><input type="hidden" name="frecuencia" value="<%= h.antes %>"><input type="hidden" name="ancho" value="<%= h.ancho_antes || '' %>"><input type="hidden" name="confirmo" value="1"><button class="btn peq"><%- icono('Undo2') %>Volver a <%= h.antes %><%= h.ancho_antes && h.ancho_antes !== h.ancho_despues ? ' / ' + h.ancho_antes : '' %></button></form><% } %></td></tr><% }) %>
 </tbody></table></div>
 <% } %>
 

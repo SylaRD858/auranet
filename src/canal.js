@@ -12,6 +12,23 @@ db.exec(`CREATE TABLE IF NOT EXISTS cambios_canal (
   resultado TEXT,          -- en_curso | aplicado | revertido | error
   detalle TEXT
 )`);
+{ const c = db.prepare('PRAGMA table_info(cambios_canal)').all().map((x) => x.name);
+  if (!c.includes('ancho_antes')) db.exec('ALTER TABLE cambios_canal ADD COLUMN ancho_antes INTEGER');
+  if (!c.includes('ancho_despues')) db.exec('ALTER TABLE cambios_canal ADD COLUMN ancho_despues INTEGER'); }
+
+const SEGMENTOS = [[5150, 5250], [5250, 5350], [5470, 5725], [5725, 5850]];
+// Centro del canal: con 20 MHz es la misma frecuencia. Con 40/80 MHz la principal es uno de los 20 MHz del canal;
+// si no cambia el ancho se conserva la separación que ya tenía, y si cambia se pone el canal hacia arriba
+// de la principal, salvo que se salga de su parte de la banda.
+function centroPara(freq, ancho, { freqAntes, centroAntes, anchoAntes }) {
+  if (ancho <= 20) return freq;
+  if (ancho === anchoAntes && centroAntes && freqAntes) return freq + (centroAntes - freqAntes);
+  const seg = SEGMENTOS.find(([x, y]) => freq >= x && freq <= y);
+  const arriba = freq + (ancho / 2 - 10), abajo = freq - (ancho / 2 - 10);
+  if (seg && arriba + ancho / 2 > seg[1] && abajo - ancho / 2 >= seg[0]) return abajo;
+  return arriba;
+}
+
 
 const ESPERA_SEG = Number(process.env.AURANET_CANAL_ESPERA) || 75;          // tiempo para que el radio vuelva y los clientes se reconecten
 const MIN_RECONECTADOS = 0.5;   // si vuelven menos de la mitad, se regresa al canal anterior
@@ -55,26 +72,30 @@ async function leerEstado(a) {
   const x = await ant.leerAntena(a.id, { reintentos: 1 }).catch(() => null);
   const fila = db.prepare('SELECT ultima FROM antenas WHERE id = ?').get(a.id);
   let d = {}; try { d = JSON.parse((fila && fila.ultima) || '{}'); } catch { /* nada */ }
-  return x === null ? null : { frecuencia: d.frecuencia, clientes: (d.estaciones || []).length };
+  return x === null ? null : { frecuencia: d.frecuencia, ancho: d.ancho, clientes: (d.estaciones || []).length };
 }
 
-function cambiar(antenaId, nueva, usuarioId) {
+function cambiar(antenaId, nueva, usuarioId, anchoNuevo) {
   const a = db.prepare('SELECT * FROM antenas WHERE id = ?').get(antenaId);
   if (!a) throw new Error('Antena no encontrada');
   if (!['ap', 'ptp'].includes(a.tipo)) throw new Error('Solo se cambia la frecuencia de AP y enlaces');
   nueva = Number(nueva);
   if (!(nueva >= 4900 && nueva <= 6200) || nueva % 5) throw new Error('Escribe una frecuencia válida en MHz (múltiplo de 5, ej. 5735)');
   let dAct = {}; try { dAct = JSON.parse(a.ultima || '{}'); } catch { /* nada */ }
-  const bw = dAct.ancho || 20;
-  if (nueva + bw / 2 > 5600 && nueva - bw / 2 < 5650) throw new Error(`${nueva} MHz cae en la franja de 5600–5650 MHz (radares del tiempo): los equipos no la permiten o tardan 10 minutos en arrancar. Elige otra frecuencia.`);
+  anchoNuevo = Number(anchoNuevo) || dAct.ancho || 20;
+  const anchos = a.tipo === 'ptp' ? [20, 40, 80] : [20, 40];   // 80 MHz solo en enlaces punto a punto
+  if (!anchos.includes(anchoNuevo)) throw new Error(a.tipo === 'ptp' ? 'El ancho debe ser 20, 40 u 80 MHz' : 'En un AP el ancho puede ser 20 o 40 MHz (80 MHz es solo para enlaces PTP)');
+  const cPrev = centroPara(nueva, anchoNuevo, { freqAntes: dAct.frecuencia, centroAntes: dAct.centro, anchoAntes: dAct.ancho });
+  if (cPrev + anchoNuevo / 2 > 5600 && cPrev - anchoNuevo / 2 < 5650) throw new Error(`Con ${anchoNuevo} MHz de ancho, el canal en ${nueva} MHz ocupa parte de 5600–5650 MHz (radares del tiempo): los equipos no lo permiten o tardan 10 minutos en arrancar. Elige otra frecuencia o un ancho menor.`);
+  if (nueva === dAct.frecuencia && anchoNuevo === dAct.ancho) throw new Error('Ya está en esa frecuencia y ese ancho');
   const t = trabajos.get(antenaId);
   if (t && !t.fin) throw new Error('Ya hay un cambio en curso en esta antena');
   let d0 = {}; try { d0 = JSON.parse(a.ultima || '{}'); } catch { /* nada */ }
-  const trabajo = { pasos: [], fin: null, resultado: 'en_curso', antes: d0.frecuencia, despues: nueva };
+  const trabajo = { pasos: [], fin: null, resultado: 'en_curso', antes: d0.frecuencia, despues: nueva, ancho: anchoNuevo };
   trabajos.set(antenaId, trabajo);
   const paso = (txt) => { trabajo.pasos.push({ ts: Date.now(), txt }); };
-  const id = Number(db.prepare('INSERT INTO cambios_canal (antena_id, usuario_id, antes, despues, inicio, clientes_antes, resultado) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(a.id, usuarioId || null, d0.frecuencia || null, nueva, ahora(), (d0.estaciones || []).length, 'en_curso').lastInsertRowid);
+  const id = Number(db.prepare('INSERT INTO cambios_canal (antena_id, usuario_id, antes, despues, inicio, clientes_antes, resultado, ancho_antes, ancho_despues) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(a.id, usuarioId || null, d0.frecuencia || null, nueva, ahora(), (d0.estaciones || []).length, 'en_curso', d0.ancho || null, anchoNuevo).lastInsertRowid);
   trabajo.id = id;
 
   (async () => {
@@ -88,32 +109,40 @@ function cambiar(antenaId, nueva, usuarioId) {
       if (!cfg['radio.1.freq']) throw new Error('No se encontró la frecuencia en la configuración de la antena (¿es airOS?)');
       antes = Number(cfg['radio.1.freq']);
       paso(`Frecuencia configurada ahora: ${antes} MHz${cfg['radio.1.chanbw'] ? ' · ancho ' + cfg['radio.1.chanbw'] + ' MHz' : ''}${cfg['radio.1.countrycode'] ? ' · país ' + cfg['radio.1.countrycode'] : ''}`);
-      if (antes === nueva) throw new Error(`La antena ya está en ${nueva} MHz`);
+      const anchoAntes = Number(cfg['radio.1.chanbw']) || null, modo = cfg['radio.1.ieee_mode'] || '';
+      if (antes === nueva && anchoAntes === anchoNuevo) throw new Error(`La antena ya está en ${nueva} MHz con ${anchoNuevo} MHz de ancho`);
+      const cambiaAncho = anchoAntes && anchoNuevo !== anchoAntes;
+      let sedModo = '';
+      if (cambiaAncho) {
+        if (!/^11acvht(20|40|80)$/.test(modo)) throw new Error(`Cambiar el ancho desde AuraNet por ahora es solo para equipos airOS 8 (AC). Este tiene el modo "${modo || 'desconocido'}": cambia el ancho en la antena.`);
+        sedModo = ` -e 's/^radio\\.1\\.chanbw=.*/radio.1.chanbw=${anchoNuevo}/' -e 's/^radio\\.1\\.ieee_mode=.*/radio.1.ieee_mode=11acvht${anchoNuevo}/'`;
+      }
       paso('Guardando una copia de la configuración actual…');
       await s('cp /tmp/system.cfg /tmp/system.cfg.auranet && cp /tmp/system.cfg /etc/persistent/system.cfg.auranet 2>/dev/null; echo ok');
-      paso(`Cambiando a ${nueva} MHz y aplicando (los clientes se desconectan unos segundos)…`);
-      // airOS 8 guarda también el centro del canal (radio.1.center.1.freq); se mueve igual, con la misma separación.
+      paso(`Cambiando a ${nueva} MHz${cambiaAncho ? ` con ${anchoNuevo} MHz de ancho (antes ${anchoAntes})` : ''} y aplicando (los clientes se desconectan unos segundos)…`);
+      // airOS 8 guarda también el centro del canal (radio.1.center.1.freq).
       const centroAntes = Number(cfg['radio.1.center.1.freq']) || null;
-      const centroNuevo = centroAntes ? nueva + (centroAntes - antes) : null;
-      const sedCentro = centroNuevo ? ` -e 's/^radio\\.1\\.center\\.1\\.freq=.*/radio.1.center.1.freq=${centroNuevo}/'` : '';
-      if (centroNuevo) paso(`El centro del canal pasa de ${centroAntes} a ${centroNuevo} MHz.`);
-      await s(`sed -i -e 's/^radio\\.1\\.freq=.*/radio.1.freq=${nueva}/'${sedCentro} /tmp/system.cfg && grep -E '^radio.1.(center.1.)?freq=' /tmp/system.cfg && ${APLICAR}`, 15000).catch(() => {});
-      const dfs = nueva > 5250 && nueva < 5730;
+      const centroNuevo = centroAntes || cambiaAncho ? centroPara(nueva, anchoNuevo, { freqAntes: antes, centroAntes, anchoAntes }) : null;
+      const sedCentro = centroNuevo ? (centroAntes ? ` -e 's/^radio\\.1\\.center\\.1\\.freq=.*/radio.1.center.1.freq=${centroNuevo}/'` : ` -e '$a radio.1.center.1.freq=${centroNuevo}'`) : '';
+      if (centroNuevo && centroNuevo !== nueva) paso(`El canal queda centrado en ${centroNuevo} MHz (ocupa ${centroNuevo - anchoNuevo / 2}–${centroNuevo + anchoNuevo / 2} MHz).`);
+      await s(`sed -i -e 's/^radio\\.1\\.freq=.*/radio.1.freq=${nueva}/'${sedCentro}${sedModo} /tmp/system.cfg && grep -E '^radio.1.(center.1.freq|freq|chanbw|ieee_mode)=' /tmp/system.cfg && ${APLICAR}`, 15000).catch(() => {});
+      const cFin = centroNuevo || nueva, dfs = cFin + anchoNuevo / 2 > 5250 && cFin - anchoNuevo / 2 < 5730;
       const espera = dfs ? Math.max(ESPERA_SEG, 150) : ESPERA_SEG;
       paso(dfs ? `Es un canal DFS: el AP escucha 1 minuto si hay radar antes de transmitir. Esperando ${espera} s…` : `Esperando ${espera} s a que el radio vuelva y los clientes se reconecten…`);
       await dormir(espera * 1000);
       let est = await leerEstado(a);
       if (!est) { await dormir(30000); est = await leerEstado(a); }
-      const ok = est && Number(est.frecuencia) === nueva;
+      // Según la versión, la antena reporta la frecuencia principal o el centro del canal: vale cualquiera.
+      const ok = est && [nueva, centroNuevo].includes(Number(est.frecuencia)) && (!cambiaAncho || !est.ancho || Number(est.ancho) === anchoNuevo);
       const pocos = est && clientesAntes >= 2 && est.clientes < Math.ceil(clientesAntes * MIN_RECONECTADOS);
       if (ok && !pocos) {
         resultado = 'aplicado';
-        detalle = `Quedó en ${nueva} MHz con ${est.clientes} de ${clientesAntes} clientes conectados.`;
+        detalle = `Quedó en ${nueva} MHz${cambiaAncho ? ' con ' + anchoNuevo + ' MHz de ancho' : ''} y ${est.clientes} de ${clientesAntes} clientes conectados.`;
         paso(`✔ ${detalle}`);
         await s('rm -f /tmp/system.cfg.auranet; echo ok').catch(() => {});
         db.prepare('UPDATE cambios_canal SET clientes_despues = ? WHERE id = ?').run(est.clientes, id);
       } else {
-        const motivo = !est ? 'la antena no respondió después del cambio' : !ok ? `quedó en ${est.frecuencia} MHz en vez de ${nueva} (el equipo no la aceptó: puede que no esté permitida con su código de país${dfs ? ' o que detectó radar en ese canal DFS' : ''})` : `solo volvieron ${est.clientes} de ${clientesAntes} clientes`;
+        const motivo = !est ? 'la antena no respondió después del cambio' : !ok ? `quedó en ${est.frecuencia} MHz${est.ancho ? ' / ' + est.ancho + ' MHz de ancho' : ''} en vez de ${nueva}${cambiaAncho ? ' / ' + anchoNuevo : ''} (el equipo no la aceptó: puede que no esté permitida con su código de país${dfs ? ' o que detectó radar en ese canal DFS' : ''})` : `solo volvieron ${est.clientes} de ${clientesAntes} clientes`;
         paso(`⚠ No salió bien: ${motivo}. Volviendo a ${antes} MHz…`);
         await s(`cp /tmp/system.cfg.auranet /tmp/system.cfg 2>/dev/null || cp /etc/persistent/system.cfg.auranet /tmp/system.cfg; ${APLICAR}`, 15000).catch(() => {});
         await dormir(ESPERA_SEG * 1000);

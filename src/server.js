@@ -988,7 +988,7 @@ app.post('/antenas/:id/canal', permiso('antenas.gestionar'), (req, res) => {
   if (!a) return res.redirect('/antenas');
   try {
     if (!req.body.confirmo) throw new Error('Marca la casilla para confirmar que revisaste la lista de frecuencias de los clientes');
-    canal.cambiar(a.id, req.body.frecuencia, req.usuario.id);
+    canal.cambiar(a.id, req.body.frecuencia, req.usuario.id, req.body.ancho);
   } catch (e) { flash(req, 'error', e.message); }
   res.redirect(`/antenas/${a.id}/canal`);
 });
