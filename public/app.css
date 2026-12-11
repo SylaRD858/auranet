@@ -355,3 +355,7 @@ summary.enlace svg { width: 15px; height: 15px; }
 .busca-ref .ref-lista button:hover { border-color: #1f6feb; background: #f5f9ff; }
 .busca-ref .ref-lista small { color: var(--suave); }
 a.chip { text-decoration: none; }
+
+.reciproco { margin-top: 10px; padding: 10px 12px; border: 1px dashed #9cc0f5; border-radius: 10px; background: #f5f9ff; }
+.reciproco .check.fuerte { font-weight: 600; }
+.reciproco .rec-detalle { margin-top: 8px; }

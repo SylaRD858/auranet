@@ -34,7 +34,7 @@
     <% contactos.forEach(k => { %>
     <div class="contacto">
       <div style="flex:1"><strong><%= k.nombre %></strong><% if (k.relacion) { %> <small class="ayuda">· <%= k.relacion %></small><% } %>
-        <% if (k.cliente_ref) { %> <a class="chip activo" href="/clientes/<%= k.cliente_ref %>" title="También es cliente">Cliente <%= k.ref_codigo %><%= k.ref_estado && k.ref_estado !== 'activo' ? ' · ' + k.ref_estado : '' %></a><% } %>
+        <% if (k.cliente_ref) { %> <a class="chip activo" href="/clientes/<%= k.cliente_ref %>" title="También es cliente">Cliente <%= k.ref_codigo %><%= k.ref_estado && k.ref_estado !== 'activo' ? ' · ' + k.ref_estado : '' %></a><% } %><% if (k.rec_id) { %> <span class="chip" title="<%= c.nombre %> también está autorizado en la cuenta de <%= k.nombre %>">⇄ Autorizados mutuamente</span><% } %>
         <% if (k.telefono) { %><br><a href="tel:<%= k.telefono %>"><%= k.telefono %></a> · <a target="_blank" rel="noopener" href="https://wa.me/<%= (d => d.length === 10 ? '1' + d : d)(String(k.telefono).replace(/\D/g, '')) %>">WhatsApp</a><% } %>
         <div style="margin-top:3px"><% if (k.puede_reportar) { %><span class="chip activo">Reporta averías</span><% } %> <% if (k.puede_consultar) { %><span class="chip atraso">Consulta pagos y datos</span><% } %><% if (!k.puede_reportar && !k.puede_consultar) { %><span class="chip retirado">Sin permisos</span><% } %></div>
         <% if (k.notas) { %><small class="ayuda"><%= k.notas %></small><% } %></div>
@@ -297,11 +297,14 @@ document.querySelectorAll('.busca-ref').forEach((caja) => {
         f.querySelector('[name=c_nombre]').value = c.nombre;
         if (c.telefono) f.querySelector('[name=c_telefono]').value = c.telefono;
         elegido.hidden = false; buscar.hidden = true; lista.innerHTML = ''; q.value = '';
+        rec.hidden = false; recForm.value = '1'; rec.querySelector('.rec-nombre').textContent = c.nombre;
         f.querySelector('[name=c_relacion]').focus();
       });
     }, 250);
   });
-  caja.querySelector('.ref-quitar').onclick = (e) => { e.preventDefault(); ref.value = ''; elegido.hidden = true; buscar.hidden = false; };
+  const rec = f.querySelector('.reciproco'), recForm = rec.querySelector('[name=c_rec_form]'), recChk = rec.querySelector('[name=c_reciproco]');
+  recChk.onchange = () => { rec.querySelector('.rec-detalle').hidden = !recChk.checked; };
+  caja.querySelector('.ref-quitar').onclick = (e) => { e.preventDefault(); ref.value = ''; elegido.hidden = true; buscar.hidden = false; rec.hidden = true; recForm.value = ''; };
 });
 </script>
 <%- include('partials/bottom') %>

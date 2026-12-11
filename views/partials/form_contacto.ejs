@@ -12,4 +12,13 @@
   <div class="campo ancho"><label class="check"><input type="checkbox" name="c_reportar" value="1" <%= k.puede_reportar ? 'checked' : '' %>> Puede reportar averías</label>
     <label class="check"><input type="checkbox" name="c_consultar" value="1" <%= k.puede_consultar ? 'checked' : '' %>> Puede consultar pagos, deuda y datos del servicio</label></div>
 </div>
+<div class="reciproco" <%= k.cliente_ref ? '' : 'hidden' %>>
+  <input type="hidden" name="c_rec_form" value="<%= k.cliente_ref ? '1' : '' %>">
+  <label class="check fuerte"><input type="checkbox" name="c_reciproco" value="1" <%= k.rec_id ? 'checked' : '' %>><span>¿<%= typeof c !== 'undefined' ? c.nombre : 'Este cliente' %> también puede autorizarse en la cuenta de <span class="rec-nombre"><%= k.cliente_ref ? k.nombre : 'esa persona' %></span>?</span></label>
+  <div class="rec-detalle campos" style="grid-template-columns:1fr 1fr" <%= k.rec_id ? '' : 'hidden' %>>
+    <div class="campo"><label>Relación de ese lado</label><input name="c_rec_relacion" value="<%= k.rec_relacion || '' %>" list="relaciones" placeholder="Padre, madre, esposa…"></div>
+    <div class="campo"><label>&nbsp;</label><label class="check"><input type="checkbox" name="c_rec_reportar" value="1" <%= k.rec_id ? (k.rec_reportar ? 'checked' : '') : 'checked' %>> Puede reportar averías</label>
+      <label class="check"><input type="checkbox" name="c_rec_consultar" value="1" <%= k.rec_consultar ? 'checked' : '' %>> Puede consultar pagos y datos</label></div>
+  </div>
+</div>
 <datalist id="relaciones"><option value="Esposo"><option value="Esposa"><option value="Hijo"><option value="Hija"><option value="Nieto"><option value="Nieta"><option value="Hermano"><option value="Hermana"><option value="Padre"><option value="Madre"><option value="Inquilino"><option value="Encargado"><option value="Vecino"></datalist>
