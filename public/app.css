@@ -372,3 +372,14 @@ input[type=radio], input[type=checkbox] { width: auto; flex: none; }
 .op-tipo input { width: auto; flex: none; margin: 3px 0 0; }
 .op-tipo span { flex: 1; min-width: 0; }
 @media (max-width: 700px) { .opciones-tipo { grid-template-columns: 1fr; } }
+
+.btn-buscar-movil { display: none; }
+@media (max-width: 900px) { .btn-buscar-movil { display: inline-flex; } }
+.busqueda-movil { display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: #fff; border-bottom: 1px solid var(--borde); }
+.busqueda-movil[hidden] { display: none; }
+.busqueda-movil input { flex: 1; min-width: 0; }
+.busqueda-movil svg { width: 18px; height: 18px; color: var(--suave); flex: none; }
+.busca-lista { display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid var(--borde); border-radius: 10px; padding: 6px 6px 6px 12px; margin: 0 0 12px; }
+.busca-lista input[type=search] { flex: 1; min-width: 0; border: 0; outline: none; padding: 6px 2px; background: transparent; }
+.busca-lista svg { width: 18px; height: 18px; color: var(--suave); flex: none; }
+@media (max-width: 600px) { .perfil > div { display: none; } .superior .titulo { min-width: 0; } }

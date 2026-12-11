@@ -30,6 +30,7 @@
       <div class="titulo"><%= typeof titulo !== 'undefined' ? titulo : '' %></div>
       <% if (puede('clientes.ver')) { %>
       <form class="busqueda" action="/clientes" method="get"><%- icono('Search') %><input name="q" placeholder="Buscar cliente, cédula, PPPoE, IP…"></form>
+      <button type="button" class="btn peq btn-buscar-movil" aria-label="Buscar cliente" title="Buscar cliente" onclick="const f=document.getElementById('busqueda-movil');f.hidden=!f.hidden;if(!f.hidden)f.querySelector('input').focus()"><%- icono('Search') %></button>
       <% } %>
       <div class="campana" id="campana">
         <button type="button" class="btn peq" id="btn-campana" title="Avisos" aria-label="Avisos"><%- icono('Bell') %><span class="globo" id="globo" hidden>0</span></button>
@@ -45,6 +46,7 @@
         <form action="/salir" method="post" class="enlinea"><button class="btn peq" title="Salir"><%- icono('LogOut') %></button></form>
       </div>
     </header>
+    <% if (puede('clientes.ver')) { %><form class="busqueda-movil" id="busqueda-movil" action="/clientes" method="get" hidden><%- icono('Search') %><input type="search" name="q" placeholder="Nombre, código, cédula, teléfono, IP…" enterkeyhint="search"><button class="btn peq prim">Buscar</button></form><% } %>
     <main class="contenido">
       <% const _caidos = typeof caidosAhora === 'function' ? caidosAhora() : []; if (_caidos.length) { %>
       <div class="alerta-caida"><%- icono('ServerCrash') %><div>
