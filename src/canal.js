@@ -135,7 +135,26 @@ function cambiar(antenaId, nueva, usuarioId) {
   return id;
 }
 
+// Solo lectura: versión, ajustes de radio (sin claves) y comandos disponibles para aplicar cambios.
+async function diagnostico(antenaId) {
+  const a = db.prepare('SELECT * FROM antenas WHERE id = ?').get(antenaId);
+  if (!a) throw new Error('Antena no encontrada');
+  const acceso = await abrirAcceso(a);
+  try {
+    const cmd = [
+      'echo "== VERSION"; cat /etc/version 2>/dev/null; uname -a 2>/dev/null',
+      "echo \"== CONFIG radio/wireless\"; grep -E '^(radio|wireless|netmode|board)' /tmp/system.cfg 2>/dev/null | grep -v -i -E 'psk|passw|secret|key|wpa'",
+      "echo \"== EN USO (running.cfg)\"; grep -E '^radio\\.1\\.' /tmp/running.cfg 2>/dev/null",
+      'echo "== rc.d"; ls /usr/etc/rc.d/ /etc/rc.d/ 2>&1',
+      "echo \"== COMANDOS\"; ls /bin /sbin /usr/bin /usr/sbin /usr/etc 2>/dev/null | grep -i -E 'apply|soft|cfg|restart|reload|ubntbox|mca|wl'",
+      "echo \"== RADIO AHORA\"; iwconfig 2>/dev/null | grep -i -E 'frequency|essid|mode'; iw dev 2>/dev/null | grep -i -E 'channel|width'",
+    ].join('; ');
+    const r = await ssh(acceso.host, acceso.port, a.usuario, a.clave, cmd, 25000);
+    return r.salida.slice(0, 20000);
+  } finally { await acceso.cerrar(); }
+}
+
 const estado = (antenaId) => trabajos.get(antenaId) || null;
 const historial = (antenaId) => db.prepare('SELECT c.*, u.nombre usuario FROM cambios_canal c LEFT JOIN usuarios u ON u.id = c.usuario_id WHERE c.antena_id = ? ORDER BY c.id DESC LIMIT 10').all(antenaId);
 
-module.exports = { cambiar, estado, historial, leerCfg, ESPERA_SEG };
+module.exports = { diagnostico, cambiar, estado, historial, leerCfg, ESPERA_SEG };

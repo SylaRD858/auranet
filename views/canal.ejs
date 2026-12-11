@@ -56,6 +56,12 @@
 </tbody></table></div>
 <% } %>
 
+<div class="tarjeta" id="diagnostico"><div class="cab"><%- icono('Stethoscope') %><h2>Diagnóstico</h2>
+  <form class="enlinea" method="post" action="/antenas/<%= a.id %>/canal/diagnostico" style="margin-left:auto" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Leyendo…'"><button class="btn peq"><%- icono('Search') %>Leer la antena por SSH</button></form></div>
+  <div class="cuerpo"><p class="ayuda" style="margin-top:0">Solo lee (no cambia nada ni desconecta a nadie): versión de airOS, ajustes de radio y comandos del equipo. Las claves del Wi-Fi no se muestran.</p>
+  <% if (diag) { %><button type="button" class="btn peq" onclick="navigator.clipboard.writeText(document.getElementById('diag-texto').textContent);this.textContent='Copiado ✓'"><%- icono('Copy') %>Copiar</button>
+  <pre id="diag-texto" class="codigo" style="white-space:pre-wrap;font-size:12px;max-height:420px;overflow:auto;margin-top:8px"><%= diag.texto %></pre><% } %></div></div>
+
 <% if (enCurso) { %>
 <script>
 (function () {

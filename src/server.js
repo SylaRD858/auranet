@@ -969,12 +969,20 @@ app.get('/antenas/:id/canal', permiso('antenas.gestionar'), (req, res) => {
   let d = {}; try { d = JSON.parse(a.ultima || '{}'); } catch { /* nada */ }
   const f = calidad.frecuencias().find((x) => x.id === a.id) || null;
   const r = a.router_id ? db.prepare('SELECT nombre, simulacion FROM routers WHERE id = ?').get(a.router_id) : null;
-  res.render('canal', { a, d, f, r, trabajo: canal.estado(a.id), historial: canal.historial(a.id), sugerida: Number(req.query.f) || (f && f.sugerida && f.sugerida.frecuencia) || '', espera: canal.ESPERA_SEG });
+  res.render('canal', { diag: diagnosticos.get(a.id) || null, a, d, f, r, trabajo: canal.estado(a.id), historial: canal.historial(a.id), sugerida: Number(req.query.f) || (f && f.sugerida && f.sugerida.frecuencia) || '', espera: canal.ESPERA_SEG });
 });
 app.get('/antenas/:id/canal/estado', permiso('antenas.gestionar'), (req, res) => {
   const a = antenaVisible(req, Number(req.params.id));
   res.json(a ? canal.estado(a.id) || {} : {});
 });
+app.post('/antenas/:id/canal/diagnostico', permiso('antenas.gestionar'), async (req, res) => {
+  const a = antenaVisible(req, Number(req.params.id));
+  if (!a) return res.redirect('/antenas');
+  try { diagnosticos.set(a.id, { ts: Date.now(), texto: await conTimeout(canal.diagnostico(a.id), 40000) }); }
+  catch (e) { diagnosticos.set(a.id, { ts: Date.now(), texto: 'ERROR: ' + e.message }); }
+  res.redirect(`/antenas/${a.id}/canal#diagnostico`);
+});
+const diagnosticos = new Map();
 app.post('/antenas/:id/canal', permiso('antenas.gestionar'), (req, res) => {
   const a = antenaVisible(req, Number(req.params.id));
   if (!a) return res.redirect('/antenas');
