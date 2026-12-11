@@ -391,29 +391,40 @@ async function equiposEnRouter(router) {
   }
 }
 
-// Borrar del router un equipo que ya no existe: su préstamo DHCP, su ARP fija, su IP Binding y, si se pide, su cola simple.
-async function borrarEquipo(router, mac, ip, conCola) {
-  mac = String(mac || '').toUpperCase();
-  return conRouter(router, [`Simulación: borrar ${mac} (${ip || ''})`], async (api) => {
-    const pasos = [];
-    const de = (x) => String(x['mac-address'] || '').toUpperCase() === mac;
-    for (const [ruta, txt] of [['/ip/dhcp-server/lease', 'préstamo DHCP'], ['/ip/arp', 'ARP']]) {
-      for (const x of await consultar(api, `${ruta}/print`).catch(() => [])) {
-        if (!de(x) || (ruta === '/ip/arp' && x.dynamic === 'true')) continue;
-        await api.write(`${ruta}/remove`, [`=.id=${x['.id']}`]); pasos.push(`${txt} ${x.address || ''} borrado`);
+// Borrar del router equipos que ya no existen, sin dejar rastro: préstamo DHCP, ARP (fija y dinámica), IP Binding,
+// cola simple y entradas de address-list con su IP. Con probar=true solo dice lo que borraría.
+async function borrarEquipos(router, equipos, probar) {
+  const lista = equipos.map((e) => ({ mac: String(e.mac || '').toUpperCase(), ip: String(e.ip || '').trim() })).filter((e) => e.mac || e.ip);
+  const pasosSim = lista.map((e) => `Simulación: borrar ${e.mac} (${e.ip})`);
+  if (router.simulacion) return { simulado: true, porEquipo: lista.map((e) => ({ ...e, cosas: [] })), pasos: pasosSim };
+  const api = await conectar(router);
+  try {
+    const leer = (ruta) => consultar(api, `${ruta}/print`).catch(() => null);
+    const [leases, arps, binds, colas, listas] = await Promise.all(['/ip/dhcp-server/lease', '/ip/arp', '/ip/hotspot/ip-binding', '/queue/simple', '/ip/firewall/address-list'].map(leer));
+    const ipDe = (x) => String(x || '').split('/')[0];
+    const porEquipo = [];
+    for (const e of lista) {
+      const es = (x) => (e.mac && String(x['mac-address'] || '').toUpperCase() === e.mac) || (e.ip && ipDe(x.address) === e.ip);
+      const cosas = [];
+      for (const x of leases || []) if (es(x)) cosas.push({ ruta: '/ip/dhcp-server/lease', id: x['.id'], txt: `Préstamo DHCP ${x.address || ''}${x.dynamic === 'true' ? '' : ' (reservado)'}` });
+      for (const x of arps || []) if (es(x)) cosas.push({ ruta: '/ip/arp', id: x['.id'], txt: `ARP ${x.address || ''}${x.dynamic === 'true' ? ' (dinámica)' : ' (fija)'}` });
+      for (const x of binds || []) if (es(x)) cosas.push({ ruta: '/ip/hotspot/ip-binding', id: x['.id'], txt: `IP Binding ${x.address || x['mac-address'] || ''}` });
+      if (e.ip) for (const q of colas || []) if (String(q.target || '').split(',').some((t) => ipDe(t) === e.ip)) cosas.push({ ruta: '/queue/simple', id: q['.id'], txt: `Cola simple "${q.name}"` });
+      if (e.ip) for (const l of listas || []) if (ipDe(l.address) === e.ip && l.dynamic !== 'true') cosas.push({ ruta: '/ip/firewall/address-list', id: l['.id'], txt: `Lista "${l.list}" (${l.address})` });
+      porEquipo.push({ ...e, cosas });
+    }
+    if (!probar) {
+      const hechos = new Set();
+      for (const e of porEquipo) for (const c of e.cosas) {
+        if (hechos.has(c.ruta + c.id)) continue;
+        hechos.add(c.ruta + c.id);
+        try { await api.write(`${c.ruta}/remove`, [`=.id=${c.id}`]); c.ok = true; } catch (err) { c.error = err.message || 'no se pudo'; }
       }
     }
-    try {
-      for (const x of await consultar(api, '/ip/hotspot/ip-binding/print')) if (de(x)) { await api.write('/ip/hotspot/ip-binding/remove', [`=.id=${x['.id']}`]); pasos.push('IP Binding borrado'); }
-    } catch { /* sin hotspot */ }
-    if (conCola && ip) {
-      for (const q of await consultar(api, '/queue/simple/print').catch(() => [])) {
-        if (String(q.target || '').split(',').some((t) => t.split('/')[0] === ip)) { await api.write('/queue/simple/remove', [`=.id=${q['.id']}`]); pasos.push(`cola simple "${q.name}" borrada`); }
-      }
-    }
-    if (!pasos.length) pasos.push('No quedaba nada de ese equipo en el router');
-    return pasos;
-  });
+    return { simulado: false, porEquipo: porEquipo.map((e) => ({ mac: e.mac, ip: e.ip, cosas: e.cosas.map((c) => ({ txt: c.txt, ok: c.ok, error: c.error })) })) };
+  } finally {
+    api.close().catch(() => {});
+  }
 }
 
 // Quién está conectado ahora: sesiones PPPoE activas y colas simples.
@@ -695,4 +706,4 @@ async function reiniciar(router) {
     return [`Orden de reinicio enviada (estaba encendido ${r.uptime || '—'})`];
   });
 }
-module.exports = { conectar, consultar, segundos, equiposEnRouter, sesionesRouter, borrarEquipo, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { conectar, consultar, segundos, equiposEnRouter, sesionesRouter, borrarEquipos, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };

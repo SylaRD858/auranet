@@ -1072,20 +1072,34 @@ app.post('/routers/:id/equipos/asignar', permiso('routers.gestionar'), (req, res
   registrar('Equipo de la red asignado', { usuario_id: req.usuario.id, cliente_id: tipo === 'cliente' ? ref : null, detalle: `${r.nombre}: ${mac} (${ip || ''}) es ${txt}` });
   res.json({ ok: true });
 });
-// Borrar del router equipos que ya no existen (no los de clientes).
+// Borrar del router equipos que ya no existen (nunca los de clientes). probar=1 solo muestra lo que se borraría.
 app.post('/routers/:id/equipos/borrar', permiso('routers.gestionar'), async (req, res) => {
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
   if (!r || !routerOk(req, r.id)) return res.status(404).json({ error: 'Router no encontrado' });
-  const mac = String(req.body.mac || '').toUpperCase().trim(), ip = String(req.body.ip || '').trim();
-  if (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac)) return res.json({ error: 'MAC inválida' });
-  const cli = db.prepare("SELECT codigo, nombre FROM clientes WHERE estado != 'retirado' AND (UPPER(REPLACE(mac, '!', '')) = ? OR (? != '' AND ip = ?))").get(mac, ip, ip);
-  if (cli) return res.json({ error: `Ese equipo es del cliente ${cli.codigo} ${cli.nombre}: no se borra desde aquí` });
+  let eqs = [];
+  try { eqs = JSON.parse(req.body.equipos || '[]'); } catch { /* nada */ }
+  eqs = eqs.map((e) => ({ mac: String(e.mac || '').toUpperCase().trim(), ip: /^[\d.]+$/.test(String(e.ip || '').trim()) ? String(e.ip).trim() : '' }))
+    .filter((e) => /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(e.mac)).slice(0, 200);
+  if (!eqs.length) return res.json({ error: 'No hay equipos para borrar' });
+  const protegidos = [];
+  eqs = eqs.filter((e) => {
+    const c = db.prepare("SELECT codigo, nombre FROM clientes WHERE estado != 'retirado' AND (UPPER(REPLACE(mac, '!', '')) = ? OR (? != '' AND ip = ?))").get(e.mac, e.ip, e.ip);
+    const a = e.ip && db.prepare('SELECT nombre FROM antenas WHERE ip = ?').get(e.ip);
+    if (c || a) { protegidos.push(`${e.ip || e.mac}: es ${c ? 'del cliente ' + c.codigo + ' ' + c.nombre : 'la antena ' + a.nombre}`); return false; }
+    return true;
+  });
+  if (!eqs.length) return res.json({ error: 'No se borra nada: ' + protegidos.join('; ') });
+  const probar = !!req.body.probar;
   try {
-    const out = await conTimeout(mk.borrarEquipo(r, mac, ip, !!req.body.cola), 15000);
-    db.prepare('DELETE FROM equipos_red WHERE router_id = ? AND mac = ?').run(r.id, mac);
-    registrar('Equipo borrado del router', { usuario_id: req.usuario.id, detalle: `${r.nombre}: ${mac} (${ip}) · ${out.pasos.join(', ')}` });
-    res.json({ ok: true, pasos: out.pasos, simulado: out.simulado });
-  } catch (e) { res.json({ error: e.message || 'No se pudo borrar en el router' }); }
+    const out = await conTimeout(mk.borrarEquipos(r, eqs, probar), 20000);
+    if (!probar) {
+      const del = db.prepare('DELETE FROM equipos_red WHERE router_id = ? AND mac = ?');
+      for (const e of eqs) del.run(r.id, e.mac);
+      for (const e of out.porEquipo) registrar('Equipo borrado del router', { usuario_id: req.usuario.id,
+        detalle: `${r.nombre}: ${e.mac} (${e.ip}) · ${e.cosas.length ? e.cosas.map((c) => c.txt + (c.error ? ' [falló: ' + c.error + ']' : '')).join(', ') : 'no quedaba nada'}` });
+    }
+    res.json({ ok: true, probar, simulado: out.simulado, porEquipo: out.porEquipo, protegidos });
+  } catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
 });
 // Sesiones PPPoE y colas simples, con el cliente de cada una.
 app.get('/routers/:id/sesiones', permiso('routers.ver'), async (req, res) => {
