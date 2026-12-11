@@ -429,18 +429,24 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
     const bl = document.querySelector('#eqr-filtro [data-f=ppp-libres]'), bt = document.querySelector('#eqr-filtro [data-f=ppp-todos]');
     if (bl) bl.textContent = 'Usuarios PPPoE sin cliente (' + nl + ')'; if (bt) bt.textContent = 'Todos los usuarios PPPoE (' + pppDatos.usuarios.length + ')';
     if (!ver.length) { pppLista.innerHTML = '<div class="vacio">' + (pppFiltro === 'libres' ? 'Todos los usuarios PPPoE de este router ya son de un cliente' : 'El router no tiene usuarios PPPoE') + '</div>'; return; }
-    pppLista.innerHTML = '<table><thead><tr><th>Usuario</th><th>Perfil / plan</th><th>Estado</th><th>IP · MAC</th><th>Cliente</th></tr></thead><tbody>' + ver.map((u, i) => {
+    const bulk = pppDatos.puedeOnu && pppDatos.porVincular ? '<div class="aviso info" style="margin-bottom:8px"><div>' + pppDatos.porVincular + ' cliente(s) de este router todavía no tienen su ONU vinculada y ya se sabe cuál es. <button type="button" class="btn peq prim" id="ppp-vinc">Vincularlas</button></div></div>' : '';
+    pppLista.innerHTML = bulk + '<table><thead><tr><th>Usuario</th><th>Perfil / plan</th><th>Estado</th><th>IP · MAC · ONU</th><th>Cliente</th></tr></thead><tbody>' + ver.map((u, i) => {
       const estado = u.deshabilitado ? '<span class="chip suspendido">Deshabilitado</span>' : u.conectado ? '<span class="chip activo">Conectado</span>' + (u.tiempo ? '<br><small class="ayuda">hace ' + esc(u.tiempo) + '</small>' : '')
         : '<span class="chip">Desconectado</span>' + (u.ultimaSalida ? '<br><small class="ayuda">salió ' + esc(u.ultimaSalida) + '</small>' : '');
       const quien = u.cliente ? cliLink(u.cliente) + (u.cliente.otroRouter ? '<br><small class="ayuda">en AuraNet está en otro router</small>' : '')
         : u.conexion ? cliLink(u.conexion) + ' <small class="ayuda">conexión adicional</small>'
         : '<div class="eqr-acc">' + (pppDatos.puedeCrear && !u.sinSecret ? '<a class="btn peq prim" href="/clientes/nuevo?router=<%= r.id %>&secreto=' + encodeURIComponent(u.usuario) + '">Crear cliente</a>' : '')
           + (pppDatos.puedeServicio && !u.sinSecret ? '<button type="button" class="btn peq" data-ppp-asig="' + i + '">A un cliente que ya existe</button>' : '') + (u.sinSecret ? '<small class="ayuda">Sin secret en este router</small>' : '') + '</div>';
+      const o = u.onu, onuTxt = o ? '<br><small>ONU <strong>PON ' + o.pon + ' / ' + o.onu + '</strong>' + (o.rx != null ? ' · <span style="color:' + (o.rx < -27 ? 'var(--rojo)' : 'inherit') + '">' + o.rx + ' dBm</span>' : '') + (o.de && !o.deEste ? ' · <span class="ayuda">vinculada a otro cliente</span>' : o.deEste ? ' · <span class="ayuda">vinculada</span>' : '') + '</small>' : '';
       return '<tr data-u="' + esc(u.usuario) + '"><td><strong>' + esc(u.usuario) + '</strong>' + (u.comentario ? '<br><small class="ayuda">' + esc(u.comentario) + '</small>' : '') + '</td>' +
         '<td>' + esc(u.perfil || '—') + (u.plan ? '<br><small class="ayuda">plan ' + esc(u.plan) + '</small>' : u.perfil ? '<br><small class="ayuda" style="color:var(--ambar,#b45309)">ningún plan usa este perfil</small>' : '') + '</td>' +
-        '<td>' + estado + '</td><td>' + (u.ip ? esc(u.ip) : u.ipFija ? esc(u.ipFija) + ' <small class="ayuda">fija</small>' : '—') + (u.mac ? '<br><small class="ayuda">' + esc(u.mac) + '</small>' : '') + '</td><td>' + quien + '</td></tr>';
+        '<td>' + estado + '</td><td>' + (u.ip ? esc(u.ip) : u.ipFija ? esc(u.ipFija) + ' <small class="ayuda">fija</small>' : '—') + (u.mac ? '<br><small class="ayuda">' + esc(u.mac) + '</small>' : '') + onuTxt + '</td><td>' + quien + '</td></tr>';
     }).join('') + '</tbody></table>';
     pppLista._ver = ver;
+    const bv = document.getElementById('ppp-vinc');
+    if (bv) bv.onclick = async () => { bv.disabled = true; bv.textContent = 'Un momento…';
+      const d = await fetch('/routers/<%= r.id %>/pppoe/vincular-onus', { method: 'POST' }).then((x) => x.json()).catch(() => ({ error: 'No se pudo' }));
+      pppAviso(d.error || d.texto, !!d.error); pppLeer(); };
   }
   pppLista.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-ppp-asig]'); if (!b) return;
@@ -452,7 +458,7 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
       '<input type="search" class="as-q" placeholder="Buscar cliente por nombre, código o teléfono…"><input type="hidden" class="as-cli"><div class="as-res"></div>' +
       '<div class="radios" style="margin-top:6px"><label><input type="radio" name="pp-modo" value="principal" checked> Es su conexión principal</label><label><input type="radio" name="pp-modo" value="adicional"> Es otra conexión del cliente (otra casa, negocio…)</label></div>' +
       '<div class="campo pp-nombre" hidden><label>Nombre de la conexión</label><input class="pp-cxn" placeholder="Negocio, Casa 2…"></div>' +
-      '<div class="ayuda">Se le pone este usuario PPPoE al cliente tal como está en el router (contraseña y perfil no se cambian).' + (u.plan ? ' Plan: ' + esc(u.plan) + '.' : '') + '</div>' +
+      '<div class="ayuda">Se le pone este usuario PPPoE al cliente tal como está en el router (contraseña y perfil no se cambian).' + (u.plan ? ' Plan: ' + esc(u.plan) + '.' : '') + (u.onu && !u.onu.de ? ' Su ONU (PON ' + u.onu.pon + ' / ' + u.onu.onu + ') queda vinculada.' : '') + '</div>' +
       '<div class="pie-form"><button type="button" class="btn peq pp-cancelar">Cancelar</button><button type="button" class="btn peq prim pp-guardar">Guardar</button></div><div class="as-error ayuda" style="color:var(--rojo)"></div></div></td>';
     fila.after(tr);
     const caja = tr.querySelector('.asignar-caja'), q = caja.querySelector('.as-q'), res = caja.querySelector('.as-res'), cli = caja.querySelector('.as-cli'); let tq;

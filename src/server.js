@@ -503,6 +503,8 @@ app.get('/clientes/nuevo', permiso('clientes.crear'), async (req, res) => {
           if (s.ipFija) pre.ip = s.ipFija;
           const pl = planPorPerfil(s.perfil); if (pl) pre.plan_id = pl.id;
           if (!pre.nombre && s.comentario) pre.nombre = s.comentario.slice(0, 80);
+          const o = s.conectado ? onuDeMac(onusDeRouter(r.id).filter((x) => !x.cliente_id), s.mac) : null;
+          if (o) Object.assign(pre, { onu_id: o.id, onu_txt: `PON ${o.pon} / ONU ${o.onu} · ${o.mac}${o.rx != null && o.estado === 'en_linea' ? ' · ' + o.rx + ' dBm' : ''}`, equipo_tipo: 'onu', mac: o.mac, equipo_nombre: `ONU PON ${o.pon}/${o.onu}` });
         }
       } catch { /* se llena a mano */ }
     }
@@ -1357,6 +1359,23 @@ app.post('/routers/:id/equipos/asignar-cliente', permiso('clientes.editar_servic
     res.json({ ok: true, texto: `${cl.nombre} (${cl.codigo}) quedó con ${ip} · ${mac}. ${pasos.join(' · ')}${antes.length ? ` Ojo: antes tenía otro ${antes.join(' y ')}; revisa que no quede su cola vieja.` : ''}` });
   } catch (e) { res.json({ error: e.message }); }
 });
+// La MAC con que una ONU marca PPPoE suele ser la suya o una muy cercana (mismo fabricante, pocos números de diferencia).
+const macHex = (m) => String(m || '').replace(/[^0-9a-f]/gi, '').toUpperCase();
+function macCerca(a, b) {
+  a = macHex(a); b = macHex(b);
+  if (a.length !== 12 || b.length !== 12) return false;
+  if (a === b) return true;
+  return a.slice(0, 6) === b.slice(0, 6) && Math.abs(parseInt(a.slice(6), 16) - parseInt(b.slice(6), 16)) <= 8;
+}
+// ONU de las OLT de un router (o de todas si ninguna está puesta en él)
+function onusDeRouter(routerId) {
+  let ids = db.prepare('SELECT id FROM olts WHERE router_id = ?').all(routerId).map((o) => o.id);
+  if (!ids.length) ids = db.prepare('SELECT id FROM olts').all().map((o) => o.id);
+  if (!ids.length) return [];
+  return db.prepare(`SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.olt_id IN (${ids.map(() => '?').join(',')}) AND u.estado != 'no_registrada'`).all(...ids);
+}
+const onuDeMac = (onus, mac) => mac ? (onus.find((u) => macHex(u.mac) === macHex(mac)) || onus.find((u) => macCerca(u.mac, mac))) : null;
+
 // ONU sin cliente en las OLT de este router (para elegir el equipo al instalar un cliente de fibra).
 // Si alguna ya está conectada por PPPoE (caller-id = MAC de la ONU o muy cercana), se dice con qué usuario.
 app.get('/routers/:id/onus-libres', permiso('clientes.ver'), async (req, res) => {
@@ -1374,9 +1393,7 @@ app.get('/routers/:id/onus-libres', permiso('clientes.ver'), async (req, res) =>
   // Sesiones PPPoE del router, para ver si la ONU ya navega con algún usuario
   let ses = [];
   if (!r.simulacion && (r.servicio || 'mixto') !== 'cola') { try { ses = (await conTimeout(mk.sesionesRouter(r), 8000)).pppoe; } catch { /* sin sesiones */ } }
-  const hex = (m) => String(m || '').replace(/[^0-9a-f]/gi, '').toUpperCase();
-  const cerca = (a, b) => { a = hex(a); b = hex(b); if (a.length !== 12 || b.length !== 12) return false; if (a === b) return true;
-    return a.slice(0, 6) === b.slice(0, 6) && Math.abs(parseInt(a.slice(6), 16) - parseInt(b.slice(6), 16)) <= 8; };
+  const cerca = macCerca;
   const usados = new Set(db.prepare('SELECT pppoe_usuario u FROM clientes WHERE pppoe_usuario IS NOT NULL UNION SELECT pppoe_usuario FROM cliente_conexiones WHERE pppoe_usuario IS NOT NULL').all().map((x) => x.u));
   const ahora = Math.floor(Date.now() / 1000);
   // "Recién conectada": se conectó en las últimas 3 h y después de la primera lectura de su OLT (no las que ya estaban)
@@ -1401,13 +1418,37 @@ app.get('/routers/:id/pppoe', permiso('routers.ver'), async (req, res) => {
     const cxsP = new Map(db.prepare(`SELECT x.id, x.numero, x.nombre, x.pppoe_usuario, c.id cliente_id, c.codigo, c.nombre cliente FROM cliente_conexiones x JOIN clientes c ON c.id = x.cliente_id
       WHERE x.pppoe_usuario IS NOT NULL AND x.estado != 'retirado'`).all().map((x) => [x.pppoe_usuario, x]));
     const planes = db.prepare("SELECT id, nombre, bajada, subida, perfil_pppoe FROM planes WHERE activo = 1 AND tipo != 'cola_simple' ORDER BY precio").all();
+    const onus = onusDeRouter(r.id);
+    const conOnu = new Set(onus.filter((o) => o.cliente_id).map((o) => o.cliente_id));
     const usuarios = lista.map((u) => {
       const c = clis.get(u.usuario), x = c ? null : cxsP.get(u.usuario), pl = planes.find((p) => p.perfil_pppoe === u.perfil);
-      return { ...u, plan: pl ? pl.nombre : '', cliente: c ? { id: c.id, codigo: c.codigo, nombre: c.nombre, estado: c.estado, otroRouter: c.router_id !== r.id } : null,
+      const o = u.conectado ? onuDeMac(onus, u.mac) : null;
+      const onu = o ? { id: o.id, pon: o.pon, onu: o.onu, mac: o.mac, rx: o.estado === 'en_linea' ? o.rx : null, distancia: o.distancia, de: o.cliente_id || null,
+        deEste: !!(c && o.cliente_id === c.id), clienteSinOnu: !!(c && !conOnu.has(c.id)) } : null;
+      return { ...u, onu, plan: pl ? pl.nombre : '', cliente: c ? { id: c.id, codigo: c.codigo, nombre: c.nombre, estado: c.estado, otroRouter: c.router_id !== r.id } : null,
         conexion: x ? { id: x.cliente_id, codigo: `${x.codigo}-${x.numero}`, nombre: `${x.cliente} · ${x.nombre}` } : null };
     }).sort((a, b) => (!!(a.cliente || a.conexion)) - (!!(b.cliente || b.conexion)) || (b.conectado - a.conectado) || a.usuario.localeCompare(b.usuario));
-    res.json({ usuarios, puedeCrear: tiene(req, 'clientes.crear'), puedeServicio: tiene(req, 'clientes.editar_servicio') });
+    res.json({ usuarios, puedeCrear: tiene(req, 'clientes.crear'), puedeServicio: tiene(req, 'clientes.editar_servicio'), puedeOnu: tiene(req, 'olt.gestionar'),
+      porVincular: usuarios.filter((u) => u.cliente && u.onu && !u.onu.de && u.onu.clienteSinOnu).length });
   } catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
+});
+// Vincular de una vez la ONU de los clientes PPPoE que ya están en AuraNet y no tienen ONU (por la MAC con que marcan)
+app.post('/routers/:id/pppoe/vincular-onus', permiso('olt.gestionar'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !routerOk(req, r.id) || r.simulacion) return res.json({ error: 'Router no disponible' });
+  try {
+    const lista = (await conTimeout(mk.usuariosPppoe(r), 15000)).filter((u) => u.conectado && u.mac);
+    const onus = onusDeRouter(r.id);
+    const conOnu = new Set(onus.filter((o) => o.cliente_id).map((o) => o.cliente_id));
+    let n = 0;
+    for (const u of lista) {
+      const c = db.prepare("SELECT id FROM clientes WHERE pppoe_usuario = ? AND estado != 'retirado'").get(u.usuario);
+      if (!c || conOnu.has(c.id)) continue;
+      const o = onuDeMac(onus.filter((x) => !x.cliente_id), u.mac);
+      if (o && vincularOnu(o.id, c.id, req.usuario.id)) { o.cliente_id = c.id; conOnu.add(c.id); n++; }
+    }
+    res.json({ ok: true, texto: n ? `${n} ONU vinculada(s) a su cliente.` : 'No había ONU nuevas que vincular.' });
+  } catch (e) { res.json({ error: e.message }); }
 });
 // Usuario PPPoE que ya existe en el router → a un cliente existente (principal o conexión adicional). No cambia la contraseña.
 app.post('/routers/:id/pppoe/asignar', permiso('clientes.editar_servicio'), async (req, res) => {
@@ -1423,20 +1464,24 @@ app.post('/routers/:id/pppoe/asignar', permiso('clientes.editar_servicio'), asyn
     const otro = cxs.quienUsa('pppoe_usuario', s.usuario, { clienteId: b.modo === 'adicional' ? 0 : cl.id });
     if (otro) return res.json({ error: `El usuario ${s.usuario} ya lo tiene ${otro}` });
     const pl = planPorPerfil(s.perfil);
+    const onuS = s.conectado ? onuDeMac(onusDeRouter(r.id).filter((o) => !o.cliente_id), s.mac) : null;
+    const ligarOnu = () => (onuS && vincularOnu(onuS.id, cl.id, req.usuario.id) ? ` Su ONU (PON ${onuS.pon} / ${onuS.onu}) quedó vinculada.` : '');
     if (b.modo === 'adicional') {
       const d = cxs.leer({ nombre: b.nombre || 'Conexión 2', router_id: r.id, plan_id: pl ? pl.id : null, conexion: 'pppoe', pppoe_usuario: s.usuario, pppoe_password: s.clave, ip: s.ipFija || '' });
       if (!d.plan_id) return res.json({ error: `El perfil "${s.perfil}" no es de ningún plan de AuraNet: crea el plan con ese perfil o ponle al usuario el perfil de un plan` });
       d.pppoe_usuario = s.usuario; // se respeta tal como está en el router
       const id = cxs.crear(cl.id, d), cx = db.prepare('SELECT * FROM cliente_conexiones WHERE id = ?').get(id);
       registrar('Conexión agregada', { cliente_id: cl.id, usuario_id: req.usuario.id, detalle: `${cl.codigo}-${cx.numero} ${cx.nombre}: usuario PPPoE ${s.usuario} de ${r.nombre}` });
-      return res.json({ ok: true, texto: `${s.usuario} quedó como conexión ${cl.codigo}-${cx.numero} de ${cl.nombre}. No se tocó nada en el router.` });
+      const txtOnu = ligarOnu();
+      return res.json({ ok: true, texto: `${s.usuario} quedó como conexión ${cl.codigo}-${cx.numero} de ${cl.nombre}. No se tocó nada en el router.${txtOnu}` });
     }
     const antes = [cl.router_id && cl.router_id !== r.id ? 'otro router' : '', cl.pppoe_usuario && cl.pppoe_usuario !== s.usuario ? `usuario ${cl.pppoe_usuario}` : '', cl.conexion === 'cola' ? `cola simple${cl.ip ? ' ' + cl.ip : ''}` : ''].filter(Boolean);
     db.prepare("UPDATE clientes SET router_id = ?, conexion = 'pppoe', pppoe_usuario = ?, pppoe_password = ?, ip = ?, plan_id = COALESCE(?, plan_id), amarre = 'router' WHERE id = ?")
       .run(r.id, s.usuario, s.clave, s.ipFija || null, pl ? pl.id : null, cl.id);
     registrar('Usuario PPPoE asignado al cliente', { cliente_id: cl.id, usuario_id: req.usuario.id, detalle: `${s.usuario} de ${r.nombre}${antes.length ? ' (antes: ' + antes.join(', ') + ')' : ''}` });
+    const txtOnu = ligarOnu();
     const aviso = pl ? '' : ` Ojo: el perfil "${s.perfil}" no es de ningún plan de AuraNet; el cliente quedó con su plan de antes. No se tocó el router.`;
-    res.json({ ok: true, texto: `${cl.nombre} (${cl.codigo}) quedó con el usuario PPPoE ${s.usuario}${pl ? ' y el plan ' + pl.nombre : ''}. La contraseña y el perfil del router no se cambiaron.${aviso}${antes.length ? ` Antes tenía ${antes.join(' y ')}: revisa que no quede nada viejo en el router.` : ''}` });
+    res.json({ ok: true, texto: `${cl.nombre} (${cl.codigo}) quedó con el usuario PPPoE ${s.usuario}${pl ? ' y el plan ' + pl.nombre : ''}. La contraseña y el perfil del router no se cambiaron.${txtOnu}${aviso}${antes.length ? ` Antes tenía ${antes.join(' y ')}: revisa que no quede nada viejo en el router.` : ''}` });
   } catch (e) { res.json({ error: e.message }); }
 });
 // Sesiones PPPoE y colas simples, con el cliente de cada una.

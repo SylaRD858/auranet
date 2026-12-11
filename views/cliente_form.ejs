@@ -59,7 +59,8 @@
     <% if (c.id) { %><div class="aviso info" style="margin:6px 0"><%- icono('Info') %><div><% if (c.ip || c.mac) { %>Equipo actual: <strong><%= [c.ip, c.mac && !String(c.mac).startsWith('!') ? c.mac : ''].filter(Boolean).join(' · ') %></strong>. Elegir otro equipo <strong>reemplaza</strong> este.<br><% } %>
       ¿El cliente tiene <strong>otra casa, negocio u otro equipo</strong> con internet? No lo cambies aquí: agrégalo en su ficha → <a href="/clientes/<%= c.id %>/conexiones/nueva">Conexiones adicionales → Agregar</a>.</div></div><% } %>
     <div id="eq-nota" class="ayuda" hidden></div>
-    <div id="eq-onu" hidden><input type="hidden" name="onu_id" id="onu_id" value="">
+    <div id="eq-onu" hidden><input type="hidden" name="onu_id" id="onu_id" value="<%= c.onu_id || '' %>">
+      <% if (c.onu_txt) { %><div class="aviso ok" style="margin:0 0 6px"><%- icono('Cable') %><div>Su ONU ya está identificada: <strong><%= c.onu_txt %></strong>. Al guardar queda vinculada.</div></div><% } %>
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
         <button type="button" class="btn peq prim" id="onu-btn"><%- icono('Search') %>Buscar la ONU en la OLT</button>
         <button type="button" class="btn peq" id="onu-leer" hidden><%- icono('RefreshCw') %>Leer la OLT ahora</button>
