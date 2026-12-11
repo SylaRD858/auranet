@@ -123,18 +123,20 @@
     // Planes: solo los del tipo de conexión del cliente, con el precio de su zona.
     const zonaSel = document.getElementById('zona_id'), planAy = document.getElementById('plan-ayuda');
     const MON = <%- JSON.stringify(dinero(0).replace(/[\d.,\s]+$/, '')) %>;
+    // En el celular (iPhone/Android) las opciones ocultas siguen saliendo en la lista, así que se quitan de verdad y se vuelven a poner.
+    const todosPlanes = [...plan.options].filter((o) => o.value);
     function planesSegun() {
       const conRouter = !!r.value, tipo = esCola() ? 'cola_simple' : 'pppoe', zid = zonaSel ? zonaSel.value : '';
       let ocultos = 0, quitado = null;
-      [...plan.options].forEach((o) => {
-        if (!o.value) return;
+      const elegido = plan.value;
+      todosPlanes.forEach((o) => {
         const ok = !conRouter || o.dataset.tipo === tipo;
-        o.hidden = !ok; o.disabled = !ok; if (!ok) ocultos++;
-        if (!ok && o.selected) quitado = o.dataset.nombre;
+        if (!ok) { ocultos++; if (o.value === elegido) quitado = o.dataset.nombre; if (o.parentNode) o.remove(); }
+        else plan.appendChild(o);
         const pz = JSON.parse(o.dataset.precios || '{}'), pr = zid && pz[zid] != null ? pz[zid] : +o.dataset.precio;
         o.textContent = o.dataset.nombre + ' · ' + MON + ' ' + Number(pr).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (zid && pz[zid] != null ? ' (precio de la zona)' : '');
       });
-      if (quitado) plan.value = '';
+      plan.value = quitado ? '' : elegido;
       if (planAy) planAy.textContent = quitado ? '"' + quitado + '" no es de ' + (tipo === 'cola_simple' ? 'cola simple' : 'PPPoE') + ': elige otro.' : conRouter && ocultos ? 'Solo se ven los planes de ' + (tipo === 'cola_simple' ? 'cola simple' : 'PPPoE') + ', que es como se conecta en este router.' : '';
     }
     if (zonaSel) zonaSel.addEventListener('change', () => planesSegun());
