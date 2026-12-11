@@ -168,7 +168,7 @@ async function llamarScript(cuerpo, url) {
     const login = /accounts\.google\.com|ServiceLogin|Sign in|Iniciar sesión/i.test(t);
     const noExiste = r.status === 404 || /no se ha encontrado|not found|unable to open/i.test(t);
     throw new Error(login ? 'Google pide iniciar sesión: en la implementación, "Quién tiene acceso" debe ser "Cualquier persona" (no "con cuenta de Google" ni "Solo yo"). Cámbialo y vuelve a implementar.'
-      : noExiste ? 'Google no encuentra ese script: revisa que copiaste la URL completa de la implementación.'
+      : noExiste ? 'Google no deja abrir el script. Casi siempre es porque en la implementación "Quién tiene acceso" está en "Solo yo": cámbialo a "Cualquier persona" (Implementar → Gestionar implementaciones → lápiz → Versión nueva → Implementar). Si no, revisa que la URL esté completa.'
       : /authoriz|autoriz|permission|permiso/i.test(t) ? 'Falta autorizar el script: en Apps Script toca Ejecutar (función doPost) o vuelve a implementar y acepta los permisos.'
       : `El script no respondió bien (HTTP ${r.status}). Revisa que está implementado como "Aplicación web" con acceso "Cualquier persona".`);
   }
