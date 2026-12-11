@@ -594,19 +594,25 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const estCliente = tiene(req, 'antenas.ver') ? db.prepare(`SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?`).all(c.id) : [];
   const onus = tiene(req, 'olt.ver') ? db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.cliente_id = ?').all(c.id) : [];
   res.render('cliente', { c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
-    contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_consultar rec_consultar
+    contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_estado rec_estado, rk.puede_consultar rec_consultar
       FROM contactos_cliente k LEFT JOIN clientes r ON r.id = k.cliente_ref LEFT JOIN contactos_cliente rk ON rk.cliente_id = k.cliente_ref AND rk.cliente_ref = k.cliente_id
       WHERE k.cliente_id = ? ORDER BY k.nombre`).all(c.id),
-    esContactoDe: db.prepare("SELECT k.relacion, k.puede_reportar, k.puede_consultar, t.id, t.codigo, t.nombre, t.estado FROM contactos_cliente k JOIN clientes t ON t.id = k.cliente_id WHERE k.cliente_ref = ? AND t.estado != 'retirado' ORDER BY t.nombre").all(c.id),
+    esContactoDe: db.prepare(`SELECT k.id kid, k.relacion, k.puede_reportar, k.puede_estado, k.puede_consultar, t.id, t.codigo, t.nombre, t.estado,
+      (SELECT id FROM contactos_cliente WHERE cliente_id = k.cliente_ref AND cliente_ref = k.cliente_id) vuelta
+      FROM contactos_cliente k JOIN clientes t ON t.id = k.cliente_id WHERE k.cliente_ref = ? AND t.estado != 'retirado' ORDER BY t.nombre`).all(c.id),
     ticketsCli: tiene(req, 'tickets.ver') || tiene(req, 'tickets.atender') || tiene(req, 'tickets.crear') ? db.prepare('SELECT * FROM tickets WHERE cliente_id = ? ORDER BY creado DESC LIMIT 10').all(c.id) : null, calOnu: olt.calificar,
     metodoPropio: !!c.metodo_id, hoy: sv.hoy() });
 });
 
 // ---------- familiares y personas autorizadas ----------
 const telLimpio = (t) => String(t || '').replace(/[^\d+]/g, '');
+function permisosTexto(k) {
+  const l = [k.puede_reportar && 'reportar averías', k.puede_estado && 'ver el estado del servicio', k.puede_consultar && 'ver facturas y pagos'].filter(Boolean);
+  return l.length ? l.slice(0, -1).join(', ') + (l.length > 1 ? ' y ' : '') + l[l.length - 1] : 'nada (sin permisos)';
+}
 function guardarContacto(clienteId, b, usuarioId, id = null) {
   const d = { nombre: String(b.c_nombre || '').trim(), relacion: String(b.c_relacion || '').trim() || null, telefono: String(b.c_telefono || '').trim() || null,
-    puede_reportar: b.c_reportar ? 1 : 0, puede_consultar: b.c_consultar ? 1 : 0, notas: String(b.c_notas || '').trim() || null, cliente_ref: Number(b.c_ref) || null };
+    puede_reportar: b.c_reportar ? 1 : 0, puede_estado: b.c_estado ? 1 : 0, puede_consultar: b.c_consultar ? 1 : 0, notas: String(b.c_notas || '').trim() || null, cliente_ref: Number(b.c_ref) || null };
   if (d.cliente_ref) {
     const ref = db.prepare("SELECT id, nombre, telefono FROM clientes WHERE id = ? AND estado != 'retirado'").get(d.cliente_ref);
     if (!ref) d.cliente_ref = null;
@@ -620,20 +626,20 @@ function guardarContacto(clienteId, b, usuarioId, id = null) {
   }
   if (!d.nombre) throw new Error('Pon el nombre del contacto');
   if (d.telefono && telLimpio(d.telefono).length < 7) throw new Error('Ese teléfono parece incompleto');
-  if (id) db.prepare('UPDATE contactos_cliente SET nombre=@nombre, relacion=@relacion, telefono=@telefono, puede_reportar=@puede_reportar, puede_consultar=@puede_consultar, notas=@notas, cliente_ref=@cliente_ref WHERE id=@id AND cliente_id=@cliente_id')
+  if (id) db.prepare('UPDATE contactos_cliente SET nombre=@nombre, relacion=@relacion, telefono=@telefono, puede_reportar=@puede_reportar, puede_estado=@puede_estado, puede_consultar=@puede_consultar, notas=@notas, cliente_ref=@cliente_ref WHERE id=@id AND cliente_id=@cliente_id')
     .run({ ...d, id, cliente_id: clienteId });
-  else id = Number(db.prepare('INSERT INTO contactos_cliente (cliente_id, nombre, relacion, telefono, puede_reportar, puede_consultar, notas, creado_por, cliente_ref) VALUES (?,?,?,?,?,?,?,?,?)')
-    .run(clienteId, d.nombre, d.relacion, d.telefono, d.puede_reportar, d.puede_consultar, d.notas, usuarioId, d.cliente_ref).lastInsertRowid);
+  else id = Number(db.prepare('INSERT INTO contactos_cliente (cliente_id, nombre, relacion, telefono, puede_reportar, puede_estado, puede_consultar, notas, creado_por, cliente_ref) VALUES (?,?,?,?,?,?,?,?,?,?)')
+    .run(clienteId, d.nombre, d.relacion, d.telefono, d.puede_reportar, d.puede_estado, d.puede_consultar, d.notas, usuarioId, d.cliente_ref).lastInsertRowid);
   // ¿El titular también queda autorizado en la cuenta del familiar? (se pregunta en el formulario)
   if (d.cliente_ref && b.c_rec_form) {
     const tit = db.prepare('SELECT id, nombre, telefono FROM clientes WHERE id = ?').get(clienteId);
     const ya = db.prepare('SELECT * FROM contactos_cliente WHERE cliente_id = ? AND cliente_ref = ?').get(d.cliente_ref, clienteId);
-    const r = { relacion: String(b.c_rec_relacion || '').trim() || null, puede_reportar: b.c_rec_reportar ? 1 : 0, puede_consultar: b.c_rec_consultar ? 1 : 0 };
+    const r = { relacion: String(b.c_rec_relacion || '').trim() || null, puede_reportar: b.c_rec_reportar ? 1 : 0, puede_estado: b.c_rec_estado ? 1 : 0, puede_consultar: b.c_rec_consultar ? 1 : 0 };
     if (b.c_reciproco) {
-      if (ya) db.prepare('UPDATE contactos_cliente SET relacion=?, puede_reportar=?, puede_consultar=? WHERE id=?').run(r.relacion, r.puede_reportar, r.puede_consultar, ya.id);
-      else db.prepare('INSERT INTO contactos_cliente (cliente_id, nombre, relacion, telefono, puede_reportar, puede_consultar, creado_por, cliente_ref) VALUES (?,?,?,?,?,?,?,?)')
-        .run(d.cliente_ref, tit.nombre, r.relacion, tit.telefono || null, r.puede_reportar, r.puede_consultar, usuarioId, clienteId);
-      if (!ya || ya.relacion !== r.relacion || ya.puede_reportar !== r.puede_reportar || ya.puede_consultar !== r.puede_consultar)
+      if (ya) db.prepare('UPDATE contactos_cliente SET relacion=?, puede_reportar=?, puede_estado=?, puede_consultar=? WHERE id=?').run(r.relacion, r.puede_reportar, r.puede_estado, r.puede_consultar, ya.id);
+      else db.prepare('INSERT INTO contactos_cliente (cliente_id, nombre, relacion, telefono, puede_reportar, puede_estado, puede_consultar, creado_por, cliente_ref) VALUES (?,?,?,?,?,?,?,?,?)')
+        .run(d.cliente_ref, tit.nombre, r.relacion, tit.telefono || null, r.puede_reportar, r.puede_estado, r.puede_consultar, usuarioId, clienteId);
+      if (!ya || ya.relacion !== r.relacion || ya.puede_reportar !== r.puede_reportar || ya.puede_estado !== r.puede_estado || ya.puede_consultar !== r.puede_consultar)
         registrar(ya ? 'Contacto autorizado editado' : 'Contacto autorizado agregado', { cliente_id: d.cliente_ref, usuario_id: usuarioId,
           detalle: `${tit.nombre}${r.relacion ? ' (' + r.relacion + ')' : ''} · también es cliente · autorizado desde su propia ficha` });
     } else if (ya) {
@@ -642,7 +648,7 @@ function guardarContacto(clienteId, b, usuarioId, id = null) {
       registrar('Contacto autorizado quitado', { cliente_id: d.cliente_ref, usuario_id: usuarioId, detalle: `${tit.nombre} ya no está autorizado en esta cuenta` });
     }
   }
-  const permisosTxt = [d.puede_reportar && 'reportar averías', d.puede_consultar && 'consultar pagos y datos'].filter(Boolean).join(' y ') || 'sin permisos';
+  const permisosTxt = permisosTexto(d);
   registrar(b.cid || b.editar ? 'Contacto autorizado editado' : 'Contacto autorizado agregado', { cliente_id: clienteId, usuario_id: usuarioId,
     detalle: `${d.nombre}${d.relacion ? ' (' + d.relacion + ')' : ''}${d.telefono ? ' · ' + d.telefono : ''}${d.cliente_ref ? ' · también es cliente' : ''} · puede ${permisosTxt}` });
   return id;
@@ -657,6 +663,24 @@ app.post('/clientes/:id/contactos', permiso('clientes.editar', 'tickets.crear'),
   const id = Number(req.params.id);
   try { guardarContacto(id, req.body, req.usuario.id, Number(req.body.cid) || null); flash(req, 'ok', 'Contacto guardado'); } catch (e) { flash(req, 'error', e.message); }
   res.redirect(`/clientes/${id}#contactos`);
+});
+app.post('/clientes/:id/autorizado-en/:kid', permiso('clientes.editar'), (req, res) => {
+  const yo = Number(req.params.id), b = req.body;
+  const k = db.prepare('SELECT k.*, t.nombre titular FROM contactos_cliente k JOIN clientes t ON t.id = k.cliente_id WHERE k.id = ? AND k.cliente_ref = ?').get(req.params.kid, yo);
+  if (!k) { flash(req, 'error', 'Esa autorización ya no existe'); return res.redirect(`/clientes/${yo}#contactos`); }
+  if (b.quitar) {
+    db.prepare('UPDATE tickets SET contacto_id = NULL WHERE contacto_id = ?').run(k.id);
+    db.prepare('DELETE FROM contactos_cliente WHERE id = ?').run(k.id);
+    registrar('Contacto autorizado quitado', { cliente_id: k.cliente_id, usuario_id: req.usuario.id, detalle: `${k.nombre}${k.relacion ? ' (' + k.relacion + ')' : ''} · quitado desde su propia ficha` });
+    flash(req, 'ok', `${k.nombre} ya no está autorizado en la cuenta de ${k.titular}`);
+  } else {
+    const d = { relacion: String(b.relacion || '').trim() || null, puede_reportar: b.reportar ? 1 : 0, puede_estado: b.estado ? 1 : 0, puede_consultar: b.consultar ? 1 : 0 };
+    db.prepare('UPDATE contactos_cliente SET relacion=?, puede_reportar=?, puede_estado=?, puede_consultar=? WHERE id=?').run(d.relacion, d.puede_reportar, d.puede_estado, d.puede_consultar, k.id);
+    registrar('Contacto autorizado editado', { cliente_id: k.cliente_id, usuario_id: req.usuario.id,
+      detalle: `${k.nombre}${d.relacion ? ' (' + d.relacion + ')' : ''} · editado desde su propia ficha · puede ${permisosTexto(d)}` });
+    flash(req, 'ok', 'Autorización guardada');
+  }
+  res.redirect(`/clientes/${yo}#contactos`);
 });
 app.post('/clientes/:id/contactos/:cid/quitar', permiso('clientes.editar'), (req, res) => {
   const id = Number(req.params.id);

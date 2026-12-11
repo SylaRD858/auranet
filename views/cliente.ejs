@@ -36,7 +36,7 @@
       <div style="flex:1"><strong><%= k.nombre %></strong><% if (k.relacion) { %> <small class="ayuda">· <%= k.relacion %></small><% } %>
         <% if (k.cliente_ref) { %> <a class="chip activo" href="/clientes/<%= k.cliente_ref %>" title="También es cliente">Cliente <%= k.ref_codigo %><%= k.ref_estado && k.ref_estado !== 'activo' ? ' · ' + k.ref_estado : '' %></a><% } %><% if (k.rec_id) { %> <span class="chip" title="<%= c.nombre %> también está autorizado en la cuenta de <%= k.nombre %>">⇄ Autorizados mutuamente</span><% } %>
         <% if (k.telefono) { %><br><a href="tel:<%= k.telefono %>"><%= k.telefono %></a> · <a target="_blank" rel="noopener" href="https://wa.me/<%= (d => d.length === 10 ? '1' + d : d)(String(k.telefono).replace(/\D/g, '')) %>">WhatsApp</a><% } %>
-        <div style="margin-top:3px"><% if (k.puede_reportar) { %><span class="chip activo">Reporta averías</span><% } %> <% if (k.puede_consultar) { %><span class="chip atraso">Consulta pagos y datos</span><% } %><% if (!k.puede_reportar && !k.puede_consultar) { %><span class="chip retirado">Sin permisos</span><% } %></div>
+        <div style="margin-top:3px"><% if (k.puede_reportar) { %><span class="chip activo">Reporta averías</span><% } %> <% if (k.puede_estado) { %><span class="chip">Ve estado del servicio</span><% } %> <% if (k.puede_consultar) { %><span class="chip atraso">Ve facturas y pagos</span><% } %><% if (!k.puede_reportar && !k.puede_estado && !k.puede_consultar) { %><span class="chip retirado">Sin permisos</span><% } %></div>
         <% if (k.notas) { %><small class="ayuda"><%= k.notas %></small><% } %></div>
       <% if (puede('clientes.editar')) { %>
       <div style="display:flex;gap:4px;align-items:flex-start">
@@ -47,8 +47,35 @@
     <% if (puede('clientes.editar')) { %><form method="post" action="/clientes/<%= c.id %>/contactos" class="form-contacto" hidden><input type="hidden" name="cid" value="<%= k.id %>">
       <%- include('partials/form_contacto', { k }) %><div class="pie-form"><button class="btn peq prim">Guardar</button></div></form><% } %>
     <% }) %>
-    <% if (esContactoDe.length) { %><div class="aviso info" style="margin:10px 0 0"><%- icono('Link') %><div><strong>También es familiar o autorizado de:</strong>
-      <% esContactoDe.forEach(t => { %><div><a href="/clientes/<%= t.id %>"><%= t.nombre %></a> <small class="ayuda"><%= t.codigo %><%= t.relacion ? ' · aparece como ' + t.relacion : '' %><%= t.puede_consultar ? ' · puede consultar sus pagos' : '' %></small></div><% }) %></div></div><% } %>
+    <% if (esContactoDe.length) { %><div class="aviso info autorizado-en" style="margin:10px 0 0"><%- icono('Link') %><div style="flex:1"><strong><%= c.nombre %> está autorizado en la cuenta de:</strong>
+      <% esContactoDe.forEach(t => { %><div class="aut-fila">
+        <div class="aut-linea"><span><a href="/clientes/<%= t.id %>"><%= t.nombre %></a> <small class="ayuda"><%= t.codigo %><%= t.relacion ? ' · aparece como ' + t.relacion : '' %></small><br>
+          <small>Puede: <%= [t.puede_reportar && 'reportar averías', t.puede_estado && 'ver el estado del servicio', t.puede_consultar && 'ver facturas y pagos'].filter(Boolean).join(' · ') || 'nada (sin permisos)' %></small></span>
+          <% if (puede('clientes.editar')) { %><button type="button" class="btn peq" title="Cambiar lo que puede hacer en esa cuenta" onclick="const f=this.closest('.aut-fila').querySelector('form');f.hidden=!f.hidden"><%- icono('Pencil') %> Cambiar</button><% } %></div>
+        <% if (puede('clientes.editar')) { %>
+        <form method="post" action="/clientes/<%= c.id %>/autorizado-en/<%= t.kid %>" class="aut-form" hidden>
+          <div class="campos" style="grid-template-columns:1fr 1fr">
+            <div class="campo"><label>Relación en la cuenta de <%= t.nombre %></label><input name="relacion" value="<%= t.relacion || '' %>" list="relaciones" placeholder="Esposa, hijo…"></div>
+            <div class="campo"><label>En la cuenta de <%= t.nombre %> puede:</label>
+              <label class="check"><input type="checkbox" name="reportar" value="1" <%= t.puede_reportar ? 'checked' : '' %>> Reportar averías</label>
+              <label class="check"><input type="checkbox" name="estado" value="1" <%= t.puede_estado ? 'checked' : '' %>> Ver el estado del servicio</label>
+              <label class="check"><input type="checkbox" name="consultar" value="1" <%= t.puede_consultar ? 'checked' : '' %>> Ver facturas, pagos y deuda</label></div>
+          </div>
+          <div class="pie-form"><input type="hidden" name="quitar" value=""><button class="btn peq" onclick="this.form.quitar.value='';if(!confirm('¿Quitar a <%= c.nombre.replace(/'/g, '') %> de los autorizados de <%= t.nombre.replace(/'/g, '') %>?'))return false;this.form.quitar.value='1'">Quitar autorización</button><button class="btn peq prim">Guardar</button></div>
+        </form>
+        <% if (!t.vuelta) { %><details class="aut-vuelta"><summary class="enlace"><%- icono('UserPlus') %> ¿<%= t.nombre %> también puede autorizarse en esta cuenta?</summary>
+          <form method="post" action="/clientes/<%= c.id %>/contactos" class="form-contacto"><input type="hidden" name="c_ref" value="<%= t.id %>"><input type="hidden" name="c_nombre" value="<%= t.nombre %>">
+            <div class="campos" style="grid-template-columns:1fr 1fr">
+              <div class="campo"><label>Relación en esta cuenta</label><input name="c_relacion" list="relaciones" placeholder="Esposo, padre…"></div>
+              <div class="campo"><label>En esta cuenta puede:</label>
+                <label class="check"><input type="checkbox" name="c_reportar" value="1" checked> Reportar averías</label>
+                <label class="check"><input type="checkbox" name="c_estado" value="1" checked> Ver el estado del servicio</label>
+                <label class="check"><input type="checkbox" name="c_consultar" value="1"> Ver facturas, pagos y deuda</label></div>
+            </div>
+            <div class="pie-form"><button class="btn peq prim">Autorizar a <%= t.nombre %></button></div>
+          </form></details><% } %>
+        <% } %>
+      </div><% }) %></div></div><% } %>
     <% if (puede('clientes.editar')) { %>
     <details style="margin-top:8px" <%= contactos.length || esContactoDe.length ? '' : 'open' %>><summary class="enlace"><%- icono('UserPlus') %> Agregar familiar o autorizado</summary>
       <form method="post" action="/clientes/<%= c.id %>/contactos" class="form-contacto"><%- include('partials/form_contacto', { k: { puede_reportar: 1 } }) %><div class="pie-form"><button class="btn peq prim">Agregar</button></div></form>

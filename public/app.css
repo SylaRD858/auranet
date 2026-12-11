@@ -359,3 +359,10 @@ a.chip { text-decoration: none; }
 .reciproco { margin-top: 10px; padding: 10px 12px; border: 1px dashed #9cc0f5; border-radius: 10px; background: #f5f9ff; }
 .reciproco .check.fuerte { font-weight: 600; }
 .reciproco .rec-detalle { margin-top: 8px; }
+
+.autorizado-en .aut-fila { padding: 8px 0; border-top: 1px solid #cfe0fb; }
+.autorizado-en .aut-fila:first-of-type { border-top: 0; }
+.autorizado-en .aut-linea { display: flex; gap: 8px; justify-content: space-between; align-items: flex-start; }
+.autorizado-en .aut-form, .autorizado-en .aut-vuelta form { margin-top: 8px; background: #fff; border-radius: 8px; padding: 10px; }
+.autorizado-en .aut-vuelta { margin-top: 6px; }
+.autorizado-en .pie-form { display: flex; gap: 6px; justify-content: flex-end; }

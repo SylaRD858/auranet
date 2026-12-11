@@ -193,6 +193,11 @@ function migrarPermisos(clave, pares) {
   )`);
   db.exec('CREATE INDEX IF NOT EXISTS contactos_cliente_c ON contactos_cliente (cliente_id)');
   // Un familiar o autorizado puede ser también cliente: queda enlazado a su ficha.
+  // Ver estado del servicio va aparte de ver facturas y pagos. Quien ya consultaba "pagos y datos" conserva ambos.
+  if (!db.prepare('PRAGMA table_info(contactos_cliente)').all().some((c) => c.name === 'puede_estado')) {
+    db.exec('ALTER TABLE contactos_cliente ADD COLUMN puede_estado INTEGER NOT NULL DEFAULT 1');
+    db.exec('UPDATE contactos_cliente SET puede_estado = 1');
+  }
   if (!db.prepare('PRAGMA table_info(contactos_cliente)').all().some((c) => c.name === 'cliente_ref')) db.exec('ALTER TABLE contactos_cliente ADD COLUMN cliente_ref INTEGER REFERENCES clientes(id)');
   // Ubicación en el mapa
   for (const t of ['clientes', 'routers']) {
