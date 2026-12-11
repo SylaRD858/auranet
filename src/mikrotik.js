@@ -528,6 +528,30 @@ async function sesionesRouter(router) {
   }
 }
 
+// Usuarios PPPoE del router: secrets + quién está conectado ahora. La contraseña no sale de aquí salvo que se pida.
+async function usuariosPppoe(router, { conClave = false, usuario = null } = {}) {
+  const api = await conectar(router);
+  try {
+    const [secrets, activos] = await Promise.all([
+      consultar(api, '/ppp/secret/print', usuario ? [`?name=${usuario}`] : []).catch(() => []),
+      consultar(api, '/ppp/active/print').catch(() => []),
+    ]);
+    const act = new Map(activos.map((x) => [x.name, x]));
+    const lista = secrets.filter((x) => !x.service || ['pppoe', 'any'].includes(x.service)).map((x) => {
+      const a = act.get(x.name);
+      return { usuario: x.name || '', perfil: x.profile || '', ipFija: x['remote-address'] || '', deshabilitado: x.disabled === 'true', comentario: x.comment || '',
+        ultimaSalida: x['last-logged-out'] || '', conectado: !!a, ip: a ? a.address || '' : '', mac: a ? String(a['caller-id'] || '').toUpperCase() : '', tiempo: a ? a.uptime || '' : '',
+        ...(conClave ? { clave: x.password || '' } : {}) };
+    });
+    // Conectados sin secret local (RADIUS u otro): también se muestran
+    if (!usuario) for (const a of activos) if (!secrets.some((x) => x.name === a.name) && (!a.service || a.service === 'pppoe'))
+      lista.push({ usuario: a.name || '', perfil: '', ipFija: '', deshabilitado: false, comentario: '', ultimaSalida: '', conectado: true, ip: a.address || '', mac: String(a['caller-id'] || '').toUpperCase(), tiempo: a.uptime || '', sinSecret: true });
+    return lista;
+  } finally {
+    api.close().catch(() => {});
+  }
+}
+
 // MAC que el router ve para una IP (ARP o DHCP): es la que sirve para el amarre.
 async function macPorIp(router, ip) {
   if (!router || router.simulacion || !ip) return null;
@@ -790,4 +814,4 @@ async function reiniciar(router) {
     return [`Orden de reinicio enviada (estaba encendido ${r.uptime || '—'})`];
   });
 }
-module.exports = { conectar, consultar, segundos, equiposEnRouter, sesionesRouter, borrarEquipos, colaGuardar, colaAccion, colaAccionVarias, arreglarBindings, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { conectar, consultar, segundos, equiposEnRouter, sesionesRouter, usuariosPppoe, borrarEquipos, colaGuardar, colaAccion, colaAccionVarias, arreglarBindings, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };

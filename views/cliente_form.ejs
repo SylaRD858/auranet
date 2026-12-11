@@ -32,7 +32,8 @@
   <div class="campo" id="campo-conexion"><label>Cómo se conecta</label><select name="conexion" id="conexion">
     <option value="pppoe" <%= (c.conexion || (c.id && !c.pppoe_usuario ? 'cola' : 'pppoe')) === 'pppoe' ? 'selected' : '' %>>PPPoE</option>
     <option value="cola" <%= (c.conexion || (c.id && !c.pppoe_usuario ? 'cola' : 'pppoe')) === 'cola' ? 'selected' : '' %>>IP fija con cola simple</option></select></div>
-  <div class="campo solo-pppoe"><label>Usuario PPPoE</label><input name="pppoe_usuario" id="pppoe_usuario" value="<%= c.pppoe_usuario || '' %>" autocomplete="off" <%= c.id ? '' : 'placeholder="jperez"' %>>
+  <div class="campo solo-pppoe"><label>Usuario PPPoE</label><input name="pppoe_usuario" id="pppoe_usuario" value="<%= c.pppoe_usuario || '' %>" autocomplete="off" <%= c.id ? '' : 'placeholder="jperez"' %> <%= c.pppoe_existente ? 'readonly' : '' %>>
+    <% if (c.pppoe_existente) { %><input type="hidden" name="pppoe_existente" value="<%= c.pppoe_existente %>"><div class="ayuda">Este usuario ya existe en el router: se toman su contraseña, perfil e IP tal como están.</div><% } %>
     <div class="ayuda" id="usuario-ayuda">Solo minúsculas y números, sin espacios, guiones ni puntos (ej.: jperez).<%= c.id ? '' : ' Se sugiere con el nombre; puedes cambiarlo.' %></div></div>
   <div class="campo solo-pppoe"><label>Contraseña PPPoE</label>
     <div style="display:flex;gap:6px"><input name="pppoe_password" id="pppoe_password" value="<%= puede('clientes.ver_pppoe') || !c.id ? (c.pppoe_password || '') : '' %>" autocomplete="off" <%= c.id && !puede('clientes.ver_pppoe') ? 'placeholder=(oculta)' : '' %>>

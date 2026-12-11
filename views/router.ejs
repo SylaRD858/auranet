@@ -31,7 +31,10 @@
 <% if (vistoEn.length) { %><div class="aviso info"><%- icono('Network') %><div><strong>Este router se ve en la red como:</strong>
   <% vistoEn.forEach(v => { %><div><%= v.ip || v.mac %> <% if (v.ap) { %>conectado al AP <a href="/antenas/<%= v.apid %>"><%= v.ap %></a> del <% } else { %>en el <% } %>router <a href="/routers/<%= v.rid %>/ver"><%= v.rnombre %></a><%= v.nota ? ' · ' + v.nota : '' %></div><% }) %></div></div><% } %>
 <div class="tarjeta panel-stat" id="p-clientes" hidden><div class="cab"><%- icono('Users') %><h2>Clientes y equipos de este router</h2><a class="enlace" style="margin-left:auto" href="/clientes?router=<%= r.id %>">Abrir en Clientes</a></div>
-  <div class="subtabs" id="eqr-filtro"><button type="button" data-f="clientes" class="activo">Clientes (<%= clientesR.length %>)</button><button type="button" data-f="libres">Equipos sin asignar</button><button type="button" data-f="todos">Todos los equipos</button></div>
+  <% const svR = r.servicio || 'mixto'; %>
+  <div class="subtabs" id="eqr-filtro"><button type="button" data-f="clientes" class="activo">Clientes (<%= clientesR.length %>)</button>
+    <% if (svR !== 'cola') { %><button type="button" data-f="ppp-libres">Usuarios PPPoE sin cliente</button><button type="button" data-f="ppp-todos">Todos los usuarios PPPoE</button><% } %>
+    <% if (svR !== 'pppoe') { %><button type="button" data-f="libres">Equipos sin asignar</button><button type="button" data-f="todos">Todos los equipos</button><% } else { %><button type="button" data-f="todos">Otros equipos con IP</button><% } %></div>
   <div id="pc-clientes">
   <div class="cuerpo sin tabla-scroll"><% if (!clientesR.length) { %><div class="vacio">Este router no tiene clientes todavía</div><% } else { %>
   <table><thead><tr><th>Cliente</th><th>Plan</th><th><%= (r.servicio || 'mixto') === 'cola' ? 'IP' : 'PPPoE / IP' %></th><th>Zona</th><th>Estado</th></tr></thead><tbody>
@@ -39,8 +42,12 @@
     <td><%= c.plan || '—' %><% if (c.gratis) { %> <span class="chip activo">Gratis</span><% } %></td><td><%= [c.pppoe_usuario, c.ip].filter(Boolean).join(' · ') || '—' %></td><td><%= c.zona_nombre || '—' %></td>
     <td><span class="chip <%= c.estado %>"><%= c.estado === 'activo' ? 'Activo' : c.estado === 'suspendido' ? 'Suspendido' : c.estado %></span></td></tr><% }) %>
   </tbody></table><% } %></div></div>
+  <div id="pc-ppp" hidden>
+  <div class="cuerpo sin tabla-scroll"><div class="ayuda" style="padding:0 0 8px">Usuarios PPPoE del router (los secrets) y quién está conectado ahora. "Sin cliente" son los que todavía no son de ningún cliente de AuraNet: desde aquí le creas el cliente o se lo pones a uno que ya existe, sin cambiarle la contraseña.</div>
+  <div id="ppp-lista"><button type="button" class="btn prim" id="ppp-leer"><%- icono('Search') %> Leer usuarios PPPoE del router</button></div></div>
+  </div>
   <div id="pc-equipos" hidden>
-  <div class="cuerpo sin tabla-scroll"><div class="ayuda" style="padding:0 0 8px">Equipos con IP en este router (préstamos del DHCP y ARP). "Sin asignar" son los que todavía no son de ningún cliente, antena ni equipo de la red: desde aquí puedes crearle el cliente, decir qué son o borrarlos.</div>
+  <div class="cuerpo sin tabla-scroll"><div class="ayuda" style="padding:0 0 8px"><% if (svR === 'pppoe') { %>Equipos con IP en este router que no son clientes PPPoE (DHCP y ARP): la OLT, otros routers, antenas, cámaras… Aquí puedes decir qué es cada uno o borrar los que ya no existen. Los clientes PPPoE están en las pestañas de usuarios PPPoE.<% } else { %>Equipos con IP en este router (préstamos del DHCP y ARP). "Sin asignar" son los que todavía no son de ningún cliente, antena ni equipo de la red: desde aquí puedes crearle el cliente, decir qué son o borrarlos.<% } %></div>
   <datalist id="as-clases"><option value="Receptor de otro sector"><option value="Enlace PTP"><option value="Switch"><option value="Cámara"><option value="Repetidor"><option value="Servidor"><option value="Equipo de la oficina"></datalist>
   <div id="eqr-lista"><button type="button" class="btn prim" id="eqr-leer"><%- icono('Search') %> Leer equipos del router</button></div></div>
   </div>
@@ -254,8 +261,8 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
     const libre = (e) => !e.cliente && !e.antena && !e.asignado;
     const ver = datos.equipos.filter((e) => filtro === 'todos' || libre(e));
     const libres = datos.equipos.filter(libre).length;
-    document.querySelector('#eqr-filtro [data-f=libres]').textContent = 'Equipos sin asignar (' + libres + ')';
-    document.querySelector('#eqr-filtro [data-f=todos]').textContent = 'Todos los equipos (' + datos.equipos.length + ')';
+    const bLib = document.querySelector('#eqr-filtro [data-f=libres]'); if (bLib) bLib.textContent = 'Equipos sin asignar (' + libres + ')';
+    document.querySelector('#eqr-filtro [data-f=todos]').textContent = (servicio === 'pppoe' ? 'Otros equipos con IP (' : 'Todos los equipos (') + datos.equipos.length + ')';
     if (!ver.length) { lista.innerHTML = '<div class="vacio">' + (filtro === 'libres' ? 'Todos los equipos de este router ya están asignados' : 'El router no tiene equipos con IP') + '</div>'; return; }
     const hayBorrables = datos.puedeAsignar && ver.some((e) => !e.cliente && !e.antena && (!e.asignado || e.asignado.tipo === 'otro'));
     lista.innerHTML = '<table><thead><tr>' + (hayBorrables ? '<th class="col-chk"><input type="checkbox" class="eqr-todos" title="Seleccionar todos"></th>' : '') + '<th>Equipo</th><th>IP</th><th>DHCP</th><th>Estado</th><th>Amarre</th><th>Asignado a</th></tr></thead><tbody>' + ver.map((e) => {
@@ -265,7 +272,7 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
       const extra = [e.cola && titulo !== e.cola.nombre ? 'cola: ' + e.cola.nombre : '', e.host && titulo !== e.host ? 'equipo: ' + e.host : ''].filter(Boolean).join(' · ');
       const l = e.lease;
       const dhcp = l ? (l.fijo ? '<span class="chip">Reservada</span>' : '<span class="chip">Dinámica</span>') + (l.expira ? '<br><small class="ayuda">vence en ' + esc(l.expira) + '</small>' : '') : '<small class="ayuda">Solo ARP</small>';
-      const crear = datos.puedeCrear ? '<a class="btn peq prim" href="/clientes/nuevo?router=<%= r.id %>&ip=' + encodeURIComponent(e.ip) + '&mac=' + encodeURIComponent(e.mac) + '&equipo=router' + (e.host ? '&nombre_equipo=' + encodeURIComponent(e.host) : '') + (titulo !== 'Sin nombre' && titulo !== e.host ? '&nombre=' + encodeURIComponent(titulo) : '') + '">Crear cliente</a>' : '<span class="chip atraso">Sin asignar</span>';
+      const crear = datos.puedeCrear && servicio !== 'pppoe' ? '<a class="btn peq prim" href="/clientes/nuevo?router=<%= r.id %>&ip=' + encodeURIComponent(e.ip) + '&mac=' + encodeURIComponent(e.mac) + '&equipo=router' + (e.host ? '&nombre_equipo=' + encodeURIComponent(e.host) : '') + (titulo !== 'Sin nombre' && titulo !== e.host ? '&nombre=' + encodeURIComponent(titulo) : '') + '">Crear cliente</a>' : '<span class="chip atraso">Sin asignar</span>';
       const CL = { router: 'Router', antena: 'Antena', cliente: 'Cliente', otro: 'Equipo' };
       const a = e.asignado;
       const asigTxt = a ? (a.tipo === 'router' ? '<a href="/routers/' + a.ref_id + '/ver"><strong>' + esc(a.nombre) + '</strong></a> <small class="ayuda">router</small>'
@@ -405,11 +412,77 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
     datos = d; pintar();
   }
   document.getElementById('eqr-leer').onclick = leer;
+  // ---------- Usuarios PPPoE (routers PPPoE o mixtos) ----------
+  const pppLista = document.getElementById('ppp-lista'); let pppDatos = null, pppFiltro = 'libres';
+  function pppAviso(t, mal) { let x = document.getElementById('ppp-aviso'); if (!x) { x = document.createElement('div'); x.id = 'ppp-aviso'; pppLista.before(x); } x.className = 'aviso ' + (mal ? 'error' : 'ok'); x.textContent = t; }
+  async function pppLeer() {
+    pppLista.innerHTML = '<div class="vacio">Leyendo el router…</div>';
+    const d = await fetch('/routers/<%= r.id %>/pppoe').then((x) => x.json()).catch(() => ({ error: 'No se pudo leer el router' }));
+    if (d.error) { pppLista.innerHTML = '<div class="vacio">' + esc(d.error) + ' <button type="button" class="btn peq" id="ppp-otra">Reintentar</button></div>'; document.getElementById('ppp-otra').onclick = pppLeer; return; }
+    pppDatos = d; pppPintar();
+  }
+  const pppBtn = document.getElementById('ppp-leer'); if (pppBtn) pppBtn.onclick = pppLeer;
+  function pppPintar() {
+    const libre = (u) => !u.cliente && !u.conexion;
+    const ver = pppDatos.usuarios.filter((u) => pppFiltro === 'todos' || libre(u));
+    const nl = pppDatos.usuarios.filter(libre).length;
+    const bl = document.querySelector('#eqr-filtro [data-f=ppp-libres]'), bt = document.querySelector('#eqr-filtro [data-f=ppp-todos]');
+    if (bl) bl.textContent = 'Usuarios PPPoE sin cliente (' + nl + ')'; if (bt) bt.textContent = 'Todos los usuarios PPPoE (' + pppDatos.usuarios.length + ')';
+    if (!ver.length) { pppLista.innerHTML = '<div class="vacio">' + (pppFiltro === 'libres' ? 'Todos los usuarios PPPoE de este router ya son de un cliente' : 'El router no tiene usuarios PPPoE') + '</div>'; return; }
+    pppLista.innerHTML = '<table><thead><tr><th>Usuario</th><th>Perfil / plan</th><th>Estado</th><th>IP · MAC</th><th>Cliente</th></tr></thead><tbody>' + ver.map((u, i) => {
+      const estado = u.deshabilitado ? '<span class="chip suspendido">Deshabilitado</span>' : u.conectado ? '<span class="chip activo">Conectado</span>' + (u.tiempo ? '<br><small class="ayuda">hace ' + esc(u.tiempo) + '</small>' : '')
+        : '<span class="chip">Desconectado</span>' + (u.ultimaSalida ? '<br><small class="ayuda">salió ' + esc(u.ultimaSalida) + '</small>' : '');
+      const quien = u.cliente ? cliLink(u.cliente) + (u.cliente.otroRouter ? '<br><small class="ayuda">en AuraNet está en otro router</small>' : '')
+        : u.conexion ? cliLink(u.conexion) + ' <small class="ayuda">conexión adicional</small>'
+        : '<div class="eqr-acc">' + (pppDatos.puedeCrear && !u.sinSecret ? '<a class="btn peq prim" href="/clientes/nuevo?router=<%= r.id %>&secreto=' + encodeURIComponent(u.usuario) + '">Crear cliente</a>' : '')
+          + (pppDatos.puedeServicio && !u.sinSecret ? '<button type="button" class="btn peq" data-ppp-asig="' + i + '">A un cliente que ya existe</button>' : '') + (u.sinSecret ? '<small class="ayuda">Sin secret en este router</small>' : '') + '</div>';
+      return '<tr data-u="' + esc(u.usuario) + '"><td><strong>' + esc(u.usuario) + '</strong>' + (u.comentario ? '<br><small class="ayuda">' + esc(u.comentario) + '</small>' : '') + '</td>' +
+        '<td>' + esc(u.perfil || '—') + (u.plan ? '<br><small class="ayuda">plan ' + esc(u.plan) + '</small>' : u.perfil ? '<br><small class="ayuda" style="color:var(--ambar,#b45309)">ningún plan usa este perfil</small>' : '') + '</td>' +
+        '<td>' + estado + '</td><td>' + (u.ip ? esc(u.ip) : u.ipFija ? esc(u.ipFija) + ' <small class="ayuda">fija</small>' : '—') + (u.mac ? '<br><small class="ayuda">' + esc(u.mac) + '</small>' : '') + '</td><td>' + quien + '</td></tr>';
+    }).join('') + '</tbody></table>';
+    pppLista._ver = ver;
+  }
+  pppLista.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-ppp-asig]'); if (!b) return;
+    const u = pppLista._ver[Number(b.dataset.pppAsig)], fila = b.closest('tr');
+    const ya = fila.nextElementSibling && fila.nextElementSibling.classList.contains('fila-asignar');
+    pppLista.querySelectorAll('.fila-asignar').forEach((x) => x.remove()); if (ya) return;
+    const tr = document.createElement('tr'); tr.className = 'fila-asignar';
+    tr.innerHTML = '<td colspan="5"><div class="asignar-caja"><strong>¿De qué cliente es el usuario ' + esc(u.usuario) + '?</strong>' +
+      '<input type="search" class="as-q" placeholder="Buscar cliente por nombre, código o teléfono…"><input type="hidden" class="as-cli"><div class="as-res"></div>' +
+      '<div class="radios" style="margin-top:6px"><label><input type="radio" name="pp-modo" value="principal" checked> Es su conexión principal</label><label><input type="radio" name="pp-modo" value="adicional"> Es otra conexión del cliente (otra casa, negocio…)</label></div>' +
+      '<div class="campo pp-nombre" hidden><label>Nombre de la conexión</label><input class="pp-cxn" placeholder="Negocio, Casa 2…"></div>' +
+      '<div class="ayuda">Se le pone este usuario PPPoE al cliente tal como está en el router (contraseña y perfil no se cambian).' + (u.plan ? ' Plan: ' + esc(u.plan) + '.' : '') + '</div>' +
+      '<div class="pie-form"><button type="button" class="btn peq pp-cancelar">Cancelar</button><button type="button" class="btn peq prim pp-guardar">Guardar</button></div><div class="as-error ayuda" style="color:var(--rojo)"></div></div></td>';
+    fila.after(tr);
+    const caja = tr.querySelector('.asignar-caja'), q = caja.querySelector('.as-q'), res = caja.querySelector('.as-res'), cli = caja.querySelector('.as-cli'); let tq;
+    q.oninput = () => { clearTimeout(tq); if (q.value.trim().length < 2) return; tq = setTimeout(async () => {
+      const r2 = await fetch('/contactos/buscar-cliente?q=' + encodeURIComponent(q.value.trim())).then((x) => x.json()).catch(() => []);
+      res.innerHTML = r2.length ? r2.map((c) => '<button type="button" class="as-elegir" data-id="' + c.id + '" data-t="' + esc(c.codigo + ' ' + c.nombre) + '">' + esc(c.nombre) + ' <small>' + esc(c.codigo) + '</small></button>').join('') : '<span class="ayuda">Ningún cliente con eso</span>';
+      res.querySelectorAll('.as-elegir').forEach((x) => (x.onclick = () => { cli.value = x.dataset.id; res.innerHTML = '<span class="chip activo">' + esc(x.dataset.t) + '</span>'; q.value = ''; }));
+    }, 250); };
+    caja.querySelectorAll('[name=pp-modo]').forEach((x) => (x.onchange = () => { caja.querySelector('.pp-nombre').hidden = caja.querySelector('[name=pp-modo]:checked').value !== 'adicional'; }));
+    caja.querySelector('.pp-cancelar').onclick = () => tr.remove();
+    caja.querySelector('.pp-guardar').onclick = async () => {
+      if (!cli.value) { caja.querySelector('.as-error').textContent = 'Elige el cliente'; return; }
+      const g = caja.querySelector('.pp-guardar'); g.disabled = true; g.textContent = 'Un momento…';
+      const d = await fetch('/routers/<%= r.id %>/pppoe/asignar', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ usuario: u.usuario, cliente_id: cli.value, modo: caja.querySelector('[name=pp-modo]:checked').value, nombre: caja.querySelector('.pp-cxn').value.trim() }) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo guardar' }));
+      if (d.error) { caja.querySelector('.as-error').textContent = d.error; g.disabled = false; g.textContent = 'Guardar'; return; }
+      pppAviso(d.texto || 'Listo'); pppLeer();
+    };
+  });
   document.querySelectorAll('#eqr-filtro button').forEach((b) => b.onclick = () => {
     document.querySelectorAll('#eqr-filtro button').forEach((x) => x.classList.toggle('activo', x === b));
-    const esCli = b.dataset.f === 'clientes';
-    document.getElementById('pc-clientes').hidden = !esCli; document.getElementById('pc-equipos').hidden = esCli;
+    const esCli = b.dataset.f === 'clientes', esPpp = b.dataset.f.startsWith('ppp-');
+    document.getElementById('pc-clientes').hidden = !esCli; document.getElementById('pc-equipos').hidden = esCli || esPpp; document.getElementById('pc-ppp').hidden = !esPpp;
     if (esCli) return;
+    if (esPpp) {
+      pppFiltro = b.dataset.f === 'ppp-todos' ? 'todos' : 'libres';
+      <% if (r.simulacion) { %>pppLista.innerHTML = '<div class="vacio">El router está en modo simulación: no se le consulta nada</div>'; return;<% } %>
+      if (pppDatos) pppPintar(); else pppLeer();
+      return;
+    }
     filtro = b.dataset.f;
     <% if (r.simulacion) { %>lista.innerHTML = '<div class="vacio">El router está en modo simulación: no se le consulta nada</div>'; return;<% } %>
     if (datos) pintar(); else leer();

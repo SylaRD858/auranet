@@ -484,7 +484,7 @@ app.get('/clientes/mac-del-equipo', permiso('clientes.crear', 'clientes.editar_s
   if (!r || !routerOk(req, r.id)) return res.json({});
   try { res.json((await conTimeout(mk.macPorIp(r, String(req.query.ip || '').trim()), 8000)) || {}); } catch { res.json({}); }
 });
-app.get('/clientes/nuevo', permiso('clientes.crear'), (req, res) => {
+app.get('/clientes/nuevo', permiso('clientes.crear'), async (req, res) => {
   const q = req.query, pre = {};
   if (q.router) pre.router_id = Number(q.router) || null;
   if (q.ip && /^[\d.]+$/.test(q.ip)) pre.ip = q.ip;
@@ -492,8 +492,24 @@ app.get('/clientes/nuevo', permiso('clientes.crear'), (req, res) => {
   if (['antena', 'router', 'onu'].includes(q.equipo)) pre.equipo_tipo = q.equipo;
   if (q.nombre_equipo) pre.equipo_nombre = String(q.nombre_equipo).slice(0, 80);
   if (q.nombre) pre.nombre = String(q.nombre).trim().slice(0, 80);
+  // Desde un usuario PPPoE que ya existe en el router: se copian usuario, contraseña, plan (por el perfil) e IP fija.
+  if (q.secreto && pre.router_id) {
+    const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(pre.router_id);
+    if (r && routerOk(req, r.id) && !r.simulacion) {
+      try {
+        const s = (await conTimeout(mk.usuariosPppoe(r, { conClave: true, usuario: String(q.secreto) }), 10000)).find((x) => x.usuario === String(q.secreto));
+        if (s) {
+          Object.assign(pre, { conexion: 'pppoe', pppoe_usuario: s.usuario, pppoe_password: s.clave, pppoe_existente: s.usuario });
+          if (s.ipFija) pre.ip = s.ipFija;
+          const pl = planPorPerfil(s.perfil); if (pl) pre.plan_id = pl.id;
+          if (!pre.nombre && s.comentario) pre.nombre = s.comentario.slice(0, 80);
+        }
+      } catch { /* se llena a mano */ }
+    }
+  }
   res.render('cliente_form', { c: pre, ...opcionesForm(), error: null });
 });
+const planPorPerfil = (perfil) => perfil ? db.prepare("SELECT * FROM planes WHERE activo = 1 AND tipo != 'cola_simple' AND perfil_pppoe = ? ORDER BY id LIMIT 1").get(perfil) : null;
 
 function leerCliente(b) {
   return {
@@ -539,7 +555,7 @@ function ajustarConexion(d) {
 }
 
 // IP del cliente: válida, no repetida, y obligatoria en planes de cola simple.
-function validarIp(d, id, antes = null) {
+function validarIp(d, id, antes = null, { usuarioExistente = null } = {}) {
   const r = ajustarConexion(d);
   if (d.email && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(d.email)) return `"${d.email}" no parece un correo válido`;
   if (!d.plan_id) return d.gratis ? 'Elige un plan: el cliente gratis no paga, pero el plan le da la velocidad' : 'Elige el plan del cliente (si no paga, marca "Cliente gratis")';
@@ -549,7 +565,8 @@ function validarIp(d, id, antes = null) {
     return `El plan "${pl.nombre}" es de ${pl.tipo === 'cola_simple' ? 'cola simple' : 'PPPoE'} y este cliente va por ${d.conexion === 'cola' ? 'IP fija con cola simple' : 'PPPoE'}: elige un plan de ese tipo`;
   // Usuarios viejos (por ejemplo traídos de WispHub) se respetan si no se cambian.
   const cambio = !antes || antes.pppoe_usuario !== d.pppoe_usuario;
-  if (cambio && d.pppoe_usuario && !/^[a-z0-9]{2,32}$/.test(d.pppoe_usuario)) return 'El usuario PPPoE solo puede tener letras minúsculas y números, sin espacios, guiones ni puntos (ej.: jperez)';
+  const yaEnRouter = usuarioExistente && d.pppoe_usuario === usuarioExistente && /^[\w.@-]{1,64}$/.test(d.pppoe_usuario);
+  if (cambio && !yaEnRouter && d.pppoe_usuario && !/^[a-z0-9]{2,32}$/.test(d.pppoe_usuario)) return 'El usuario PPPoE solo puede tener letras minúsculas y números, sin espacios, guiones ni puntos (ej.: jperez)';
   if (d.ip && !ips.esIp(d.ip)) return `"${d.ip}" no es una IP válida`;
   if (d.ip) {
     const otro = cxs.quienUsa('ip', d.ip, { clienteId: id || 0 });
@@ -577,8 +594,9 @@ function avisoRango(d) {
 app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
   const d = leerCliente(req.body);
   if (!d.nombre) return res.render('cliente_form', { c: d, ...opcionesForm(), error: 'El nombre es obligatorio' });
-  const errIp = validarIp(d, null) || (req.zonas && !req.zonas.includes(d.zona_id) ? 'Elige una de tus zonas' : null);
-  if (errIp) return res.render('cliente_form', { c: d, ...opcionesForm(), error: errIp });
+  const usuarioExistente = String(req.body.pppoe_existente || '') || null;
+  const errIp = validarIp(d, null, null, { usuarioExistente }) || (req.zonas && !req.zonas.includes(d.zona_id) ? 'Elige una de tus zonas' : null);
+  if (errIp) return res.render('cliente_form', { c: { ...d, pppoe_existente: usuarioExistente }, ...opcionesForm(), error: errIp });
   if (!d.router_id && d.zona_id) d.router_id = (db.prepare('SELECT router_id FROM zonas WHERE id = ?').get(d.zona_id) || {}).router_id || null;
   const sig = (db.prepare('SELECT MAX(id) m FROM clientes').get().m || 0) + 1;
   d.codigo = `C${String(sig).padStart(4, '0')}`;
@@ -1326,6 +1344,55 @@ app.post('/routers/:id/equipos/asignar-cliente', permiso('clientes.editar_servic
     try { const sr = await sv.sincronizarCliente(cl.id, req.usuario.id); pasos = sr ? sr.pasos : []; }
     catch (e) { return res.json({ ok: true, aviso: `${cl.nombre} quedó con ${ip}, pero no se pudo crear en el MikroTik: ${e.message}` }); }
     res.json({ ok: true, texto: `${cl.nombre} (${cl.codigo}) quedó con ${ip} · ${mac}. ${pasos.join(' · ')}${antes.length ? ` Ojo: antes tenía otro ${antes.join(' y ')}; revisa que no quede su cola vieja.` : ''}` });
+  } catch (e) { res.json({ error: e.message }); }
+});
+// Usuarios PPPoE del router (secrets + conectados) con el cliente de AuraNet de cada uno.
+app.get('/routers/:id/pppoe', permiso('routers.ver'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !routerOk(req, r.id)) return res.json({ error: 'Router no encontrado' });
+  if (r.simulacion) return res.json({ error: 'El router está en modo simulación: no se le consulta nada' });
+  try {
+    const lista = await conTimeout(mk.usuariosPppoe(r), 15000);
+    const clis = new Map(db.prepare("SELECT id, codigo, nombre, estado, pppoe_usuario, router_id FROM clientes WHERE pppoe_usuario IS NOT NULL AND estado != 'retirado'").all().map((c) => [c.pppoe_usuario, c]));
+    const cxsP = new Map(db.prepare(`SELECT x.id, x.numero, x.nombre, x.pppoe_usuario, c.id cliente_id, c.codigo, c.nombre cliente FROM cliente_conexiones x JOIN clientes c ON c.id = x.cliente_id
+      WHERE x.pppoe_usuario IS NOT NULL AND x.estado != 'retirado'`).all().map((x) => [x.pppoe_usuario, x]));
+    const planes = db.prepare("SELECT id, nombre, bajada, subida, perfil_pppoe FROM planes WHERE activo = 1 AND tipo != 'cola_simple' ORDER BY precio").all();
+    const usuarios = lista.map((u) => {
+      const c = clis.get(u.usuario), x = c ? null : cxsP.get(u.usuario), pl = planes.find((p) => p.perfil_pppoe === u.perfil);
+      return { ...u, plan: pl ? pl.nombre : '', cliente: c ? { id: c.id, codigo: c.codigo, nombre: c.nombre, estado: c.estado, otroRouter: c.router_id !== r.id } : null,
+        conexion: x ? { id: x.cliente_id, codigo: `${x.codigo}-${x.numero}`, nombre: `${x.cliente} · ${x.nombre}` } : null };
+    }).sort((a, b) => (!!(a.cliente || a.conexion)) - (!!(b.cliente || b.conexion)) || (b.conectado - a.conectado) || a.usuario.localeCompare(b.usuario));
+    res.json({ usuarios, puedeCrear: tiene(req, 'clientes.crear'), puedeServicio: tiene(req, 'clientes.editar_servicio') });
+  } catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
+});
+// Usuario PPPoE que ya existe en el router → a un cliente existente (principal o conexión adicional). No cambia la contraseña.
+app.post('/routers/:id/pppoe/asignar', permiso('clientes.editar_servicio'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !routerOk(req, r.id)) return res.status(404).json({ error: 'Router no encontrado' });
+  const b = req.body, cl = db.prepare("SELECT * FROM clientes WHERE id = ? AND estado != 'retirado'").get(Number(b.cliente_id) || 0);
+  if (!cl) return res.json({ error: 'Elige el cliente' });
+  if (!zonaOk(req, cl.id)) return res.json({ error: 'Ese cliente es de una zona que no tienes asignada' });
+  if (r.simulacion) return res.json({ error: 'El router está en modo simulación' });
+  try {
+    const s = (await conTimeout(mk.usuariosPppoe(r, { conClave: true, usuario: String(b.usuario || '') }), 10000)).find((x) => x.usuario === String(b.usuario || ''));
+    if (!s) return res.json({ error: 'Ese usuario ya no está en el router' });
+    const otro = cxs.quienUsa('pppoe_usuario', s.usuario, { clienteId: b.modo === 'adicional' ? 0 : cl.id });
+    if (otro) return res.json({ error: `El usuario ${s.usuario} ya lo tiene ${otro}` });
+    const pl = planPorPerfil(s.perfil);
+    if (b.modo === 'adicional') {
+      const d = cxs.leer({ nombre: b.nombre || 'Conexión 2', router_id: r.id, plan_id: pl ? pl.id : null, conexion: 'pppoe', pppoe_usuario: s.usuario, pppoe_password: s.clave, ip: s.ipFija || '' });
+      if (!d.plan_id) return res.json({ error: `El perfil "${s.perfil}" no es de ningún plan de AuraNet: crea el plan con ese perfil o ponle al usuario el perfil de un plan` });
+      d.pppoe_usuario = s.usuario; // se respeta tal como está en el router
+      const id = cxs.crear(cl.id, d), cx = db.prepare('SELECT * FROM cliente_conexiones WHERE id = ?').get(id);
+      registrar('Conexión agregada', { cliente_id: cl.id, usuario_id: req.usuario.id, detalle: `${cl.codigo}-${cx.numero} ${cx.nombre}: usuario PPPoE ${s.usuario} de ${r.nombre}` });
+      return res.json({ ok: true, texto: `${s.usuario} quedó como conexión ${cl.codigo}-${cx.numero} de ${cl.nombre}. No se tocó nada en el router.` });
+    }
+    const antes = [cl.router_id && cl.router_id !== r.id ? 'otro router' : '', cl.pppoe_usuario && cl.pppoe_usuario !== s.usuario ? `usuario ${cl.pppoe_usuario}` : '', cl.conexion === 'cola' ? `cola simple${cl.ip ? ' ' + cl.ip : ''}` : ''].filter(Boolean);
+    db.prepare("UPDATE clientes SET router_id = ?, conexion = 'pppoe', pppoe_usuario = ?, pppoe_password = ?, ip = ?, plan_id = COALESCE(?, plan_id), amarre = 'router' WHERE id = ?")
+      .run(r.id, s.usuario, s.clave, s.ipFija || null, pl ? pl.id : null, cl.id);
+    registrar('Usuario PPPoE asignado al cliente', { cliente_id: cl.id, usuario_id: req.usuario.id, detalle: `${s.usuario} de ${r.nombre}${antes.length ? ' (antes: ' + antes.join(', ') + ')' : ''}` });
+    const aviso = pl ? '' : ` Ojo: el perfil "${s.perfil}" no es de ningún plan de AuraNet; el cliente quedó con su plan de antes. No se tocó el router.`;
+    res.json({ ok: true, texto: `${cl.nombre} (${cl.codigo}) quedó con el usuario PPPoE ${s.usuario}${pl ? ' y el plan ' + pl.nombre : ''}. La contraseña y el perfil del router no se cambiaron.${aviso}${antes.length ? ` Antes tenía ${antes.join(' y ')}: revisa que no quede nada viejo en el router.` : ''}` });
   } catch (e) { res.json({ error: e.message }); }
 });
 // Sesiones PPPoE y colas simples, con el cliente de cada una.
