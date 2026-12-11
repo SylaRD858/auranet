@@ -43,6 +43,7 @@
 
   <h3 style="margin:16px 0 8px;font-size:15px">Google Drive</h3>
   <% if (copias.conectado) { %>
+    <% if (copias.intento && copias.intento.ok && Date.now() - copias.intento.fecha < 600e3) { %><div class="aviso ok"><%- icono('CheckCircle2') %><div><%= copias.intento.texto %></div></div><% } %>
     <div class="estado-router"><span class="punto on"></span><strong>Conectado<%= copias.cuenta ? ' a ' + copias.cuenta : '' %></strong> · carpeta <%- copias.carpetaUrl ? '<a href="' + copias.carpetaUrl + '" target="_blank">"AuraNet · copias de seguridad"</a>' : '"AuraNet · copias de seguridad"' %></div>
     <form class="enlinea" method="post" action="/respaldos/desconectar" onsubmit="return confirm('¿Desconectar Google Drive? Las copias se seguirán haciendo solo en el servidor.')" style="margin-top:8px"><button class="btn peq"><%- icono('Unlink') %>Desconectar</button></form>
   <% } else { %>
@@ -57,8 +58,9 @@
     </ol>
     <textarea id="codigo-script" readonly hidden><%= codigoScript %></textarea>
     <form method="post" action="/respaldos/script" style="display:flex;gap:6px;flex-wrap:wrap" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Probando…'">
-      <input name="url" required placeholder="https://script.google.com/macros/s/…/exec" style="flex:1;min-width:260px">
+      <input name="url" required placeholder="https://script.google.com/macros/s/…/exec" value="<%= copias.intentoUrl %>" style="flex:1;min-width:260px">
       <button class="btn prim"><%- icono('Link') %>Conectar y probar</button></form>
+    <% if (copias.intento && !copias.intento.ok && Date.now() - copias.intento.fecha < 3600e3) { %><div class="aviso error" style="margin-top:10px"><%- icono('AlertCircle') %><div><strong>No se pudo conectar:</strong> <%= copias.intento.texto %></div></div><% } %>
     <script>document.getElementById('copiar-script').onclick = function () { const t = document.getElementById('codigo-script').value, b = this; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => { b.textContent = 'Copiado ✓'; }).catch(() => { const x = document.getElementById('codigo-script'); x.hidden = false; x.style.cssText = 'width:100%;height:200px'; x.select(); }); };</script>
   <% } %>
 

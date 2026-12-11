@@ -1614,10 +1614,11 @@ app.post('/respaldos/hacer', permiso('config.gestionar'), async (req, res) => {
   res.redirect('/configuracion#copias');
 });
 app.post('/respaldos/script', permiso('config.gestionar'), async (req, res) => {
+  const put = db.prepare('INSERT OR REPLACE INTO config (valor, clave) VALUES (?, ?)');
   try {
     const d = await respaldos.probarScript(req.body.url);
-    flash(req, 'ok', `Google Drive conectado${d.correo ? ' (' + d.correo + ')' : ''}. Toca "Hacer copia ahora" para subir la primera.`);
-  } catch (e) { flash(req, 'error', `No se pudo conectar: ${e.message}`); }
+    put.run(JSON.stringify({ ok: true, texto: `Conectado${d.correo ? ' a ' + d.correo : ''}. Toca "Hacer copia ahora" para subir la primera.`, fecha: Date.now() }), 'drive_intento');
+  } catch (e) { put.run(JSON.stringify({ ok: false, texto: e.message, fecha: Date.now() }), 'drive_intento'); }
   res.redirect('/configuracion#copias');
 });
 app.post('/respaldos/conectar', permiso('config.gestionar'), async (req, res) => {

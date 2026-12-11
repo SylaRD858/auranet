@@ -25,7 +25,8 @@ function estado() {
   let ultimo = null; try { ultimo = c.respaldo_ultimo ? JSON.parse(c.respaldo_ultimo) : null; } catch { /* nada */ }
   return {
     conectado: !!(c.drive_script_url || c.drive_refresh), carpetaUrl: c.drive_carpeta_url || '', cliente: !!(c.drive_client_id && c.drive_client_secret), cuenta: c.drive_cuenta || '',
-    auto: c.respaldo_auto !== '0', ultimo, locales: locales(),
+    auto: c.respaldo_auto !== '0', ultimo, locales: locales(), intentoUrl: c.drive_intento_url || '',
+    intento: (() => { try { return c.drive_intento ? JSON.parse(c.drive_intento) : null; } catch { return null; } })(),
   };
 }
 function locales() {
@@ -159,15 +160,29 @@ function salida(o) {
 }
 async function llamarScript(cuerpo, url) {
   url = url || config().drive_script_url;
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ clave: claveScript(), ...cuerpo }), redirect: 'follow' });
+  let r;
+  try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ clave: claveScript(), ...cuerpo }), redirect: 'follow', signal: AbortSignal.timeout(120000) }); }
+  catch (e) { throw new Error(`No se pudo llegar a Google (${e.cause ? e.cause.code || e.cause.message : e.message})`); }
   const t = await r.text();
-  let d; try { d = JSON.parse(t); } catch { throw new Error(/<html|<!DOCTYPE/i.test(t) ? 'El script no respondió bien: revisa que lo publicaste como "Aplicación web" con acceso "Cualquier persona"' : `Respuesta rara del script (HTTP ${r.status})`); }
+  let d; try { d = JSON.parse(t); } catch {
+    const login = /accounts\.google\.com|ServiceLogin|Sign in|Iniciar sesión/i.test(t);
+    const noExiste = r.status === 404 || /no se ha encontrado|not found|unable to open/i.test(t);
+    throw new Error(login ? 'Google pide iniciar sesión: en la implementación, "Quién tiene acceso" debe ser "Cualquier persona" (no "con cuenta de Google" ni "Solo yo"). Cámbialo y vuelve a implementar.'
+      : noExiste ? 'Google no encuentra ese script: revisa que copiaste la URL completa de la implementación.'
+      : /authoriz|autoriz|permission|permiso/i.test(t) ? 'Falta autorizar el script: en Apps Script toca Ejecutar (función doPost) o vuelve a implementar y acepta los permisos.'
+      : `El script no respondió bien (HTTP ${r.status}). Revisa que está implementado como "Aplicación web" con acceso "Cualquier persona".`);
+  }
   if (!d.ok) throw new Error(d.error === 'Clave incorrecta' ? 'La clave del script no coincide: vuelve a copiar el código de AuraNet y publica una versión nueva' : d.error || 'El script dio error');
   return d;
 }
 async function probarScript(url) {
-  url = String(url || '').trim();
-  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) throw new Error('La dirección debe ser la de la aplicación web, algo como https://script.google.com/macros/s/…/exec');
+  url = String(url || '').trim().replace(/\s+/g, '');
+  set('drive_intento_url', url);
+  // Acepta también las direcciones de cuentas de empresa (/a/macros/dominio/s/…) y quita lo que venga después de /exec.
+  const m = url.match(/^https:\/\/script\.google\.com\/(?:a\/macros\/[^/]+|macros)\/s\/([\w-]+)\/(exec|dev)/);
+  if (!m) throw new Error('Esa no es la URL de la aplicación web. Debe empezar con https://script.google.com/macros/s/ y terminar en /exec (está en Implementar → Gestionar implementaciones).');
+  if (m[2] === 'dev') throw new Error('Esa es la URL de prueba (/dev). Copia la que termina en /exec.');
+  url = m[0];
   const d = await llamarScript({ prueba: true }, url);
   set('drive_script_url', url); set('drive_cuenta', d.correo || ''); set('drive_carpeta_url', d.carpeta || '');
   registrar('Google Drive conectado para copias de seguridad', { detalle: d.correo || '' });
