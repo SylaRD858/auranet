@@ -16,6 +16,10 @@
         <dt>Usuarios</dt><dd><%= e.usuarios.length ? e.usuarios.map(u => u.nombre + ' (' + u.usuario + ')').join(', ') : 'Ninguno todavía: entra y créalo en Equipo' %></dd>
         <dt>Caídas ahora</dt><dd><%= e.caidos ? e.caidos : 'Ninguna' %></dd>
         <dt>Creada</dt><dd><%= fecha(e.creada) %></dd>
+        <dt>Mensualidad</dt><dd><% if (!e.cobro_activo) { %><span class="chip activo">Gratis</span><% } else if (e.cuenta) { const k = e.cuenta; %>
+          <span class="chip <%= { gratis: 'activo', al_dia: 'activo', pendiente: 'atraso', vencida: 'suspendido', suspendida: 'suspendido' }[k.estado] %>"><%= { gratis: 'Gratis hasta el ' + fecha(e.cobro_gratis_hasta), al_dia: 'Al día', pendiente: 'Debe', vencida: 'Vencida', suspendida: 'Suspendida' }[k.estado] %></span>
+          <% if (k.debe > 0 && !k.gratis) { %> <strong><%= dinero(k.debe) %></strong><% } %> <small class="ayuda"><%= dinero(e.cobro_precio) %> × cliente activo</small><% } %>
+          <a class="btn peq" href="/empresas/<%= e.id %>/mensualidad" style="margin-left:6px"><%- icono('Wallet') %>Mensualidad</a></dd>
       </dl>
       <% } %>
       <form method="post" action="/empresas/<%= e.id %>/cliente" class="rejilla-form" style="margin-top:10px">
@@ -40,6 +44,15 @@
   <% }) %>
 
   <% if (lista.length) { %>
+  <div class="tarjeta" id="cobro"><div class="cab"><%- icono('Wallet') %><h2>Cómo te pagan las empresas</h2></div><div class="cuerpo">
+    <form method="post" action="/empresas/instrucciones">
+      <div class="campo"><label>Instrucciones de pago <small class="ayuda">(les sale en el aviso de mensualidad)</small></label>
+        <textarea name="instrucciones" rows="3" placeholder="Ej.: Transferencia a mi cuenta y envíame el comprobante por WhatsApp"><%= instruccionesCobro %></textarea></div>
+      <div class="ayuda">Lo escribes tú aquí; no se guarda en ningún otro lado. Cuando te paguen, regístralo en la Mensualidad de esa empresa.</div>
+      <div class="pie-form"><button class="btn">Guardar</button></div>
+    </form>
+  </div></div>
+
   <div class="tarjeta" id="mover"><div class="cab"><%- icono('ArrowRightLeft') %><h2>Pasar un router a una empresa</h2></div><div class="cuerpo">
     <p class="ayuda" style="margin-top:0">Se mueve el router con <strong>todo lo suyo</strong>: sus antenas y OLT, los clientes que están en él con sus facturas, pagos, tickets, conexiones adicionales, contactos, cargos, historial y gráficas.
       Desaparece de tu empresa y aparece en la otra. Los routers siguen conectados por la VPN igual: no hay que tocar nada en ellos. Antes de mover se guarda una copia de todo.</p>

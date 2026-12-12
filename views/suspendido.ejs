@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Servicio suspendido · <%= c.empresa.nombre %></title>
+<link rel="icon" href="/static/favicon.png"><link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="login">
+  <div class="caja" style="max-width:460px">
+    <div class="logo-grande"><img src="/marca/logo.png" alt="<%= c.empresa.nombre %>"></div>
+    <div class="aviso error"><%- icono('Lock') %><div><strong>El sistema de <%= c.empresa.nombre %> está suspendido por falta de pago.</strong></div></div>
+    <p>Se debe <strong style="font-size:18px"><%= dinero(c.debe) %></strong> de la mensualidad<%= c.facturas.filter(f => f.estado === 'vencida' || f.estado === 'pendiente').length > 1 ? 'es' : '' %>
+      (<%= c.facturas.filter(f => f.estado === 'vencida' || f.estado === 'pendiente').map(f => f.nombre).reverse().join(', ') %>).</p>
+    <p class="ayuda">Tus clientes siguen navegando normal: solo el acceso al sistema está detenido. Apenas se registre el pago vuelve a funcionar, con todo tal como estaba.</p>
+    <% if (c.instrucciones) { %><div class="aviso info" style="white-space:pre-line"><%- icono('Info') %><div><%= c.instrucciones %></div></div><% } %>
+    <form method="post" action="/salir"><button class="btn">Salir</button></form>
+  </div>
+</div>
+</body>
+</html>

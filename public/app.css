@@ -534,3 +534,9 @@ table tr[hidden], table.movil tr[hidden] { display: none !important; }
 .caja-accion { border-top: 1px solid var(--borde); margin-top: 16px; padding-top: 12px; }
 .caja-accion h3 { display: flex; align-items: center; gap: 6px; font-size: 15px; margin: 0 0 8px; }
 .caja-accion h3 .ic { width: 16px; height: 16px; }
+
+/* Aviso de mensualidad dentro de una empresa */
+.aviso-mensualidad { display: flex; gap: 10px; align-items: flex-start; padding: 10px 16px; font-size: 14px; background: var(--ambar-claro); color: #92400e; border-bottom: 1px solid #fcd34d; }
+.aviso-mensualidad.vencida, .aviso-mensualidad.suspendida { background: var(--rojo-claro); color: #991b1b; border-bottom-color: #fca5a5; }
+.aviso-mensualidad .ic { flex: none; margin-top: 2px; }
+[data-modo][hidden] { display: none !important; }

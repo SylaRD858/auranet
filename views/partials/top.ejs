@@ -66,6 +66,15 @@
     <div class="banda-empresa"><%- icono('Building2') %>Estás dentro de <strong><%= empresaActual.nombre %></strong>. Todo lo que ves y haces aquí es de esa empresa.
       <form method="post" action="/empresas/salir" class="enlinea"><button class="btn peq">Volver a la principal</button></form></div>
     <% } %>
+    <% if (typeof cuentaEmpresa !== 'undefined' && cuentaEmpresa) { const _c = cuentaEmpresa; %>
+    <div class="aviso-mensualidad <%= _c.estado %>"><%- icono(_c.suspendida ? 'Lock' : 'Wallet') %><div>
+      <% if (_c.suspendida) { %><strong><%= _c.empresa.nombre %> está suspendida por falta de pago</strong> (debe <%= dinero(_c.debe) %>). Su equipo no puede entrar; tú sí porque eres el administrador principal.
+      <% } else if (_c.estado === 'vencida') { %><strong>La mensualidad del sistema está vencida: se deben <%= dinero(_c.debe) %>.</strong> Si no se paga, el acceso al sistema se suspende el <%= fecha(_c.bloqueaEl) %>. Los clientes no se afectan.
+      <% } else { %>Mensualidad del sistema pendiente: <strong><%= dinero(_c.debe) %></strong> (<%= _c.vieja.nombre %>), vence el <strong><%= fecha(_c.vieja.vence) %></strong>.
+      <% } %>
+      <% if (_c.instrucciones && !_c.suspendida) { %><div class="ayuda" style="white-space:pre-line;margin-top:4px"><%= _c.instrucciones %></div><% } %>
+    </div></div>
+    <% } %>
     <main class="contenido">
       <% const _caidos = typeof caidosAhora === 'function' ? caidosAhora() : []; if (_caidos.length) { %>
       <div class="alerta-caida"><%- icono('ServerCrash') %><div>

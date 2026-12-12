@@ -5,6 +5,7 @@ const session = require('express-session');
 const bcrypt = require('bcryptjs');
 const lucide = require('lucide-static');
 const { db, dbPrincipal, config, permisosDeRol, registrar, hayUsuarios, PRECIO, precioPlan, llaveBase, empresas, empresaActual, conEmpresa, paraCadaEmpresa, baseDe } = require('./db');
+const sus = require('./suscripcion');
 const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
 const sv = require('./servicios');
@@ -154,6 +155,20 @@ app.use((req, res, next) => {
     req.cliente = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.session.clienteId);
     res.locals.cliente = req.cliente;
   }
+  next();
+});
+
+// Mensualidad de la empresa: aviso si debe; pasados los días de gracia su equipo no entra (sus clientes siguen navegando).
+app.use((req, res, next) => {
+  res.locals.cuentaEmpresa = null;
+  const e = empresaActual();
+  if (!e || !req.usuario) return next();
+  let c = null;
+  try { c = sus.cuenta(e.id); } catch (er) { console.error('Mensualidad:', er.message); }
+  if (!c || !c.vieja || c.gratis) return next(); // gratis: ni aviso ni bloqueo
+  c.instrucciones = sus.instrucciones();
+  res.locals.cuentaEmpresa = c;
+  if (c.suspendida && !req.session.principalId && !/^\/(salir|marca\/|static\/)/.test(req.path)) return res.status(402).render('suspendido', { c });
   next();
 });
 
@@ -2907,13 +2922,14 @@ app.get('/empresas', soloPrincipal, (req, res) => {
       usuarios: db.prepare('SELECT nombre, usuario FROM usuarios WHERE espejo_de IS NULL AND activo = 1 ORDER BY nombre').all(),
       caidos: caidas.todosCaidos().length,
     }; }); } catch (er) { datos.error = er.message; }
-    return { ...e, ...datos, logo: fs.existsSync(emp.archivoLogo(e.id, 'logo')) };
+    let cuenta = null; try { cuenta = sus.cuenta(e.id); } catch { /* nada */ }
+    return { ...e, ...datos, cuenta, logo: fs.existsSync(emp.archivoLogo(e.id, 'logo')) };
   });
   const routers = db.prepare('SELECT id, nombre FROM routers ORDER BY nombre').all();
   const previa = req.query.mover ? (() => { try { return { ...emp.vistaPrevia(Number(req.query.mover)), router_id: Number(req.query.mover), empresa_id: Number(req.query.a) || null }; } catch (er) { return { error: er.message }; } })() : null;
   const clientesPrincipal = db.prepare("SELECT id, codigo, nombre FROM clientes WHERE estado != 'retirado' ORDER BY nombre").all();
   const equipoPrincipal = db.prepare('SELECT u.id, u.nombre, u.usuario, r.nombre rol, r.sistema FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1 AND u.espejo_de IS NULL AND u.id != ? ORDER BY u.nombre').all(req.usuario.id);
-  res.render('empresas', { titulo: 'Empresas', lista, routers, previa, clientesPrincipal, equipoPrincipal });
+  res.render('empresas', { titulo: 'Empresas', lista, routers, previa, clientesPrincipal, equipoPrincipal, instruccionesCobro: sus.instrucciones() });
 });
 app.post('/empresas', soloPrincipal, (req, res) => {
   try { const id = emp.crear({ nombre: req.body.nombre }); flash(req, 'ok', `Empresa creada con tus planes, zonas, roles y diseño de factura. Entra a ella para ajustar sus datos y crear el usuario de su dueño.`); return res.redirect(`/empresas#e${id}`); }
@@ -2962,6 +2978,42 @@ app.post('/empresas/salir', (req, res) => {
   if (req.session.principalId) { req.session.staffId = req.session.principalId; delete req.session.principalId; delete req.session.empresaId; }
   res.redirect('/');
 });
+// Mensualidad de cada empresa por usar el sistema (solo el administrador principal)
+const empresaOk = (req, res, next) => { if (!dbPrincipal.prepare('SELECT 1 FROM empresas WHERE id = ?').get(Number(req.params.id))) { flash(req, 'error', 'Esa empresa no existe'); return res.redirect('/empresas'); } next(); };
+const aMensualidad = (req, res) => res.redirect(`/empresas/${req.params.id}/mensualidad`);
+app.get('/empresas/:id/mensualidad', soloPrincipal, empresaOk, (req, res) => {
+  res.render('empresa_mensualidad', { titulo: 'Mensualidad', c: sus.cuenta(Number(req.params.id)), hoy: sus.hoy() });
+});
+app.post('/empresas/:id/mensualidad', soloPrincipal, empresaOk, (req, res) => {
+  try { sus.guardarAjustes(Number(req.params.id), req.body); flash(req, 'ok', { gratis: 'Guardado: usa el sistema gratis. No se le factura ni le sale aviso.', prueba: `Guardado: gratis hasta el ${fmtFecha(req.body.cobro_gratis_hasta)}; después se le factura sola cada mes.` }[req.body.modo] || 'Guardado. Se le factura sola cada mes.'); } catch (e) { flash(req, 'error', e.message); }
+  aMensualidad(req, res);
+});
+app.post('/empresas/:id/mensualidad/facturar', soloPrincipal, empresaOk, (req, res) => {
+  try { sus.facturar(Number(req.params.id), sus.mesDe(sus.hoy()), { forzar: true }); flash(req, 'ok', `Factura de ${sus.nombreMes(sus.mesDe(sus.hoy()))} hecha con los clientes activos de hoy.`); } catch (e) { flash(req, 'error', e.message); }
+  aMensualidad(req, res);
+});
+app.post('/empresas/:id/mensualidad/pago', soloPrincipal, empresaOk, (req, res) => {
+  try {
+    const m = sus.registrarPago(Number(req.params.id), req.body, req.session.principalId || req.usuario.id);
+    const c = sus.cuenta(Number(req.params.id));
+    flash(req, 'ok', `Pago de ${res.locals.dinero(m)} guardado. ${c.debe > 0 ? `Todavía debe ${res.locals.dinero(c.debe)}.` : 'Quedó al día.'}`);
+  } catch (e) { flash(req, 'error', e.message); }
+  aMensualidad(req, res);
+});
+app.post('/empresas/:id/mensualidad/pagos/:pid/anular', soloPrincipal, empresaOk, (req, res) => {
+  flash(req, sus.anularPago(req.params.id, req.params.pid) ? 'ok' : 'error', 'Pago anulado.'); aMensualidad(req, res);
+});
+app.post('/empresas/:id/mensualidad/facturas/:fid/anular', soloPrincipal, empresaOk, (req, res) => {
+  flash(req, sus.anularFactura(req.params.id, req.params.fid) ? 'ok' : 'error', 'Factura anulada. Si quieres, hazla de nuevo con "Facturar este mes ahora".'); aMensualidad(req, res);
+});
+app.post('/empresas/:id/mensualidad/prorroga', soloPrincipal, empresaOk, (req, res) => {
+  const f = sus.prorroga(req.params.id, req.body.fecha);
+  flash(req, 'ok', f ? `No se bloquea hasta el ${fmtFecha(f)}.` : 'Prórroga quitada.'); aMensualidad(req, res);
+});
+app.post('/empresas/instrucciones', soloPrincipal, (req, res) => {
+  sus.guardarInstrucciones(req.body.instrucciones); flash(req, 'ok', 'Guardado: así les sale en el aviso de pago.'); res.redirect('/empresas#cobro');
+});
+
 // Logo de la empresa actual (si no tiene propio, el de siempre)
 app.get('/marca/:archivo', (req, res) => {
   const e = empresaActual() || empresas().find((x) => x.id === Number(req.query.e)) || null, tipo = req.params.archivo === 'logo-menu.png' ? 'menu' : 'logo';
@@ -2975,6 +3027,9 @@ app.use((req, res) => res.status(404).render('403', { mensaje: 'Página no encon
 // Corte automático: revisa cada hora (solo actúa si está encendido en Configuración).
 setInterval(() => paraCadaEmpresa(() => sv.corteAutomatico()), 60 * 60 * 1000);
 
+// Mensualidad de las empresas: cada hora revisa si ya toca facturar el mes
+setInterval(() => { try { sus.revisar(); } catch (e) { console.error('Mensualidad:', e.message); } }, 60 * 60 * 1000);
+
 const PORT = process.env.PORT || 3000;
 if (require.main === module) {
   tr.iniciar();
@@ -2984,6 +3039,7 @@ if (require.main === module) {
   respaldos.iniciar();
   setTimeout(() => vpn.resincronizar().catch((e) => console.error('VPN:', e.message)), 15000);
   setTimeout(() => { try { require('./empresas').revisarZonas(); } catch (e) { console.error('Zonas:', e.message); } }, 5000);
+  setTimeout(() => { try { sus.revisar(); } catch (e) { console.error('Mensualidad:', e.message); } }, 20000);
   setTimeout(() => { try { require('./empresas').aplicarLogosGuardados(); } catch (e) { console.error('Logos:', e.message); } }, 3000);
   // Una vez: los IP Binding creados como "regular" se pasan a "bypassed" (si no, al cliente le sale el hotspot)
   setTimeout(() => paraCadaEmpresa(async () => {

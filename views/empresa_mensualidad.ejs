@@ -1,0 +1,108 @@
+<%- include('partials/top', { titulo: 'Mensualidad de ' + c.empresa.nombre }) %>
+<% const e = c.empresa, ESTADOS = { gratis: ['activo', e.cobro_activo ? 'Gratis hasta el ' + fecha(e.cobro_gratis_hasta) : 'Gratis'], al_dia: ['activo', 'Al día'], pendiente: ['atraso', 'Pendiente de pago'], vencida: ['suspendido', 'Vencida'], suspendida: ['suspendido', 'Suspendida por falta de pago'] }; %>
+<p><a href="/empresas#e<%= e.id %>">← Empresas</a></p>
+<div class="dos">
+<div>
+  <div class="tarjeta"><div class="cab"><%- icono('Wallet') %><h2>Estado de cuenta</h2>
+    <span class="chip <%= ESTADOS[c.estado][0] %>" style="margin-left:auto"><%= ESTADOS[c.estado][1] %></span></div>
+    <div class="cuerpo">
+      <dl>
+        <dt>Debe</dt><dd><strong style="font-size:18px"><%= dinero(c.debe) %></strong><% if (c.saldoAFavor > 0) { %> <small class="ayuda">(tiene <%= dinero(c.saldoAFavor) %> a favor)</small><% } %></dd>
+        <% if (c.vieja) { %>
+        <dt>Más vieja sin pagar</dt><dd><%= c.vieja.nombre %> · vence <%= fecha(c.vieja.vence) %></dd>
+        <dt>Se bloquea</dt><dd><%= c.suspendida ? 'Ya está bloqueada desde el ' + fecha(c.corte) : 'el ' + fecha(c.bloqueaEl) %><% if (c.prorroga) { %> <small class="ayuda">(con prórroga hasta el <%= fecha(c.prorroga) %>)</small><% } %></dd>
+        <% } %>
+        <dt>Clientes activos ahora</dt><dd><%= c.activosAhora %><% if (c.modo !== 'gratis') { %> <small class="ayuda">→ cobrando serían <%= dinero(c.montoEstimado) %></small><% } %></dd>
+      </dl>
+      <% if (c.suspendida) { %><div class="aviso error" style="margin-top:10px"><%- icono('Lock') %><div>Su equipo no puede usar el sistema hasta que se registre el pago. Sus clientes siguen navegando normal. Tú sí puedes entrar.</div></div><% } %>
+    </div></div>
+
+  <div class="tarjeta"><div class="cab"><%- icono('Receipt') %><h2>Facturas</h2>
+    <form method="post" action="/empresas/<%= e.id %>/mensualidad/facturar" class="enlinea" style="margin-left:auto"><button class="btn peq"><%- icono('Plus') %>Facturar este mes ahora</button></form></div>
+    <div class="cuerpo sin tabla-scroll">
+    <% if (!c.facturas.length) { %><div class="vacio"><%= e.cobro_activo ? 'Todavía no tiene facturas. Se hace sola el día ' + e.cobro_dia + ' de cada mes.' : 'Usa el sistema gratis: no se le factura.' %></div><% } else { %>
+    <table><thead><tr><th>Mes</th><th class="num">Clientes</th><th class="num">Monto</th><th class="num">Pagado</th><th>Vence</th><th>Estado</th><th></th></tr></thead><tbody>
+    <% c.facturas.forEach(f => { %><tr style="<%= f.anulada ? 'opacity:.5' : '' %>">
+      <td><strong><%= f.nombre || f.periodo %></strong></td>
+      <td class="num"><%= f.clientes %><br><small class="ayuda">× <%= dinero(f.precio) %></small></td>
+      <td class="num"><%= dinero(f.monto) %></td>
+      <td class="num"><%= f.anulada ? '—' : dinero(f.pagado) %></td>
+      <td><%= fecha(f.vence) %></td>
+      <td><span class="chip <%= { pagada: 'activo', pendiente: 'atraso', vencida: 'suspendido', anulada: 'retirado' }[f.estado] %>"><%= { pagada: 'Pagada', pendiente: 'Pendiente', vencida: 'Vencida', anulada: 'Anulada' }[f.estado] %></span></td>
+      <td class="num"><% if (!f.anulada) { const k = 'af' + f.id; %>
+        <span id="<%= k %>-1"><button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('<%= k %>-2').hidden=false">Anular</button></span>
+        <form id="<%= k %>-2" hidden method="post" action="/empresas/<%= e.id %>/mensualidad/facturas/<%= f.id %>/anular" class="enlinea"><small>¿Anular?</small>
+          <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('<%= k %>-1').hidden=false">No</button><button class="btn peq rojo">Sí</button></form>
+      <% } %></td></tr>
+    <% }) %></tbody></table><% } %>
+    </div></div>
+
+  <div class="tarjeta"><div class="cab"><%- icono('HandCoins') %><h2>Pagos recibidos</h2></div><div class="cuerpo sin tabla-scroll">
+    <% if (!c.pagos.length) { %><div class="vacio">Todavía no has registrado pagos de <%= e.nombre %>.</div><% } else { %>
+    <table><thead><tr><th>Fecha</th><th class="num">Monto</th><th>Método</th><th>Referencia</th><th></th></tr></thead><tbody>
+    <% c.pagos.forEach(p => { %><tr style="<%= p.anulado ? 'opacity:.5;text-decoration:line-through' : '' %>">
+      <td><%= fecha(p.fecha) %></td><td class="num"><%= dinero(p.monto) %></td><td><%= p.metodo || '—' %></td>
+      <td><%= p.referencia || '' %><% if (p.nota) { %><br><small class="ayuda"><%= p.nota %></small><% } %></td>
+      <td class="num"><% if (!p.anulado) { const k = 'ap' + p.id; %>
+        <span id="<%= k %>-1"><button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('<%= k %>-2').hidden=false">Anular</button></span>
+        <form id="<%= k %>-2" hidden method="post" action="/empresas/<%= e.id %>/mensualidad/pagos/<%= p.id %>/anular" class="enlinea"><small>¿Anular?</small>
+          <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('<%= k %>-1').hidden=false">No</button><button class="btn peq rojo">Sí</button></form>
+      <% } %></td></tr>
+    <% }) %></tbody></table><% } %>
+  </div></div>
+</div>
+
+<div>
+  <div class="tarjeta"><div class="cab"><%- icono('BadgeDollarSign') %><h2>Registrar pago</h2></div><div class="cuerpo">
+    <form method="post" action="/empresas/<%= e.id %>/mensualidad/pago">
+      <div class="campos" style="grid-template-columns:1fr 1fr">
+        <div class="campo"><label>Monto</label><input name="monto" inputmode="decimal" required value="<%= c.debe > 0 ? c.debe.toFixed(2) : '' %>"></div>
+        <div class="campo"><label>Fecha</label><input type="date" name="fecha" value="<%= hoy %>"></div>
+        <div class="campo"><label>Método</label><select name="metodo"><option>Transferencia</option><option>Efectivo</option><option>Depósito</option><option>Otro</option></select></div>
+        <div class="campo"><label>Referencia</label><input name="referencia" placeholder="Número de la transferencia"></div>
+        <div class="campo ancho"><label>Nota</label><input name="nota"></div>
+      </div>
+      <div class="ayuda">El pago se aplica a la factura más vieja. Si estaba bloqueada, se desbloquea al guardar.</div>
+      <div class="pie-form"><button class="btn prim"><%- icono('Check') %>Guardar pago</button></div>
+    </form>
+  </div></div>
+
+  <div class="tarjeta"><div class="cab"><%- icono('Settings') %><h2>Cómo se le cobra</h2></div><div class="cuerpo">
+    <form method="post" action="/empresas/<%= e.id %>/mensualidad">
+      <div class="opciones-tipo" id="modo-cobro">
+        <label class="op-tipo"><input type="radio" name="modo" value="gratis" <%= c.modo === 'gratis' ? 'checked' : '' %>><span><strong>Gratis</strong><small>Usa el sistema sin pagar. No se le factura, no le sale aviso y nunca se bloquea.</small></span></label>
+        <label class="op-tipo"><input type="radio" name="modo" value="prueba" <%= c.modo === 'prueba' ? 'checked' : '' %>><span><strong>Gratis hasta una fecha</strong><small>Prueba o meses de regalo. Al pasar la fecha se le empieza a facturar solo.</small></span></label>
+        <label class="op-tipo"><input type="radio" name="modo" value="cobro" <%= c.modo === 'cobro' ? 'checked' : '' %>><span><strong>Cobrarle cada mes</strong><small>Por cada cliente activo.</small></span></label>
+      </div>
+      <div class="campo" data-modo="prueba" style="margin-top:10px"><label>Gratis hasta</label><input type="date" name="cobro_gratis_hasta" value="<%= e.cobro_gratis_hasta || '' %>"></div>
+      <div class="campos" data-modo="pago" style="grid-template-columns:1fr 1fr;margin-top:10px">
+        <div class="campo"><label>Precio por cliente activo</label><input name="cobro_precio" inputmode="decimal" value="<%= e.cobro_precio || '' %>" placeholder="25.00"></div>
+        <div class="campo"><label>Mínimo al mes <small class="ayuda">(opcional)</small></label><input name="cobro_minimo" inputmode="decimal" value="<%= e.cobro_minimo || '' %>" placeholder="0"></div>
+        <div class="campo"><label>Día del mes que se factura</label><input type="number" name="cobro_dia" min="1" max="28" value="<%= e.cobro_dia || 1 %>"></div>
+        <div class="campo"><label>Días para pagar</label><input type="number" name="cobro_plazo" min="0" max="60" value="<%= e.cobro_plazo ?? 5 %>"></div>
+        <div class="campo"><label>Días de gracia antes de bloquear</label><input type="number" name="cobro_gracia" min="0" max="60" value="<%= e.cobro_gracia ?? 5 %>"></div>
+        <div class="campo"><label>Cobrar desde el mes</label><input type="month" name="cobro_desde" value="<%= e.cobro_desde || hoy.slice(0, 7) %>"></div>
+      </div>
+      <div class="ayuda" data-modo="pago">Ejemplo: se factura el día <%= e.cobro_dia || 1 %>, tiene <%= e.cobro_plazo ?? 5 %> días para pagar, y si no paga, <%= e.cobro_gracia ?? 5 %> días después del vencimiento su equipo ya no puede entrar. Desde que tiene una factura sin pagar le sale el aviso dentro de su sistema.
+        Los clientes activos se cuentan el día que se hace la factura.</div>
+      <div class="pie-form"><button class="btn prim">Guardar</button></div>
+    </form>
+    <script>
+      (() => { const f = document.getElementById('modo-cobro').closest('form');
+        const ver = () => { const m = (f.querySelector('[name=modo]:checked') || {}).value;
+          f.querySelectorAll('[data-modo=prueba]').forEach(x => x.hidden = m !== 'prueba');
+          f.querySelectorAll('[data-modo=pago]').forEach(x => x.hidden = m === 'gratis'); };
+        f.addEventListener('change', ver); ver(); })();
+    </script>
+  </div></div>
+
+  <div class="tarjeta"><div class="cab"><%- icono('CalendarClock') %><h2>Prórroga</h2></div><div class="cuerpo">
+    <form method="post" action="/empresas/<%= e.id %>/mensualidad/prorroga">
+      <div class="campo"><label>No bloquear hasta</label><input type="date" name="fecha" value="<%= e.cobro_prorroga || '' %>"></div>
+      <div class="ayuda">Si te pidieron unos días más. Déjalo vacío para quitar la prórroga. El aviso de pago les sigue saliendo.</div>
+      <div class="pie-form"><button class="btn">Guardar prórroga</button></div>
+    </form>
+  </div></div>
+</div>
+</div>
+<%- include('partials/bottom') %>
