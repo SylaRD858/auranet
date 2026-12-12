@@ -1,5 +1,6 @@
 <%- include('partials/top', { titulo: 'Routers' }) %>
 <% const cortes = { address_list: 'Address-list (aviso de corte)', deshabilitar: 'Deshabilitar usuario PPPoE', perfil: 'Cambiar a perfil de corte' }; %>
+<%- include('partials/routers_empresas', { otrasEmpresas }) %>
 <div class="<%= puede('routers.gestionar') ? 'tres' : '' %>">
 <div class="tarjeta"><div class="cuerpo sin tabla-scroll">
   <% if (!routers.length) { %><div class="vacio">Agrega tu primer MikroTik</div><% } else { %>

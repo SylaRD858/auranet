@@ -1,0 +1,14 @@
+<% if (otrasEmpresas && otrasEmpresas.length) { %>
+<div class="tarjeta"><div class="cab"><%- icono('Building2') %><h2>Servidores de otras empresas</h2><span class="ayuda" style="margin-left:auto">solo su estado · sus antenas y clientes se ven entrando a la empresa</span></div>
+<div class="cuerpo sin tabla-scroll"><table><thead><tr><th>Servidor</th><th>Estado</th><th>CPU · memoria</th><th class="num">Conectados</th><th>Consumo última hora</th><th></th></tr></thead><tbody>
+<% otrasEmpresas.forEach(e => { e.routers.forEach(r => { %><tr>
+  <td><strong><%= r.nombre %></strong><br><small class="ayuda"><%= e.nombre %></small></td>
+  <td><% if (r.simulacion) { %><span class="chip">Simulación</span><% } else if (r.caido) { %><span class="chip suspendido">Caído hace <%= durTxt(Date.now() / 1000 - r.caido) %></span><% } else if (r.enLinea) { %><span class="chip activo">En línea</span><% } else { %><span class="chip">Sin lectura</span><% } %>
+    <% if (r.error && !r.caido) { %><br><small style="color:var(--rojo)"><%= r.error %></small><% } %></td>
+  <td><%= r.cpu != null ? r.cpu + '%' : '—' %><%= r.mem != null ? ' · ' + r.mem + '%' : '' %></td>
+  <td class="num"><%= r.conectados != null ? r.conectados : '—' %></td>
+  <td><small>↓ <%= bytes(r.horaRx) %> · ↑ <%= bytes(r.horaTx) %></small></td>
+  <td class="num"><form method="post" action="/empresas/<%= e.id %>/entrar" class="enlinea"><button class="btn peq"><%- icono('LogIn') %>Entrar</button></form></td></tr>
+<% }) }) %>
+</tbody></table></div></div>
+<% } %>

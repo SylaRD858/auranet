@@ -242,6 +242,18 @@
 </div>
 
 <div>
+  <% if (typeof empresaMayorista !== 'undefined' && empresaMayorista) { %>
+  <div class="tarjeta" id="mayorista"><div class="cab"><%- icono('Building2') %><h2>Empresa <%= empresaMayorista.nombre %></h2>
+    <form method="post" action="/empresas/<%= empresaMayorista.id %>/entrar" class="enlinea" style="margin-left:auto"><button class="btn peq"><%- icono('LogIn') %>Entrar</button></form></div>
+    <div class="cuerpo"><p class="ayuda" style="margin-top:0">Cliente mayorista: este cliente le da servicio a la empresa <%= empresaMayorista.nombre %>. Aquí ves su servidor; sus antenas y clientes, entrando a la empresa.</p>
+    <% empresaMayorista.routers.forEach(r => { %><dl>
+      <dt>Servidor</dt><dd><strong><%= r.nombre %></strong></dd>
+      <dt>Estado</dt><dd><% if (r.simulacion) { %><span class="chip">Simulación</span><% } else if (r.caido) { %><span class="chip suspendido">Caído hace <%= durTxt(Date.now() / 1000 - r.caido) %></span><% } else if (r.enLinea) { %><span class="chip activo">En línea</span><% } else { %><span class="chip">Sin lectura</span><% } %></dd>
+      <dt>CPU · memoria</dt><dd><%= r.cpu != null ? r.cpu + '%' : '—' %><%= r.mem != null ? ' · ' + r.mem + '%' : '' %></dd>
+      <dt>Conectados</dt><dd><%= r.conectados != null ? r.conectados : '—' %></dd>
+      <dt>Consumo última hora</dt><dd>↓ <%= bytes(r.horaRx) %> · ↑ <%= bytes(r.horaTx) %></dd></dl><% }) %>
+    </div></div>
+  <% } %>
   <div class="tarjeta ficha"><div class="cab"><%- icono('Wifi') %><h2>Servicio</h2></div><div class="cuerpo"><% if (conexiones.length) { %><div class="serv-sub">Conexión principal · <%= c.codigo %></div><% } %><dl>
     <dt>Plan</dt><dd><%= c.plan || '—' %><% if (c.bajada) { %> <small class="ayuda">(<%= c.bajada %>/<%= c.subida %>)</small><% } %></dd>
     <dt>Mensualidad</dt><dd><%= c.precio ? dinero(c.precio) : '—' %></dd>

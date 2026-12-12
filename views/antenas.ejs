@@ -5,6 +5,16 @@
 <div class="filtros">
   <% [['todas','Todas'],['ap','Torres'],['cpe','Clientes'],['malas','Señal mala'],['error','Sin conexión']].forEach(([k,t]) => { %><a href="?filtro=<%= k %>" class="<%= filtro === k ? 'activo' : '' %>"><%= t %></a><% }) %>
 </div>
+<% if (compartidas.length) { %>
+<div class="tarjeta" id="compartidas"><div class="cab"><%- icono('Link2') %><h2>Enlaces de <%= principalNombre %> que te dan servicio</h2><span class="ayuda" style="margin-left:auto">solo para ver</span></div>
+<div class="cuerpo sin tabla-scroll"><table><thead><tr><th>Enlace</th><th>Señal</th><th>Equipo</th><th>Lectura</th></tr></thead><tbody>
+  <% compartidas.forEach(a => { const cal = calificar(a.d && a.d.senal); %><tr>
+    <td><strong><%= a.nombre %></strong><% if (a.caida) { %> <span class="chip suspendido">Caído hace <%= durTxt(Date.now() / 1000 - a.caida.inicio) %></span><% } %><br><small class="ayuda"><%= a.tipo === 'ptp' ? 'Enlace' : a.tipo === 'ap' ? 'Torre (AP)' : 'Antena' %></small></td>
+    <td><% if (a.error) { %><span class="chip suspendido">Sin conexión</span><% } else if (a.d) { %><strong><%= a.d.senal ?? '—' %></strong> dBm <span class="chip <%= cal.clase %>"><%= cal.txt %></span><% } else { %>—<% } %></td>
+    <td><small><%= a.modelo || '' %></small></td>
+    <td><small class="ayuda"><%= hace(a.ultima_ts) %></small></td></tr><% }) %>
+</tbody></table></div></div>
+<% } %>
 <div class="<%= puede('antenas.gestionar') ? 'tres' : '' %>">
 <div class="tarjeta"><div class="cuerpo sin tabla-scroll tabla-antenas">
   <% if (!lista.length) { %><div class="vacio"><%= antenas.length ? 'No hay antenas en este filtro' : 'Agrega tu primera antena Ubiquiti con el formulario.' %></div><% } else { %>
@@ -49,6 +59,11 @@
       <% if (zonas.length) { %><div class="campo ancho"><label>También la ven estas zonas <small class="ayuda">(opcional)</small></label>
         <div style="display:flex;flex-wrap:wrap;gap:4px 14px"><% zonas.forEach(z => { %><label class="check"><input type="checkbox" name="zonas_extra" value="<%= z.id %>" <%= (e.zx || []).includes(z.id) ? 'checked' : '' %>> <%= z.nombre %></label><% }) %></div>
         <div class="ayuda">Para enlaces que alimentan otra zona: el técnico de esa zona también podrá ver esta antena.</div></div><% } %>
+      <% if (empresasCompartir.length) { let ce = []; try { ce = JSON.parse(e.compartida_con || '[]'); } catch {} %>
+      <div class="campo ancho"><input type="hidden" name="compartir_form" value="1"><label>También la ven estas empresas <small class="ayuda">(solo para mirar)</small></label>
+        <div style="display:flex;flex-wrap:wrap;gap:4px 14px"><% empresasCompartir.forEach(x => { %><label class="check"><input type="checkbox" name="compartir" value="<%= x.id %>" <%= ce.includes(x.id) ? 'checked' : '' %>> <%= x.nombre %></label><% }) %></div>
+        <div class="ayuda">Para el enlace que le da servicio a otra empresa: ellos ven su señal y si está caído, pero no lo pueden tocar.</div></div>
+      <% } %>
       <div class="campo"><label>Web de la antena</label><select name="protocolo"><option value="auto" <%= e.protocolo === 'auto' ? 'selected' : '' %>>Detectar</option><option value="https" <%= e.protocolo === 'https' ? 'selected' : '' %>>HTTPS</option><option value="http" <%= e.protocolo === 'http' ? 'selected' : '' %>>HTTP</option></select></div>
       <div class="campo"><label>Puerto web</label><input name="puerto_web" type="number" value="<%= e.puerto_web || 443 %>"><div class="ayuda">443 (HTTPS) o 80 (HTTP)<%= !editar && webComun ? " · tomado de tus otras antenas" : "" %></div></div>
       <div class="campo ancho" id="campo-enlace"><label>Enlace con <small class="ayuda">(para dibujar el enlace en el mapa)</small></label><select name="enlace_id"><option value="">— Ninguna —</option>

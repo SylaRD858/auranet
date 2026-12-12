@@ -258,6 +258,7 @@ function registrar(accion, { cliente_id = null, usuario_id = null, detalle = nul
 dbPrincipal.exec(`CREATE TABLE IF NOT EXISTS empresas (
   id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, archivo TEXT NOT NULL UNIQUE, activa INTEGER NOT NULL DEFAULT 1,
   creada TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
+if (!dbPrincipal.prepare('PRAGMA table_info(empresas)').all().some((c) => c.name === 'cliente_id')) dbPrincipal.exec('ALTER TABLE empresas ADD COLUMN cliente_id INTEGER'); // su cliente mayorista en la principal
 const abiertas = new Map();
 const archivoEmpresa = (e) => path.join(path.dirname(dbPrincipal.location ? dbPrincipal.location() : path.join(DATA_DIR, 'x')), e.archivo);
 

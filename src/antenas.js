@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS estaciones (
   for (const c of ['lat REAL', 'lng REAL', 'enlace_id INTEGER']) {
     if (!ca.includes(c.split(' ')[0])) db.exec(`ALTER TABLE antenas ADD COLUMN ${c}`);
   }
-  for (const c of ['zonas_extra TEXT', 'inal_tx INTEGER', 'inal_rx INTEGER', 'inal_ts INTEGER']) {
+  for (const c of ['zonas_extra TEXT', 'inal_tx INTEGER', 'inal_rx INTEGER', 'inal_ts INTEGER', 'compartida_con TEXT']) {
     if (!ca.includes(c.split(' ')[0])) db.exec(`ALTER TABLE antenas ADD COLUMN ${c}`);
   }
 }

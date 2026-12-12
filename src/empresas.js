@@ -121,7 +121,8 @@ function reglas(s) {
 // Lo que se movería (para mostrarlo antes de confirmar)
 function vistaPrevia(routerId) {
   const s = conjunto(routerId);
-  return { router: s.r.nombre, clientes: s.C.length, antenas: s.A.length, olts: s.O.length, onus: s.U.length, facturas: s.F.length, pagos: s.P.length, tickets: s.T.length, conexiones: s.X.length,
+  const nombresAnt = s.A.length ? dbPrincipal.prepare(`SELECT nombre, tipo FROM antenas WHERE id IN (${s.lista(s.A)}) ORDER BY tipo, nombre`).all() : [];
+  return { nombresAnt, router: s.r.nombre, clientes: s.C.length, antenas: s.A.length, olts: s.O.length, onus: s.U.length, facturas: s.F.length, pagos: s.P.length, tickets: s.T.length, conexiones: s.X.length,
     activos: s.C.length ? dbPrincipal.prepare(`SELECT COUNT(*) n FROM clientes WHERE id IN (${s.lista(s.C)}) AND estado = 'activo'`).get().n : 0 };
 }
 function moverRouter(routerId, empresaId) {

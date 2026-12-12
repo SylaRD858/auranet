@@ -82,7 +82,13 @@ app.use((req, res, next) => {
       if (!req.usuario || !(tiene(req, 'routers.ver') || tiene(req, 'antenas.ver'))) return [];
       const propios = caidas.todosCaidos().filter((c) => !c.router_id || routerOk(req, c.router_id));
       // En la empresa principal, el administrador ve también las caídas graves de las otras empresas (router o torre), sin sus clientes
-      if (empresaActual() || !req.usuario.sistema) return propios;
+      if (empresaActual()) {
+        // Dentro de una empresa: también las caídas de los enlaces de la principal que le dan servicio
+        const yo = empresaActual().id;
+        for (const a of antenasCompartidasCon(yo)) if (a.caida) propios.push({ tipo: 'antena', equipo_id: a.id, inicio: a.caida.inicio, nombre: a.nombre, etiqueta: 'Enlace', url: '/antenas#compartidas', ticket_id: null });
+        return propios;
+      }
+      if (!req.usuario.sistema) return propios;
       const otras = [];
       for (const e of empresas()) {
         try {
@@ -818,6 +824,8 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
       || db.prepare('SELECT valor FROM usuario_prefs WHERE usuario_id = ? AND clave = ?').get(req.usuario.id, 'orden:/clientes/:id');
     res.locals.ordenPagina = { clave: claveO, datos: f ? JSON.parse(f.valor) : null, nombre: tipoServ === 'pppoe' ? 'todas las fichas de clientes de fibra (PPPoE)' : 'todas las fichas de clientes de cola simple (antena o router por cable)' };
   }
+  // Cliente mayorista: otra empresa a la que este cliente le da servicio (solo el estado de su servidor)
+  res.locals.empresaMayorista = !empresaActual() && req.usuario.sistema ? (() => { const e = empresas().find((x) => x.cliente_id === c.id); return e ? { ...e, routers: routersDeEmpresa(e.id) } : null; })() : null;
   res.render('cliente', { consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
     contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_estado rec_estado, rk.puede_consultar rec_consultar
       FROM contactos_cliente k LEFT JOIN clientes r ON r.id = k.cliente_ref LEFT JOIN contactos_cliente rk ON rk.cliente_id = k.cliente_ref AND rk.cliente_ref = k.cliente_id
@@ -1147,6 +1155,8 @@ app.get('/antenas', permiso('antenas.ver'), (req, res) => {
   for (const a of antenas) a.caida = ['ap', 'ptp'].includes(a.tipo) ? caidas.caidoDesde('antena', a.id) : null;
   res.render('antenas', {
     antenas, editar, filtro, calificar: ant.calificar, est, abierta: Number(req.query.abrir) || null,
+    compartidas: empresaActual() ? antenasCompartidasCon(empresaActual().id) : [], empresasCompartir: empresaActual() ? [] : empresas(),
+    principalNombre: empresaActual() ? conEmpresa(null, () => config().nombre_empresa) : '',
     routers: db.prepare('SELECT id, nombre, conexion, simulacion FROM routers ORDER BY nombre').all(),
     zonas: db.prepare('SELECT id, nombre FROM zonas ORDER BY nombre').all(),
     webComun: db.prepare("SELECT protocolo, puerto_web, COUNT(*) n FROM antenas WHERE error IS NULL AND protocolo != 'auto' GROUP BY protocolo, puerto_web ORDER BY n DESC LIMIT 1").get() || null,
@@ -1177,6 +1187,10 @@ app.post('/antenas', permiso('antenas.gestionar'), async (req, res) => {
         VALUES (@nombre,@tipo,@ip,@puerto_web,@protocolo,@usuario,@clave,@router_id,@acceso,@cliente_id,@zona_id,@notas,@zonas_extra,@enlace_id,@lat,@lng)`).run({ ...d, clave: b.clave || '' }).lastInsertRowid);
     }
     registrar(b.id ? 'Antena editada' : 'Antena agregada', { usuario_id: req.usuario.id, cliente_id: d.cliente_id, detalle: `${d.nombre} (${d.ip})` });
+    if (!empresaActual() && 'compartir_form' in b) {
+      const ce = [].concat(b.compartir || []).map(Number).filter((x) => empresas().some((e) => e.id === x));
+      db.prepare('UPDATE antenas SET compartida_con = ? WHERE id = ?').run(ce.length ? JSON.stringify(ce) : null, id);
+    }
     let txt = 'Antena guardada';
     try {
       const a = await conTimeout(ant.prepararAcceso(id), 15000);
@@ -2153,7 +2167,8 @@ app.get('/routers', permiso('routers.ver'), async (req, res) => {
     FROM zonas z LEFT JOIN metodos_facturacion m ON m.id = z.metodo_id WHERE z.router_id = ? ORDER BY z.nombre`).all(editar.id) : [];
   const metodos = db.prepare('SELECT * FROM metodos_facturacion WHERE activo = 1 ORDER BY id').all();
   for (const r of routers) r.caida = r.simulacion ? null : caidas.caidoDesde('router', r.id);
-  res.render('routers', { routers, editar, enVpn, vpnDisponible: vpn.disponible(), zonasRouter, metodos });
+  const otrasEmpresas = !empresaActual() && req.usuario.sistema ? empresas().map((e) => ({ ...e, routers: routersDeEmpresa(e.id) })).filter((e) => e.routers.length) : [];
+  res.render('routers', { routers, editar, enVpn, vpnDisponible: vpn.disponible(), zonasRouter, metodos, otrasEmpresas });
 });
 app.post('/routers', permiso('routers.gestionar'), async (req, res) => {
   const b = req.body;
@@ -2738,6 +2753,33 @@ app.get('/estadisticas', permiso('estadisticas.ver'), (req, res) => {
 
 // ---------- empresas ----------
 const emp = require('./empresas');
+// Estado de los routers de otra empresa (para verlos desde la principal sin ver sus clientes)
+function routersDeEmpresa(empresaId) {
+  let lista = [];
+  try {
+    conEmpresa(empresaId, () => {
+      lista = db.prepare('SELECT * FROM routers ORDER BY nombre').all().map((r) => {
+        const u = db.prepare('SELECT ts, error FROM router_ultima_lectura WHERE router_id = ?').get(r.id) || {};
+        const s = db.prepare('SELECT cpu, mem_pct, conectados, ts FROM router_salud WHERE router_id = ? ORDER BY ts DESC LIMIT 1').get(r.id) || {};
+        const caido = caidas.caidoDesde('router', r.id);
+        const t = tr.ahora(), rx = db.prepare("SELECT SUM(rx) rx, SUM(tx) tx FROM trafico WHERE serie = ? AND nivel = 'm' AND ts >= ?").get(`red:${r.id}`, t - 3600) || {};
+        return { nombre: r.nombre, simulacion: !!r.simulacion, ultima: u.ts || null, error: u.error || null, cpu: s.cpu, mem: s.mem_pct, conectados: s.conectados,
+          caido: caido ? caido.inicio : null, enLinea: !r.simulacion && !caido && !u.error && u.ts && t - u.ts < 600, horaRx: rx.rx || 0, horaTx: rx.tx || 0 };
+      });
+    });
+  } catch { /* empresa sin base */ }
+  return lista;
+}
+// Antenas de la principal que una empresa puede ver (solo mirar): por ejemplo el enlace que le da servicio
+function antenasCompartidasCon(empresaId) {
+  let lista = [];
+  conEmpresa(null, () => {
+    lista = db.prepare("SELECT * FROM antenas WHERE compartida_con IS NOT NULL AND compartida_con != '[]'").all()
+      .filter((a) => { try { return JSON.parse(a.compartida_con).includes(empresaId); } catch { return false; } })
+      .map((a) => ({ id: a.id, nombre: a.nombre, tipo: a.tipo, ip: a.ip, modelo: a.modelo, error: a.error, ultima_ts: a.ultima_ts, d: a.ultima ? JSON.parse(a.ultima) : null, caida: caidas.caidoDesde('antena', a.id) }));
+  });
+  return lista;
+}
 const soloPrincipal = (req, res, next) => {
   if (!req.usuario) return res.redirect('/login');
   if (!req.esAdminPrincipal) return res.status(403).render('403');
@@ -2758,12 +2800,19 @@ app.get('/empresas', soloPrincipal, (req, res) => {
   });
   const routers = db.prepare('SELECT id, nombre FROM routers ORDER BY nombre').all();
   const previa = req.query.mover ? (() => { try { return { ...emp.vistaPrevia(Number(req.query.mover)), router_id: Number(req.query.mover), empresa_id: Number(req.query.a) || null }; } catch (er) { return { error: er.message }; } })() : null;
-  res.render('empresas', { titulo: 'Empresas', lista, routers, previa });
+  const clientesPrincipal = db.prepare("SELECT id, codigo, nombre FROM clientes WHERE estado != 'retirado' ORDER BY nombre").all();
+  res.render('empresas', { titulo: 'Empresas', lista, routers, previa, clientesPrincipal });
 });
 app.post('/empresas', soloPrincipal, (req, res) => {
   try { const id = emp.crear({ nombre: req.body.nombre }); flash(req, 'ok', `Empresa creada con tus planes, zonas, roles y diseño de factura. Entra a ella para ajustar sus datos y crear el usuario de su dueño.`); return res.redirect(`/empresas#e${id}`); }
   catch (e) { flash(req, 'error', e.message); }
   res.redirect('/empresas');
+});
+app.post('/empresas/:id/cliente', soloPrincipal, (req, res) => {
+  const e = empresas().find((x) => x.id === Number(req.params.id));
+  const cid = Number(req.body.cliente_id) || null;
+  if (e) { dbPrincipal.prepare('UPDATE empresas SET cliente_id = ? WHERE id = ?').run(cid, e.id); flash(req, 'ok', cid ? 'Cliente mayorista guardado: en su ficha verás el estado del servidor de la empresa.' : 'Ya no tiene cliente mayorista.'); }
+  res.redirect(`/empresas#e${req.params.id}`);
 });
 app.post('/empresas/:id/logo', soloPrincipal, express.json({ limit: '6mb' }), (req, res) => {
   try { emp.guardarLogo(Number(req.params.id), req.body.imagen); res.json({ ok: true }); } catch (e) { res.json({ error: e.message }); }

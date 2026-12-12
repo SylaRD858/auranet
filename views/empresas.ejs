@@ -18,6 +18,10 @@
         <dt>Creada</dt><dd><%= fecha(e.creada) %></dd>
       </dl>
       <% } %>
+      <form method="post" action="/empresas/<%= e.id %>/cliente" class="rejilla-form" style="margin-top:10px">
+        <div class="campo"><label>Es tu cliente mayorista <small class="ayuda">(el cliente de tu empresa que le da servicio)</small></label>
+          <select name="cliente_id"><option value="">— Ninguno —</option><% clientesPrincipal.forEach(c => { %><option value="<%= c.id %>" <%= e.cliente_id === c.id ? 'selected' : '' %>><%= c.nombre %> (<%= c.codigo %>)</option><% }) %></select></div>
+        <div class="pie-form"><button class="btn peq">Guardar</button></div></form>
       <div class="campo" style="margin-top:10px"><label>Logo de la empresa <small class="ayuda">(sale en el menú y en la factura)</small></label>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <% if (e.logo) { %><span class="chip activo">Tiene logo propio</span><% } else { %><span class="ayuda">Usa el logo de la principal</span><% } %>
@@ -42,7 +46,9 @@
         <strong><%= previa.clientes %></strong> clientes (<%= previa.activos %> activos)<%= previa.conexiones ? ', ' + previa.conexiones + ' conexiones adicionales' : '' %>,
         <strong><%= previa.antenas %></strong> antenas<%= previa.olts ? ', ' + previa.olts + ' OLT con ' + previa.onus + ' ONU' : '' %>,
         <strong><%= previa.facturas %></strong> facturas, <strong><%= previa.pagos %></strong> pagos y <strong><%= previa.tickets %></strong> tickets.
-        Después, todo eso <strong>solo se verá entrando a <%= dest ? dest.nombre : 'esa empresa' %></strong>.</div></div>
+        Después, todo eso <strong>solo se verá entrando a <%= dest ? dest.nombre : 'esa empresa' %></strong>.
+        <% if (previa.nombresAnt.length) { %><br>Antenas que se van: <%= previa.nombresAnt.map(a => a.nombre + (a.tipo === 'ptp' ? ' (enlace)' : a.tipo === 'cpe' ? ' (cliente)' : ' (AP)')).join(', ') %>.<% } %>
+        <br><small>Las antenas que estén en tus routers (por ejemplo un enlace en AuraNet VS1) se quedan tuyas.</small></div></div>
       <form method="post" action="/empresas/<%= previa.empresa_id %>/mover" class="rejilla-form">
         <input type="hidden" name="router_id" value="<%= previa.router_id %>">
         <div class="campo"><label>Para confirmar escribe MOVER</label><input name="confirmar" autocomplete="off" required></div>
