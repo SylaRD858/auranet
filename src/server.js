@@ -6,6 +6,7 @@ const bcrypt = require('bcryptjs');
 const lucide = require('lucide-static');
 const { db, dbPrincipal, config, permisosDeRol, registrar, hayUsuarios, PRECIO, precioPlan, llaveBase, empresas, empresaActual, conEmpresa, paraCadaEmpresa, baseDe } = require('./db');
 const sus = require('./suscripcion');
+const crypto = require('crypto');
 const acs = require('./acs');
 const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
@@ -557,6 +558,17 @@ app.get('/clientes/mac-del-equipo', permiso('clientes.crear', 'clientes.editar_s
   if (!r || !routerOk(req, r.id)) return res.json({});
   try { res.json((await conTimeout(mk.macPorIp(r, String(req.query.ip || '').trim()), 8000)) || {}); } catch { res.json({}); }
 });
+// WiFi que se le arma a un cliente nuevo: "AuraNet Home" + iniciales + fecha (ej. AuraNet Home EA121226)
+function wifiNuevo(nombre) {
+  const cfg = config();
+  const pal = String(nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().split(/\s+/).filter((x) => /^[A-Z]/.test(x));
+  const ini = (pal[0] || 'X')[0] + (pal[1] ? pal[1][0] : '');
+  const h = new Date(), f = `${String(h.getDate()).padStart(2, '0')}${String(h.getMonth() + 1).padStart(2, '0')}${String(h.getFullYear()).slice(2)}`;
+  let base = `${(cfg.wifi_prefijo || 'AuraNet Home').trim()} ${ini}${f}`.slice(0, 32), n = base, i = 1;
+  while (db.prepare('SELECT 1 FROM clientes WHERE wifi_nombre = ?').get(n)) n = `${base.slice(0, 30)}-${++i}`; // si se repite el mismo día
+  const clave = (cfg.wifi_clave_defecto || '').trim() || Array.from(crypto.randomBytes(10), (b) => b % 10).join('');
+  return { wifi_nombre: n, wifi_clave: clave };
+}
 app.get('/clientes/nuevo', permiso('clientes.crear'), async (req, res) => {
   const q = req.query, pre = {};
   if (q.router) pre.router_id = Number(q.router) || null;
@@ -614,6 +626,8 @@ function leerCliente(b) {
     router_id: b.router_id ? Number(b.router_id) : null,
     pppoe_usuario: (b.pppoe_usuario || '').trim() || null,
     pppoe_password: (b.pppoe_password || '').trim() || (b.pppoe_usuario ? config().pppoe_clave_defecto || null : null),
+    wifi_nombre: String(b.wifi_nombre || '').trim().slice(0, 32) || null,
+    wifi_clave: String(b.wifi_clave || '').trim().slice(0, 63) || null,
     ip: (b.ip || '').trim() || null,
     pagado_hasta: (b.pagado_hasta || '').trim() || null,
     notas: (b.notas || '').trim() || null,
@@ -687,11 +701,12 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
   d.codigo = `C${String(sig).padStart(4, '0')}`;
   const clavePortal = (req.body.clave_portal || '').trim() || (d.cedula || '').replace(/\D/g, '') || d.pppoe_password || d.codigo;
   d.portal_password_hash = bcrypt.hashSync(clavePortal, 10);
+  if (config().wifi_auto === '1') { const w = wifiNuevo(d.nombre); d.wifi_nombre = d.wifi_nombre || w.wifi_nombre; d.wifi_clave = d.wifi_clave || w.wifi_clave; } // su WiFi desde el principio
   try {
     const info = db.prepare(`INSERT INTO clientes (codigo, nombre, cedula, telefono, telefono2, email, referencia, sector, gratis, equipo_tipo, equipo_nombre, direccion, zona_id, zona, metodo_id, plan_id, router_id,
-      pppoe_usuario, pppoe_password, ip, pagado_hasta, notas, portal_password_hash, conexion, mac, amarre, lat, lng)
+      pppoe_usuario, pppoe_password, ip, pagado_hasta, notas, portal_password_hash, conexion, mac, amarre, lat, lng, wifi_nombre, wifi_clave)
       VALUES (@codigo, @nombre, @cedula, @telefono, @telefono2, @email, @referencia, @sector, @gratis, @equipo_tipo, @equipo_nombre, @direccion, @zona_id, (SELECT nombre FROM zonas WHERE id = @zona_id), @metodo_id, @plan_id, @router_id,
-      @pppoe_usuario, @pppoe_password, @ip, @pagado_hasta, @notas, @portal_password_hash, @conexion, @mac, @amarre, @lat, @lng)`).run(d);
+      @pppoe_usuario, @pppoe_password, @ip, @pagado_hasta, @notas, @portal_password_hash, @conexion, @mac, @amarre, @lat, @lng, @wifi_nombre, @wifi_clave)`).run(d);
     const id = info.lastInsertRowid;
     registrar('Cliente creado', { cliente_id: id, usuario_id: req.usuario.id });
     if (onuElegida) vincularOnu(onuElegida, Number(id), req.usuario.id);
@@ -960,12 +975,13 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
   if (!antes) return res.redirect('/clientes');
   // Cada parte del cliente solo la cambia quien tiene su permiso; lo que no vino en el formulario se conserva.
   const PERSONALES = ['nombre', 'cedula', 'telefono', 'telefono2', 'email', 'referencia', 'sector', 'direccion'];
-  const SERVICIO = ['equipo_tipo', 'equipo_nombre', 'gratis', 'zona_id', 'metodo_id', 'plan_id', 'router_id', 'pppoe_usuario', 'pppoe_password', 'ip', 'pagado_hasta', 'notas', 'conexion', 'mac', 'amarre', 'lat', 'lng'];
+  const SERVICIO = ['equipo_tipo', 'equipo_nombre', 'gratis', 'zona_id', 'metodo_id', 'plan_id', 'router_id', 'pppoe_usuario', 'pppoe_password', 'ip', 'pagado_hasta', 'notas', 'conexion', 'mac', 'amarre', 'lat', 'lng', 'wifi_nombre', 'wifi_clave'];
   for (const k of PERSONALES) if (!tiene(req, 'clientes.editar') || !(k in req.body)) d[k] = antes[k];
   for (const k of SERVICIO) if (!tiene(req, 'clientes.editar_servicio') || (!(k in req.body) && !(['gratis', 'equipo_tipo', 'equipo_nombre'].includes(k) && 'plan_id' in req.body))) d[k] = antes[k];
   if (!tiene(req, 'clientes.editar_servicio')) { delete req.body.crear_en_router; delete req.body.estacion_campo; }
   // Quien no puede ver la clave PPPoE tampoco la borra al guardar.
   if (!tiene(req, 'clientes.ver_pppoe') && !d.pppoe_password) d.pppoe_password = antes.pppoe_password;
+  if (!tiene(req, 'clientes.ver_pppoe') && !d.wifi_clave) d.wifi_clave = antes.wifi_clave;
   if (!d.nombre) return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: 'El nombre es obligatorio' });
   const errIp = validarIp(d, id, antes) || (req.zonas && !req.zonas.includes(d.zona_id) ? 'Elige una de tus zonas' : null);
   if (errIp) return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: errIp });
@@ -973,7 +989,7 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
     db.prepare(`UPDATE clientes SET nombre=@nombre, cedula=@cedula, telefono=@telefono, telefono2=@telefono2, email=@email, referencia=@referencia, sector=@sector, gratis=@gratis, equipo_tipo=@equipo_tipo, equipo_nombre=@equipo_nombre, direccion=@direccion,
       zona_id=@zona_id, zona=(SELECT nombre FROM zonas WHERE id = @zona_id), metodo_id=@metodo_id,
       plan_id=@plan_id, router_id=@router_id, pppoe_usuario=@pppoe_usuario, pppoe_password=@pppoe_password, ip=@ip,
-      pagado_hasta=COALESCE(@pagado_hasta, pagado_hasta), notas=@notas, conexion=@conexion, mac=@mac, amarre=@amarre, lat=@lat, lng=@lng WHERE id=@id`).run({ ...d, id });
+      pagado_hasta=COALESCE(@pagado_hasta, pagado_hasta), notas=@notas, conexion=@conexion, mac=@mac, amarre=@amarre, lat=@lat, lng=@lng, wifi_nombre=@wifi_nombre, wifi_clave=@wifi_clave WHERE id=@id`).run({ ...d, id });
   } catch (e) {
     const msg = /UNIQUE.*pppoe/.test(e.message) ? 'Ese usuario PPPoE ya está asignado a otro cliente' : e.message;
     return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: msg });
@@ -2616,6 +2632,13 @@ app.post('/configuracion', permiso('config.gestionar'), (req, res) => {
   set.run(String(b.moneda || 'RD$'), 'moneda');
   set.run(b.corte_automatico ? '1' : '0', 'corte_automatico');
   set.run(b.reconectar_al_pagar ? '1' : '0', 'reconectar_al_pagar');
+  if ('wifi_prefijo' in b) {
+    const up = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)');
+    up.run('wifi_auto', b.wifi_auto ? '1' : '0'); up.run('wifi_prefijo', String(b.wifi_prefijo || '').trim().slice(0, 20) || 'AuraNet Home');
+    const cl = String(b.wifi_clave_defecto || '').trim();
+    if (cl && (cl.length < 8 || cl.length > 63)) { flash(req, 'error', 'La clave del WiFi debe tener de 8 a 63 caracteres'); return res.redirect('/configuracion'); }
+    up.run('wifi_clave_defecto', cl);
+  }
   if ('pppoe_clave_defecto' in b) db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('pppoe_clave_defecto', ?)").run(String(b.pppoe_clave_defecto || '').trim());
   if ('cpe_usuario' in b) {
     set.run(String(b.cpe_usuario || '').trim() || 'ubnt', 'cpe_usuario');

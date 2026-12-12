@@ -8,6 +8,10 @@
   <div class="campo ancho"><div class="ayuda">Cuándo se suspende a cada cliente se configura en <a href="/facturacion">Facturación</a> (día de corte y cuántas facturas).</div></div>
   <div class="campo ancho"><label class="check"><input type="checkbox" name="corte_automatico" value="1" <%= cfg.corte_automatico === '1' ? 'checked' : '' %>> Suspender automáticamente a los morosos según su método de facturación (revisa cada hora)</label></div>
   <div class="campo ancho"><label class="check"><input type="checkbox" name="reconectar_al_pagar" value="1" <%= cfg.reconectar_al_pagar === '1' ? 'checked' : '' %>> Reconectar automáticamente cuando se registra el pago</label></div>
+  <div class="campo ancho" style="border-top:1px solid var(--borde);padding-top:10px"><label class="check"><input type="checkbox" name="wifi_auto" value="1" <%= cfg.wifi_auto === '1' ? 'checked' : '' %>> A cada cliente nuevo se le arma su WiFi</label>
+    <div class="ayuda">Nombre: <strong><%= (cfg.wifi_prefijo || 'AuraNet Home') %> + iniciales + fecha</strong> (ej. <%= (cfg.wifi_prefijo || 'AuraNet Home') %> EA121226). Queda en su ficha y, cuando su ONU se reporte a AuraNet, se le pone solo.</div></div>
+  <div class="campo"><label>Inicio del nombre del WiFi</label><input name="wifi_prefijo" maxlength="20" value="<%= cfg.wifi_prefijo || 'AuraNet Home' %>"></div>
+  <div class="campo"><label>Clave del WiFi de clientes nuevos</label><input name="wifi_clave_defecto" minlength="8" maxlength="63" value="<%= cfg.wifi_clave_defecto || '' %>" autocomplete="off" placeholder="Vacía = una al azar por cliente"></div>
   <div class="campo"><label>Clave PPPoE por defecto</label><input name="pppoe_clave_defecto" value="<%= cfg.pppoe_clave_defecto || '' %>" autocomplete="off">
     <div class="ayuda">Se pone sola en cada cliente nuevo (la puedes cambiar ahí mismo). Si un cliente no tiene clave en AuraNet, al sincronizar no se le toca la que tiene en el MikroTik.</div></div>
 </div>

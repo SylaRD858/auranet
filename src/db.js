@@ -136,8 +136,12 @@ const CONFIG_INICIAL = {
   cpe_usuario: 'ubnt',
   cpe_clave_m: '',
   pppoe_clave_defecto: '', // clave PPPoE que se pone sola a los clientes nuevos
+  wifi_auto: '1', // a cada cliente nuevo se le arma un WiFi (nombre + clave)
+  wifi_prefijo: 'AuraNet Home',
+  wifi_clave_defecto: '', // vacía = una clave al azar por cliente
   cpe_clave_ac: '',
 };
+for (const c of ['wifi_nombre', 'wifi_clave']) if (!db.prepare('PRAGMA table_info(clientes)').all().some((x) => x.name === c)) db.exec(`ALTER TABLE clientes ADD COLUMN ${c} TEXT`); // WiFi del cliente
 const insConf = db.prepare('INSERT OR IGNORE INTO config (clave, valor) VALUES (?, ?)');
 for (const [k, v] of Object.entries(CONFIG_INICIAL)) insConf.run(k, v);
 

@@ -217,6 +217,10 @@ function tareaWifi(e, { b24 = {}, b5 = {} }, quien) { // eslint-disable-line pre
   const nuevo = { ssid24: b24.ssid, clave24: b24.clave, ssid5: b5.ssid, clave5: b5.clave };
   const deseado = { ...antes, ...Object.fromEntries(Object.entries(nuevo).filter(([, x]) => x)) };
   dbPrincipal.prepare('UPDATE acs_equipos SET wifi_deseado = ? WHERE id = ?').run(JSON.stringify(deseado), e.id);
+  // La ficha del cliente guarda el WiFi nuevo (para el próximo cambio de ONU o reset)
+  if (e.cliente_id && (deseado.ssid24 || deseado.clave24)) {
+    try { baseDe(e.empresa_id || null).prepare('UPDATE clientes SET wifi_nombre = COALESCE(?, wifi_nombre), wifi_clave = COALESCE(?, wifi_clave) WHERE id = ?').run(b24.ssid || null, b24.clave || null, e.cliente_id); } catch { /* nada */ }
+  }
   // La orden anterior de WiFi que no ha salido queda reemplazada por esta
   for (const t of dbPrincipal.prepare("SELECT id, datos FROM acs_tareas WHERE equipo_id = ? AND tipo = 'spv' AND estado = 'pendiente'").all(e.id)) {
     try { if (JSON.parse(t.datos).grupo === 'wifi') dbPrincipal.prepare("UPDATE acs_tareas SET estado = 'reemplazada', hecha = ? WHERE id = ?").run(ahora(), t.id); } catch { /* nada */ }
@@ -339,6 +343,11 @@ function wifiConocido(eq) {
   return { ssid24: w.ssid24 || (r.wifi24 && r.wifi24.ssid) || '', clave24: w.clave24 || clave(r.wifi24),
     ssid5: w.ssid5 || (r.wifi5 && r.wifi5.ssid) || '', clave5: w.clave5 || clave(r.wifi5) };
 }
+// El WiFi guardado en la ficha del cliente (se arma al crearlo y se actualiza al cambiarlo desde AuraNet)
+function wifiDeCliente(c, base = {}) {
+  if (!c || !c.wifi_nombre) return null;
+  return { ssid24: c.wifi_nombre, clave24: c.wifi_clave || base.clave24 || '', ssid5: base.ssid5 || `${c.wifi_nombre} 5G`.slice(0, 32), clave5: base.clave5 || c.wifi_clave || '' };
+}
 // Orden para dejar el WiFi de un equipo como se indica (solo lo que difiere)
 function ordenWifi(e, w, que) {
   const r = resumen(e), v = [];
@@ -360,13 +369,19 @@ function fase2(s, reset) {
       // ¿El cliente ya tenía otra ONU? Entonces esta la reemplaza: recibe su WiFi y la vieja se retira del cliente
       const vieja = equipoDeCliente(c.empresa_id, c.cliente_id);
       enlazar(e.id, c.empresa_id, c.cliente_id); e = equipo(e.id);
+      const cli = clienteDe(e);
       if (vieja && vieja.id !== e.id) {
-        const w = wifiConocido(vieja);
+        const w = wifiDeCliente(cli, wifiConocido(vieja)) || wifiConocido(vieja);
         dbPrincipal.prepare('UPDATE acs_equipos SET wifi_deseado = ? WHERE id = ?').run(JSON.stringify(w), e.id); e = equipo(e.id);
         enlazar(vieja.id, null, null);
         const t = ordenWifi(e, w, `WiFi de la ONU anterior (${w.ssid24 || w.ssid5 || 'sin nombre'})`);
         try { conEmpresa(c.empresa_id, () => registrar('ONU reemplazada', { cliente_id: c.cliente_id,
           detalle: `${vieja.modelo || vieja.clase} ${vieja.serie} → ${e.modelo || e.clase} ${e.serie}. ${t ? 'Se le pasa el WiFi ' + (w.ssid24 || w.ssid5) + (w.clave24 || w.clave5 ? ' con su clave' : ' (la clave de la anterior no se conocía)') : 'No había WiFi que pasar'}` })); } catch { /* sin historial */ }
+      } else if (!e.wifi_deseado && cli && cli.wifi_nombre) {
+        // Primera ONU del cliente: se le pone el WiFi de su ficha (los clientes nuevos lo traen armado)
+        const w = wifiDeCliente(cli);
+        dbPrincipal.prepare('UPDATE acs_equipos SET wifi_deseado = ? WHERE id = ?').run(JSON.stringify(w), e.id); e = equipo(e.id);
+        ordenWifi(e, w, `WiFi del cliente (${w.ssid24})`);
       }
     }
   }
@@ -379,6 +394,7 @@ function fase2(s, reset) {
       try { encolar(e.id, 'spv', { valores: v, intentos: intentosPara(e, v), que: 'PPPoE de vuelta tras el reset' }, 'AuraNet'); } catch { /* nada */ }
     }
     let w = {}; try { w = JSON.parse(e.wifi_deseado || '{}'); } catch { /* nada */ }
+    if (!w.ssid24 && !w.ssid5) w = wifiDeCliente(c) || {};
     ordenWifi(e, w, 'WiFi de vuelta tras el reset');
   }
   const extra = [];

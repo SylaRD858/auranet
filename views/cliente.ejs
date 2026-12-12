@@ -266,6 +266,7 @@
     <dt>Conexión</dt><dd><%= esCola ? 'IP fija con cola simple' : 'PPPoE' %></dd>
     <% if (!esCola) { %><dt>Usuario PPPoE</dt><dd><%= c.pppoe_usuario || '—' %></dd>
     <% if (puede('clientes.ver_pppoe')) { %><dt>Clave PPPoE</dt><dd><%= c.pppoe_password || '—' %></dd><% } %><% } %>
+    <% if (c.wifi_nombre) { %><dt>WiFi</dt><dd><strong><%= c.wifi_nombre %></strong><% if (puede('clientes.ver_pppoe') && c.wifi_clave) { %><br><small class="ayuda">Clave:</small> <code><%= c.wifi_clave %></code><% } %></dd><% } %>
     <dt>IP</dt><dd><%= c.ip || '—' %></dd>
     <% if (puede('mapa.ver')) { %><dt>Ubicación</dt><dd><% if (c.lat != null) { %><a href="/mapa?tipo=cliente&id=<%= c.id %>">Ver en el mapa</a> · <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=<%= c.lat %>,<%= c.lng %>">Cómo llegar</a><% } else if (puede('mapa.ubicar')) { %><a href="/mapa?tipo=cliente&id=<%= c.id %>">Ubicarlo en el mapa</a><% } else { %>—<% } %></dd><% } %>
     <% if (c.mac) { %><dt>MAC</dt><dd style="font-family:ui-monospace,monospace"><%= c.mac %> <small class="ayuda">· <%= amarreTexto(am) %></small></dd><% } %>
