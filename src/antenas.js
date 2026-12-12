@@ -115,7 +115,8 @@ async function leerAntena(id, opciones = {}) {
     return d;
   } catch (e) {
     // Muchas antenas tienen la web solo por HTTP (80): si el 443 rechaza y está en "Detectar", se pasa a HTTP/80.
-    if (!opciones.sinCambio && /rechazó/.test(e.message) && a.puerto_web === 443 && a.protocolo === 'auto') {
+    // También si el 443 no contesta (algunas antenas tienen la web solo por HTTP y no responden nada por el 443).
+    if (!opciones.sinCambio && /rechazó|no respondió/.test(e.message) && a.puerto_web === 443 && a.protocolo === 'auto') {
       db.prepare("UPDATE antenas SET puerto_web = 80, protocolo = 'http' WHERE id = ?").run(a.id);
       let ultimo = e;
       try {
