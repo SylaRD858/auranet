@@ -71,6 +71,15 @@
     </div>
     <div class="pie-form"><% if (editar) { %><a class="btn" href="/planes">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>
   </form>
+  <% if (editar) { %>
+  <form method="post" action="/planes/<%= e.id %>/eliminar" class="caja-accion">
+    <h3><%- icono('Trash2') %>Eliminar este plan</h3>
+    <div class="ayuda"><% if (e.clientes) { %>Lo tienen <strong><%= e.clientes %> cliente(s)</strong>: para eliminarlo, primero cámbialos a otro plan. Si solo quieres que no se use más, desmarca "Disponible para clientes nuevos".<% } else { %>Solo se puede eliminar si ningún cliente lo tiene ni lo tuvo. Si no, desmarca "Disponible para clientes nuevos".<% } %></div>
+    <div class="pie-form" id="elp-1"><button type="button" class="btn rojo" onclick="document.getElementById('elp-1').hidden=true;document.getElementById('elp-2').hidden=false"><%- icono('Trash2') %>Eliminar <%= e.nombre %></button></div>
+    <div class="pie-form" id="elp-2" hidden><span>¿Seguro que quieres eliminar el plan <strong><%= e.nombre %></strong>?</span>
+      <button type="button" class="btn" onclick="document.getElementById('elp-2').hidden=true;document.getElementById('elp-1').hidden=false">No</button><button class="btn rojo">Sí, eliminar</button></div>
+  </form>
+  <% } %>
   <script>
     (function () {
       const lista = document.getElementById('pz-lista');

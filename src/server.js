@@ -1093,6 +1093,26 @@ app.get('/planes', permiso('planes.ver'), (req, res) => {
     WHERE pr.estado = 'activa' ORDER BY pr.fin`).all();
   res.render('planes', { planes, editar, pruebas, zonas });
 });
+// Eliminar un plan que nadie usa (si lo usan o lo usaron, se desactiva para no perder el historial)
+app.post('/planes/:id/eliminar', permiso('planes.gestionar'), (req, res) => {
+  const id = Number(req.params.id), p = db.prepare('SELECT * FROM planes WHERE id = ?').get(id);
+  try {
+    if (!p) throw new Error('Ese plan no existe');
+    const contar = (sql) => { try { return db.prepare(sql).get(id).n; } catch { return 0; } };
+    const activos = contar("SELECT COUNT(*) n FROM clientes WHERE plan_id = ? AND estado != 'retirado'");
+    const retirados = contar("SELECT COUNT(*) n FROM clientes WHERE plan_id = ? AND estado = 'retirado'");
+    const cxs = contar("SELECT COUNT(*) n FROM cliente_conexiones WHERE plan_id = ? AND estado != 'retirado'");
+    const prs = contar('SELECT COUNT(*) n FROM pruebas_plan WHERE plan_id = ?1 OR plan_original_id = ?1');
+    const usos = [activos && `${activos} cliente(s)`, cxs && `${cxs} conexión(es) adicional(es)`, retirados && `${retirados} cliente(s) retirado(s)`, prs && `${prs} prueba(s) de plan`].filter(Boolean);
+    if (usos.length) throw new Error(`El plan ${p.nombre} lo tienen ${usos.join(', ')}. Cámbialos a otro plan, o desmarca "Disponible para clientes nuevos" para que no se use más.`);
+    db.prepare('DELETE FROM plan_precios WHERE plan_id = ?').run(id);
+    db.prepare('DELETE FROM planes WHERE id = ?').run(id);
+    registrar('Plan eliminado', { usuario_id: req.usuario.id, detalle: p.nombre });
+    flash(req, 'ok', `Se eliminó el plan ${p.nombre}`);
+    return res.redirect('/planes');
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(`/planes?editar=${id}`);
+});
 app.post('/planes', permiso('planes.gestionar'), async (req, res) => {
   const b = req.body;
   const vel = (v) => String(v || '').trim().toUpperCase().replace(/\s+/g, '').replace(/MB$|MBPS$/, 'M').replace(/KB$|KBPS$/, 'K');
