@@ -8,6 +8,8 @@
   <div class="campo ancho"><div class="ayuda">Cuándo se suspende a cada cliente se configura en <a href="/facturacion">Facturación</a> (día de corte y cuántas facturas).</div></div>
   <div class="campo ancho"><label class="check"><input type="checkbox" name="corte_automatico" value="1" <%= cfg.corte_automatico === '1' ? 'checked' : '' %>> Suspender automáticamente a los morosos según su método de facturación (revisa cada hora)</label></div>
   <div class="campo ancho"><label class="check"><input type="checkbox" name="reconectar_al_pagar" value="1" <%= cfg.reconectar_al_pagar === '1' ? 'checked' : '' %>> Reconectar automáticamente cuando se registra el pago</label></div>
+  <div class="campo"><label>Clave PPPoE por defecto</label><input name="pppoe_clave_defecto" value="<%= cfg.pppoe_clave_defecto || '' %>" autocomplete="off">
+    <div class="ayuda">Se pone sola en cada cliente nuevo (la puedes cambiar ahí mismo). Si un cliente no tiene clave en AuraNet, al sincronizar no se le toca la que tiene en el MikroTik.</div></div>
 </div>
 <div class="aviso <%= morosos.length ? 'info' : 'ok' %>" style="margin:16px 0 0"><%- icono('Info') %><div>
   Ahora mismo <strong><%= morosos.length %></strong> cliente(s) cumplen la condición de corte<%= morosos.length ? ': ' + morosos.slice(0,10).map(m => m.nombre).join(', ') + (morosos.length > 10 ? '…' : '') : '' %>.

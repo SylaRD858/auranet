@@ -55,7 +55,7 @@ function leer(b) {
     conexion: b.conexion === 'cola' ? 'cola' : b.conexion === 'pppoe' ? 'pppoe' : null,
     ip: String(b.ip || '').trim() || null, mac,
     amarre: b.amarre === 'router' || b.amarre == null ? 'router' : b.amarre === 'ninguno' ? 'ninguno' : mk.amarreLimpio(b.amarre),
-    pppoe_usuario: String(b.pppoe_usuario || '').trim() || null, pppoe_password: String(b.pppoe_password || '').trim() || null,
+    pppoe_usuario: String(b.pppoe_usuario || '').trim() || null, pppoe_password: String(b.pppoe_password || '').trim() || (String(b.pppoe_usuario || '').trim() ? require('./db').config().pppoe_clave_defecto || null : null),
     equipo_tipo: ['antena', 'router', 'onu'].includes(b.equipo_tipo) ? b.equipo_tipo : null,
     equipo_nombre: String(b.equipo_nombre || '').trim().slice(0, 80) || null,
     direccion: String(b.direccion || '').trim() || null, sector: String(b.sector || '').trim() || null,

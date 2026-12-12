@@ -123,9 +123,8 @@ async function sincronizarSecret(router, cliente, plan) {
   return conRouter(router, [`Simulación: secret ${cliente.pppoe_usuario} con perfil ${perfil}`], async (api) => {
     const pasos = [];
     const s = await buscarSecret(api, cliente.pppoe_usuario);
-    const datos = [
-      `=password=${cliente.pppoe_password || ''}`,
-      `=service=pppoe`,
+    // Si en AuraNet no tiene clave, no se toca la que ya tiene en el MikroTik (antes se le borraba y el cliente no podía entrar).
+    const datos = [`=service=pppoe`,
       `=comment=${cliente.codigo} ${cliente.nombre}`,
     ];
     // Si está suspendido por perfil, no le devolvemos el perfil del plan al editar.
@@ -133,6 +132,8 @@ async function sincronizarSecret(router, cliente, plan) {
     if (cliente.ip) datos.push(`=remote-address=${cliente.ip}`);
     // Amarre de MAC en PPPoE: solo entra desde ese equipo (caller-id).
     datos.push(`=caller-id=${amarreDe(router, cliente) !== 'ninguno' ? cliente.mac.toUpperCase() : ''}`);
+    if (cliente.pppoe_password) datos.push(`=password=${cliente.pppoe_password}`);
+    else if (!s) throw new Error('El cliente no tiene clave PPPoE: ponle una antes de crearlo en el MikroTik');
     if (s) {
       await api.write('/ppp/secret/set', [`=.id=${s['.id']}`, ...datos]);
       pasos.push(`Secret ${cliente.pppoe_usuario} actualizado`);

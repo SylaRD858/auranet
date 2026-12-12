@@ -135,6 +135,7 @@ const CONFIG_INICIAL = {
   sus_consulta: '1',
   cpe_usuario: 'ubnt',
   cpe_clave_m: '',
+  pppoe_clave_defecto: '', // clave PPPoE que se pone sola a los clientes nuevos
   cpe_clave_ac: '',
 };
 const insConf = db.prepare('INSERT OR IGNORE INTO config (clave, valor) VALUES (?, ?)');

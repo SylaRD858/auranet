@@ -581,6 +581,7 @@ app.get('/clientes/nuevo', permiso('clientes.crear'), async (req, res) => {
       } catch { /* se llena a mano */ }
     }
   }
+  if (!pre.pppoe_password && config().pppoe_clave_defecto) pre.pppoe_password = config().pppoe_clave_defecto; // clave de siempre
   res.render('cliente_form', { c: pre, ...opcionesForm(), error: null });
 });
 // ONU elegida en el formulario del cliente: se vincula si sigue sin cliente
@@ -611,7 +612,7 @@ function leerCliente(b) {
     plan_id: b.plan_id ? Number(b.plan_id) : null,
     router_id: b.router_id ? Number(b.router_id) : null,
     pppoe_usuario: (b.pppoe_usuario || '').trim() || null,
-    pppoe_password: (b.pppoe_password || '').trim() || null,
+    pppoe_password: (b.pppoe_password || '').trim() || (b.pppoe_usuario ? config().pppoe_clave_defecto || null : null),
     ip: (b.ip || '').trim() || null,
     pagado_hasta: (b.pagado_hasta || '').trim() || null,
     notas: (b.notas || '').trim() || null,
@@ -2514,6 +2515,7 @@ app.post('/configuracion', permiso('config.gestionar'), (req, res) => {
   set.run(String(b.moneda || 'RD$'), 'moneda');
   set.run(b.corte_automatico ? '1' : '0', 'corte_automatico');
   set.run(b.reconectar_al_pagar ? '1' : '0', 'reconectar_al_pagar');
+  if ('pppoe_clave_defecto' in b) db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('pppoe_clave_defecto', ?)").run(String(b.pppoe_clave_defecto || '').trim());
   if ('cpe_usuario' in b) {
     set.run(String(b.cpe_usuario || '').trim() || 'ubnt', 'cpe_usuario');
     // Las claves solo se cambian si se escribe algo (el campo vacío deja la que ya estaba).
