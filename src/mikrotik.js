@@ -815,4 +815,42 @@ async function reiniciar(router) {
     return [`Orden de reinicio enviada (estaba encendido ${r.uptime || '—'})`];
   });
 }
-module.exports = { conectar, consultar, segundos, equiposEnRouter, sesionesRouter, usuariosPppoe, borrarEquipos, colaGuardar, colaAccion, colaAccionVarias, arreglarBindings, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+
+// Diagnóstico desde la ficha del cliente: ping desde el router y, si es PPPoE, sus intentos de conexión en el registro del MikroTik.
+async function pingDesde(api, ip, veces = 4) {
+  const r = await Promise.race([consultar(api, '/ping', [`=address=${ip}`, `=count=${veces}`, '=interval=1']),
+    new Promise((_, no) => setTimeout(() => no(new Error('El ping tardó demasiado')), (veces + 4) * 1000))]);
+  const resp = (r || []).filter((x) => x.time && !x.status);
+  const ms = resp.map((x) => { const t = String(x.time); const m = t.match(/(?:(\d+)ms)?(?:(\d+)us)?$/); return m ? Number(m[1] || 0) + Number(m[2] || 0) / 1000 : Number(t) || 0; });
+  return { ip, enviados: veces, recibidos: resp.length, ms: ms.length ? Math.round(ms.reduce((a, b) => a + b, 0) / ms.length * 10) / 10 : null, max: ms.length ? Math.max(...ms) : null };
+}
+async function diagnostico(router, cliente) {
+  if (!router) throw new Error('El cliente no tiene router asignado');
+  if (router.simulacion) return { simulacion: true };
+  const api = await conectar(router);
+  try {
+    const out = { pppoe: !esColaC(cliente, null) };
+    if (!out.pppoe) {
+      if (!cliente.ip) return { ...out, error: 'El cliente no tiene IP' };
+      out.ping = await pingDesde(api, cliente.ip);
+      return out;
+    }
+    const u = cliente.pppoe_usuario;
+    const s = await buscarSecret(api, u);
+    const act = await consultar(api, '/ppp/active/print', [`?name=${u}`]);
+    out.existe = !!s; out.deshabilitado = !!(s && s.disabled === 'true'); out.conectado = !!act.length;
+    if (s) { out.ultimaSalida = s['last-logged-out'] || null; out.ultimoMotivo = s['last-disconnect-reason'] || null; out.ultimoEquipo = s['last-caller-id'] || null; }
+    if (act[0]) { out.ip = act[0].address; out.uptime = act[0].uptime; out.equipo = act[0]['caller-id']; }
+    // Registro del router: líneas que mencionan al usuario (fallas de clave, conexiones y desconexiones)
+    try {
+      const log = await Promise.race([consultar(api, '/log/print'), new Promise((r) => setTimeout(() => r([]), 6000))]);
+      out.registro = log.filter((l) => String(l.message || '').includes(u)).slice(-8).map((l) => ({ hora: l.time, texto: l.message }));
+    } catch { out.registro = []; }
+    if (out.ip) out.ping = await pingDesde(api, out.ip);
+    return out;
+  } finally {
+    api.close().catch(() => {});
+  }
+}
+
+module.exports = { diagnostico, conectar, consultar, segundos, equiposEnRouter, sesionesRouter, usuariosPppoe, borrarEquipos, colaGuardar, colaAccion, colaAccionVarias, arreglarBindings, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };

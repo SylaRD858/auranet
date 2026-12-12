@@ -2160,6 +2160,57 @@ app.get('/onus/:id', permiso('olt.ver'), (req, res) => {
   res.render('onu', { u, hist: olt.historial(u.id, horas), rango: req.query.rango || '24h', calificar: olt.calificar, sug: u.cliente_id ? null : olt.sugerirCliente(u),
     clientes: tiene(req, 'olt.gestionar') ? db.prepare("SELECT id, codigo, nombre, pppoe_usuario FROM clientes WHERE estado != 'retirado' ORDER BY nombre").all() : [] });
 });
+// Leer la OLT ahora mismo para ver cómo está la ONU de un cliente
+app.post('/onus/:id/leer', permiso('olt.ver'), async (req, res) => {
+  const u = db.prepare('SELECT * FROM onus WHERE id = ?').get(req.params.id);
+  if (!u) { flash(req, 'error', 'ONU no encontrada'); return volver(req, res, '/olt'); }
+  try {
+    await conTimeout(olt.leerOlt(u.olt_id), 60000);
+    const n = db.prepare('SELECT * FROM onus WHERE id = ?').get(u.id);
+    flash(req, n.estado === 'en_linea' ? 'ok' : 'error', n.estado === 'en_linea' ? `Leída ahora: la ONU está en línea con ${n.rx != null ? n.rx + ' dBm' : 'señal sin dato'}.` : `Leída ahora: la ONU está ${n.estado === 'caida' ? 'caída' : 'sin registrar en la OLT'}.`);
+  } catch (e) { flash(req, 'error', `No se pudo leer la OLT: ${e.message}`); }
+  res.redirect((req.get('Referer') || `/onus/${u.id}`).split('#')[0] + '#fibra');
+});
+
+// Revisar la conexión de un cliente: lee su ONU en la OLT y pregunta al MikroTik (ping y sus intentos PPPoE), y dice qué pasa.
+app.post('/clientes/:id/diagnostico', permiso('clientes.activar', 'routers.ver'), async (req, res) => {
+  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
+  if (!c) return res.json({ error: 'Cliente no encontrado' });
+  const router = c.router_id ? db.prepare('SELECT * FROM routers WHERE id = ?').get(c.router_id) : null;
+  if (router && !routerOk(req, router.id)) return res.json({ error: 'No tienes acceso a ese router' });
+  const onusCli = tiene(req, 'olt.ver') ? db.prepare('SELECT * FROM onus WHERE cliente_id = ?').all(c.id) : [];
+  const [rMk, ...rOlt] = await Promise.allSettled([
+    router ? conTimeout(mk.diagnostico(router, c), 25000) : Promise.reject(new Error('El cliente no tiene router asignado')),
+    ...[...new Set(onusCli.map((u) => u.olt_id))].map((id) => conTimeout(olt.leerOlt(id), 60000)),
+  ]);
+  const errOlt = rOlt.filter((x) => x.status === 'rejected').map((x) => x.reason.message);
+  const onus = onusCli.map((u) => db.prepare('SELECT o.*, t.nombre olt FROM onus o JOIN olts t ON t.id = o.olt_id WHERE o.id = ?').get(u.id));
+  const d = rMk.status === 'fulfilled' ? rMk.value : { error: rMk.reason.message };
+  const onuOk = onus.some((u) => u.estado === 'en_linea');
+  const reg = (d.registro || []).map((l) => l.texto.toLowerCase());
+  const fallaClave = reg.some((t) => /authentication failed|wrong password|bad password|no such user/.test(t));
+  const conclusion = [];
+  if (d.simulacion) conclusion.push(['info', 'El router está en modo simulación: no se le puede preguntar.']);
+  else if (d.error) conclusion.push(['error', `No se pudo hablar con el MikroTik: ${d.error}`]);
+  else if (!d.pppoe) {
+    if (d.ping && d.ping.recibidos) conclusion.push(['ok', `El equipo del cliente responde (${d.ping.recibidos} de ${d.ping.enviados}, ${d.ping.ms} ms promedio).`]);
+    else conclusion.push(['error', `El equipo del cliente (${c.ip}) no responde al ping desde el router. Revisa la antena o el router del cliente y la corriente.`]);
+  } else if (!d.existe) conclusion.push(['error', 'El usuario PPPoE no existe en el MikroTik. Toca "Sincronizar" para crearlo.']);
+  else if (d.deshabilitado) conclusion.push(['error', 'El usuario PPPoE está deshabilitado en el MikroTik (cortado). Actívalo para que pueda conectar.']);
+  else if (d.conectado) {
+    if (d.ping && d.ping.recibidos) conclusion.push(['ok', `Conectado (${d.ip}, hace ${d.uptime}) y responde al ping: ${d.ping.ms} ms promedio${d.ping.recibidos < d.ping.enviados ? `, pero se perdieron ${d.ping.enviados - d.ping.recibidos} de ${d.ping.enviados}` : ''}.`]);
+    else conclusion.push(['info', `Conectado (${d.ip}) pero no responde al ping. Muchos routers de clientes bloquean el ping: si el cliente navega, está bien.`]);
+  } else {
+    if (onus.length && !onuOk) conclusion.push(['error', 'La ONU está caída en la OLT: no llega la fibra o la ONU está apagada. Revisa corriente de la ONU, conectores y la fibra.']);
+    else if (fallaClave) conclusion.push(['error', `El router del cliente sí intenta conectarse, pero el MikroTik rechaza el usuario o la contraseña. Revisa que en el router del cliente esté el usuario PPPoE "${c.pppoe_usuario}" con su contraseña correcta.`]);
+    else if (onuOk) conclusion.push(['error', 'La fibra llega bien (ONU en línea), pero el router del cliente no está conectado por PPPoE. Revisa que su router esté encendido, que el cable vaya de la ONU al puerto WAN/Internet del router, y que el router tenga PPPoE con su usuario y contraseña.']);
+    else conclusion.push(['error', 'No está conectado por PPPoE. Revisa el equipo del cliente.']);
+    if (d.ultimaSalida) conclusion.push(['info', `Última vez que se desconectó: ${d.ultimaSalida}${d.ultimoMotivo ? ` (${d.ultimoMotivo})` : ''}.`]);
+  }
+  if (errOlt.length) conclusion.push(['error', `No se pudo leer la OLT ahora (se muestra lo último que se leyó): ${errOlt.join('; ')}`]);
+  res.json({ conclusion, mk: d, onus: onus.map((u) => ({ nombre: u.nombre || u.mac, olt: u.olt, estado: u.estado, rx: u.rx, cal: olt.calificar(u.rx, u.estado), visto: u.visto })), leidoOlt: rOlt.length > 0 && !errOlt.length });
+});
+
 app.post('/onus/:id/cliente', permiso('olt.gestionar'), (req, res) => {
   const u = db.prepare('SELECT * FROM onus WHERE id = ?').get(req.params.id);
   if (u) {
