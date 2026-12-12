@@ -157,8 +157,11 @@ function tareaWifi(e, { ssid24, clave24, ssid5, clave5 }, quien) {
   return encolar(e.id, 'spv', { valores, que: 'WiFi' }, quien);
 }
 function tareaEncender(e, encender, quien) {
-  const r = resumen(e), valores = [];
-  for (const w of [r.wifi24, r.wifi5]) if (w) for (const x of w.rutasEnable) valores.push([x, encender ? 'true' : 'false', 'boolean']);
+  const r = resumen(e), p = leerParams(e), valores = [];
+  // Cada ONU quiere el valor como lo reporta: unas 1/0 (Huawei y clones), otras true/false
+  const valor = (ruta) => (/^[01]$/.test(String((p[ruta] || {}).v)) ? (encender ? '1' : '0') : (encender ? 'true' : 'false'));
+  for (const w of [r.wifi24, r.wifi5]) if (w && w.activo !== encender) for (const x of w.rutasEnable) valores.push([x, valor(x), 'boolean']);
+  if (!valores.length && [r.wifi24, r.wifi5].some(Boolean)) throw new Error(encender ? 'El WiFi ya está encendido' : 'El WiFi ya está apagado');
   if (!valores.length) throw new Error('No se encontró cómo encender el WiFi en este equipo. Revisa sus datos en ONU remotas.');
   return encolar(e.id, 'spv', { valores, que: encender ? 'Encender WiFi' : 'Apagar WiFi' }, quien);
 }
