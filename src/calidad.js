@@ -1,6 +1,6 @@
 // Calidad de la red: avisa de clientes con mala señal (señal o CCQ malos un buen rato) y de AP saturados
 // (su tráfico cerca de la capacidad del enlace varias lecturas seguidas). Guarda un historial corto por equipo.
-const { db, config, permisosDeRol, registrar } = require('./db');
+const { db, config, permisosDeRol, registrar, paraCadaEmpresa } = require('./db');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS estacion_lecturas (
@@ -300,7 +300,7 @@ function limpiar() {
   db.prepare('DELETE FROM alertas_calidad WHERE fin IS NOT NULL AND fin < ?').run(ahora() - 60 * 86400);
   db.prepare('DELETE FROM apagados WHERE fin IS NOT NULL AND fin < ?').run(ahora() - 90 * 86400);
 }
-setInterval(() => { try { limpiar(); } catch { /* nada */ } }, 6 * 3600 * 1000).unref();
+setInterval(() => paraCadaEmpresa(async () => limpiar()), 6 * 3600 * 1000).unref();
 
 // ---------- para la página ----------
 function malaSenal() {

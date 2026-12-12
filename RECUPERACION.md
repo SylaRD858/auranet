@@ -43,3 +43,11 @@ Si la IP **no** es la misma (no estaba reservada), en cada router hay que pegar 
 
 - Lo hecho después de la última copia: como mucho **6 horas** (pagos o tickets de ese rato).
 - Los teléfonos tienen que volver a activar las notificaciones push.
+
+## Empresas
+
+Cada empresa (por ejemplo SmarTinez) tiene su propia base de datos. En cada copia se guarda un archivo aparte por empresa:
+`auranet-FECHA-empresaN.db.gz`, junto al de la principal (`auranet-FECHA.db.gz`).
+
+Para restaurar, descarga de Drive **la principal y los de cada empresa de la misma fecha**, ponlos en la misma carpeta
+y corre `restaurar.sh` con el de la principal: el script pone también los de las empresas.

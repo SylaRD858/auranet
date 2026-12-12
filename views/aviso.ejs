@@ -46,7 +46,7 @@
 </head>
 <body>
 <header class="cab">
-  <img src="/static/logo-menu.png" alt="<%= cfg.nombre_empresa %>">
+  <img src="/marca/logo-menu.png<%= typeof empresaAviso !== 'undefined' && empresaAviso ? '?e=' + empresaAviso : '' %>" alt="<%= cfg.nombre_empresa %>">
   <div class="empresa"><%= cfg.fac_razon_social || cfg.nombre_empresa %></div>
 </header>
 <main>
@@ -64,7 +64,7 @@
   <% if (cfg.sus_consulta === '1') { %>
   <section class="tarjeta">
     <h2><%- icono('Search') %>¿Cuánto debo?</h2>
-    <form method="post" action="/aviso" class="busca">
+    <form method="post" action="/aviso" class="busca"><% if (typeof empresaAviso !== "undefined" && empresaAviso) { %><input type="hidden" name="e" value="<%= empresaAviso %>"><% } %>
       <input name="dato" value="<%= buscado %>" placeholder="Cédula, código o usuario" autocomplete="off" required>
       <button class="btn prim">Consultar</button>
     </form>

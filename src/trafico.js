@@ -6,7 +6,7 @@
 //   red:<routerId>         suma de todos los clientes de ese router
 //   i:<routerId>:<nombre>  interfaz física del router (ether1, sfp1, vlan...)
 // rx / tx son desde el punto de vista del router. Para un cliente: tx = su bajada, rx = su subida.
-const { db } = require('./db');
+const { db, paraCadaEmpresa, llaveBase } = require('./db');
 const mk = require('./mikrotik');
 
 db.exec(`
@@ -35,9 +35,15 @@ CREATE TABLE IF NOT EXISTS router_ultima_lectura (router_id INTEGER PRIMARY KEY,
 const ahora = () => Math.floor(Date.now() / 1000);
 const inicioDia = (s) => { const d = new Date(s * 1000); return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 1000); };
 
-const qSumar = db.prepare(`INSERT INTO trafico (serie, nivel, ts, rx, tx, pico_rx, pico_tx) VALUES (?, ?, ?, ?, ?, ?, ?)
+// Sentencia preparada por base (cada empresa tiene la suya)
+const sumarPorBase = new Map();
+const qSumar = { run: (...a) => {
+  const base = db.location();
+  if (!sumarPorBase.has(base)) sumarPorBase.set(base, db.prepare(`INSERT INTO trafico (serie, nivel, ts, rx, tx, pico_rx, pico_tx) VALUES (?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT (serie, nivel, ts) DO UPDATE SET rx = rx + excluded.rx, tx = tx + excluded.tx,
-  pico_rx = max(pico_rx, excluded.pico_rx), pico_tx = max(pico_tx, excluded.pico_tx)`);
+  pico_rx = max(pico_rx, excluded.pico_rx), pico_tx = max(pico_tx, excluded.pico_tx)`));
+  return sumarPorBase.get(base).run(...a);
+} };
 
 // Guarda un intervalo en los tres niveles.
 function sumar(serie, t, rx, tx, segundos) {
@@ -76,7 +82,7 @@ async function leerRouter(router) {
   const porUsuario = new Map(clientes.filter((c) => c.pppoe_usuario && c.conexion !== 'cola').map((c) => [c.pppoe_usuario, c.serie]));
   const colaCli = clientes.filter((c) => c.ip && (c.conexion === 'cola' || !c.pppoe_usuario));
   const porIp = new Map(colaCli.map((c) => [`${c.ip}/32`, c.serie])), porCom = new Map(colaCli.map((c) => [`AuraNet ${c.codigo}`, c.serie]));
-  const previo = anteriores.get(router.id);
+  const previo = anteriores.get(llaveBase(router.id));
   const contadores = new Map();
 
   transaccion(() => {
@@ -149,7 +155,7 @@ async function leerRouter(router) {
     for (const a of abiertas) if (!activosIds.has(a.cliente_id)) db.prepare('UPDATE conexiones SET fin = ? WHERE id = ?').run(t, a.id);
     db.prepare('INSERT OR REPLACE INTO router_ultima_lectura (router_id, ts, error) VALUES (?, ?, NULL)').run(router.id, t);
   });
-  anteriores.set(router.id, { t, contadores });
+  anteriores.set(llaveBase(router.id), { t, contadores });
 }
 
 let leyendo = false;
@@ -180,9 +186,9 @@ function limpiar() {
 }
 
 function iniciar() {
-  setTimeout(recolectar, 5000);
-  setInterval(recolectar, 60 * 1000);
-  setInterval(limpiar, 6 * 3600 * 1000);
+  setTimeout(() => paraCadaEmpresa(recolectar), 5000);
+  setInterval(() => paraCadaEmpresa(recolectar), 60 * 1000);
+  setInterval(() => paraCadaEmpresa(async () => limpiar()), 6 * 3600 * 1000);
 }
 
 // ---------- consultas para las páginas ----------

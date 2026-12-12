@@ -516,3 +516,17 @@ table tr[hidden], table.movil tr[hidden] { display: none !important; }
   table.movil tr.sub-est > td { display: block; padding: 6px 0 !important; border: 0; }
   table.movil tr.sub-est > td::before { display: none; }
 }
+
+/* Empresas: selector arriba y banda cuando el administrador está dentro de otra empresa */
+.sel-empresa { position: relative; }
+.sel-empresa > summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; border: 1px solid var(--borde); border-radius: 10px; cursor: pointer; background: #fff; font-size: 14px; white-space: nowrap; }
+.sel-empresa > summary::-webkit-details-marker { display: none; }
+.sel-empresa > summary .ic { width: 16px; height: 16px; }
+.sel-empresa-lista { position: absolute; right: 0; top: calc(100% + 4px); z-index: 60; background: #fff; border: 1px solid var(--borde); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.14); min-width: 220px; padding: 6px; }
+.sel-empresa-lista form { margin: 0; }
+.sel-empresa-lista button, .sel-empresa-lista a { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; background: none; border-radius: 8px; cursor: pointer; font: inherit; color: inherit; text-align: left; text-decoration: none; }
+.sel-empresa-lista button:hover, .sel-empresa-lista a:hover { background: var(--fondo, #f3f4f6); }
+.banda-empresa { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: #fff7ed; border-bottom: 1px solid #fed7aa; color: #9a3412; padding: 8px 20px; font-size: 14px; }
+.banda-empresa .ic { width: 16px; height: 16px; }
+.banda-empresa form { margin-left: auto; }
+@media (max-width: 760px) { .sel-empresa > summary span { max-width: 90px; overflow: hidden; text-overflow: ellipsis; } }

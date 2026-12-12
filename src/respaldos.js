@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { db, config, registrar, DATA_DIR } = require('./db');
+const { db, config, registrar, DATA_DIR, empresas, baseDe, paraCadaEmpresa } = require('./db');
 
 const DIR = path.join(DATA_DIR, 'respaldos');
 fs.mkdirSync(DIR, { recursive: true });
@@ -202,7 +202,9 @@ async function configRouters() {
     '/ip/firewall/mangle', '/ip/firewall/address-list', '/ip/hotspot/ip-binding', '/ip/proxy', '/ip/proxy/access', '/queue/simple', '/queue/type',
     '/ppp/profile', '/ppp/secret', '/interface/pppoe-server/server', '/ip/service', '/system/scheduler', '/system/script', '/user'];
   const salida = { generado: new Date().toISOString(), routers: [] };
-  for (const r of db.prepare('SELECT * FROM routers WHERE simulacion = 0').all()) {
+  const todos = [];
+  await paraCadaEmpresa(async () => { todos.push(...db.prepare('SELECT * FROM routers WHERE simulacion = 0').all()); });
+  for (const r of todos) {
     const uno = { id: r.id, nombre: r.nombre, menus: {}, error: null };
     try {
       const api = await mk.conectar(r);
@@ -239,6 +241,18 @@ async function hacerCopia({ manual = false, conRouters = true } = {}) {
       fs.rmSync(tmp, { force: true });
       res.archivos.push({ nombre: path.basename(fDb), bytes: fs.statSync(fDb).size });
       pasos.push('base de datos');
+      // 1b) la base de cada empresa aparte
+      const fEmp = [];
+      for (const e of empresas()) {
+        const tmpE = path.join(DIR, `tmp-${s}-e${e.id}.db`), fE = path.join(DIR, `auranet-${s}-empresa${e.id}.db.gz`);
+        fs.rmSync(tmpE, { force: true });
+        baseDe(e.id).exec(`VACUUM INTO '${tmpE.replace(/'/g, "''")}'`);
+        fs.writeFileSync(fE, zlib.gzipSync(fs.readFileSync(tmpE), { level: 9 }));
+        fs.rmSync(tmpE, { force: true });
+        res.archivos.push({ nombre: path.basename(fE), bytes: fs.statSync(fE).size });
+        fEmp.push(fE);
+      }
+      if (fEmp.length) pasos.push(`${fEmp.length} empresa(s)`);
       // 2) configuración de los routers (solo en la copia de la noche y en las manuales)
       if (conRouters) {
       const cr = await Promise.race([configRouters(), new Promise((_, no) => setTimeout(() => no(new Error('Los routers tardaron demasiado')), 120000))]).catch((e) => ({ error: e.message, routers: [] }));
@@ -253,12 +267,12 @@ async function hacerCopia({ manual = false, conRouters = true } = {}) {
       // 4) subir a Drive
       if (config().drive_script_url) {
         let ult = null;
-        for (const f of [fDb, fR]) if (fs.existsSync(f)) ult = await subirConScript(f);
+        for (const f of [fDb, fR, ...fEmp]) if (fs.existsSync(f)) ult = await subirConScript(f);
         res.drive = { total: ult.total, borrados: ult.borrados };
         pasos.push('subida a Google Drive');
       } else if (config().drive_refresh) {
         const tk = await token(), cid = await carpeta(tk);
-        for (const f of [fDb, fR]) if (fs.existsSync(f)) await subir(tk, cid, f);
+        for (const f of [fDb, fR, ...fEmp]) if (fs.existsSync(f)) await subir(tk, cid, f);
         res.drive = await limpiarDrive(tk, cid);
         pasos.push('subida a Google Drive');
       }

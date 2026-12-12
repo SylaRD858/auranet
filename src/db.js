@@ -6,8 +6,18 @@ const { TODOS } = require('./permisos');
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
-const db = new DatabaseSync(process.env.DB_PATH || path.join(DATA_DIR, 'auranet.db'));
-db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
+// ---------- Empresas ----------
+// Cada empresa tiene su propia base de datos (un archivo). La principal es auranet.db.
+// "db" es un representante: cada petición (y cada tarea automática) trabaja con la base de la empresa
+// que le toca, sin que el resto del código tenga que saberlo. Así una empresa nunca ve datos de otra.
+const { AsyncLocalStorage } = require('async_hooks');
+const contexto = new AsyncLocalStorage();
+const dbPrincipal = new DatabaseSync(process.env.DB_PATH || path.join(DATA_DIR, 'auranet.db'));
+dbPrincipal.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
+const baseActual = () => (contexto.getStore() || { db: dbPrincipal }).db;
+const db = new Proxy({}, {
+  get(_, k) { const real = baseActual(); const v = real[k]; return typeof v === 'function' ? v.bind(real) : v; },
+});
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS roles (
@@ -152,7 +162,7 @@ if (!db.prepare('SELECT COUNT(*) n FROM roles').get().n) {
   ins.run('Secretaria', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.crear', 'clientes.editar', 'clientes.editar_servicio', 'tickets.crear', 'tickets.ver', 'pagos.ver', 'pagos.registrar', 'facturas.ver']), 0);
 }
 // No hay usuario inicial: el administrador se crea en /instalar la primera vez.
-const hayUsuarios = () => db.prepare('SELECT COUNT(*) n FROM usuarios').get().n > 0;
+const hayUsuarios = () => dbPrincipal.prepare('SELECT COUNT(*) n FROM usuarios').get().n > 0;
 
 // Permisos divididos (una sola vez): quien tenía el permiso viejo recibe también el nuevo, para que nadie pierda nada.
 function migrarPermisos(clave, pares) {
@@ -226,6 +236,8 @@ function migrarPermisos(clave, pares) {
   if (!cols.includes('permisos_propios')) db.exec('ALTER TABLE usuarios ADD COLUMN permisos_propios TEXT');
   if (!cols.includes('zonas')) db.exec('ALTER TABLE usuarios ADD COLUMN zonas TEXT');
   if (!cols.includes('routers')) db.exec('ALTER TABLE usuarios ADD COLUMN routers TEXT');
+  // Usuario "espejo": el administrador de la empresa principal cuando entra a otra empresa (no inicia sesión por sí solo)
+  if (!cols.includes('espejo_de')) db.exec('ALTER TABLE usuarios ADD COLUMN espejo_de INTEGER');
 }
 migrarPermisos('migr_permisos_2', [['clientes.activar', 'clientes.suspender'], ['clientes.editar', 'clientes.editar_servicio'], ['antenas.gestionar', 'antenas.reiniciar']]);
 migrarPermisos('migr_permisos_4', [['antenas.ver', 'tickets.atender'], ['antenas.ver', 'tickets.ver'], ['clientes.crear', 'tickets.crear'], ['clientes.crear', 'tickets.ver']]);
@@ -242,4 +254,55 @@ function registrar(accion, { cliente_id = null, usuario_id = null, detalle = nul
     .run(cliente_id, usuario_id, accion, detalle);
 }
 
-module.exports = { DATA_DIR, PRECIO, precioPlan, db, config, permisosDeRol, registrar, hayUsuarios };
+// Registro de empresas (solo en la base principal)
+dbPrincipal.exec(`CREATE TABLE IF NOT EXISTS empresas (
+  id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, archivo TEXT NOT NULL UNIQUE, activa INTEGER NOT NULL DEFAULT 1,
+  creada TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
+const abiertas = new Map();
+const archivoEmpresa = (e) => path.join(path.dirname(dbPrincipal.location ? dbPrincipal.location() : path.join(DATA_DIR, 'x')), e.archivo);
+
+// Deja la base de una empresa con las mismas tablas y columnas que la principal (incluye lo que se agregue en versiones nuevas).
+function sincronizarEsquema(dst) {
+  const objs = dbPrincipal.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name != 'empresas' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END").all();
+  const hay = new Set(dst.prepare("SELECT name FROM sqlite_master").all().map((x) => x.name));
+  for (const o of objs) {
+    if (!hay.has(o.name)) { try { dst.exec(o.sql); } catch (e) { console.error('Esquema empresa:', o.name, e.message); } continue; }
+    if (o.type !== 'table') continue;
+    const tiene = new Set(dst.prepare(`PRAGMA table_info("${o.name}")`).all().map((c) => c.name));
+    for (const c of dbPrincipal.prepare(`PRAGMA table_info("${o.name}")`).all()) {
+      if (tiene.has(c.name)) continue;
+      const def = `"${c.name}" ${c.type || ''}${c.notnull && c.dflt_value != null ? ' NOT NULL' : ''}${c.dflt_value != null ? ' DEFAULT ' + c.dflt_value : ''}`;
+      try { dst.exec(`ALTER TABLE "${o.name}" ADD COLUMN ${def}`); } catch (e) { console.error('Esquema empresa:', o.name, c.name, e.message); }
+    }
+  }
+}
+function baseDe(empresaId) {
+  if (!empresaId) return dbPrincipal;
+  if (abiertas.has(empresaId)) return abiertas.get(empresaId);
+  const e = dbPrincipal.prepare('SELECT * FROM empresas WHERE id = ?').get(empresaId);
+  if (!e) throw new Error('Esa empresa no existe');
+  const d = new DatabaseSync(archivoEmpresa(e));
+  d.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
+  sincronizarEsquema(d);
+  abiertas.set(empresaId, d);
+  return d;
+}
+const empresas = () => dbPrincipal.prepare('SELECT * FROM empresas WHERE activa = 1 ORDER BY nombre').all();
+const empresaActual = () => (contexto.getStore() || {}).empresa || null; // null = principal
+// Corre fn trabajando con la base de esa empresa (null = principal)
+function conEmpresa(empresaId, fn) {
+  const e = empresaId ? dbPrincipal.prepare('SELECT * FROM empresas WHERE id = ?').get(empresaId) : null;
+  return contexto.run({ db: baseDe(empresaId), empresa: e }, fn);
+}
+// Para las tareas automáticas: la principal y luego cada empresa, una tras otra
+async function paraCadaEmpresa(fn) {
+  for (const id of [null, ...empresas().map((e) => e.id)]) {
+    try { await conEmpresa(id, fn); } catch (e) { console.error(`Tarea en empresa ${id || 'principal'}:`, e.message); }
+  }
+}
+
+// Llave para memorias internas: un mismo número de router o antena puede existir en dos empresas
+const llaveBase = (id) => `${baseActual().location()}#${id}`;
+
+module.exports = { llaveBase, DATA_DIR, PRECIO, precioPlan, db, dbPrincipal, config, permisosDeRol, registrar, hayUsuarios,
+  empresas, empresaActual, conEmpresa, paraCadaEmpresa, baseDe, sincronizarEsquema, archivoEmpresa };

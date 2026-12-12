@@ -2,7 +2,7 @@
 //
 // Un plan de prueba cambia SOLO la velocidad en el router por unas horas o días.
 // La facturación no cambia: el cliente se sigue facturando con su plan (clientes.plan_id).
-const { db, registrar } = require('./db');
+const { db, registrar, paraCadaEmpresa } = require('./db');
 const mk = require('./mikrotik');
 
 const cols = db.prepare('PRAGMA table_info(planes)').all().map((c) => c.name);
@@ -105,8 +105,8 @@ async function revisarPruebas() {
 }
 
 function iniciar() {
-  setTimeout(() => revisarPruebas().catch(() => {}), 8000);
-  setInterval(() => revisarPruebas().catch(() => {}), 5 * 60 * 1000);
+  setTimeout(() => paraCadaEmpresa(revisarPruebas), 8000);
+  setInterval(() => paraCadaEmpresa(revisarPruebas), 5 * 60 * 1000);
 }
 
 // Aplica un plan editado en los routers reales: perfil PPPoE o colas de sus clientes.

@@ -1,9 +1,10 @@
 const path = require('path');
+const fs = require('fs');
 const express = require('express');
 const session = require('express-session');
 const bcrypt = require('bcryptjs');
 const lucide = require('lucide-static');
-const { db, config, permisosDeRol, registrar, hayUsuarios, PRECIO, precioPlan } = require('./db');
+const { db, dbPrincipal, config, permisosDeRol, registrar, hayUsuarios, PRECIO, precioPlan, llaveBase, empresas, empresaActual, conEmpresa, paraCadaEmpresa, baseDe } = require('./db');
 const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
 const sv = require('./servicios');
@@ -44,6 +45,13 @@ app.use(session({
   cookie: { httpOnly: true, sameSite: 'lax', secure: 'auto', maxAge: 1000 * 60 * 60 * 12 },
 }));
 
+// Empresa de esta petición: todo lo que sigue (consultas, configuración, usuario) es de esa empresa.
+app.use((req, res, next) => {
+  let emp = (req.session && req.session.empresaId) || null;
+  if (emp && !empresas().some((e) => e.id === emp)) { emp = null; delete req.session.empresaId; delete req.session.staffId; delete req.session.clienteId; }
+  conEmpresa(emp, next);
+});
+
 // Primera vez: no hay usuarios, se crea el administrador en /instalar.
 app.use((req, res, next) => {
   if (req.path === '/instalar' || hayUsuarios()) return next();
@@ -69,7 +77,27 @@ app.use((req, res, next) => {
   res.locals.amarreTexto = mk.amarreTexto;
   res.locals.version = VERSION;
   // Se calcula al dibujar la página (ya con el usuario identificado).
-  res.locals.caidosAhora = () => { try { return req.usuario && (tiene(req, 'routers.ver') || tiene(req, 'antenas.ver')) ? caidas.todosCaidos().filter((c) => !c.router_id || routerOk(req, c.router_id)) : []; } catch { return []; } };
+  res.locals.caidosAhora = () => {
+    try {
+      if (!req.usuario || !(tiene(req, 'routers.ver') || tiene(req, 'antenas.ver'))) return [];
+      const propios = caidas.todosCaidos().filter((c) => !c.router_id || routerOk(req, c.router_id));
+      // En la empresa principal, el administrador ve también las caídas graves de las otras empresas (router o torre), sin sus clientes
+      if (empresaActual() || !req.usuario.sistema) return propios;
+      const otras = [];
+      for (const e of empresas()) {
+        try {
+          conEmpresa(e.id, () => { for (const c of caidas.todosCaidos()) {
+            const grave = c.tipo === 'router' || (c.tipo === 'antena' && (db.prepare('SELECT tipo FROM antenas WHERE id = ?').get(c.equipo_id) || {}).tipo !== 'cpe');
+            if (grave) otras.push({ ...c, etiqueta: `${e.nombre} · ${c.etiqueta}`, url: '/empresas', ticket_id: null });
+          } });
+        } catch { /* esa empresa no se pudo leer */ }
+      }
+      return [...propios, ...otras];
+    } catch { return []; }
+  };
+  // Empresa actual y, para el administrador principal, la lista para cambiar
+  res.locals.empresaActual = empresaActual();
+  res.locals.empresasMenu = [];
   res.locals.durTxt = caidas.duracion;
   res.locals.horaTxt = caidas.hora;
   res.locals.fecha = fmtFecha;
@@ -113,6 +141,9 @@ app.use((req, res, next) => {
     res.locals.permisos = permisos;
     res.locals.puede = (p) => set.has(p);
     res.locals.menu = menuPara(permisos);
+    req.esAdminPrincipal = !!req.session.principalId || (!empresaActual() && !!u.sistema);
+    res.locals.esAdminPrincipal = req.esAdminPrincipal;
+    if (req.esAdminPrincipal) res.locals.empresasMenu = empresas();
   } else if (req.session.clienteId) {
     req.cliente = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.session.clienteId);
     res.locals.cliente = req.cliente;
@@ -204,8 +235,11 @@ function datosAviso() {
   const wa = tel ? (tel.length === 10 ? '1' + tel : tel) : '';
   return { cfg, wa, formas: String(cfg.fac_formas_pago || '').split('\n').map((x) => x.trim()).filter(Boolean) };
 }
-app.get(['/aviso', '/suspendido'], (req, res) => res.render('aviso', { ...datosAviso(), consulta: null, buscado: '' }));
-app.post('/aviso', (req, res) => {
+// La página de aviso es pública: la empresa viene en el enlace (?e=) que el router le da al cliente cortado
+const empresaAviso = (req) => { const e = Number((req.query && req.query.e) || (req.body && req.body.e)) || null; return e && empresas().some((x) => x.id === e) ? e : null; };
+app.get(['/aviso', '/suspendido'], (req, res) => conEmpresa(empresaAviso(req), () => res.render('aviso', { ...datosAviso(), consulta: null, buscado: '', empresaAviso: empresaAviso(req) })));
+app.post('/aviso', (req, res) => conEmpresa(empresaAviso(req), () => avisoConsulta(req, res)));
+function avisoConsulta(req, res) {
   const d = datosAviso();
   if (d.cfg.sus_consulta !== '1') return res.redirect('/aviso');
   const ip = req.ip, ahora = Date.now(), r = consultasAviso.get(ip) || { n: 0, desde: ahora };
@@ -219,14 +253,22 @@ app.post('/aviso', (req, res) => {
     const dig = q.replace(/\D/g, '');
     const c = db.prepare(`SELECT * FROM clientes WHERE estado != 'retirado' AND (lower(codigo) = lower(?) OR lower(pppoe_usuario) = lower(?)
       OR (length(?) >= 9 AND replace(replace(cedula, '-', ''), ' ', '') = ?)) LIMIT 1`).get(q, q, dig, dig);
+    // Sin empresa en el enlace (router configurado antes): si no es de la principal, se busca por cédula o usuario en las otras
+    if (!c && !empresaAviso(req) && (dig.length >= 9 || /[a-z]/i.test(q))) {
+      for (const e of empresas()) {
+        let hallado = null;
+        conEmpresa(e.id, () => { hallado = db.prepare(`SELECT id FROM clientes WHERE estado != 'retirado' AND (lower(pppoe_usuario) = lower(?) OR (length(?) >= 9 AND replace(replace(cedula, '-', ''), ' ', '') = ?)) LIMIT 1`).get(q, dig, dig); });
+        if (hallado) return conEmpresa(e.id, () => { req.body.e = e.id; avisoConsulta(req, res); });
+      }
+    }
     if (!c) consulta = { error: 'No encontramos ningún cliente con ese dato. Revisa que esté bien escrito o llámanos.' };
     else {
       const f = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(monto - pagado), 0) total, MIN(vence) vence FROM facturas WHERE cliente_id = ? AND estado = 'pendiente'").get(c.id);
       consulta = { nombre: String(c.nombre).split(/\s+/)[0], codigo: c.codigo, estado: c.estado, facturas: f.n, total: f.total, vence: f.vence };
     }
   }
-  res.render('aviso', { ...d, consulta, buscado: q });
-});
+  res.render('aviso', { ...d, consulta, buscado: q, empresaAviso: empresaAviso(req) });
+}
 
 const intentos = new Map(); // ip -> { n, desde }
 function bloqueado(ip) {
@@ -270,24 +312,33 @@ app.post('/login', (req, res) => {
   if (bloqueado(req.ip)) return res.status(429).render('login', { error: 'Demasiados intentos. Espera 15 minutos.', usuarioIngresado: '' });
   const usuario = String(req.body.usuario || '').trim();
   const clave = String(req.body.clave || '');
-  const u = db.prepare('SELECT * FROM usuarios WHERE usuario = ? AND activo = 1').get(usuario);
-  if (u && bcrypt.compareSync(clave, u.password_hash)) {
-    req.session.regenerate(() => {
-      req.session.staffId = u.id;
-      registrar('Inicio de sesión', { usuario_id: u.id });
-      res.redirect('/');
-    });
-    return;
+  // Se busca en la empresa principal y en cada empresa: el usuario entra directo a la suya
+  const bases = [{ id: null, b: dbPrincipal }, ...empresas().map((e) => ({ id: e.id, b: baseDe(e.id) }))];
+  for (const { id, b } of bases) {
+    const u = b.prepare('SELECT * FROM usuarios WHERE usuario = ? AND activo = 1 AND espejo_de IS NULL').get(usuario);
+    if (u && bcrypt.compareSync(clave, u.password_hash)) {
+      req.session.regenerate(() => {
+        req.session.staffId = u.id;
+        if (id) req.session.empresaId = id;
+        conEmpresa(id, () => registrar('Inicio de sesión', { usuario_id: u.id }));
+        res.redirect('/');
+      });
+      return;
+    }
   }
   const soloDigitos = usuario.replace(/\D/g, '');
-  const c = db.prepare(`SELECT * FROM clientes WHERE estado != 'retirado' AND portal_password_hash IS NOT NULL
-    AND (pppoe_usuario = ? OR codigo = ? OR (? != '' AND replace(cedula, '-', '') = ?))`).get(usuario, usuario, soloDigitos, soloDigitos);
-  if (c && bcrypt.compareSync(clave, c.portal_password_hash)) {
-    req.session.regenerate(() => {
-      req.session.clienteId = c.id;
-      res.redirect('/mi-cuenta');
-    });
-    return;
+  for (const { id, b } of bases) {
+    const cs = b.prepare(`SELECT * FROM clientes WHERE estado != 'retirado' AND portal_password_hash IS NOT NULL
+      AND (pppoe_usuario = ? OR codigo = ? OR (? != '' AND replace(cedula, '-', '') = ?))`).all(usuario, usuario, soloDigitos, soloDigitos);
+    const c = cs.find((x) => bcrypt.compareSync(clave, x.portal_password_hash));
+    if (c) {
+      req.session.regenerate(() => {
+        req.session.clienteId = c.id;
+        if (id) req.session.empresaId = id;
+        res.redirect('/mi-cuenta');
+      });
+      return;
+    }
   }
   fallo(req.ip);
   res.status(401).render('login', { error: 'Usuario o contraseña incorrectos', usuarioIngresado: usuario });
@@ -1563,7 +1614,7 @@ app.get('/antenas/:id/canal', permiso('antenas.gestionar'), (req, res) => {
   let d = {}; try { d = JSON.parse(a.ultima || '{}'); } catch { /* nada */ }
   const f = calidad.frecuencias().find((x) => x.id === a.id) || null;
   const r = a.router_id ? db.prepare('SELECT nombre, simulacion FROM routers WHERE id = ?').get(a.router_id) : null;
-  res.render('canal', { diag: diagnosticos.get(a.id) || null, a, d, f, r, trabajo: canal.estado(a.id), historial: canal.historial(a.id), sugerida: Number(req.query.f) || (f && f.sugerida && f.sugerida.frecuencia) || '', espera: canal.ESPERA_SEG });
+  res.render('canal', { diag: diagnosticos.get(llaveBase(a.id)) || null, a, d, f, r, trabajo: canal.estado(a.id), historial: canal.historial(a.id), sugerida: Number(req.query.f) || (f && f.sugerida && f.sugerida.frecuencia) || '', espera: canal.ESPERA_SEG });
 });
 app.get('/antenas/:id/canal/estado', permiso('antenas.gestionar'), (req, res) => {
   const a = antenaVisible(req, Number(req.params.id));
@@ -1572,8 +1623,8 @@ app.get('/antenas/:id/canal/estado', permiso('antenas.gestionar'), (req, res) =>
 app.post('/antenas/:id/canal/diagnostico', permiso('antenas.gestionar'), async (req, res) => {
   const a = antenaVisible(req, Number(req.params.id));
   if (!a) return res.redirect('/antenas');
-  try { diagnosticos.set(a.id, { ts: Date.now(), texto: await conTimeout(canal.diagnostico(a.id), 40000) }); }
-  catch (e) { diagnosticos.set(a.id, { ts: Date.now(), texto: 'ERROR: ' + e.message }); }
+  try { diagnosticos.set(llaveBase(a.id), { ts: Date.now(), texto: await conTimeout(canal.diagnostico(a.id), 40000) }); }
+  catch (e) { diagnosticos.set(llaveBase(a.id), { ts: Date.now(), texto: 'ERROR: ' + e.message }); }
   res.redirect(`/antenas/${a.id}/canal#diagnostico`);
 });
 const diagnosticos = new Map();
@@ -1690,7 +1741,7 @@ app.post('/estaciones/:id/reiniciar', permiso('antenas.reiniciar'), async (req, 
   } catch (er) { flash(req, 'error', `No se pudo reiniciar ${e.nombre || e.mac}: ${er.message}`); }
   volver(req, res, e.cliente_id && /\/clientes\//.test(req.get('referer') || '') ? `/clientes/${e.cliente_id}` : `/antenas/${e.antena_id}`);
 });
-app.get('/antenas/:id/crudo', permiso('antenas.gestionar'), (req, res) => res.json(ant.crudos.get(Number(req.params.id)) || { aviso: 'Pulsa Leer ahora primero' }));
+app.get('/antenas/:id/crudo', permiso('antenas.gestionar'), (req, res) => res.json(ant.crudos.get(llaveBase(Number(req.params.id))) || { aviso: 'Pulsa Leer ahora primero' }));
 app.post('/antenas/:id/leer', permiso('antenas.ver'), async (req, res) => {
   try { const l = await conTimeout(ant.leerAntena(Number(req.params.id)), 20000); flash(req, 'ok', `Leída ahora: señal ${l.senal ?? '—'} dBm`); }
   catch (e) { flash(req, 'error', `No se pudo leer: ${e.message}`); }
@@ -2202,7 +2253,7 @@ app.post('/routers/:id/probar', permiso('routers.ver'), async (req, res) => {
 
 // ---------- equipo ----------
 app.get('/equipo', permiso('staff.gestionar'), (req, res) => {
-  const usuarios = db.prepare('SELECT u.*, r.nombre rol FROM usuarios u JOIN roles r ON r.id = u.rol_id ORDER BY u.activo DESC, u.nombre').all();
+  const usuarios = db.prepare('SELECT u.*, r.nombre rol FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.espejo_de IS NULL ORDER BY u.activo DESC, u.nombre').all();
   const roles = db.prepare('SELECT * FROM roles ORDER BY sistema DESC, nombre').all();
   const editar = req.query.editar ? db.prepare('SELECT * FROM usuarios WHERE id = ?').get(req.query.editar) : null;
   const leer = (t) => { try { return t ? JSON.parse(t) : null; } catch { return null; } };
@@ -2214,6 +2265,13 @@ app.post('/equipo', permiso('staff.gestionar'), (req, res) => {
   const b = req.body;
   const activo = b.activo ? 1 : 0;
   try {
+    // El nombre de usuario sirve para entrar: no puede repetirse en ninguna empresa
+    const nombreU = String(b.usuario || '').trim();
+    const aqui = db.location();
+    for (const base of [dbPrincipal, ...empresas().map((e) => baseDe(e.id))]) {
+      const x = base.prepare('SELECT id FROM usuarios WHERE usuario = ?').get(nombreU);
+      if (x && !(base.location() === aqui && Number(b.id) === x.id)) throw new Error(`El usuario "${nombreU}" ya existe${base.location() === aqui ? '' : ' en otra empresa'}: elige otro`);
+    }
     if (b.id) {
       if (Number(b.id) === req.usuario.id && !activo) throw new Error('No puedes desactivarte a ti mismo');
       db.prepare('UPDATE usuarios SET nombre=?, usuario=?, rol_id=?, activo=? WHERE id=?').run(b.nombre, b.usuario, b.rol_id, activo, b.id);
@@ -2276,6 +2334,8 @@ app.get('/configuracion', permiso('config.gestionar'), (req, res) => {
   res.render('configuracion', { morosos: sv.morososParaCorte(), copias: respaldos.estado(), codigoScript: respaldos.codigoScript() });
 });
 // ---------- copias de seguridad ----------
+// Las copias de seguridad son de todo el sistema (todas las empresas): solo se manejan desde la empresa principal
+app.use('/respaldos', (req, res, next) => (empresaActual() ? res.status(403).render('403', { mensaje: 'Las copias de seguridad se manejan desde la empresa principal' }) : next()));
 app.post('/respaldos/ajustes', permiso('config.gestionar'), (req, res) => {
   const b = req.body, put = db.prepare('INSERT OR REPLACE INTO config (valor, clave) VALUES (?, ?)');
   if ('drive_client_id' in b && String(b.drive_client_id).trim()) put.run(String(b.drive_client_id).trim(), 'drive_client_id');
@@ -2676,10 +2736,73 @@ app.get('/estadisticas', permiso('estadisticas.ver'), (req, res) => {
   });
 });
 
+// ---------- empresas ----------
+const emp = require('./empresas');
+const soloPrincipal = (req, res, next) => {
+  if (!req.usuario) return res.redirect('/login');
+  if (!req.esAdminPrincipal) return res.status(403).render('403');
+  next();
+};
+app.get('/empresas', soloPrincipal, (req, res) => {
+  if (empresaActual()) return conEmpresa(null, () => res.redirect('/empresas')); // se administra desde la principal
+  const lista = empresas().map((e) => {
+    let datos = {};
+    try { conEmpresa(e.id, () => { datos = {
+      clientes: db.prepare("SELECT COUNT(*) n FROM clientes WHERE estado != 'retirado'").get().n,
+      activos: db.prepare("SELECT COUNT(*) n FROM clientes WHERE estado = 'activo'").get().n,
+      routers: db.prepare('SELECT nombre FROM routers ORDER BY nombre').all().map((x) => x.nombre),
+      usuarios: db.prepare('SELECT nombre, usuario FROM usuarios WHERE espejo_de IS NULL AND activo = 1 ORDER BY nombre').all(),
+      caidos: caidas.todosCaidos().length,
+    }; }); } catch (er) { datos.error = er.message; }
+    return { ...e, ...datos, logo: fs.existsSync(emp.archivoLogo(e.id, 'logo')) };
+  });
+  const routers = db.prepare('SELECT id, nombre FROM routers ORDER BY nombre').all();
+  const previa = req.query.mover ? (() => { try { return { ...emp.vistaPrevia(Number(req.query.mover)), router_id: Number(req.query.mover), empresa_id: Number(req.query.a) || null }; } catch (er) { return { error: er.message }; } })() : null;
+  res.render('empresas', { titulo: 'Empresas', lista, routers, previa });
+});
+app.post('/empresas', soloPrincipal, (req, res) => {
+  try { const id = emp.crear({ nombre: req.body.nombre }); flash(req, 'ok', `Empresa creada con tus planes, zonas, roles y diseño de factura. Entra a ella para ajustar sus datos y crear el usuario de su dueño.`); return res.redirect(`/empresas#e${id}`); }
+  catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/empresas');
+});
+app.post('/empresas/:id/logo', soloPrincipal, express.json({ limit: '6mb' }), (req, res) => {
+  try { emp.guardarLogo(Number(req.params.id), req.body.imagen); res.json({ ok: true }); } catch (e) { res.json({ error: e.message }); }
+});
+app.post('/empresas/:id/mover', soloPrincipal, (req, res) => {
+  try {
+    if (String(req.body.confirmar || '').trim().toUpperCase() !== 'MOVER') throw new Error('Escribe MOVER para confirmar');
+    const r = emp.moverRouter(Number(req.body.router_id), Number(req.params.id));
+    flash(req, 'ok', `Listo: ${r.router} y todo lo suyo ya está en la otra empresa (${r.movidos.clientes || 0} clientes, ${r.movidos.antenas || 0} antenas, ${r.movidos.facturas || 0} facturas). Se guardó una copia de antes por si hay que volver atrás.`);
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/empresas');
+});
+// Entrar a una empresa (administrador principal) y volver
+app.post('/empresas/:id/entrar', soloPrincipal, (req, res) => {
+  const e = empresas().find((x) => x.id === Number(req.params.id));
+  if (!e) { flash(req, 'error', 'Esa empresa no existe'); return res.redirect('/empresas'); }
+  const principalId = req.session.principalId || req.usuario.id;
+  const admin = dbPrincipal.prepare('SELECT * FROM usuarios WHERE id = ?').get(principalId);
+  const u = emp.espejo(e.id, admin);
+  req.session.principalId = principalId; req.session.empresaId = e.id; req.session.staffId = u.id;
+  conEmpresa(e.id, () => registrar('Entró el administrador principal', { usuario_id: u.id }));
+  res.redirect('/');
+});
+app.post('/empresas/salir', (req, res) => {
+  if (req.session.principalId) { req.session.staffId = req.session.principalId; delete req.session.principalId; delete req.session.empresaId; }
+  res.redirect('/');
+});
+// Logo de la empresa actual (si no tiene propio, el de siempre)
+app.get('/marca/:archivo', (req, res) => {
+  const e = empresaActual() || empresas().find((x) => x.id === Number(req.query.e)) || null, tipo = req.params.archivo === 'logo-menu.png' ? 'menu' : 'logo';
+  const f = e && emp.archivoLogo(e.id, tipo);
+  if (f && fs.existsSync(f)) return res.sendFile(f);
+  res.sendFile(path.join(__dirname, '..', 'public', tipo === 'menu' ? 'logo-menu.png' : 'logo.png'));
+});
+
 app.use((req, res) => res.status(404).render('403', { mensaje: 'Página no encontrada' }));
 
 // Corte automático: revisa cada hora (solo actúa si está encendido en Configuración).
-setInterval(() => sv.corteAutomatico().catch((e) => console.error('Corte automático:', e.message)), 60 * 60 * 1000);
+setInterval(() => paraCadaEmpresa(() => sv.corteAutomatico()), 60 * 60 * 1000);
 
 const PORT = process.env.PORT || 3000;
 if (require.main === module) {
@@ -2690,7 +2813,7 @@ if (require.main === module) {
   respaldos.iniciar();
   setTimeout(() => vpn.resincronizar().catch((e) => console.error('VPN:', e.message)), 15000);
   // Una vez: los IP Binding creados como "regular" se pasan a "bypassed" (si no, al cliente le sale el hotspot)
-  setTimeout(async () => {
+  setTimeout(() => paraCadaEmpresa(async () => {
     if (config().arreglo_bindings_bypassed === '1') return;
     let todoOk = true;
     for (const r of db.prepare("SELECT * FROM routers WHERE simulacion = 0 AND amarre LIKE '%binding%'").all()) {
@@ -2700,7 +2823,7 @@ if (require.main === module) {
       } catch (e) { todoOk = false; console.error('Bindings', r.nombre, e.message); }
     }
     if (todoOk) db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('arreglo_bindings_bypassed', '1')").run();
-  }, 25000);
+  }), 25000);
   app.listen(PORT, () => console.log(`AuraNet en http://localhost:${PORT}`));
 }
 module.exports = app;

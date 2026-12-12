@@ -3,7 +3,7 @@
 // radio.1.freq, aplica sin reiniciar el equipo completo y comprueba el resultado. Si el AP no vuelve,
 // queda en otra frecuencia o pierde la mayoría de sus clientes, regresa solo al canal anterior.
 const { Client } = require('ssh2');
-const { db, registrar } = require('./db');
+const { db, registrar, llaveBase } = require('./db');
 
 db.exec(`CREATE TABLE IF NOT EXISTS cambios_canal (
   id INTEGER PRIMARY KEY AUTOINCREMENT, antena_id INTEGER NOT NULL, usuario_id INTEGER,
@@ -88,11 +88,11 @@ function cambiar(antenaId, nueva, usuarioId, anchoNuevo) {
   const cPrev = centroPara(nueva, anchoNuevo, { freqAntes: dAct.frecuencia, centroAntes: dAct.centro, anchoAntes: dAct.ancho });
   if (cPrev + anchoNuevo / 2 > 5600 && cPrev - anchoNuevo / 2 < 5650) throw new Error(`Con ${anchoNuevo} MHz de ancho, el canal en ${nueva} MHz ocupa parte de 5600–5650 MHz (radares del tiempo): los equipos no lo permiten o tardan 10 minutos en arrancar. Elige otra frecuencia o un ancho menor.`);
   if (nueva === dAct.frecuencia && anchoNuevo === dAct.ancho) throw new Error('Ya está en esa frecuencia y ese ancho');
-  const t = trabajos.get(antenaId);
+  const t = trabajos.get(llaveBase(antenaId));
   if (t && !t.fin) throw new Error('Ya hay un cambio en curso en esta antena');
   let d0 = {}; try { d0 = JSON.parse(a.ultima || '{}'); } catch { /* nada */ }
   const trabajo = { pasos: [], fin: null, resultado: 'en_curso', antes: d0.frecuencia, despues: nueva, ancho: anchoNuevo };
-  trabajos.set(antenaId, trabajo);
+  trabajos.set(llaveBase(antenaId), trabajo);
   const paso = (txt) => { trabajo.pasos.push({ ts: Date.now(), txt }); };
   const id = Number(db.prepare('INSERT INTO cambios_canal (antena_id, usuario_id, antes, despues, inicio, clientes_antes, resultado, ancho_antes, ancho_despues) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(a.id, usuarioId || null, d0.frecuencia || null, nueva, ahora(), (d0.estaciones || []).length, 'en_curso', d0.ancho || null, anchoNuevo).lastInsertRowid);
@@ -188,7 +188,7 @@ async function diagnostico(antenaId) {
   } finally { await acceso.cerrar(); }
 }
 
-const estado = (antenaId) => trabajos.get(antenaId) || null;
+const estado = (antenaId) => trabajos.get(llaveBase(antenaId)) || null;
 const historial = (antenaId) => db.prepare('SELECT c.*, u.nombre usuario FROM cambios_canal c LEFT JOIN usuarios u ON u.id = c.usuario_id WHERE c.antena_id = ? ORDER BY c.id DESC LIMIT 10').all(antenaId);
 
 module.exports = { diagnostico, cambiar, estado, historial, leerCfg, ESPERA_SEG };

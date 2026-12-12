@@ -2,7 +2,7 @@
 // Lee cada 5 minutos: ONUs con nombre, MAC, estado (en línea / caída), potencia Rx (dBm) y distancia.
 // Referencia de OIDs: base 1.3.6.1.4.1.25355.3.2.6 — índices {PON}.{ONU} (HA7302: PON siempre 1).
 const snmp = require('net-snmp');
-const { db, registrar } = require('./db');
+const { db, registrar, paraCadaEmpresa } = require('./db');
 const mk = require('./mikrotik');
 
 db.exec(`
@@ -382,8 +382,8 @@ async function leerTodas() {
   } finally { leyendo = false; }
 }
 function iniciar() {
-  setTimeout(() => leerTodas().catch(() => {}), 20000);
-  setInterval(() => leerTodas().catch(() => {}), 5 * 60 * 1000);
+  setTimeout(() => paraCadaEmpresa(leerTodas), 20000);
+  setInterval(() => paraCadaEmpresa(leerTodas), 5 * 60 * 1000);
 }
 
 // Calificación de la potencia recibida (dBm) en EPON

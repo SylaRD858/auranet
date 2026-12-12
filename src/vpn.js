@@ -3,7 +3,7 @@
 // Los cambios en el servidor los hace /usr/local/sbin/auranet-vpn (con sudo, solo ese programa).
 const crypto = require('crypto');
 const { execFile } = require('child_process');
-const { db } = require('./db');
+const { db, dbPrincipal, empresas, baseDe, empresaActual, paraCadaEmpresa } = require('./db');
 
 // Columnas nuevas en routers (para bases ya creadas)
 const cols = db.prepare('PRAGMA table_info(routers)').all().map((c) => c.name);
@@ -34,8 +34,18 @@ function ayudante(args, entrada) {
   });
 }
 
+// Usuario de VPN que no use ningún router de ninguna empresa
+function usuarioLibre(base) {
+  const usados = new Set();
+  for (const b of [dbPrincipal, ...empresas().map((e) => baseDe(e.id))]) for (const r of b.prepare('SELECT vpn_usuario FROM routers WHERE vpn_usuario IS NOT NULL').all()) usados.add(r.vpn_usuario);
+  let u = base, n = 2;
+  while (usados.has(u)) u = `${base}x${n++}`;
+  return u;
+}
 function ipLibre() {
-  const usadas = new Set(db.prepare('SELECT vpn_ip FROM routers WHERE vpn_ip IS NOT NULL').all().map((r) => r.vpn_ip));
+  // Las IPs de la VPN son una sola red para todas las empresas: no se pueden repetir entre ellas
+  const usadas = new Set();
+  for (const b of [dbPrincipal, ...empresas().map((e) => baseDe(e.id))]) for (const r of b.prepare('SELECT vpn_ip FROM routers WHERE vpn_ip IS NOT NULL').all()) usadas.add(r.vpn_ip);
   for (let i = 10; i < 250; i++) if (!usadas.has(`10.99.0.${i}`)) return `10.99.0.${i}`;
   throw new Error('No quedan IPs libres en la VPN');
 }
@@ -44,7 +54,7 @@ function ipLibre() {
 async function preparar(routerId) {
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(routerId);
   const datos = {
-    vpn_usuario: r.vpn_usuario || `r${r.id}`,
+    vpn_usuario: r.vpn_usuario || usuarioLibre(empresaActual() ? `e${empresaActual().id}r${r.id}` : `r${r.id}`), // único entre empresas
     vpn_clave: r.vpn_clave || clave(),
     vpn_ip: r.vpn_ip || ipLibre(),
     password: r.conexion === 'vpn' && r.password ? r.password : clave(),
@@ -110,7 +120,8 @@ function scriptQuitar() {
 // siempre que el servidor tenga la misma IP pública (IP reservada en Oracle).
 async function resincronizar() {
   if (!process.env.VPN_AYUDANTE && !require('fs').existsSync(HELPER)) return { omitido: true };
-  const rs = db.prepare("SELECT id, nombre, vpn_usuario, vpn_clave, vpn_ip FROM routers WHERE conexion = 'vpn' AND vpn_usuario IS NOT NULL AND vpn_clave IS NOT NULL AND vpn_ip IS NOT NULL").all();
+  const rs = [];
+  await paraCadaEmpresa(async () => { rs.push(...db.prepare("SELECT id, nombre, vpn_usuario, vpn_clave, vpn_ip FROM routers WHERE conexion = 'vpn' AND vpn_usuario IS NOT NULL AND vpn_clave IS NOT NULL AND vpn_ip IS NOT NULL").all()); });
   let ok = 0; const fallos = [];
   for (const r of rs) {
     try { await ayudante(['agregar', r.vpn_usuario, r.vpn_ip], r.vpn_clave + '\n'); ok++; } catch (e) { fallos.push(`${r.nombre}: ${e.message}`); }

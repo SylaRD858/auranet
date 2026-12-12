@@ -1,0 +1,84 @@
+<%- include('partials/top', { titulo: 'Empresas' }) %>
+<div class="aviso info"><%- icono('Info') %><div>Cada empresa tiene <strong>sus propios</strong> clientes, facturas, pagos, routers, antenas, tickets, planes y zonas, con su nombre y su logo en la factura.
+  Desde aquí <strong>no ves sus clientes</strong>: para eso entras a la empresa (arriba, en el selector). En tu inicio solo te salen las caídas de su router o de sus torres, porque pueden afectar tu red.</div></div>
+
+<div class="dos">
+<div>
+  <% if (!lista.length) { %><div class="tarjeta"><div class="cuerpo"><div class="vacio">Todavía no hay otras empresas. Crea la primera con el formulario.</div></div></div><% } %>
+  <% lista.forEach(e => { %>
+  <div class="tarjeta" id="e<%= e.id %>"><div class="cab"><%- icono('Building2') %><h2><%= e.nombre %></h2>
+    <form method="post" action="/empresas/<%= e.id %>/entrar" class="enlinea" style="margin-left:auto"><button class="btn peq prim"><%- icono('LogIn') %>Entrar</button></form></div>
+    <div class="cuerpo">
+      <% if (e.error) { %><div class="aviso error"><%- icono('AlertCircle') %><div><%= e.error %></div></div><% } else { %>
+      <dl>
+        <dt>Clientes</dt><dd><%= e.clientes %> <small class="ayuda">(<%= e.activos %> activos)</small></dd>
+        <dt>Routers</dt><dd><%= e.routers.length ? e.routers.join(', ') : '—' %></dd>
+        <dt>Usuarios</dt><dd><%= e.usuarios.length ? e.usuarios.map(u => u.nombre + ' (' + u.usuario + ')').join(', ') : 'Ninguno todavía: entra y créalo en Equipo' %></dd>
+        <dt>Caídas ahora</dt><dd><%= e.caidos ? e.caidos : 'Ninguna' %></dd>
+        <dt>Creada</dt><dd><%= fecha(e.creada) %></dd>
+      </dl>
+      <% } %>
+      <div class="campo" style="margin-top:10px"><label>Logo de la empresa <small class="ayuda">(sale en el menú y en la factura)</small></label>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <% if (e.logo) { %><span class="chip activo">Tiene logo propio</span><% } else { %><span class="ayuda">Usa el logo de la principal</span><% } %>
+          <input type="file" accept="image/png,image/jpeg,image/webp" class="subir-logo" data-id="<%= e.id %>">
+        </div></div>
+    </div></div>
+  <% }) %>
+
+  <% if (lista.length) { %>
+  <div class="tarjeta" id="mover"><div class="cab"><%- icono('ArrowRightLeft') %><h2>Pasar un router a una empresa</h2></div><div class="cuerpo">
+    <p class="ayuda" style="margin-top:0">Se mueve el router con <strong>todo lo suyo</strong>: sus antenas y OLT, los clientes que están en él con sus facturas, pagos, tickets, conexiones adicionales, contactos, cargos, historial y gráficas.
+      Desaparece de tu empresa y aparece en la otra. Los routers siguen conectados por la VPN igual: no hay que tocar nada en ellos. Antes de mover se guarda una copia de todo.</p>
+    <form method="get" action="/empresas#mover" class="rejilla-form">
+      <div class="campo"><label>Router</label><select name="mover" required><option value="">— Elegir —</option><% routers.forEach(r => { %><option value="<%= r.id %>" <%= previa && previa.router_id === r.id ? 'selected' : '' %>><%= r.nombre %></option><% }) %></select></div>
+      <div class="campo"><label>A la empresa</label><select name="a" required><% lista.forEach(e => { %><option value="<%= e.id %>" <%= previa && previa.empresa_id === e.id ? 'selected' : '' %>><%= e.nombre %></option><% }) %></select></div>
+      <div class="pie-form"><button class="btn">Ver qué se movería</button></div>
+    </form>
+    <% if (previa && previa.error) { %><div class="aviso error"><%- icono('AlertCircle') %><div><%= previa.error %></div></div><% } %>
+    <% if (previa && !previa.error) { const dest = lista.find(e => e.id === previa.empresa_id); %>
+      <div class="aviso" style="background:#fff7ed;border-color:#fed7aa;color:#9a3412"><%- icono('AlertTriangle') %><div>
+        Se pasará <strong><%= previa.router %></strong> a <strong><%= dest ? dest.nombre : '?' %></strong> con:
+        <strong><%= previa.clientes %></strong> clientes (<%= previa.activos %> activos)<%= previa.conexiones ? ', ' + previa.conexiones + ' conexiones adicionales' : '' %>,
+        <strong><%= previa.antenas %></strong> antenas<%= previa.olts ? ', ' + previa.olts + ' OLT con ' + previa.onus + ' ONU' : '' %>,
+        <strong><%= previa.facturas %></strong> facturas, <strong><%= previa.pagos %></strong> pagos y <strong><%= previa.tickets %></strong> tickets.
+        Después, todo eso <strong>solo se verá entrando a <%= dest ? dest.nombre : 'esa empresa' %></strong>.</div></div>
+      <form method="post" action="/empresas/<%= previa.empresa_id %>/mover" class="rejilla-form">
+        <input type="hidden" name="router_id" value="<%= previa.router_id %>">
+        <div class="campo"><label>Para confirmar escribe MOVER</label><input name="confirmar" autocomplete="off" required></div>
+        <div class="pie-form"><button class="btn prim rojo"><%- icono('ArrowRightLeft') %>Mover ahora</button></div>
+      </form>
+    <% } %>
+  </div></div>
+  <% } %>
+</div>
+<div>
+  <div class="tarjeta"><div class="cab"><%- icono('Plus') %><h2>Nueva empresa</h2></div><div class="cuerpo">
+    <form method="post" action="/empresas">
+      <div class="campo"><label>Nombre</label><input name="nombre" required placeholder="SmarTinez"></div>
+      <p class="ayuda">Arranca con <strong>tus</strong> planes, zonas, roles, métodos de facturación y diseño de factura, pero con su nombre. Después, dentro de la empresa, ajustas sus datos (RNC, teléfono…) en Configuración y le creas el usuario a su dueño en Equipo.</p>
+      <div class="pie-form"><button class="btn prim"><%- icono('Plus') %>Crear empresa</button></div>
+    </form>
+  </div></div>
+  <div class="tarjeta"><div class="cab"><%- icono('HelpCircle') %><h2>Cómo funciona</h2></div><div class="cuerpo ayuda">
+    <ol style="padding-left:18px;margin:0">
+      <li>Crea la empresa.</li>
+      <li>Pásale su router (y con él sus clientes y antenas).</li>
+      <li>Entra a la empresa y crea en <strong>Equipo</strong> el usuario de su dueño. Él entra con su usuario y solo ve su empresa.</li>
+      <li>Tú cambias de empresa con el selector de arriba cuando quieras revisar.</li>
+    </ol>
+  </div></div>
+</div>
+</div>
+<script>
+document.querySelectorAll('.subir-logo').forEach((inp) => inp.addEventListener('change', () => {
+  const f = inp.files[0]; if (!f) return;
+  const lector = new FileReader();
+  lector.onload = async () => {
+    const d = await fetch('/empresas/' + inp.dataset.id + '/logo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ imagen: lector.result }) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo subir' }));
+    if (d.error) alert(d.error); else location.reload();
+  };
+  lector.readAsDataURL(f);
+}));
+</script>
+<%- include('partials/bottom') %>

@@ -30,6 +30,7 @@
 <div class="pie-form"><button class="btn prim"><%- icono('Save') %>Guardar</button></div>
 </form>
 
+<% if (!empresaActual) { %>
 <% const u = copias.ultimo, kb = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; %>
 <div class="tarjeta" id="copias"><div class="cab"><%- icono('DatabaseBackup') %><h2>Copias de seguridad</h2>
   <form class="enlinea" method="post" action="/respaldos/hacer" style="margin-left:auto" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Haciendo la copia…'"><button class="btn peq prim"><%- icono('Save') %>Hacer copia ahora</button></form></div>
@@ -73,5 +74,8 @@
   <form method="post" action="/respaldos/ajustes" style="margin-top:12px"><label class="check"><input type="checkbox" name="respaldo_auto" value="1" <%= copias.auto ? 'checked' : '' %> onchange="this.form.submit()"> Hacer las copias automáticas (cada 6 horas)</label></form>
   <p class="ayuda" style="margin-bottom:0">Las copias tienen los datos de los clientes y las claves de los equipos: no compartas esa carpeta. Para restaurar una copia, avísame y lo hacemos juntos.</p>
 </div></div>
+<% } else { %>
+<div class="aviso info"><%- icono('DatabaseBackup') %><div>Las copias de seguridad de <strong><%= empresaActual.nombre %></strong> se hacen solas junto con las de la empresa principal (cada 6 horas).</div></div>
+<% } %>
 
 <%- include('partials/bottom') %>

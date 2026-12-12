@@ -39,6 +39,22 @@ cp "$TMP" "$DB"
 chown auranet:auranet "$DB"
 chmod 600 "$DB"
 
+# 2b) Empresas: cada una tiene su base aparte (auranet-FECHA-empresaN.db.gz junto a la principal).
+#     Se ponen con el nombre de archivo que la base principal tiene registrado para cada empresa.
+BASE="${COPIA%.db.gz}"; BASE="${BASE%.db}"
+for ID in $(sqlite3 "$DB" "SELECT id FROM empresas" 2>/dev/null || true); do
+  ARCH=$(sqlite3 "$DB" "SELECT archivo FROM empresas WHERE id = $ID")
+  CE="${BASE}-empresa${ID}.db.gz"
+  if [ -f "$CE" ]; then
+    [ -f "$DATA/$ARCH" ] && cp "$DATA/$ARCH" "$DATA/$ARCH.antes-de-restaurar-$(date +%Y%m%d-%H%M%S)"
+    rm -f "$DATA/$ARCH-wal" "$DATA/$ARCH-shm"
+    gunzip -c "$CE" > "$DATA/$ARCH"; chown auranet:auranet "$DATA/$ARCH"; chmod 600 "$DATA/$ARCH"
+    echo "Empresa $ID restaurada ($ARCH)"
+  else
+    echo "OJO: no encontre la copia de la empresa $ID ($CE). Descargala de Drive y pon el archivo en la misma carpeta."
+  fi
+done
+
 # 3) Arrancar. Al iniciar, AuraNet vuelve a dar de alta en la VPN a todos los routers con sus claves.
 systemctl start auranet
 sleep 4

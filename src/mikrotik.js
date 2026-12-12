@@ -578,7 +578,8 @@ function reglasCorte(router, { host, ip, puertoProxy = 8099 }) {
     // local-port: solo afectan lo que entra por nuestro puerto; lo de WispHub u otros (otro puerto) no se toca.
     acceso: [
       ['=action=allow', `=local-port=${puertoProxy}`, `=dst-host=${host}`, `=comment=${COM_CORTE}`],
-      ['=action=deny', `=local-port=${puertoProxy}`, `=redirect-to=${host}/aviso`, `=comment=${COM_CORTE}`],
+      // Con la empresa en el enlace, el cliente cortado ve la página (nombre, logo, teléfono) de su empresa
+      ['=action=deny', `=local-port=${puertoProxy}`, `=redirect-to=${host}/aviso${(() => { const e = require('./db').empresaActual(); return e ? `?e=${e.id}` : ''; })()}`, `=comment=${COM_CORTE}`],
     ],
     nat: [['=chain=dstnat', `=src-address-list=${lista}`, '=protocol=tcp', '=dst-port=80', `=dst-address=!${ip}`, '=action=redirect', `=to-ports=${puertoProxy}`, `=comment=${COM_CORTE}`]],
     filtro: [

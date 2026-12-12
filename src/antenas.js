@@ -1,5 +1,5 @@
 // Antenas Ubiquiti: datos, acceso (directo o por NAT del MikroTik con VPN) y lecturas cada 5 minutos.
-const { db, registrar } = require('./db');
+const { db, registrar, paraCadaEmpresa, llaveBase } = require('./db');
 const mk = require('./mikrotik');
 const air = require('./airos');
 
@@ -96,7 +96,7 @@ async function leerAntena(id, opciones = {}) {
   if (!a) throw new Error('Antena no encontrada');
   try {
     const d = await air.leer(destino(a), a.usuario, a.clave);
-    crudos.set(a.id, { ts: Date.now(), ...d.crudo }); delete d.crudo;
+    crudos.set(llaveBase(a.id), { ts: Date.now(), ...d.crudo }); delete d.crudo;
     const t = ahora();
     if (d.bytes_inal) {
       const dt = a.inal_ts ? t - a.inal_ts : 0;
@@ -161,8 +161,8 @@ async function leerTodas() {
 }
 
 function iniciar() {
-  setTimeout(() => leerTodas().catch(() => {}), 15000);
-  setInterval(() => leerTodas().catch(() => {}), 2 * 60 * 1000);
+  setTimeout(() => paraCadaEmpresa(leerTodas), 15000);
+  setInterval(() => paraCadaEmpresa(leerTodas), 2 * 60 * 1000);
 }
 
 function historial(id, horas = 24) {
