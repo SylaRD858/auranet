@@ -32,6 +32,17 @@
 <div class="pie-form"><button class="btn prim"><%- icono('Save') %>Guardar</button></div>
 </form>
 
+<div class="tarjeta" id="pppoe"><div class="cab"><%- icono('KeyRound') %><h2>Clave PPPoE de todos los clientes</h2></div><div class="cuerpo">
+  <form method="post" action="/configuracion/pppoe-clave-todos">
+    <p class="ayuda" style="margin-top:0">Pone esta clave a <strong>todos</strong> los clientes PPPoE (y sus conexiones adicionales), en AuraNet y en cada MikroTik. Úsalo cuando los equipos tienen todos la misma clave y en el MikroTik quedó otra.
+      <strong>No desconecta a nadie</strong>: la clave nueva se usa cuando el equipo vuelve a conectarse. Los clientes cuyo equipo tenga otra clave no podrán reconectar hasta que se la pongas.</p>
+    <div class="campo"><label>Clave</label><input name="clave" value="<%= cfg.pppoe_clave_defecto || '' %>" required autocomplete="off" style="max-width:220px"></div>
+    <div class="pie-form" id="pt-1"><button type="button" class="btn" onclick="document.getElementById('pt-1').hidden=true;document.getElementById('pt-2').hidden=false"><%- icono('KeyRound') %>Poner a todos</button></div>
+    <div class="pie-form" id="pt-2" hidden><span>¿Seguro? Se cambia la clave de <strong>todos</strong> los usuarios PPPoE en el MikroTik.</span>
+      <button type="button" class="btn" onclick="document.getElementById('pt-2').hidden=true;document.getElementById('pt-1').hidden=false">No</button><button class="btn prim" onclick="this.disabled=true;this.textContent='Cambiando…';this.form.submit()">Sí, poner a todos</button></div>
+  </form>
+</div></div>
+
 <% if (!empresaActual) { %>
 <% const u = copias.ultimo, kb = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; %>
 <div class="tarjeta" id="copias"><div class="cab"><%- icono('DatabaseBackup') %><h2>Copias de seguridad</h2>

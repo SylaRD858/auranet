@@ -2608,6 +2608,36 @@ app.post('/configuracion', permiso('config.gestionar'), (req, res) => {
   res.redirect('/configuracion');
 });
 
+// Poner la clave PPPoE por defecto a todos los clientes (en AuraNet y en cada MikroTik)
+app.post('/configuracion/pppoe-clave-todos', permiso('config.gestionar'), async (req, res) => {
+  const clave = String(req.body.clave || config().pppoe_clave_defecto || '').trim();
+  if (!clave) { flash(req, 'error', 'Primero pon la clave PPPoE por defecto y guarda.'); return res.redirect('/configuracion#pppoe'); }
+  db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('pppoe_clave_defecto', ?)").run(clave);
+  const cls = db.prepare("SELECT id, router_id, pppoe_usuario FROM clientes WHERE estado != 'retirado' AND pppoe_usuario IS NOT NULL AND pppoe_usuario != '' AND COALESCE(conexion, 'pppoe') = 'pppoe'").all();
+  const cxsP = db.prepare("SELECT x.id, x.router_id, x.pppoe_usuario FROM cliente_conexiones x JOIN clientes c ON c.id = x.cliente_id WHERE c.estado != 'retirado' AND x.pppoe_usuario IS NOT NULL AND x.pppoe_usuario != '' AND x.conexion = 'pppoe'").all();
+  const porRouter = new Map();
+  for (const x of [...cls, ...cxsP]) { if (!x.router_id) continue; if (!porRouter.has(x.router_id)) porRouter.set(x.router_id, []); porRouter.get(x.router_id).push(x.pppoe_usuario); }
+  const partes = [], errores = [];
+  let cambiados = 0, ya = 0; const faltan = [];
+  for (const [rid, usuarios] of porRouter) {
+    const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(rid);
+    if (!r || r.simulacion) { partes.push(`${r ? r.nombre : 'router ' + rid}: en simulación, no se tocó`); continue; }
+    try {
+      const o = await conTimeout(mk.claveSecrets(r, usuarios, clave), 60000);
+      cambiados += o.cambiados.length; ya += o.yaEstaban.length; faltan.push(...o.noExisten);
+      partes.push(`${r.nombre}: ${o.cambiados.length} cambiados`);
+    } catch (e) { errores.push(`${r.nombre}: ${e.message}`); }
+  }
+  // En AuraNet también, para que al sincronizar no se vuelva a cambiar
+  db.prepare("UPDATE clientes SET pppoe_password = ? WHERE estado != 'retirado' AND pppoe_usuario IS NOT NULL AND pppoe_usuario != '' AND COALESCE(conexion, 'pppoe') = 'pppoe'").run(clave);
+  db.prepare("UPDATE cliente_conexiones SET pppoe_password = ? WHERE pppoe_usuario IS NOT NULL AND pppoe_usuario != '' AND conexion = 'pppoe'").run(clave);
+  registrar('Clave PPPoE puesta a todos', { usuario_id: req.usuario.id, detalle: `${cambiados} cambiados en el MikroTik, ${ya} ya la tenían. ${partes.join(' · ')}${errores.length ? ' · Errores: ' + errores.join('; ') : ''}` });
+  flash(req, errores.length ? 'error' : 'ok', `Listo: ${cambiados} usuarios PPPoE con la clave nueva en el MikroTik y ${ya} que ya la tenían (${partes.join(' · ')}). Nadie fue desconectado: la usan la próxima vez que se conecten.`
+    + (faltan.length ? ` No están en el MikroTik: ${faltan.slice(0, 15).join(', ')}${faltan.length > 15 ? '…' : ''}.` : '')
+    + (errores.length ? ` No se pudo con: ${errores.join('; ')}.` : ''));
+  res.redirect('/configuracion#pppoe');
+});
+
 // ---------- facturación (métodos y zonas) ----------
 app.get('/facturacion', permiso('facturacion.gestionar'), (req, res) => {
   const metodos = db.prepare(`SELECT m.*, (SELECT COUNT(*) FROM zonas z WHERE z.metodo_id = m.id) zonas,

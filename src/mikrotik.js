@@ -854,4 +854,24 @@ async function diagnostico(router, cliente) {
   }
 }
 
-module.exports = { diagnostico, conectar, consultar, segundos, equiposEnRouter, sesionesRouter, usuariosPppoe, borrarEquipos, colaGuardar, colaAccion, colaAccionVarias, arreglarBindings, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+// Pone la misma clave a varios usuarios PPPoE del router (sin sacar a nadie: la clave nueva cuenta al reconectar).
+async function claveSecrets(router, usuarios, clave) {
+  const api = await conectar(router);
+  try {
+    const todos = await consultar(api, '/ppp/secret/print');
+    const porNombre = new Map(todos.map((x) => [x.name, x]));
+    const out = { cambiados: [], yaEstaban: [], noExisten: [] };
+    for (const u of usuarios) {
+      const s = porNombre.get(u);
+      if (!s) { out.noExisten.push(u); continue; }
+      if (s.password === clave) { out.yaEstaban.push(u); continue; }
+      await api.write('/ppp/secret/set', [`=.id=${s['.id']}`, `=password=${clave}`]);
+      out.cambiados.push(u);
+    }
+    return out;
+  } finally {
+    api.close().catch(() => {});
+  }
+}
+
+module.exports = { claveSecrets, diagnostico, conectar, consultar, segundos, equiposEnRouter, sesionesRouter, usuariosPppoe, borrarEquipos, colaGuardar, colaAccion, colaAccionVarias, arreglarBindings, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
