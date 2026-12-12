@@ -540,3 +540,6 @@ table tr[hidden], table.movil tr[hidden] { display: none !important; }
 .aviso-mensualidad.vencida, .aviso-mensualidad.suspendida { background: var(--rojo-claro); color: #991b1b; border-bottom-color: #fca5a5; }
 .aviso-mensualidad .ic { flex: none; margin-top: 2px; }
 [data-modo][hidden] { display: none !important; }
+
+/* Lo que tiene hidden nunca se ve, aunque su clase diga otra cosa (confirmaciones Sí/No) */
+[hidden] { display: none !important; }

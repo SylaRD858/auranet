@@ -2212,6 +2212,24 @@ app.post('/clientes/:id/wifi', permiso('clientes.editar_servicio'), async (req, 
   } catch (er) { flash(req, 'error', er.message); }
   res.redirect(`/clientes/${req.params.id}#wifi`);
 });
+app.post('/clientes/:id/onu/wifi-encender', permiso('clientes.editar_servicio'), async (req, res) => {
+  try {
+    const e = remotoDe(req), on = req.body.encender === '1';
+    acs.tareaEncender(e, on, req.usuario.nombre);
+    registrar(on ? 'WiFi encendido (remoto)' : 'WiFi apagado (remoto)', { usuario_id: req.usuario.id, cliente_id: Number(req.params.id) });
+    await avisarCambio(req, e, on ? 'Encender WiFi pedido.' : 'Apagar WiFi pedido.');
+  } catch (er) { flash(req, 'error', er.message); }
+  res.redirect(`/clientes/${req.params.id}#wifi`);
+});
+// Todo lo que reporta una ONU (para revisar marcas nuevas)
+app.get('/onus-remotas/:id/datos', permiso('olt.gestionar'), (req, res) => {
+  const e = acs.equipo(req.params.id);
+  if (!e || (e.cliente_id && (e.empresa_id || null) !== empresaIdActual())) return res.status(404).render('403', { mensaje: 'Equipo no encontrado' });
+  const p = acs.leerParams(e), q = String(req.query.q || '').trim().toLowerCase();
+  const filas = Object.entries(p).filter(([k]) => !q || k.toLowerCase().includes(q))
+    .map(([k, x]) => [k, /Password|KeyPassphrase|PreSharedKey|WEPKey/i.test(k) && x.v ? '••••••' : x.v]);
+  res.render('onu_datos', { titulo: 'Datos de la ONU', e, filas, q, cli: clienteDeEquipo(e) });
+});
 app.post('/clientes/:id/onu/reiniciar', permiso('clientes.editar_servicio'), async (req, res) => {
   try { const e = remotoDe(req); acs.encolar(e.id, 'reboot', {}, req.usuario.nombre); registrar('ONU reiniciada (remoto)', { usuario_id: req.usuario.id, cliente_id: Number(req.params.id) }); await avisarCambio(req, e, 'Reinicio pedido: el cliente se queda sin internet 1 a 2 minutos.'); }
   catch (er) { flash(req, 'error', er.message); }

@@ -64,6 +64,7 @@ function rutasLectura(raiz) {
   const r = 'InternetGatewayDevice.';
   return [r + 'DeviceInfo.', r + 'WANDevice.1.WANConnectionDevice.', r + 'LANDevice.1.WLANConfiguration.', r + 'LANDevice.1.Hosts.'];
 }
+const esFalso = (x) => x === 'false' || x === '0' || x === false;
 const leerParams = (e) => { try { return JSON.parse(e.parametros || '{}'); } catch { return {}; } };
 
 // Resumen entendible: WiFi (2.4 y 5 GHz), PPPoE y equipos conectados, para TR-098 (InternetGatewayDevice) y TR-181 (Device)
@@ -77,7 +78,8 @@ function resumen(e) {
       const banda = radio ? v(`Device.WiFi.Radio.${radio[1]}.OperatingFrequencyBand`) : '';
       const ap = Object.keys(p).map((x) => x.match(/^Device\.WiFi\.AccessPoint\.(\d+)\.SSIDReference$/)).find((x) => x && String(v(x[0])).replace(/\.$/, '') === `Device.WiFi.SSID.${i}`);
       const base = ap ? `Device.WiFi.AccessPoint.${ap[1]}.` : null;
-      out.wifi.push({ i, ssid: v(k), banda: /5/.test(banda || '') ? '5' : '2.4', activo: v(`Device.WiFi.SSID.${i}.Enable`) !== 'false' && v(`Device.WiFi.SSID.${i}.Enable`) !== '0',
+      const rutasEnable = [`Device.WiFi.SSID.${i}.Enable`, radio ? `Device.WiFi.Radio.${radio[1]}.Enable` : null, base ? base + 'Enable' : null].filter((x) => x && p[x]);
+      out.wifi.push({ i, ssid: v(k), banda: /5/.test(banda || '') ? '5' : '2.4', activo: !rutasEnable.some((x) => esFalso(v(x))) && !/down|error|disabled/i.test(String(v(`Device.WiFi.SSID.${i}.Status`) || '')), rutasEnable,
         rutaSsid: k, rutaClave: base && (p[base + 'Security.KeyPassphrase'] ? base + 'Security.KeyPassphrase' : base + 'Security.PreSharedKey'), conectados: base ? Number(v(base + 'AssociatedDeviceNumberOfEntries') || 0) : null });
     }
     const pi = Object.keys(p).map((k) => k.match(/^Device\.PPP\.Interface\.(\d+)\.Username$/)).filter(Boolean).find((m) => v(m[0])) || null;
@@ -92,7 +94,11 @@ function resumen(e) {
       const cinco = canal > 14 || /5\s?G|ac|ax|^a$|5GHz/i.test(std) || /5g/i.test(v(k) || '');
       // La clave del WiFi según el fabricante: KeyPassphrase (Realtek y otros) o PreSharedKey.1.* (Huawei y clones)
       const rutaClave = [b + 'KeyPassphrase', b + 'PreSharedKey.1.KeyPassphrase', b + 'PreSharedKey.1.PreSharedKey'].find((x) => p[x]) || b + 'KeyPassphrase';
-      out.wifi.push({ i: m[1], ssid: v(k), banda: cinco ? '5' : '2.4', activo: v(b + 'Enable') !== 'false' && v(b + 'Enable') !== '0', rutaSsid: k, rutaClave,
+      // Encendido: depende del fabricante (Enable de la red, RadioEnabled del radio, Status, o uno propio X_..._WlanEnable)
+      const ext = Object.keys(p).filter((x) => x.startsWith(b) && /^X_\w+_(Wlan|Radio|WiFi)?Enable$/i.test(x.slice(b.length)));
+      const rutasEnable = [b + 'Enable', b + 'RadioEnabled', ...ext].filter((x) => p[x]);
+      const apagado = rutasEnable.some((x) => esFalso(v(x))) || /disabled|down|error/i.test(String(v(b + 'Status') || ''));
+      out.wifi.push({ i: m[1], ssid: v(k), banda: cinco ? '5' : '2.4', activo: !apagado, rutasEnable, rutaSsid: k, rutaClave,
         conectados: v(b + 'TotalAssociations') != null ? Number(v(b + 'TotalAssociations')) : null });
     }
     const pp = Object.keys(p).map((k) => k.match(/^(InternetGatewayDevice\.WANDevice\.1\.WANConnectionDevice\.\d+\.WANPPPConnection\.\d+\.)Username$/)).filter(Boolean)
@@ -101,7 +107,7 @@ function resumen(e) {
     for (const k of Object.keys(p)) { const m = k.match(/^InternetGatewayDevice\.LANDevice\.1\.Hosts\.Host\.(\d+)\.MACAddress$/); if (m) { const b = `${r}LANDevice.1.Hosts.Host.${m[1]}.`; out.hosts.push({ nombre: v(b + 'HostName'), mac: v(k), ip: v(b + 'IPAddress'), activo: v(b + 'Active') !== 'false' && v(b + 'Active') !== '0', tipo: v(b + 'InterfaceType') }); } }
   }
   // Primero los activos; en un equipo normal se usan las primeras redes (las demás suelen ser de invitados apagadas)
-  out.wifi.sort((a, b) => (b.activo - a.activo) || (a.banda === b.banda ? Number(a.i) - Number(b.i) : a.banda === '2.4' ? -1 : 1));
+  out.wifi.sort((a, b) => (a.banda === b.banda ? Number(a.i) - Number(b.i) : a.banda === '2.4' ? -1 : 1)); // la primera red de cada banda es la principal
   out.wifi24 = out.wifi.find((w) => w.banda === '2.4') || null;
   out.wifi5 = out.wifi.find((w) => w.banda === '5') || null;
   const mgmt = esTr181(e.raiz) ? 'Device.' : 'InternetGatewayDevice.';
@@ -149,6 +155,12 @@ function tareaWifi(e, { ssid24, clave24, ssid5, clave5 }, quien) {
   const deseado = { ...antes, ...Object.fromEntries(Object.entries({ ssid24, clave24, ssid5, clave5 }).filter(([, x]) => x)) };
   dbPrincipal.prepare('UPDATE acs_equipos SET wifi_deseado = ? WHERE id = ?').run(JSON.stringify(deseado), e.id);
   return encolar(e.id, 'spv', { valores, que: 'WiFi' }, quien);
+}
+function tareaEncender(e, encender, quien) {
+  const r = resumen(e), valores = [];
+  for (const w of [r.wifi24, r.wifi5]) if (w) for (const x of w.rutasEnable) valores.push([x, encender ? 'true' : 'false', 'boolean']);
+  if (!valores.length) throw new Error('No se encontró cómo encender el WiFi en este equipo. Revisa sus datos en ONU remotas.');
+  return encolar(e.id, 'spv', { valores, que: encender ? 'Encender WiFi' : 'Apagar WiFi' }, quien);
 }
 function tareaPppoe(e, usuario, clave, quien) {
   const r = resumen(e);
@@ -363,4 +375,4 @@ function iniciar(puerto = Number(process.env.ACS_PORT) || 7547) {
   return servidor;
 }
 
-module.exports = { iniciar, credenciales, resumen, equipo, equipoDeCliente, clienteDe, enlazar, buscarClientePorPppoe, encolar, tareaWifi, tareaPppoe, tareas, pedirConexion, manejar };
+module.exports = { tareaEncender, leerParams, iniciar, credenciales, resumen, equipo, equipoDeCliente, clienteDe, enlazar, buscarClientePorPppoe, encolar, tareaWifi, tareaPppoe, tareas, pedirConexion, manejar };

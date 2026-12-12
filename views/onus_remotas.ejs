@@ -6,7 +6,7 @@
     <% if (!lista.length) { %><div class="vacio">Todavía ninguna ONU se ha reportado. Ponle a una los datos de la derecha y en unos minutos sale aquí.</div><% } else { %>
     <table><thead><tr><th>Equipo</th><th>Cliente</th><th>WiFi</th><th>PPPoE</th><th>Último reporte</th></tr></thead><tbody>
     <% lista.forEach(e => { const viva = e.ultimo && Date.now() / 1000 - e.ultimo < 900; %><tr>
-      <td><strong><%= e.modelo || e.clase || 'Equipo' %></strong><br><small class="ayuda"><%= e.fabricante %> · <%= e.serie %></small><% if (e.error) { %><br><small style="color:var(--rojo)"><%= e.error %></small><% } %></td>
+      <td><% if (puede('olt.gestionar')) { %><a href="/onus-remotas/<%= e.id %>/datos"><strong><%= e.modelo || e.clase || 'Equipo' %></strong></a><% } else { %><strong><%= e.modelo || e.clase || 'Equipo' %></strong><% } %><br><small class="ayuda"><%= e.fabricante %> · <%= e.serie %></small><% if (e.error) { %><br><small style="color:var(--rojo)"><%= e.error %></small><% } %></td>
       <td><% if (e.cli) { %><a href="/clientes/<%= e.cli.id %>#wifi"><%= e.cli.nombre %></a> <small class="ayuda"><%= e.cli.codigo %></small><% } else { %>
         <% if (puede('olt.gestionar')) { %><form method="post" action="/onus-remotas/<%= e.id %>/cliente" class="enlinea"><input name="cliente" placeholder="Código o usuario PPPoE" style="width:170px"> <button class="btn peq">Enlazar</button></form><% } else { %><span class="ayuda">Sin cliente</span><% } %>
       <% } %></td>
