@@ -38,7 +38,7 @@
   <div id="pc-clientes">
   <div class="cuerpo sin tabla-scroll"><% if (!clientesR.length) { %><div class="vacio">Este router no tiene clientes todavía</div><% } else { %>
   <table><thead><tr><th>Cliente</th><th>Plan</th><th><%= (r.servicio || 'mixto') === 'cola' ? 'IP' : 'PPPoE / IP' %></th><th>Zona</th><th>Estado</th></tr></thead><tbody>
-  <% clientesR.forEach(c => { %><tr><td><a href="/clientes/<%= c.id %>"><strong><%= c.nombre %></strong></a><br><small class="ayuda"><%= c.codigo %></small></td>
+  <% clientesR.forEach(c => { %><tr><td><a href="/clientes/<%= c.id %>"><strong><%= c.nombre %></strong></a><br><small class="ayuda"><%= c.codigo %><%= c.adicional ? ' · conexión adicional' : '' %></small></td>
     <td><%= c.plan || '—' %><% if (c.gratis) { %> <span class="chip activo">Gratis</span><% } %></td><td><%= [c.pppoe_usuario, c.ip].filter(Boolean).join(' · ') || '—' %></td><td><%= c.zona_nombre || '—' %></td>
     <td><span class="chip <%= c.estado %>"><%= c.estado === 'activo' ? 'Activo' : c.estado === 'suspendido' ? 'Suspendido' : c.estado %></span></td></tr><% }) %>
   </tbody></table><% } %></div></div>

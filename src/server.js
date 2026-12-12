@@ -1207,7 +1207,11 @@ app.get('/routers/:id/ver', permiso('routers.ver'), async (req, res) => {
     .map((a) => ({ ...a, d: a.ultima ? JSON.parse(a.ultima) : null, n: db.prepare('SELECT COUNT(*) n FROM estaciones WHERE antena_id = ? AND conectada = 1').get(a.id).n })) : [];
   const zonas = db.prepare('SELECT id, nombre FROM zonas WHERE router_id = ? ORDER BY nombre').all(r.id);
   const clientesR = tiene(req, 'clientes.ver') ? db.prepare(`SELECT c.id, c.codigo, c.nombre, c.ip, c.pppoe_usuario, c.estado, c.gratis, p.nombre plan, z.nombre zona_nombre
-    FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN zonas z ON z.id = c.zona_id WHERE c.router_id = ? AND c.estado != 'retirado' ${zonaSql(req)} ORDER BY c.estado, c.nombre`).all(r.id) : [];
+    FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN zonas z ON z.id = c.zona_id WHERE c.router_id = ? AND c.estado != 'retirado' ${zonaSql(req)} ORDER BY c.estado, c.nombre`).all(r.id)
+    // Conexiones adicionales de clientes que están en este router
+    .concat(db.prepare(`SELECT c.id, c.codigo || '-' || x.numero codigo, c.nombre || ' · ' || x.nombre nombre, x.ip, x.pppoe_usuario, x.estado, x.gratis, p.nombre plan, z.nombre zona_nombre, 1 adicional
+      FROM cliente_conexiones x JOIN clientes c ON c.id = x.cliente_id LEFT JOIN planes p ON p.id = x.plan_id LEFT JOIN zonas z ON z.id = c.zona_id
+      WHERE x.router_id = ? AND x.estado != 'retirado' AND c.estado != 'retirado' ${zonaSql(req)} ORDER BY x.estado, c.nombre`).all(r.id)) : [];
   const caida = r.simulacion ? null : caidas.caidoDesde('router', r.id);
   // Dónde aparece este router dentro de la red (marcado desde otro router o desde un AP)
   const vistoEn = db.prepare(`SELECT q.ip, q.mac, q.nota, r2.id rid, r2.nombre rnombre,
@@ -1227,7 +1231,10 @@ app.get('/routers/:id/equipos', permiso('routers.ver'), async (req, res) => {
     const [lista, ses] = await Promise.all([conTimeout(mk.equiposEnRouter(r), 30000), conTimeout(mk.sesionesRouter(r), 12000).catch(() => ({ colas: [] }))]);
     const colaDe = new Map(ses.colas.filter((q) => q.ip).map((q) => [ipNorm(q.ip), q]));
     const clis = db.prepare("SELECT id, codigo, nombre, ip, UPPER(mac) mac, estado FROM clientes WHERE estado != 'retirado'").all();
-    const porMac = new Map(clis.filter((c) => c.mac).map((c) => [c.mac.replace(/^!/, ''), c])), porIp = new Map(clis.filter((c) => c.ip).map((c) => [ipNorm(c.ip), c]));
+    // Conexiones adicionales (C0015-2…): son del cliente, no equipos sueltos
+    const cxsR = db.prepare(`SELECT c.id, c.codigo || '-' || x.numero codigo, c.nombre || ' · ' || x.nombre nombre, x.ip, UPPER(x.mac) mac, x.estado FROM cliente_conexiones x
+      JOIN clientes c ON c.id = x.cliente_id WHERE x.estado != 'retirado' AND c.estado != 'retirado'`).all();
+    const porMac = new Map([...cxsR, ...clis].filter((c) => c.mac).map((c) => [c.mac.replace(/^!/, ''), c])), porIp = new Map([...cxsR, ...clis].filter((c) => c.ip).map((c) => [ipNorm(c.ip), c]));
     const ants = db.prepare('SELECT id, nombre, ip, tipo, ultima FROM antenas').all();
     const antPor = (ip, mac) => ants.find((a) => ipNorm(a.ip) === ipNorm(ip) || (() => { try { return (JSON.parse(a.ultima || '{}').macs || []).some((m) => String(m).toUpperCase() === mac); } catch { return false; } })());
     const num = (ip) => String(ip).split('.').reduce((a, x) => a * 256 + Number(x), 0);
