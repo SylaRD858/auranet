@@ -15,6 +15,18 @@
       <td><span class="chip <%= viva ? 'activo' : 'retirado' %>"><%= hace(e.ultimo) %></span></td></tr>
     <% }) %></tbody></table><% } %>
   </div></div>
+  <div class="tarjeta" id="aprendido"><div class="cab"><%- icono('GraduationCap') %><h2>Lo aprendido por modelo</h2></div><div class="cuerpo">
+    <% if (!modelos.length) { %><div class="vacio">Todavía nada. AuraNet aprende solo con las órdenes que se mandan a cada modelo.</div><% } else { %>
+    <% modelos.forEach(m => { const n = lista.filter(e => `${e.fabricante || '?'} ${e.modelo || e.clase || '?'}`.trim() === m.modelo).length; %>
+      <div style="padding:8px 0;border-bottom:1px solid var(--borde)">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong><%= m.modelo %></strong><small class="ayuda"><%= n %> ONU</small>
+          <span class="chip <%= m.separado ? 'atraso' : 'activo' %>"><%= m.separado ? 'Cambios de uno en uno' : 'Acepta cambios juntos' %></span>
+          <% if (puede('olt.gestionar')) { %><form method="post" action="/onus-remotas/olvidar" class="enlinea" style="margin-left:auto"><input type="hidden" name="modelo" value="<%= m.modelo %>"><button class="btn peq">Olvidar</button></form><% } %></div>
+        <% if (m.rechazados.length) { %><div class="ayuda">No acepta (ya no se le manda): <%= m.rechazados.map(x => x.replace(/^InternetGatewayDevice\./, '')).join(', ') %></div><% } %>
+        <% if (m.dudosos.length) { %><div class="ayuda">Falló una vez (se vuelve a probar): <%= m.dudosos.map(x => x.replace(/^InternetGatewayDevice\./, '')).join(', ') %></div><% } %>
+      </div>
+    <% }) } %>
+  </div></div>
 </div>
 <div>
   <div class="tarjeta"><div class="cab"><%- icono('Settings') %><h2>Datos para poner en cada ONU</h2></div><div class="cuerpo">

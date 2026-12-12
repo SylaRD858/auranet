@@ -4,7 +4,7 @@
 // Todo vive en la base principal; cada equipo queda enlazado a un cliente (de la principal o de una empresa).
 const http = require('http');
 const crypto = require('crypto');
-const { dbPrincipal, baseDe, empresas } = require('./db');
+const { dbPrincipal, baseDe, empresas, conEmpresa, registrar } = require('./db');
 
 dbPrincipal.exec(`
 CREATE TABLE IF NOT EXISTS acs_equipos (
@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS acs_tareas (
   resultado TEXT, quien TEXT, creada INTEGER NOT NULL, hecha INTEGER);
 `);
 if (!dbPrincipal.prepare('PRAGMA table_info(acs_equipos)').all().some((c) => c.name === 'ultima_lectura')) dbPrincipal.exec('ALTER TABLE acs_equipos ADD COLUMN ultima_lectura INTEGER');
+// Lo aprendido de cada modelo: si acepta los cambios juntos o hay que mandarlos uno por uno, y qué datos rechaza
+dbPrincipal.exec(`CREATE TABLE IF NOT EXISTS acs_modelos (modelo TEXT PRIMARY KEY, separado INTEGER NOT NULL DEFAULT 0, rechazos TEXT, actualizado INTEGER)`);
 // La ONU pasa cada minuto a ver si hay órdenes (visita corta); la lectura completa se hace cada 5 minutos
 const INTERVALO = 60, LECTURA = 300, AJUSTE = 2; // AJUSTE sube cuando cambia lo que se le pone a todas las ONU
 
@@ -138,6 +140,35 @@ function enlazar(equipoId, empresaId, clienteId) {
 const equipoDeCliente = (empresaId, clienteId) => dbPrincipal.prepare('SELECT * FROM acs_equipos WHERE COALESCE(empresa_id, 0) = ? AND cliente_id = ? ORDER BY ultimo DESC LIMIT 1').get(empresaId || 0, clienteId) || null;
 const equipo = (id) => dbPrincipal.prepare('SELECT * FROM acs_equipos WHERE id = ?').get(Number(id)) || null;
 
+// ---------- lo aprendido por modelo ----------
+const modeloDe = (e) => `${e.fabricante || '?'} ${e.modelo || e.clase || '?'}`.trim();
+const patron = (ruta) => String(ruta).replace(/\.\d+\./g, '.{i}.').replace(/\.\d+$/, '.{i}');
+function aprendido(e) {
+  const m = dbPrincipal.prepare('SELECT * FROM acs_modelos WHERE modelo = ?').get(modeloDe(e)) || {};
+  let rechazos = {}; try { rechazos = JSON.parse(m.rechazos || '{}'); } catch { /* nada */ }
+  return { separado: !!m.separado, rechazos, rechazados: new Set(Object.keys(rechazos).filter((k) => rechazos[k] >= 2)) };
+}
+function guardarAprendido(e, cambio) {
+  const a = aprendido(e), sep = cambio.separado ?? a.separado, rech = { ...a.rechazos };
+  if (cambio.rechazo) rech[cambio.rechazo] = (rech[cambio.rechazo] || 0) + 1; // se descarta un dato cuando falla dos veces
+  if (cambio.acepto) delete rech[cambio.acepto];
+  dbPrincipal.prepare('INSERT INTO acs_modelos (modelo, separado, rechazos, actualizado) VALUES (?, ?, ?, ?) ON CONFLICT(modelo) DO UPDATE SET separado = excluded.separado, rechazos = excluded.rechazos, actualizado = excluded.actualizado')
+    .run(modeloDe(e), sep ? 1 : 0, JSON.stringify(rech), ahora());
+}
+const modelosAprendidos = () => dbPrincipal.prepare('SELECT * FROM acs_modelos ORDER BY modelo').all().map((m) => {
+  let r = {}; try { r = JSON.parse(m.rechazos || '{}'); } catch { /* nada */ }
+  return { ...m, rechazados: Object.keys(r).filter((k) => r[k] >= 2), dudosos: Object.keys(r).filter((k) => r[k] < 2) };
+});
+const olvidarModelo = (modelo) => dbPrincipal.prepare('DELETE FROM acs_modelos WHERE modelo = ?').run(modelo).changes;
+// Arma los intentos de una orden con lo aprendido: quita lo que el modelo no acepta y, si hace falta, manda de uno en uno
+function intentosPara(e, valores) {
+  const a = aprendido(e);
+  const quedan = valores.filter(([ruta]) => !a.rechazados.has(patron(ruta)));
+  if (!quedan.length) throw new Error('Este modelo de ONU no acepta ese cambio (ya lo intentó antes). Si crees que sí, bórralo de "Lo aprendido" en ONU remotas.');
+  if (a.separado || quedan.length === 1) return quedan.map((x) => [x]);
+  return [quedan, ...quedan.map((x) => [x])];
+}
+
 // ---------- tareas que se le mandan al equipo en su próxima conexión ----------
 function encolar(equipoId, tipo, datos, quien) {
   const r = dbPrincipal.prepare('INSERT INTO acs_tareas (equipo_id, tipo, datos, quien, creada) VALUES (?, ?, ?, ?, ?)').run(equipoId, tipo, JSON.stringify(datos || {}), quien || null, ahora());
@@ -191,7 +222,7 @@ function tareaWifi(e, { b24 = {}, b5 = {} }, quien) { // eslint-disable-line pre
     try { if (JSON.parse(t.datos).grupo === 'wifi') dbPrincipal.prepare("UPDATE acs_tareas SET estado = 'reemplazada', hecha = ? WHERE id = ?").run(ahora(), t.id); } catch { /* nada */ }
   }
   // Si la ONU no acepta todo junto, se prueba cada cambio por separado en la misma visita
-  const intentos = [valores, ...(valores.length > 1 ? valores.map((x) => [x]) : [])];
+  const intentos = intentosPara(e, valores);
   return encolar(e.id, 'spv', { valores, intentos, grupo: 'wifi', que: `WiFi (${resumenTxt.join(' · ')})` }, quien);
 }
 function tareaEncender(e, encender, quien, banda = null) {
@@ -203,16 +234,15 @@ function tareaEncender(e, encender, quien, banda = null) {
   for (const w of redes) if (w && w.activo !== encender) for (const x of w.rutasEnable) if (String((p[x] || {}).v) !== valor(x) || !encender) valores.push([x, valor(x), tipo(x)]);
   if (!valores.length && redes.some(Boolean)) throw new Error(encender ? 'El WiFi ya está encendido' : 'El WiFi ya está apagado');
   // Si la ONU no acepta todo junto, se prueba cada dato por separado en la misma conexión
-  const intentos = [valores, ...(valores.length > 1 ? valores.map((x) => [x]) : [])];
+  const intentos = intentosPara(e, valores);
   return encolar(e.id, 'spv', { valores, intentos, que: `${encender ? 'Encender' : 'Apagar'} WiFi${banda ? ' ' + (banda === '5' ? '5 GHz' : '2.4 GHz') : ''}` }, quien);
-  if (!valores.length) throw new Error('No se encontró cómo encender el WiFi en este equipo. Revisa sus datos en ONU remotas.');
 }
 function tareaPppoe(e, usuario, clave, quien) {
   const r = resumen(e);
   if (!r.pppoe) throw new Error('No se encontró la conexión PPPoE en este equipo');
   const valores = [[r.pppoe.rutaUsuario, usuario, 'string']];
   if (clave) valores.push([r.pppoe.rutaClave, clave, 'string']);
-  return encolar(e.id, 'spv', { valores, que: 'PPPoE' }, quien);
+  return encolar(e.id, 'spv', { valores, intentos: intentosPara(e, valores), que: 'PPPoE' }, quien);
 }
 const tareas = (equipoId, n = 10) => dbPrincipal.prepare('SELECT * FROM acs_tareas WHERE equipo_id = ? ORDER BY id DESC LIMIT ?').all(equipoId, n);
 
@@ -302,33 +332,59 @@ function armarCola(e, eventos) {
 }
 
 // Después de leerlo: enlazar al cliente, devolver su configuración si se reseteó, y lo pendiente
+// El WiFi que se sabe de un equipo: lo puesto desde AuraNet y, si no, lo que el equipo reporta (nombre y, si la deja leer, la clave)
+function wifiConocido(eq) {
+  let w = {}; try { w = JSON.parse(eq.wifi_deseado || '{}'); } catch { /* nada */ }
+  const r = resumen(eq), p = leerParams(eq), clave = (x) => (x && p[x.rutaClave] && p[x.rutaClave].v) || '';
+  return { ssid24: w.ssid24 || (r.wifi24 && r.wifi24.ssid) || '', clave24: w.clave24 || clave(r.wifi24),
+    ssid5: w.ssid5 || (r.wifi5 && r.wifi5.ssid) || '', clave5: w.clave5 || clave(r.wifi5) };
+}
+// Orden para dejar el WiFi de un equipo como se indica (solo lo que difiere)
+function ordenWifi(e, w, que) {
+  const r = resumen(e), v = [];
+  if (r.wifi24 && w.ssid24 && w.ssid24 !== r.wifi24.ssid) v.push([r.wifi24.rutaSsid, w.ssid24, 'string']);
+  if (r.wifi24 && w.clave24) v.push([r.wifi24.rutaClave, w.clave24, 'string']);
+  // Si la ONU nueva solo tiene 2.4, se queda con el nombre y la clave de la 2.4
+  if (r.wifi5 && (w.ssid5 || w.ssid24) && (w.ssid5 || w.ssid24 + ' 5G') !== r.wifi5.ssid) v.push([r.wifi5.rutaSsid, w.ssid5 || w.ssid24 + ' 5G', 'string']);
+  if (r.wifi5 && (w.clave5 || w.clave24)) v.push([r.wifi5.rutaClave, w.clave5 || w.clave24, 'string']);
+  if (!v.length) return null;
+  try { return encolar(e.id, 'spv', { valores: v, intentos: intentosPara(e, v), grupo: 'wifi', que }, 'AuraNet'); } catch { return null; }
+}
+
 function fase2(s, reset) {
   let e = equipo(s.equipoId);
   const r = resumen(e);
   if (!e.cliente_id && r.pppoe && r.pppoe.usuario) {
     const c = buscarClientePorPppoe(r.pppoe.usuario);
-    if (c) { enlazar(e.id, c.empresa_id, c.cliente_id); e = equipo(e.id); }
+    if (c) {
+      // ¿El cliente ya tenía otra ONU? Entonces esta la reemplaza: recibe su WiFi y la vieja se retira del cliente
+      const vieja = equipoDeCliente(c.empresa_id, c.cliente_id);
+      enlazar(e.id, c.empresa_id, c.cliente_id); e = equipo(e.id);
+      if (vieja && vieja.id !== e.id) {
+        const w = wifiConocido(vieja);
+        dbPrincipal.prepare('UPDATE acs_equipos SET wifi_deseado = ? WHERE id = ?').run(JSON.stringify(w), e.id); e = equipo(e.id);
+        enlazar(vieja.id, null, null);
+        const t = ordenWifi(e, w, `WiFi de la ONU anterior (${w.ssid24 || w.ssid5 || 'sin nombre'})`);
+        try { conEmpresa(c.empresa_id, () => registrar('ONU reemplazada', { cliente_id: c.cliente_id,
+          detalle: `${vieja.modelo || vieja.clase} ${vieja.serie} → ${e.modelo || e.clase} ${e.serie}. ${t ? 'Se le pasa el WiFi ' + (w.ssid24 || w.ssid5) + (w.clave24 || w.clave5 ? ' con su clave' : ' (la clave de la anterior no se conocía)') : 'No había WiFi que pasar'}` })); } catch { /* sin historial */ }
+      }
+    }
   }
-  const extra = [];
   if (reset && e.cliente_id) {
-    // Equipo reseteado (o nuevo en AuraNet): se le pone el PPPoE de su cliente y el WiFi que tenía
+    // Equipo reseteado: se le pone el PPPoE de su cliente y el WiFi que tenía
     const c = clienteDe(e);
     if (c && c.pppoe_usuario && r.pppoe && (r.pppoe.usuario !== c.pppoe_usuario || c.pppoe_password)) {
       const v = [[r.pppoe.rutaUsuario, c.pppoe_usuario, 'string']];
       if (c.pppoe_password) v.push([r.pppoe.rutaClave, c.pppoe_password, 'string']);
-      extra.push({ tipo: 'spv', valores: v, que: 'PPPoE de vuelta tras el reset' });
+      try { encolar(e.id, 'spv', { valores: v, intentos: intentosPara(e, v), que: 'PPPoE de vuelta tras el reset' }, 'AuraNet'); } catch { /* nada */ }
     }
     let w = {}; try { w = JSON.parse(e.wifi_deseado || '{}'); } catch { /* nada */ }
-    const v = [];
-    if (r.wifi24 && w.ssid24 && w.ssid24 !== r.wifi24.ssid) v.push([r.wifi24.rutaSsid, w.ssid24, 'string']);
-    if (r.wifi24 && w.clave24) v.push([r.wifi24.rutaClave, w.clave24, 'string']);
-    if (r.wifi5 && w.ssid5 && w.ssid5 !== r.wifi5.ssid) v.push([r.wifi5.rutaSsid, w.ssid5, 'string']);
-    if (r.wifi5 && w.clave5) v.push([r.wifi5.rutaClave, w.clave5, 'string']);
-    if (v.length) extra.push({ tipo: 'spv', valores: v, que: 'WiFi de vuelta tras el reset' });
+    ordenWifi(e, w, 'WiFi de vuelta tras el reset');
   }
+  const extra = [];
   for (const t of dbPrincipal.prepare("SELECT * FROM acs_tareas WHERE equipo_id = ? AND estado IN ('pendiente', 'enviada') ORDER BY id").all(e.id)) {
     const d = JSON.parse(t.datos || '{}');
-    if (t.tipo === 'spv') extra.push({ tipo: 'spv', valores: (d.intentos || [d.valores])[0], resto: (d.intentos || []).slice(1), tareaId: t.id });
+    if (t.tipo === 'spv') extra.push({ tipo: 'spv', valores: (d.intentos || [d.valores])[0], resto: (d.intentos || []).slice(1), tareaId: t.id, junto: ((d.intentos || [d.valores])[0] || []).length > 1 });
     else if (t.tipo === 'reboot') extra.push({ tipo: 'reboot', tareaId: t.id });
     else if (t.tipo === 'leer') { dbPrincipal.prepare("UPDATE acs_tareas SET estado = 'hecha', hecha = ?, resultado = 'Leído' WHERE id = ?").run(ahora(), t.id); }
   }
@@ -363,26 +419,47 @@ function procesar(s, xml) {
   else if (m === 'SetParameterValuesResponse') {
     if (r && r.ajuste) dbPrincipal.prepare('UPDATE acs_equipos SET ajustado = ? WHERE id = ?').run(AJUSTE, e.id);
     if (r && r.valores) guardarParams(e, r.valores.filter(([n]) => !/Password|KeyPassphrase|PreSharedKey/.test(n)).map(([nombre, valor, tipo]) => ({ nombre, valor, tipo })));
-    if (r && r.resto && r.resto.length && r.valores.length === 1) { // por separado: seguir con los demás datos
-      s.cola.unshift({ tipo: 'spv', valores: r.resto[0], resto: r.resto.slice(1), tareaId: r.tareaId, parcial: true });
+    if (r && r.tareaId) {
+      const est = estadoTarea(s, r.tareaId);
+      est.ok += r.valores.length;
+      if (r.valores.length > 1) guardarAprendido(e, { separado: false }); // este modelo acepta cambios juntos
+      else { guardarAprendido(e, { acepto: patron(r.valores[0][0]), ...(est.fallaJunto ? { separado: true } : {}) }); }
+      if (r.valores.length === 1 && r.resto && r.resto.length) { siguienteIntento(s, r); return; } // seguir de uno en uno
+      cerrarTarea(est, r, Number(etiqueta(xml, 'Status')) === 1);
       return;
     }
-    terminarTarea(r, true, Number(etiqueta(xml, 'Status')) === 1 ? 'Aplicado (el equipo dice que se aplica al reiniciar)' : 'Aplicado');
+    terminarTarea(r, true, 'Aplicado');
   } else if (m === 'RebootResponse') terminarTarea(r, true, 'Reiniciando');
   else if (m === 'Fault') {
     const det = todas(xml, 'SetParameterValuesFault').map((f) => `${des(etiqueta(f, 'ParameterName'))}: ${des(etiqueta(f, 'FaultString'))}`);
     const codigo = des(todas(xml, 'FaultCode').slice(-1)[0] || '');
     const txt = `${des(etiqueta(xml, 'FaultString') || 'Error')}${codigo ? ' ' + codigo : ''}${det.length ? ' (' + det.join('; ') + ')' : ''}`;
-    if (r && r.resto && r.resto.length) { // probar la siguiente forma
-      s.fallos = [...(s.fallos || []), txt];
-      s.cola.unshift({ tipo: 'spv', valores: r.resto[0], resto: r.resto.slice(1), tareaId: r.tareaId, parcial: r.parcial });
+    if (r && r.tareaId && r.valores) {
+      const est = estadoTarea(s, r.tareaId);
+      est.ultimoError = txt;
+      if (r.valores.length > 1) est.fallaJunto = true;
+      else { est.rechazados.push(r.valores[0][0]); guardarAprendido(e, { rechazo: patron(r.valores[0][0]) }); }
+      if (r.resto && r.resto.length) { siguienteIntento(s, r); return; } // probar la siguiente forma
+      cerrarTarea(est, r, false);
+      if (!est.ok) dbPrincipal.prepare('UPDATE acs_equipos SET error = ? WHERE id = ?').run(txt, e.id);
       return;
     }
-    if (r && r.parcial) { terminarTarea(r, true, 'Aplicado en parte'); return; }
     if (r && r.ajuste) dbPrincipal.prepare('UPDATE acs_equipos SET ajustado = ? WHERE id = ?').run(AJUSTE, e.id); // no insistir cada vez
     if (!(r && r.opcional)) dbPrincipal.prepare('UPDATE acs_equipos SET error = ? WHERE id = ?').run(txt, e.id);
     terminarTarea(r, false, txt);
   }
+}
+function estadoTarea(s, id) {
+  s.estados = s.estados || {};
+  return (s.estados[id] = s.estados[id] || { ok: 0, rechazados: [], fallaJunto: false, ultimoError: null });
+}
+function siguienteIntento(s, r) {
+  s.cola.unshift({ tipo: 'spv', valores: r.resto[0], resto: r.resto.slice(1), tareaId: r.tareaId });
+}
+function cerrarTarea(est, r, alReiniciar) {
+  const corto = (x) => x.split('.').slice(-2).join('.');
+  if (!est.ok) return terminarTarea(r, false, est.ultimoError || 'La ONU no aceptó el cambio');
+  terminarTarea(r, true, est.rechazados.length ? `Aplicado en parte (no aceptó: ${est.rechazados.map(corto).join(', ')})` : alReiniciar ? 'Aplicado (se aplica al reiniciar)' : 'Aplicado');
 }
 
 function manejar(req, res) {
@@ -439,4 +516,4 @@ function iniciar(puerto = Number(process.env.ACS_PORT) || 7547) {
   return servidor;
 }
 
-module.exports = { pendienteWifi, tareaEncender, leerParams, iniciar, credenciales, resumen, equipo, equipoDeCliente, clienteDe, enlazar, buscarClientePorPppoe, encolar, tareaWifi, tareaPppoe, tareas, pedirConexion, manejar };
+module.exports = { modelosAprendidos, olvidarModelo, modeloDe, pendienteWifi, tareaEncender, leerParams, iniciar, credenciales, resumen, equipo, equipoDeCliente, clienteDe, enlazar, buscarClientePorPppoe, encolar, tareaWifi, tareaPppoe, tareas, pedirConexion, manejar };

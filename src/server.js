@@ -2178,7 +2178,12 @@ app.get('/onus-remotas', permiso('olt.ver'), (req, res) => {
     .filter((e) => (e.cliente_id ? (e.empresa_id || null) === emp : !emp)) // cada empresa ve las suyas; las sin cliente, la principal
     .map((e) => ({ ...e, r: acs.resumen(e), cli: clienteDeEquipo(e) }));
   const cr = acs.credenciales();
-  res.render('onus_remotas', { titulo: 'ONU remotas', lista, cr, url: `http://${req.hostname}:${process.env.ACS_PORT || 7547}/` });
+  res.render('onus_remotas', { titulo: 'ONU remotas', lista, cr, modelos: acs.modelosAprendidos(), url: `http://${req.hostname}:${process.env.ACS_PORT || 7547}/` });
+});
+app.post('/onus-remotas/olvidar', permiso('olt.gestionar'), (req, res) => {
+  const n = acs.olvidarModelo(String(req.body.modelo || ''));
+  flash(req, n ? 'ok' : 'error', n ? `Olvidado lo aprendido de ${req.body.modelo}. Lo vuelve a aprender con las próximas órdenes.` : 'No había nada aprendido de ese modelo');
+  res.redirect('/onus-remotas#aprendido');
 });
 app.post('/onus-remotas/:id/cliente', permiso('olt.gestionar'), (req, res) => {
   const e = acs.equipo(req.params.id);
