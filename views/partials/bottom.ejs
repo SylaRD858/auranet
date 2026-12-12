@@ -78,12 +78,12 @@ window.addEventListener('pageshow', () => document.querySelectorAll('form[data-e
 (function () {
   function preparar(t) {
     if (t.closest('.g-tabla, .no-movil') || t.classList.contains('no-movil')) return;
-    const ths = [...t.querySelectorAll('thead th')];
+    const ths = [...t.querySelectorAll(':scope > thead > tr > th')]; // solo los de esta tabla, no los de una tabla de adentro
     if (!ths.length) return;
     const nombres = [];
     ths.forEach((th) => { for (let k = 0; k < (th.colSpan || 1); k++) nombres.push(th.textContent.trim()); });
     t.classList.add('movil');
-    t.querySelectorAll('tbody tr').forEach((tr) => {
+    t.querySelectorAll(':scope > tbody > tr').forEach((tr) => {
       let col = 0;
       [...tr.children].forEach((td, i) => {
         if (!td.hasAttribute('data-label')) td.setAttribute('data-label', td.colSpan > 1 ? '' : (nombres[col] || ''));

@@ -509,3 +509,10 @@ body.ordenando .contenido { padding-bottom: 110px; }
   .tabla-antenas table.con-panel tr:not(.sub-est) > :nth-child(4), .tabla-antenas table.con-panel tr:not(.sub-est) > :nth-child(5) { display: none; }
   .tabla-antenas table.con-panel td:nth-child(6) { max-width: 200px; }
 }
+/* Filas ocultas (p. ej. la lista de clientes de un AP): en el celular las tablas se vuelven tarjetas, pero lo oculto sigue oculto */
+table tr[hidden], table.movil tr[hidden] { display: none !important; }
+@media (max-width: 760px) {
+  table.movil tr.sub-est { border: 0; box-shadow: none; background: none; padding: 0; margin-top: -6px; }
+  table.movil tr.sub-est > td { display: block; padding: 6px 0 !important; border: 0; }
+  table.movil tr.sub-est > td::before { display: none; }
+}
