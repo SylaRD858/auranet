@@ -62,7 +62,7 @@ const esTr181 = (raiz) => raiz === 'Device';
 function rutasLectura(raiz) {
   if (esTr181(raiz)) return ['Device.DeviceInfo.', 'Device.PPP.Interface.', 'Device.WiFi.SSID.', 'Device.WiFi.AccessPoint.', 'Device.WiFi.Radio.', 'Device.Hosts.'];
   const r = 'InternetGatewayDevice.';
-  return [r + 'DeviceInfo.', r + 'WANDevice.1.WANConnectionDevice.', r + 'LANDevice.1.WLANConfiguration.', r + 'LANDevice.1.Hosts.'];
+  return [r + 'DeviceInfo.', r + 'WANDevice.1.WANConnectionDevice.', r + 'LANDevice.1.WLANConfiguration.', r + 'LANDevice.1.Hosts.', r + 'LANDevice.1.WiFi.'];
 }
 const esFalso = (x) => x === 'false' || x === '0' || x === false;
 const leerParams = (e) => { try { return JSON.parse(e.parametros || '{}'); } catch { return {}; } };
@@ -96,7 +96,9 @@ function resumen(e) {
       const rutaClave = [b + 'KeyPassphrase', b + 'PreSharedKey.1.KeyPassphrase', b + 'PreSharedKey.1.PreSharedKey'].find((x) => p[x]) || b + 'KeyPassphrase';
       // Encendido: depende del fabricante (Enable de la red, RadioEnabled del radio, Status, o uno propio X_..._WlanEnable)
       const ext = Object.keys(p).filter((x) => x.startsWith(b) && /^X_\w+_(Wlan|Radio|WiFi)?Enable$/i.test(x.slice(b.length)));
-      const rutasEnable = [b + 'Enable', b + 'RadioEnabled', ...ext].filter((x) => p[x]);
+      const radios = Object.keys(p).map((x) => x.match(/^(InternetGatewayDevice\.LANDevice\.1\.WiFi\.Radio\.\d+\.)Enable$/)).filter(Boolean)
+        .filter((x) => (/5/.test(String(v(x[1] + 'OperatingFrequencyBand') || '')) === cinco)).map((x) => x[0]);
+      const rutasEnable = [b + 'Enable', b + 'RadioEnabled', ...ext, ...radios].filter((x) => p[x]);
       const apagado = rutasEnable.some((x) => esFalso(v(x))) || /disabled|down|error/i.test(String(v(b + 'Status') || ''));
       out.wifi.push({ i: m[1], ssid: v(k), banda: cinco ? '5' : '2.4', activo: !apagado, rutasEnable, rutaSsid: k, rutaClave,
         conectados: v(b + 'TotalAssociations') != null ? Number(v(b + 'TotalAssociations')) : null });
@@ -160,11 +162,14 @@ function tareaEncender(e, encender, quien, banda = null) {
   const r = resumen(e), p = leerParams(e), valores = [];
   // Cada ONU quiere el valor como lo reporta: unas 1/0 (Huawei y clones), otras true/false
   const valor = (ruta) => (/^[01]$/.test(String((p[ruta] || {}).v)) ? (encender ? '1' : '0') : (encender ? 'true' : 'false'));
+  const tipo = (ruta) => ((p[ruta] || {}).t || 'boolean'); // el tipo tal como lo reporta la ONU
   const redes = banda === '5' ? [r.wifi5] : banda === '2.4' ? [r.wifi24] : [r.wifi24, r.wifi5];
-  for (const w of redes) if (w && w.activo !== encender) for (const x of w.rutasEnable) valores.push([x, valor(x), 'boolean']);
+  for (const w of redes) if (w && w.activo !== encender) for (const x of w.rutasEnable) if (String((p[x] || {}).v) !== valor(x) || !encender) valores.push([x, valor(x), tipo(x)]);
   if (!valores.length && redes.some(Boolean)) throw new Error(encender ? 'El WiFi ya está encendido' : 'El WiFi ya está apagado');
+  // Si la ONU no acepta todo junto, se prueba cada dato por separado en la misma conexión
+  const intentos = [valores, ...(valores.length > 1 ? valores.map((x) => [x]) : [])];
+  return encolar(e.id, 'spv', { valores, intentos, que: `${encender ? 'Encender' : 'Apagar'} WiFi${banda ? ' ' + (banda === '5' ? '5 GHz' : '2.4 GHz') : ''}` }, quien);
   if (!valores.length) throw new Error('No se encontró cómo encender el WiFi en este equipo. Revisa sus datos en ONU remotas.');
-  return encolar(e.id, 'spv', { valores, que: `${encender ? 'Encender' : 'Apagar'} WiFi${banda ? ' ' + (banda === '5' ? '5 GHz' : '2.4 GHz') : ''}` }, quien);
 }
 function tareaPppoe(e, usuario, clave, quien) {
   const r = resumen(e);
@@ -281,7 +286,7 @@ function fase2(s, reset) {
   }
   for (const t of dbPrincipal.prepare("SELECT * FROM acs_tareas WHERE equipo_id = ? AND estado IN ('pendiente', 'enviada') ORDER BY id").all(e.id)) {
     const d = JSON.parse(t.datos || '{}');
-    if (t.tipo === 'spv') extra.push({ tipo: 'spv', valores: d.valores, tareaId: t.id });
+    if (t.tipo === 'spv') extra.push({ tipo: 'spv', valores: (d.intentos || [d.valores])[0], resto: (d.intentos || []).slice(1), tareaId: t.id });
     else if (t.tipo === 'reboot') extra.push({ tipo: 'reboot', tareaId: t.id });
     else if (t.tipo === 'leer') { dbPrincipal.prepare("UPDATE acs_tareas SET estado = 'hecha', hecha = ?, resultado = 'Leído' WHERE id = ?").run(ahora(), t.id); }
   }
@@ -316,11 +321,22 @@ function procesar(s, xml) {
   else if (m === 'SetParameterValuesResponse') {
     if (r && r.ajuste) dbPrincipal.prepare('UPDATE acs_equipos SET ajustado = 1 WHERE id = ?').run(e.id);
     if (r && r.valores) guardarParams(e, r.valores.filter(([n]) => !/Password|KeyPassphrase|PreSharedKey/.test(n)).map(([nombre, valor, tipo]) => ({ nombre, valor, tipo })));
+    if (r && r.resto && r.resto.length && r.valores.length === 1) { // por separado: seguir con los demás datos
+      s.cola.unshift({ tipo: 'spv', valores: r.resto[0], resto: r.resto.slice(1), tareaId: r.tareaId, parcial: true });
+      return;
+    }
     terminarTarea(r, true, Number(etiqueta(xml, 'Status')) === 1 ? 'Aplicado (el equipo dice que se aplica al reiniciar)' : 'Aplicado');
   } else if (m === 'RebootResponse') terminarTarea(r, true, 'Reiniciando');
   else if (m === 'Fault') {
     const det = todas(xml, 'SetParameterValuesFault').map((f) => `${des(etiqueta(f, 'ParameterName'))}: ${des(etiqueta(f, 'FaultString'))}`);
-    const txt = `${des(etiqueta(xml, 'FaultString') || 'Error')}${det.length ? ' (' + det.join('; ') + ')' : ''}`;
+    const codigo = des(todas(xml, 'FaultCode').slice(-1)[0] || '');
+    const txt = `${des(etiqueta(xml, 'FaultString') || 'Error')}${codigo ? ' ' + codigo : ''}${det.length ? ' (' + det.join('; ') + ')' : ''}`;
+    if (r && r.resto && r.resto.length) { // probar la siguiente forma
+      s.fallos = [...(s.fallos || []), txt];
+      s.cola.unshift({ tipo: 'spv', valores: r.resto[0], resto: r.resto.slice(1), tareaId: r.tareaId, parcial: r.parcial });
+      return;
+    }
+    if (r && r.parcial) { terminarTarea(r, true, 'Aplicado en parte'); return; }
     if (r && r.ajuste) dbPrincipal.prepare('UPDATE acs_equipos SET ajustado = 1 WHERE id = ?').run(e.id); // no insistir cada vez
     if (!(r && r.opcional)) dbPrincipal.prepare('UPDATE acs_equipos SET error = ? WHERE id = ?').run(txt, e.id);
     terminarTarea(r, false, txt);
