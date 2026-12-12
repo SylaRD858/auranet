@@ -24,8 +24,10 @@
       <dt>ACS User Name</dt><dd><code><%= cr.usuario %></code></dd>
       <dt>ACS Password</dt><dd><code><%= cr.clave %></code></dd>
       <dt>Informing Interval</dt><dd><code>300</code></dd>
+      <dt>Connection Request User Name</dt><dd><code><%= cr.crUsuario %></code></dd>
+      <dt>Connection Request Password</dt><dd><code><%= cr.crClave %></code></dd>
     </dl>
-    <p class="ayuda">Lo de <em>Connection Request</em> lo pone AuraNet solo la primera vez que la ONU se reporta.</p>
+    <p class="ayuda">Si la ONU no pide los de <em>Connection Request</em>, déjalos vacíos: AuraNet se los pone solo la primera vez que se reporta.</p>
     <div class="aviso info"><%- icono('Info') %><div>En la parte de <strong>WAN</strong> de la ONU, la conexión PPPoE debe tener el servicio <strong>TR069_INTERNET</strong> (o TR069 marcado). Si dice solo INTERNET, la ONU no sale a buscar a AuraNet.</div></div>
     <p class="ayuda">Cuando la ONU se reporta, se enlaza sola al cliente por su usuario PPPoE. Si se resetea, al volver a ponerle estos datos recibe sola su PPPoE y el WiFi que se le puso desde AuraNet.</p>
   </div></div>
