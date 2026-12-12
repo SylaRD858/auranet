@@ -2,9 +2,9 @@
 <p><a href="/onus-remotas">← ONU remotas</a><% if (cli) { %> · <a href="/clientes/<%= cli.id %>#wifi"><%= cli.nombre %></a><% } %></p>
 <div class="tarjeta"><div class="cab"><%- icono('ListTree') %><h2><%= e.modelo || e.clase %> · <%= e.serie %></h2><span class="ayuda"><%= filas.length %> datos</span></div><div class="cuerpo">
   <form method="get" class="enlinea" style="margin-bottom:10px"><input name="q" value="<%= q %>" placeholder="Filtrar: WLAN, Enable, PPP…" style="width:260px"> <button class="btn peq">Filtrar</button>
-    <a class="btn peq" href="?q=WLANConfiguration">WiFi</a> <a class="btn peq" href="?q=WANPPPConnection">PPPoE</a> <a class="btn peq" href="?q=Enable">Enable</a></form>
-  <div class="tabla-scroll"><table style="font-size:12px"><tbody>
-  <% filas.forEach(([k, v]) => { %><tr><td style="font-family:ui-monospace,monospace;word-break:break-all"><%= k.replace(/^InternetGatewayDevice\./, '') %></td><td><strong><%= v %></strong></td></tr><% }) %>
-  </tbody></table></div>
+    <a class="btn peq" href="?q=WLANConfiguration">WiFi</a> <a class="btn peq" href="?q=WANPPPConnection">PPPoE</a> <a class="btn peq" href="?q=Enable">Enable</a> <a class="btn peq" href="?q=.WiFi.">Radios</a></form>
+  <table style="font-size:12px;width:100%;table-layout:fixed"><colgroup><col style="width:62%"><col style="width:38%"></colgroup><tbody>
+  <% filas.forEach(([k, v]) => { %><tr><td style="font-family:ui-monospace,monospace;overflow-wrap:anywhere"><%= k.replace(/^InternetGatewayDevice\./, '') %></td><td style="overflow-wrap:anywhere"><strong><%= v %></strong></td></tr><% }) %>
+  </tbody></table>
 </div></div>
 <%- include('partials/bottom') %>
