@@ -2801,7 +2801,8 @@ app.get('/empresas', soloPrincipal, (req, res) => {
   const routers = db.prepare('SELECT id, nombre FROM routers ORDER BY nombre').all();
   const previa = req.query.mover ? (() => { try { return { ...emp.vistaPrevia(Number(req.query.mover)), router_id: Number(req.query.mover), empresa_id: Number(req.query.a) || null }; } catch (er) { return { error: er.message }; } })() : null;
   const clientesPrincipal = db.prepare("SELECT id, codigo, nombre FROM clientes WHERE estado != 'retirado' ORDER BY nombre").all();
-  res.render('empresas', { titulo: 'Empresas', lista, routers, previa, clientesPrincipal });
+  const equipoPrincipal = db.prepare('SELECT u.id, u.nombre, u.usuario, r.nombre rol, r.sistema FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1 AND u.espejo_de IS NULL AND u.id != ? ORDER BY u.nombre').all(req.usuario.id);
+  res.render('empresas', { titulo: 'Empresas', lista, routers, previa, clientesPrincipal, equipoPrincipal });
 });
 app.post('/empresas', soloPrincipal, (req, res) => {
   try { const id = emp.crear({ nombre: req.body.nombre }); flash(req, 'ok', `Empresa creada con tus planes, zonas, roles y diseño de factura. Entra a ella para ajustar sus datos y crear el usuario de su dueño.`); return res.redirect(`/empresas#e${id}`); }
@@ -2812,6 +2813,16 @@ app.post('/empresas/:id/cliente', soloPrincipal, (req, res) => {
   const e = empresas().find((x) => x.id === Number(req.params.id));
   const cid = Number(req.body.cliente_id) || null;
   if (e) { dbPrincipal.prepare('UPDATE empresas SET cliente_id = ? WHERE id = ?').run(cid, e.id); flash(req, 'ok', cid ? 'Cliente mayorista guardado: en su ficha verás el estado del servidor de la empresa.' : 'Ya no tiene cliente mayorista.'); }
+  res.redirect(`/empresas#e${req.params.id}`);
+});
+app.post('/empresas/:id/usuarios', soloPrincipal, (req, res) => {
+  try {
+    const ids = [].concat(req.body.usuarios || []).map(Number).filter(Boolean);
+    if (Number(req.body.admin) && !ids.includes(Number(req.body.admin))) ids.push(Number(req.body.admin)); // el administrador también se pasa
+    if (!ids.length) throw new Error('Marca a quién vas a pasar');
+    const h = emp.moverUsuarios(ids, Number(req.params.id), req.usuario.id, { adminId: Number(req.body.admin) || null });
+    flash(req, 'ok', `${h.join(', ')} ya ${h.length > 1 ? 'entran' : 'entra'} a la otra empresa con su mismo usuario y contraseña. En la tuya ${h.length > 1 ? 'quedaron desactivados' : 'quedó desactivado'}.`);
+  } catch (e) { flash(req, 'error', e.message); }
   res.redirect(`/empresas#e${req.params.id}`);
 });
 app.post('/empresas/:id/logo', soloPrincipal, express.json({ limit: '6mb' }), (req, res) => {

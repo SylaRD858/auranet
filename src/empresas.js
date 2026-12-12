@@ -175,4 +175,47 @@ function guardarLogo(empresaId, dataUrl) {
   fs.writeFileSync(archivoLogo(empresaId, 'menu'), buf);
 }
 
-module.exports = { crear, espejo, vistaPrevia, moverRouter, archivoLogo, guardarLogo };
+// ---------- Pasar miembros del equipo a una empresa ----------
+// Entran con el mismo usuario y contraseña, su rol y permisos. En la principal quedan desactivados (su historial se conserva).
+const REF_USUARIO = { pagos: ['usuario_id'], historial: ['usuario_id'], pruebas_plan: ['usuario_id'], tickets: ['asignado_id', 'creado_por'], ticket_eventos: ['usuario_id'],
+  equipos_red: ['creado_por'], contactos_cliente: ['creado_por'], cargos: ['creado_por'], cambios_canal: ['usuario_id'] };
+function moverUsuarios(ids, empresaId, quienId, { adminId = null } = {}) {
+  const e = dbPrincipal.prepare('SELECT * FROM empresas WHERE id = ?').get(empresaId);
+  if (!e) throw new Error('Esa empresa no existe');
+  const dst = baseDe(empresaId), hechos = [];
+  for (const id of ids) {
+    const u = dbPrincipal.prepare('SELECT * FROM usuarios WHERE id = ?').get(id);
+    if (!u || u.espejo_de) continue;
+    if (u.id === quienId) throw new Error('No puedes pasarte a ti mismo');
+    const rolP = dbPrincipal.prepare('SELECT * FROM roles WHERE id = ?').get(u.rol_id);
+    if (rolP && rolP.sistema && dbPrincipal.prepare('SELECT COUNT(*) n FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE r.sistema = 1 AND u.activo = 1 AND u.espejo_de IS NULL AND u.id != ?').get(u.id).n === 0)
+      throw new Error(`${u.nombre} es el único administrador de tu empresa: no se puede pasar`);
+    // El rol: el mismo (se copió al crear la empresa); si no existe allá, se copia
+    let rolId = u.rol_id;
+    const rolAdmin = dst.prepare('SELECT id FROM roles WHERE sistema = 1 ORDER BY id LIMIT 1').get();
+    if (adminId === u.id && rolAdmin) rolId = rolAdmin.id; // administrador de esa empresa: ve y maneja todo allá
+    else if (!dst.prepare('SELECT id FROM roles WHERE id = ?').get(rolId)) {
+      const r2 = dst.prepare('SELECT id FROM roles WHERE nombre = ?').get(rolP ? rolP.nombre : '');
+      rolId = r2 ? r2.id : Number(dst.prepare('INSERT INTO roles (nombre, permisos, sistema) VALUES (?, ?, ?)').run(rolP.nombre, rolP.permisos, rolP.sistema).lastInsertRowid);
+    }
+    const c = cols(dst, 'usuarios').filter((x) => x !== 'id' && cols(dbPrincipal, 'usuarios').includes(x));
+    // Se intenta conservar el mismo número (así su nombre sale en los pagos y tickets que ya se movieron)
+    const libre = !dst.prepare('SELECT id FROM usuarios WHERE id = ?').get(u.id);
+    const vals = c.map((x) => (x === 'rol_id' ? rolId : x === 'activo' ? 1 : u[x]));
+    const nuevo = libre
+      ? (dst.prepare(`INSERT INTO usuarios (id, ${c.map((x) => `"${x}"`).join(',')}) VALUES (?, ${c.map(() => '?').join(',')})`).run(u.id, ...vals), u.id)
+      : Number(dst.prepare(`INSERT INTO usuarios (${c.map((x) => `"${x}"`).join(',')}) VALUES (${c.map(() => '?').join(',')})`).run(...vals).lastInsertRowid);
+    if (nuevo !== u.id) for (const [t, cs] of Object.entries(REF_USUARIO)) if (existe(dst, t)) for (const col of cs) if (cols(dst, t).includes(col)) dst.prepare(`UPDATE "${t}" SET "${col}" = ? WHERE "${col}" = ?`).run(nuevo, u.id);
+    // En la principal: desactivado y con el nombre de usuario liberado (para que entre directo a su empresa)
+    dbPrincipal.prepare('UPDATE usuarios SET activo = 0, usuario = ? WHERE id = ?').run(`${u.usuario}·en ${e.nombre}`.slice(0, 60), u.id);
+    dbPrincipal.prepare('DELETE FROM sesiones WHERE datos LIKE ?').run(`%"staffId":${u.id}%`);
+    hechos.push(u.nombre + (adminId === u.id ? ' (administrador)' : ''));
+  }
+  if (hechos.length) {
+    registrar('Usuarios pasados a otra empresa', { usuario_id: quienId, detalle: `${hechos.join(', ')} → ${e.nombre}` });
+    conEmpresa(empresaId, () => registrar('Usuarios recibidos de la empresa principal', { detalle: hechos.join(', ') }));
+  }
+  return hechos;
+}
+
+module.exports = { moverUsuarios, crear, espejo, vistaPrevia, moverRouter, archivoLogo, guardarLogo };

@@ -22,6 +22,15 @@
         <div class="campo"><label>Es tu cliente mayorista <small class="ayuda">(el cliente de tu empresa que le da servicio)</small></label>
           <select name="cliente_id"><option value="">— Ninguno —</option><% clientesPrincipal.forEach(c => { %><option value="<%= c.id %>" <%= e.cliente_id === c.id ? 'selected' : '' %>><%= c.nombre %> (<%= c.codigo %>)</option><% }) %></select></div>
         <div class="pie-form"><button class="btn peq">Guardar</button></div></form>
+      <% if (equipoPrincipal.length) { %>
+      <form method="post" action="/empresas/<%= e.id %>/usuarios" style="margin-top:10px">
+        <div class="campo"><label>Pasar miembros de tu equipo a <%= e.nombre %></label>
+          <table class="no-movil" style="width:100%"><tbody><% equipoPrincipal.forEach(u => { %><tr>
+            <td><label class="check"><input type="checkbox" name="usuarios" value="<%= u.id %>"> <%= u.nombre %> <small class="ayuda">(<%= u.usuario %> · <%= u.rol %>)</small></label></td>
+            <td style="text-align:right"><label class="check"><input type="radio" name="admin" value="<%= u.id %>"> Administrador de <%= e.nombre %></label></td></tr><% }) %></tbody></table>
+          <div class="ayuda">Entran con su mismo usuario y contraseña, directo a <%= e.nombre %>, con el rol que tienen. Al que marques como <strong>administrador</strong> maneja todo en <%= e.nombre %> (clientes, routers, equipo, configuración), pero nada de tu empresa. En tu empresa quedan desactivados.</div></div>
+        <div class="pie-form"><button class="btn peq"><%- icono('UserPlus') %>Pasar a <%= e.nombre %></button></div></form>
+      <% } %>
       <div class="campo" style="margin-top:10px"><label>Logo de la empresa <small class="ayuda">(sale en el menú y en la factura)</small></label>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <% if (e.logo) { %><span class="chip activo">Tiene logo propio</span><% } else { %><span class="ayuda">Usa el logo de la principal</span><% } %>
