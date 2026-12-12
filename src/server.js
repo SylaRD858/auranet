@@ -2857,7 +2857,7 @@ app.post('/empresas/:id/usuarios', soloPrincipal, (req, res) => {
   res.redirect(`/empresas#e${req.params.id}`);
 });
 app.post('/empresas/:id/logo', soloPrincipal, express.json({ limit: '6mb' }), (req, res) => {
-  try { emp.guardarLogo(Number(req.params.id), req.body.imagen); res.json({ ok: true }); } catch (e) { res.json({ error: e.message }); }
+  try { emp.guardarLogo(Number(req.params.id), req.body.imagen, req.body.menu); res.json({ ok: true }); } catch (e) { res.json({ error: e.message }); }
 });
 app.post('/empresas/:id/mover', soloPrincipal, (req, res) => {
   try {
@@ -2904,6 +2904,7 @@ if (require.main === module) {
   respaldos.iniciar();
   setTimeout(() => vpn.resincronizar().catch((e) => console.error('VPN:', e.message)), 15000);
   setTimeout(() => { try { require('./empresas').revisarZonas(); } catch (e) { console.error('Zonas:', e.message); } }, 5000);
+  setTimeout(() => { try { require('./empresas').aplicarLogosGuardados(); } catch (e) { console.error('Logos:', e.message); } }, 3000);
   // Una vez: los IP Binding creados como "regular" se pasan a "bypassed" (si no, al cliente le sale el hotspot)
   setTimeout(() => paraCadaEmpresa(async () => {
     if (config().arreglo_bindings_bypassed === '1') return;

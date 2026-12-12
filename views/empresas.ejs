@@ -86,14 +86,36 @@
 </div>
 </div>
 <script>
+// El navegador achica la imagen (las fotos del teléfono pesan mucho o vienen en HEIC), le quita el borde transparente
+// y prepara otra con fondo blanco para el menú, que es oscuro.
 document.querySelectorAll('.subir-logo').forEach((inp) => inp.addEventListener('change', () => {
   const f = inp.files[0]; if (!f) return;
-  const lector = new FileReader();
-  lector.onload = async () => {
-    const d = await fetch('/empresas/' + inp.dataset.id + '/logo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ imagen: lector.result }) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo subir' }));
-    if (d.error) alert(d.error); else location.reload();
+  const est = inp.parentElement.querySelector('.estado-logo') || inp.insertAdjacentElement('afterend', Object.assign(document.createElement('span'), { className: 'estado-logo ayuda' }));
+  est.textContent = 'Subiendo…';
+  const img = new Image();
+  img.onload = async () => {
+    // recorte de lo transparente
+    let c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+    let x = c.getContext('2d'); x.drawImage(img, 0, 0);
+    const px = x.getImageData(0, 0, c.width, c.height).data;
+    let a = c.width, b = c.height, d = 0, e = 0;
+    for (let yy = 0; yy < c.height; yy += 2) for (let xx = 0; xx < c.width; xx += 2) if (px[(yy * c.width + xx) * 4 + 3] > 20) { a = Math.min(a, xx); b = Math.min(b, yy); d = Math.max(d, xx); e = Math.max(e, yy); }
+    if (d <= a || e <= b) { a = 0; b = 0; d = c.width - 1; e = c.height - 1; }
+    const w = d - a + 1, h = e - b + 1, k = Math.min(1, 1000 / Math.max(w, h));
+    const lg = document.createElement('canvas'); lg.width = Math.round(w * k); lg.height = Math.round(h * k);
+    lg.getContext('2d').drawImage(c, a, b, w, h, 0, 0, lg.width, lg.height);
+    const pad = Math.round(Math.max(lg.width, lg.height) * 0.06);
+    const mn = document.createElement('canvas'); mn.width = lg.width + 2 * pad; mn.height = lg.height + 2 * pad;
+    const m = mn.getContext('2d'); m.fillStyle = '#fff';
+    const r = Math.round(Math.min(mn.width, mn.height) * 0.08);
+    m.beginPath(); m.moveTo(r, 0); m.arcTo(mn.width, 0, mn.width, mn.height, r); m.arcTo(mn.width, mn.height, 0, mn.height, r); m.arcTo(0, mn.height, 0, 0, r); m.arcTo(0, 0, mn.width, 0, r); m.fill();
+    m.drawImage(lg, pad, pad);
+    const r2 = await fetch('/empresas/' + inp.dataset.id + '/logo', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imagen: lg.toDataURL('image/png'), menu: mn.toDataURL('image/png') }) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo subir' }));
+    if (r2.error) est.textContent = r2.error; else location.reload();
   };
-  lector.readAsDataURL(f);
+  img.onerror = () => { est.textContent = 'No se pudo abrir esa imagen. Prueba con una captura de pantalla del logo.'; };
+  img.src = URL.createObjectURL(f);
 }));
 </script>
 <%- include('partials/bottom') %>

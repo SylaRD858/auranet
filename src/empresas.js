@@ -46,6 +46,7 @@ function crear({ nombre }) {
     dst.exec('COMMIT');
   } catch (e) { try { dst.exec('ROLLBACK'); } catch { /* nada */ } throw e; } finally { dst.exec('PRAGMA foreign_keys = ON'); }
   registrar('Empresa creada', { detalle: nombre });
+  try { aplicarLogosGuardados(); } catch { /* sin logo guardado */ }
   return id;
 }
 
@@ -248,13 +249,16 @@ function revisarZonas() {
 
 // Logo propio de cada empresa (si no tiene, se usa el de la principal)
 const archivoLogo = (empresaId, tipo) => path.join(DATA_DIR, `logo-empresa${empresaId}-${tipo}.png`);
-function guardarLogo(empresaId, dataUrl) {
-  const m = String(dataUrl || '').match(/^data:image\/(png|jpeg|webp);base64,(.+)$/);
-  if (!m) throw new Error('Sube una imagen PNG, JPG o WEBP');
-  const buf = Buffer.from(m[2], 'base64');
-  if (buf.length > 3 * 1024 * 1024) throw new Error('La imagen pesa más de 3 MB');
-  fs.writeFileSync(archivoLogo(empresaId, 'logo'), buf);
-  fs.writeFileSync(archivoLogo(empresaId, 'menu'), buf);
+function guardarLogo(empresaId, dataUrl, dataUrlMenu) {
+  const leer = (d) => {
+    const m = String(d || '').match(/^data:image\/(png|jpeg|webp);base64,(.+)$/);
+    if (!m) throw new Error('Sube una imagen PNG, JPG o WEBP');
+    const buf = Buffer.from(m[2], 'base64');
+    if (buf.length > 4 * 1024 * 1024) throw new Error('La imagen pesa más de 4 MB');
+    return buf;
+  };
+  fs.writeFileSync(archivoLogo(empresaId, 'logo'), leer(dataUrl));
+  fs.writeFileSync(archivoLogo(empresaId, 'menu'), dataUrlMenu ? leer(dataUrlMenu) : leer(dataUrl));
 }
 
 // ---------- Pasar miembros del equipo a una empresa ----------
@@ -300,4 +304,20 @@ function moverUsuarios(ids, empresaId, quienId, { adminId = null } = {}) {
   return hechos;
 }
 
-module.exports = { limpiarPlanesEmpresa, revisarZonas, limpiarZonasEmpresa, moverUsuarios, crear, espejo, vistaPrevia, moverRouter, archivoLogo, guardarLogo };
+// Logos que vienen con el sistema (public/marcas/<nombre>.png y <nombre>-menu.png): se ponen solos a la empresa
+// de ese nombre si todavía no tiene logo propio. Así no hay que subirlo desde el teléfono.
+const slugNombre = (n) => String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
+function aplicarLogosGuardados() {
+  const dir = path.join(__dirname, '..', 'public', 'marcas');
+  if (!fs.existsSync(dir)) return;
+  for (const e of empresas()) {
+    if (fs.existsSync(archivoLogo(e.id, 'logo'))) continue;
+    const base = path.join(dir, `${slugNombre(e.nombre)}.png`);
+    if (!fs.existsSync(base)) continue;
+    const menu = path.join(dir, `${slugNombre(e.nombre)}-menu.png`);
+    fs.copyFileSync(base, archivoLogo(e.id, 'logo'));
+    fs.copyFileSync(fs.existsSync(menu) ? menu : base, archivoLogo(e.id, 'menu'));
+  }
+}
+
+module.exports = { aplicarLogosGuardados, limpiarPlanesEmpresa, revisarZonas, limpiarZonasEmpresa, moverUsuarios, crear, espejo, vistaPrevia, moverRouter, archivoLogo, guardarLogo };
