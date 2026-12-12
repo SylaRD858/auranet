@@ -497,3 +497,15 @@ body.ordenando .contenido { padding-bottom: 110px; }
 .eq-lista .eq-item:hover { border-color: var(--marca, #1f6feb); }
 .eq-lista .eq-item.elegido { border-color: #16a34a; background: #f0fdf4; box-shadow: 0 0 0 2px #16a34a33; }
 .eq-lista .eq-item small { color: var(--texto-suave, #6b7280); }
+
+/* Antenas: con el panel de editar abierto la tabla no cabe; los botones quedan fijos a la derecha y los textos largos se parten */
+@media (min-width: 761px) {
+  .tabla-antenas td:last-child, .tabla-antenas th:last-child { position: sticky; right: 0; background: #fff; box-shadow: -6px 0 8px -6px rgba(0,0,0,.18); z-index: 1; }
+  .tabla-antenas tr.sub-est td:last-child { position: static; box-shadow: none; background: inherit; }
+  .tabla-antenas td:last-child .acciones { flex-direction: column; gap: 4px; }
+  .tabla-antenas td:nth-child(5), .tabla-antenas td:nth-child(6) { max-width: 170px; overflow-wrap: anywhere; }
+}
+@media (min-width: 761px) and (max-width: 1599px) {
+  .tabla-antenas table.con-panel tr:not(.sub-est) > :nth-child(4), .tabla-antenas table.con-panel tr:not(.sub-est) > :nth-child(5) { display: none; }
+  .tabla-antenas table.con-panel td:nth-child(6) { max-width: 200px; }
+}

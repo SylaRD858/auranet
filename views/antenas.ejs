@@ -6,9 +6,9 @@
   <% [['todas','Todas'],['ap','Torres'],['cpe','Clientes'],['malas','Señal mala'],['error','Sin conexión']].forEach(([k,t]) => { %><a href="?filtro=<%= k %>" class="<%= filtro === k ? 'activo' : '' %>"><%= t %></a><% }) %>
 </div>
 <div class="<%= puede('antenas.gestionar') ? 'tres' : '' %>">
-<div class="tarjeta"><div class="cuerpo sin tabla-scroll">
+<div class="tarjeta"><div class="cuerpo sin tabla-scroll tabla-antenas">
   <% if (!lista.length) { %><div class="vacio"><%= antenas.length ? 'No hay antenas en este filtro' : 'Agrega tu primera antena Ubiquiti con el formulario.' %></div><% } else { %>
-  <table><thead><tr><th>Antena</th><th>Tipo</th><th>Señal</th><th>Calidad</th><th>Equipo</th><th>Lectura</th><th></th></tr></thead><tbody>
+  <table class="<%= editar ? 'con-panel' : '' %>"><thead><tr><th>Antena</th><th>Tipo</th><th>Señal</th><th>Calidad</th><th>Equipo</th><th>Lectura</th><th></th></tr></thead><tbody>
   <% lista.forEach(a => { const cal = calificar(a.d && a.d.senal); %><tr>
     <td><a href="/antenas/<%= a.id %>"><strong><%= a.nombre %></strong></a><% if (a.vigilar === 0 && a.tipo !== 'cpe') { %> <span class="chip" title="<%= a.vigilar_motivo %>">Sin vigilar</span><% } else if (a.caida) { %> <span class="chip suspendido">Caída hace <%= durTxt(Date.now() / 1000 - a.caida.inicio) %></span><% } %><br><small class="ayuda"><%= a.ip %><%= a.cliente ? ' · ' + a.cliente : '' %><%= a.zona ? ' · ' + a.zona : '' %></small></td>
     <td><%= TIPOS[a.tipo] %><% if (a.tipo === 'ap' && est[a.id]) { const n = est[a.id].filter(e => e.conectada).length, sin = est[a.id].filter(e => e.conectada && !e.cliente_id && !e.rol).length; %><br>
