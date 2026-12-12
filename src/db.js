@@ -305,5 +305,12 @@ async function paraCadaEmpresa(fn) {
 // Llave para memorias internas: un mismo número de router o antena puede existir en dos empresas
 const llaveBase = (id) => `${baseActual().location()}#${id}`;
 
-module.exports = { llaveBase, DATA_DIR, PRECIO, precioPlan, db, dbPrincipal, config, permisosDeRol, registrar, hayUsuarios,
+// Cierra las sesiones de un usuario de una empresa (null = principal) sin tocar las de otra empresa con el mismo número
+function cerrarSesionesDe(usuarioId, empresaId = null) {
+  for (const s of dbPrincipal.prepare('SELECT sid, datos FROM sesiones').all()) {
+    try { const d = JSON.parse(s.datos); if (d.staffId === usuarioId && (d.empresaId || null) === (empresaId || null)) dbPrincipal.prepare('DELETE FROM sesiones WHERE sid = ?').run(s.sid); } catch { /* nada */ }
+  }
+}
+
+module.exports = { cerrarSesionesDe, llaveBase, DATA_DIR, PRECIO, precioPlan, db, dbPrincipal, config, permisosDeRol, registrar, hayUsuarios,
   empresas, empresaActual, conEmpresa, paraCadaEmpresa, baseDe, sincronizarEsquema, archivoEmpresa };

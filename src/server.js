@@ -2267,6 +2267,37 @@ app.post('/routers/:id/probar', permiso('routers.ver'), async (req, res) => {
 });
 
 // ---------- equipo ----------
+// Pasar un miembro del equipo a otra empresa (solo el administrador principal, desde la principal)
+app.post('/equipo/:id/pasar', permiso('staff.gestionar'), (req, res) => {
+  if (!req.esAdminPrincipal || empresaActual()) return res.status(403).render('403');
+  try {
+    const h = require('./empresas').moverUsuarios([Number(req.params.id)], Number(req.body.empresa_id), req.usuario.id, { adminId: req.body.admin ? Number(req.params.id) : null });
+    const e = empresas().find((x) => x.id === Number(req.body.empresa_id));
+    flash(req, 'ok', `${h.join(', ')} ya entra a ${e ? e.nombre : 'la otra empresa'} con su mismo usuario y contraseña. Aquí quedó desactivado.`);
+    return res.redirect('/equipo');
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(`/equipo?editar=${req.params.id}#form`);
+});
+// Eliminar a quien no ha registrado nada (si ya trabajó, se desactiva para no perder su historial)
+app.post('/equipo/:id/eliminar', permiso('staff.gestionar'), (req, res) => {
+  const id = Number(req.params.id), u = db.prepare('SELECT * FROM usuarios WHERE id = ? AND espejo_de IS NULL').get(id);
+  try {
+    if (!u) throw new Error('Ese usuario no existe');
+    if (id === req.usuario.id) throw new Error('No puedes eliminarte a ti mismo');
+    const esAdmin = db.prepare('SELECT sistema FROM roles WHERE id = ?').get(u.rol_id);
+    if (esAdmin && esAdmin.sistema && db.prepare('SELECT COUNT(*) n FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE r.sistema = 1 AND u.activo = 1 AND u.espejo_de IS NULL AND u.id != ?').get(id).n === 0) throw new Error('Debe quedar al menos un administrador');
+    const usos = [['pagos', 'usuario_id', 'pagos'], ['tickets', 'creado_por', 'tickets'], ['tickets', 'asignado_id', 'tickets asignados'], ['ticket_eventos', 'usuario_id', 'notas en tickets'], ['historial', 'usuario_id', 'cambios en el historial'], ['cargos', 'creado_por', 'cargos']]
+      .map(([t, c, txt]) => { try { const n = db.prepare(`SELECT COUNT(*) n FROM ${t} WHERE ${c} = ?`).get(id).n; return n ? `${n} ${txt}` : null; } catch { return null; } }).filter(Boolean);
+    if (usos.length) throw new Error(`${u.nombre} tiene ${usos.join(', ')}: no se puede eliminar sin perder ese historial. Desmarca "Puede entrar al sistema" para quitarle el acceso.`);
+    for (const t of ['usuario_prefs', 'push_suscripciones', 'avisos']) { try { db.prepare(`DELETE FROM ${t} WHERE usuario_id = ?`).run(id); } catch { /* nada */ } }
+    db.prepare('DELETE FROM usuarios WHERE id = ?').run(id);
+    require('./db').cerrarSesionesDe(id, empresaActual() ? empresaActual().id : null);
+    registrar('Usuario eliminado', { usuario_id: req.usuario.id, detalle: `${u.nombre} (${u.usuario})` });
+    flash(req, 'ok', `${u.nombre} fue eliminado`);
+    return res.redirect('/equipo');
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(`/equipo?editar=${id}#form`);
+});
 app.get('/equipo', permiso('staff.gestionar'), (req, res) => {
   const usuarios = db.prepare('SELECT u.*, r.nombre rol FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.espejo_de IS NULL ORDER BY u.activo DESC, u.nombre').all();
   const roles = db.prepare('SELECT * FROM roles ORDER BY sistema DESC, nombre').all();

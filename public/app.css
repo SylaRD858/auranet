@@ -530,3 +530,7 @@ table tr[hidden], table.movil tr[hidden] { display: none !important; }
 .banda-empresa .ic { width: 16px; height: 16px; }
 .banda-empresa form { margin-left: auto; }
 @media (max-width: 760px) { .sel-empresa > summary span { max-width: 90px; overflow: hidden; text-overflow: ellipsis; } }
+
+.caja-accion { border-top: 1px solid var(--borde); margin-top: 16px; padding-top: 12px; }
+.caja-accion h3 { display: flex; align-items: center; gap: 6px; font-size: 15px; margin: 0 0 8px; }
+.caja-accion h3 .ic { width: 16px; height: 16px; }

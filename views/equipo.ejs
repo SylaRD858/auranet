@@ -52,6 +52,26 @@
 
     <div class="pie-form"><% if (editar) { %><a class="btn" href="/equipo">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>
   </form>
+  <% if (editar && editar.id !== usuario.id) { %>
+    <% if (esAdminPrincipal && !empresaActual && empresasMenu.length) { %>
+    <form method="post" action="/equipo/<%= e.id %>/pasar" class="caja-accion">
+      <h3><%- icono('Building2') %>Pasar a otra empresa</h3>
+      <div class="rejilla-form">
+        <div class="campo"><label>Empresa</label><select name="empresa_id"><% empresasMenu.forEach(x => { %><option value="<%= x.id %>"><%= x.nombre %></option><% }) %></select></div>
+        <div class="campo"><label class="check" style="margin-top:26px"><input type="checkbox" name="admin" value="1"> Será el administrador de esa empresa</label></div>
+      </div>
+      <div class="ayuda">Entra con su mismo usuario y contraseña, directo a esa empresa. Aquí queda desactivado y lo que hizo (pagos, tickets) se conserva.</div>
+      <div class="pie-form"><button class="btn"><%- icono('ArrowRightLeft') %>Pasar</button></div>
+    </form>
+    <% } %>
+    <form method="post" action="/equipo/<%= e.id %>/eliminar" class="caja-accion" id="form-eliminar">
+      <h3><%- icono('Trash2') %>Eliminar</h3>
+      <div class="ayuda">Solo se puede eliminar a quien no ha registrado nada (pagos, tickets, cambios). Si ya trabajó en el sistema, desmarca "Puede entrar al sistema": queda sin acceso y su historial no se pierde.</div>
+      <div class="pie-form" id="eli-1"><button type="button" class="btn rojo" onclick="document.getElementById('eli-1').hidden=true;document.getElementById('eli-2').hidden=false"><%- icono('Trash2') %>Eliminar a <%= e.nombre %></button></div>
+      <div class="pie-form" id="eli-2" hidden><span>¿Seguro que quieres eliminar a <strong><%= e.nombre %></strong>?</span>
+        <button type="button" class="btn" onclick="document.getElementById('eli-2').hidden=true;document.getElementById('eli-1').hidden=false">No</button><button class="btn rojo">Sí, eliminar</button></div>
+    </form>
+  <% } %>
 </div></div>
 </div>
 <script>

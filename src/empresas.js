@@ -290,7 +290,7 @@ function moverUsuarios(ids, empresaId, quienId, { adminId = null } = {}) {
     if (nuevo !== u.id) for (const [t, cs] of Object.entries(REF_USUARIO)) if (existe(dst, t)) for (const col of cs) if (cols(dst, t).includes(col)) dst.prepare(`UPDATE "${t}" SET "${col}" = ? WHERE "${col}" = ?`).run(nuevo, u.id);
     // En la principal: desactivado y con el nombre de usuario liberado (para que entre directo a su empresa)
     dbPrincipal.prepare('UPDATE usuarios SET activo = 0, usuario = ? WHERE id = ?').run(`${u.usuario}·en ${e.nombre}`.slice(0, 60), u.id);
-    dbPrincipal.prepare('DELETE FROM sesiones WHERE datos LIKE ?').run(`%"staffId":${u.id}%`);
+    require('./db').cerrarSesionesDe(u.id, null);
     hechos.push(u.nombre + (adminId === u.id ? ' (administrador)' : ''));
   }
   if (hechos.length) {
