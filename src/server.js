@@ -2214,10 +2214,11 @@ app.post('/clientes/:id/wifi', permiso('clientes.editar_servicio'), async (req, 
 });
 app.post('/clientes/:id/onu/wifi-encender', permiso('clientes.editar_servicio'), async (req, res) => {
   try {
-    const e = remotoDe(req), on = req.body.encender === '1';
-    acs.tareaEncender(e, on, req.usuario.nombre);
-    registrar(on ? 'WiFi encendido (remoto)' : 'WiFi apagado (remoto)', { usuario_id: req.usuario.id, cliente_id: Number(req.params.id) });
-    await avisarCambio(req, e, on ? 'Encender WiFi pedido.' : 'Apagar WiFi pedido.');
+    const e = remotoDe(req), on = req.body.encender === '1', banda = ['2.4', '5'].includes(req.body.banda) ? req.body.banda : null;
+    const nb = banda ? ` ${banda === '5' ? '5 GHz' : '2.4 GHz'}` : '';
+    acs.tareaEncender(e, on, req.usuario.nombre, banda);
+    registrar(`WiFi${nb} ${on ? 'encendido' : 'apagado'} (remoto)`, { usuario_id: req.usuario.id, cliente_id: Number(req.params.id) });
+    await avisarCambio(req, e, `${on ? 'Encender' : 'Apagar'} WiFi${nb} pedido.`);
   } catch (er) { flash(req, 'error', er.message); }
   res.redirect(`/clientes/${req.params.id}#wifi`);
 });

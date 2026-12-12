@@ -156,14 +156,15 @@ function tareaWifi(e, { ssid24, clave24, ssid5, clave5 }, quien) {
   dbPrincipal.prepare('UPDATE acs_equipos SET wifi_deseado = ? WHERE id = ?').run(JSON.stringify(deseado), e.id);
   return encolar(e.id, 'spv', { valores, que: 'WiFi' }, quien);
 }
-function tareaEncender(e, encender, quien) {
+function tareaEncender(e, encender, quien, banda = null) {
   const r = resumen(e), p = leerParams(e), valores = [];
   // Cada ONU quiere el valor como lo reporta: unas 1/0 (Huawei y clones), otras true/false
   const valor = (ruta) => (/^[01]$/.test(String((p[ruta] || {}).v)) ? (encender ? '1' : '0') : (encender ? 'true' : 'false'));
-  for (const w of [r.wifi24, r.wifi5]) if (w && w.activo !== encender) for (const x of w.rutasEnable) valores.push([x, valor(x), 'boolean']);
-  if (!valores.length && [r.wifi24, r.wifi5].some(Boolean)) throw new Error(encender ? 'El WiFi ya está encendido' : 'El WiFi ya está apagado');
+  const redes = banda === '5' ? [r.wifi5] : banda === '2.4' ? [r.wifi24] : [r.wifi24, r.wifi5];
+  for (const w of redes) if (w && w.activo !== encender) for (const x of w.rutasEnable) valores.push([x, valor(x), 'boolean']);
+  if (!valores.length && redes.some(Boolean)) throw new Error(encender ? 'El WiFi ya está encendido' : 'El WiFi ya está apagado');
   if (!valores.length) throw new Error('No se encontró cómo encender el WiFi en este equipo. Revisa sus datos en ONU remotas.');
-  return encolar(e.id, 'spv', { valores, que: encender ? 'Encender WiFi' : 'Apagar WiFi' }, quien);
+  return encolar(e.id, 'spv', { valores, que: `${encender ? 'Encender' : 'Apagar'} WiFi${banda ? ' ' + (banda === '5' ? '5 GHz' : '2.4 GHz') : ''}` }, quien);
 }
 function tareaPppoe(e, usuario, clave, quien) {
   const r = resumen(e);
@@ -207,8 +208,10 @@ function pedirConexion(e) {
 
 // ---------- sesión TR-069 ----------
 const sesiones = new Map(); // sid → { equipoId, ns, cola, enviada, eventos }
-function guardarParams(e, lista) {
+function guardarParams(e, lista, reemplazar = []) {
   const p = leerParams(e);
+  // Lo leído de una rama completa la reemplaza (si una red o un equipo ya no existe, desaparece)
+  for (const k of Object.keys(p)) if (reemplazar.some((r) => r.endsWith('.') && k.startsWith(r))) delete p[k];
   for (const x of lista) p[x.nombre] = { v: x.valor, t: x.tipo };
   dbPrincipal.prepare('UPDATE acs_equipos SET parametros = ? WHERE id = ?').run(JSON.stringify(p), e.id);
 }
@@ -309,7 +312,7 @@ function procesar(s, xml) {
   const m = metodo(xml), r = s.enviada;
   s.enviada = null;
   const e = equipo(s.equipoId);
-  if (m === 'GetParameterValuesResponse') guardarParams(e, valores(xml));
+  if (m === 'GetParameterValuesResponse') guardarParams(e, valores(xml), (r && r.nombres) || []);
   else if (m === 'SetParameterValuesResponse') {
     if (r && r.ajuste) dbPrincipal.prepare('UPDATE acs_equipos SET ajustado = 1 WHERE id = ?').run(e.id);
     if (r && r.valores) guardarParams(e, r.valores.filter(([n]) => !/Password|KeyPassphrase|PreSharedKey/.test(n)).map(([nombre, valor, tipo]) => ({ nombre, valor, tipo })));
