@@ -159,9 +159,69 @@ function moverRouter(routerId, empresaId) {
     try { dbPrincipal.exec('ROLLBACK'); } catch { /* nada */ }
     throw err;
   } finally { dst.exec('PRAGMA foreign_keys = ON'); dbPrincipal.exec('PRAGMA foreign_keys = ON'); }
+  // Cada uno con sus zonas
+  try {
+    const zE = limpiarZonasEmpresa(empresaId), zP = limpiarZonasPrincipal(), pE = limpiarPlanesEmpresa(empresaId);
+    dst.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('zonas_limpias', '1')").run();
+    dst.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('planes_limpios', '1')").run();
+    movidos.zonasQuitadas = zE + zP; movidos.planesQuitados = pE;
+  } catch (er) { console.error('Zonas al mover:', er.message); }
   registrar('Router movido a otra empresa', { detalle: `${s.r.nombre} → ${e.nombre}: ${s.C.length} clientes, ${s.A.length} antenas, ${s.F.length} facturas` });
   conEmpresa(empresaId, () => registrar('Router recibido de la empresa principal', { detalle: `${s.r.nombre}: ${s.C.length} clientes, ${s.A.length} antenas, ${s.F.length} facturas` }));
   return { router: s.r.nombre, movidos };
+}
+
+// ---------- Zonas: cada empresa solo con las suyas ----------
+// Una zona se queda si es de un router de esa base o si algo la usa (clientes, antenas, tickets, apagados, usuarios).
+function zonasEnUso(b) {
+  const usadas = new Set();
+  for (const t of ['clientes', 'antenas', 'tickets', 'apagados']) if (existe(b, t)) for (const x of b.prepare(`SELECT DISTINCT zona_id z FROM "${t}" WHERE zona_id IS NOT NULL`).all()) usadas.add(x.z);
+  for (const u of b.prepare('SELECT zonas FROM usuarios WHERE zonas IS NOT NULL').all()) { try { for (const z of JSON.parse(u.zonas)) usadas.add(Number(z)); } catch { /* nada */ } }
+  if (existe(b, 'antenas') && cols(b, 'antenas').includes('zonas_extra')) for (const a of b.prepare('SELECT zonas_extra FROM antenas WHERE zonas_extra IS NOT NULL').all()) { try { for (const z of JSON.parse(a.zonas_extra)) usadas.add(Number(z)); } catch { /* nada */ } }
+  return usadas;
+}
+function quitarZonas(b, ids) {
+  if (!ids.length) return 0;
+  const l = ids.join(',');
+  if (existe(b, 'plan_precios')) b.prepare(`DELETE FROM plan_precios WHERE zona_id IN (${l})`).run();
+  return b.prepare(`DELETE FROM zonas WHERE id IN (${l})`).run().changes;
+}
+// En la empresa: fuera las zonas copiadas que no son de su router ni las usa nadie
+function limpiarZonasEmpresa(empresaId) {
+  const b = baseDe(empresaId), usadas = zonasEnUso(b);
+  const routers = new Set(b.prepare('SELECT id FROM routers').all().map((r) => r.id));
+  const fuera = b.prepare('SELECT id, router_id FROM zonas').all().filter((z) => !usadas.has(z.id) && !(z.router_id && routers.has(z.router_id))).map((z) => z.id);
+  return quitarZonas(b, fuera);
+}
+// En la principal: fuera las zonas de un router que ya no está aquí, si nadie las usa
+function limpiarZonasPrincipal() {
+  const usadas = zonasEnUso(dbPrincipal);
+  const routers = new Set(dbPrincipal.prepare('SELECT id FROM routers').all().map((r) => r.id));
+  const fuera = dbPrincipal.prepare('SELECT id, router_id FROM zonas WHERE router_id IS NOT NULL').all().filter((z) => !routers.has(z.router_id) && !usadas.has(z.id)).map((z) => z.id);
+  return quitarZonas(dbPrincipal, fuera);
+}
+// Planes: en la empresa solo los que usan sus clientes (los demás eran copias de la principal).
+// En la principal no se quita ninguno: un plan sin clientes puede ser uno que todavía vendes.
+function limpiarPlanesEmpresa(empresaId) {
+  const b = baseDe(empresaId), usados = new Set();
+  for (const [t, cs] of [['clientes', ['plan_id']], ['cliente_conexiones', ['plan_id']], ['pruebas_plan', ['plan_id', 'plan_original_id']]])
+    if (existe(b, t)) for (const c of cs) if (cols(b, t).includes(c)) for (const x of b.prepare(`SELECT DISTINCT "${c}" p FROM "${t}" WHERE "${c}" IS NOT NULL`).all()) usados.add(x.p);
+  const fuera = b.prepare('SELECT id FROM planes').all().map((p) => p.id).filter((id) => !usados.has(id));
+  if (!fuera.length) return 0;
+  if (existe(b, 'plan_precios')) b.prepare(`DELETE FROM plan_precios WHERE plan_id IN (${fuera.join(',')})`).run();
+  return b.prepare(`DELETE FROM planes WHERE id IN (${fuera.join(',')})`).run().changes;
+}
+// Una sola vez por empresa (las que se crearon antes de esto traían todas las zonas y planes)
+function revisarZonas() {
+  for (const e of empresas()) {
+    const b = baseDe(e.id);
+    if (!b.prepare('SELECT COUNT(*) n FROM routers').get().n) continue; // todavía no tiene router: se limpia al moverlo
+    const hecho = (k) => (b.prepare('SELECT valor FROM config WHERE clave = ?').get(k) || {}).valor === '1';
+    const marcar = (k) => b.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES (?, '1')").run(k);
+    try { if (!hecho('zonas_limpias')) { limpiarZonasEmpresa(e.id); marcar('zonas_limpias'); } } catch (er) { console.error('Zonas', e.nombre, er.message); }
+    try { if (!hecho('planes_limpios')) { limpiarPlanesEmpresa(e.id); marcar('planes_limpios'); } } catch (er) { console.error('Planes', e.nombre, er.message); }
+  }
+  try { limpiarZonasPrincipal(); } catch (er) { console.error('Zonas principal', er.message); }
 }
 
 // Logo propio de cada empresa (si no tiene, se usa el de la principal)
@@ -218,4 +278,4 @@ function moverUsuarios(ids, empresaId, quienId, { adminId = null } = {}) {
   return hechos;
 }
 
-module.exports = { moverUsuarios, crear, espejo, vistaPrevia, moverRouter, archivoLogo, guardarLogo };
+module.exports = { limpiarPlanesEmpresa, revisarZonas, limpiarZonasEmpresa, moverUsuarios, crear, espejo, vistaPrevia, moverRouter, archivoLogo, guardarLogo };

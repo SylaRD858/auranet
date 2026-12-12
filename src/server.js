@@ -2872,6 +2872,7 @@ if (require.main === module) {
   olt.iniciar();
   respaldos.iniciar();
   setTimeout(() => vpn.resincronizar().catch((e) => console.error('VPN:', e.message)), 15000);
+  setTimeout(() => { try { require('./empresas').revisarZonas(); } catch (e) { console.error('Zonas:', e.message); } }, 5000);
   // Una vez: los IP Binding creados como "regular" se pasan a "bypassed" (si no, al cliente le sale el hotspot)
   setTimeout(() => paraCadaEmpresa(async () => {
     if (config().arreglo_bindings_bypassed === '1') return;
