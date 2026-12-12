@@ -132,7 +132,8 @@ function lecturaFallida(tipo, eq, error) {
     } catch { /* sin historial */ }
   }
   if (!e.primer_fallo) e.primer_fallo = e.ultimo_ok ? Math.min(t, e.ultimo_ok + (tipo === 'router' ? 60 : 120)) : t;
-  if (!e.caida_id && e.fallos >= FALLOS_PARA_CAIDA[tipo]) {
+  // Un equipo que nunca respondió (recién agregado y mal configurado) no está "caído": no abre ticket ni alerta.
+  if (!e.caida_id && e.fallos >= FALLOS_PARA_CAIDA[tipo] && e.ultimo_ok) {
     const msg = String(error || 'No responde').slice(0, 300);
     // Una antena detrás de un router caído no es una avería aparte: se anota sin alerta.
     const rCaido = tipo === 'antena' && eq.router_id ? abierta('router', eq.router_id) : null;
