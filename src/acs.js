@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS acs_tareas (
   id INTEGER PRIMARY KEY, equipo_id INTEGER NOT NULL, tipo TEXT NOT NULL, datos TEXT, estado TEXT NOT NULL DEFAULT 'pendiente',
   resultado TEXT, quien TEXT, creada INTEGER NOT NULL, hecha INTEGER);
 `);
+if (!dbPrincipal.prepare('PRAGMA table_info(acs_equipos)').all().some((c) => c.name === 'ultima_lectura')) dbPrincipal.exec('ALTER TABLE acs_equipos ADD COLUMN ultima_lectura INTEGER');
+// La ONU pasa cada minuto a ver si hay órdenes (visita corta); la lectura completa se hace cada 5 minutos
+const INTERVALO = 60, LECTURA = 300, AJUSTE = 2; // AJUSTE sube cuando cambia lo que se le pone a todas las ONU
 
 const ahora = () => Math.floor(Date.now() / 1000);
 const cfg = (k) => (dbPrincipal.prepare('SELECT valor FROM config WHERE clave = ?').get(k) || {}).valor || '';
@@ -248,13 +251,19 @@ function armarCola(e, eventos) {
   const cola = [];
   const mgmt = `${e.raiz}.ManagementServer.`;
   const reset = eventos.includes('0 BOOTSTRAP');
-  if (!e.ajustado || reset) {
+  if ((e.ajustado || 0) < AJUSTE || reset) {
     // Que se reporte cada 5 minutos y que acepte que AuraNet lo llame para conectarse al momento
     const { crUsuario, crClave } = credenciales();
-    cola.push({ tipo: 'spv', valores: [[mgmt + 'PeriodicInformEnable', 'true', 'boolean'], [mgmt + 'PeriodicInformInterval', '300', 'unsignedInt'],
+    cola.push({ tipo: 'spv', valores: [[mgmt + 'PeriodicInformEnable', 'true', 'boolean'], [mgmt + 'PeriodicInformInterval', String(INTERVALO), 'unsignedInt'],
       [mgmt + 'ConnectionRequestUsername', crUsuario, 'string'], [mgmt + 'ConnectionRequestPassword', crClave, 'string']], ajuste: true, opcional: true });
   }
-  for (const r of rutasLectura(e.raiz)) cola.push({ tipo: 'gpv', nombres: [r], opcional: true });
+  // Lectura completa solo si toca (cada 5 min), si se pidió "Actualizar", o si la ONU acaba de encender o resetearse
+  const pideLeer = dbPrincipal.prepare("SELECT 1 FROM acs_tareas WHERE equipo_id = ? AND tipo = 'leer' AND estado = 'pendiente'").get(e.id);
+  const encendio = eventos.some((x) => /^(0 BOOTSTRAP|1 BOOT|4 VALUE CHANGE)$/.test(x));
+  if (reset || encendio || pideLeer || !e.ultima_lectura || ahora() - e.ultima_lectura >= LECTURA) {
+    dbPrincipal.prepare('UPDATE acs_equipos SET ultima_lectura = ? WHERE id = ?').run(ahora(), e.id);
+    for (const r of rutasLectura(e.raiz)) cola.push({ tipo: 'gpv', nombres: [r], opcional: true });
+  }
   cola.push({ tipo: 'fase2', reset });
   return cola;
 }
@@ -319,7 +328,7 @@ function procesar(s, xml) {
   const e = equipo(s.equipoId);
   if (m === 'GetParameterValuesResponse') guardarParams(e, valores(xml), (r && r.nombres) || []);
   else if (m === 'SetParameterValuesResponse') {
-    if (r && r.ajuste) dbPrincipal.prepare('UPDATE acs_equipos SET ajustado = 1 WHERE id = ?').run(e.id);
+    if (r && r.ajuste) dbPrincipal.prepare('UPDATE acs_equipos SET ajustado = ? WHERE id = ?').run(AJUSTE, e.id);
     if (r && r.valores) guardarParams(e, r.valores.filter(([n]) => !/Password|KeyPassphrase|PreSharedKey/.test(n)).map(([nombre, valor, tipo]) => ({ nombre, valor, tipo })));
     if (r && r.resto && r.resto.length && r.valores.length === 1) { // por separado: seguir con los demás datos
       s.cola.unshift({ tipo: 'spv', valores: r.resto[0], resto: r.resto.slice(1), tareaId: r.tareaId, parcial: true });
@@ -337,7 +346,7 @@ function procesar(s, xml) {
       return;
     }
     if (r && r.parcial) { terminarTarea(r, true, 'Aplicado en parte'); return; }
-    if (r && r.ajuste) dbPrincipal.prepare('UPDATE acs_equipos SET ajustado = 1 WHERE id = ?').run(e.id); // no insistir cada vez
+    if (r && r.ajuste) dbPrincipal.prepare('UPDATE acs_equipos SET ajustado = ? WHERE id = ?').run(AJUSTE, e.id); // no insistir cada vez
     if (!(r && r.opcional)) dbPrincipal.prepare('UPDATE acs_equipos SET error = ? WHERE id = ?').run(txt, e.id);
     terminarTarea(r, false, txt);
   }

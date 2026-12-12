@@ -2199,7 +2199,7 @@ function remotoDe(req) {
 }
 async function avisarCambio(req, e, txt) {
   const ya = await acs.pedirConexion(e);
-  flash(req, 'ok', `${txt} ${ya ? 'Se le pidió al equipo que lo aplique ahora mismo; en unos segundos toca Actualizar.' : 'Se aplica cuando el equipo se reporte (máximo 5 minutos).'}`);
+  flash(req, 'ok', `${txt} ${ya ? 'Se le pidió al equipo que lo aplique ahora mismo; en unos segundos toca Actualizar.' : 'Se aplica cuando la ONU pase a buscar órdenes (en menos de 1 minuto).'}`);
 }
 app.post('/clientes/:id/wifi', permiso('clientes.editar_servicio'), async (req, res) => {
   try {
