@@ -4,8 +4,9 @@ const fs = require('fs');
 const path = require('path');
 const { db, dbPrincipal, empresas, baseDe, conEmpresa, sincronizarEsquema, archivoEmpresa, registrar, DATA_DIR } = require('./db');
 
-// Lo que una empresa nueva recibe de la principal para arrancar ("los datos predeterminados que tenemos")
-const COPIAR = ['config', 'roles', 'planes', 'plan_precios', 'zonas', 'metodos_facturacion'];
+// Lo que una empresa nueva recibe de la principal para arrancar: configuración (diseño de factura, avisos…), roles y
+// métodos de facturación. Zonas y planes no: son de cada empresa (al pasarle un router llegan los que usan sus clientes).
+const COPIAR = ['config', 'roles', 'metodos_facturacion'];
 // Configuración que no se copia: es propia de la principal (copias de seguridad, Drive, arreglos ya hechos)
 const CONFIG_NO = /^(respaldo_|drive_|arreglo_|migr_)/;
 
@@ -40,6 +41,8 @@ function crear({ nombre }) {
     dst.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('nombre_empresa', ?)").run(nombre);
     for (const k of ['fac_razon_social', 'fac_rnc', 'fac_telefono', 'fac_email', 'fac_web', 'fac_oficina']) dst.prepare("UPDATE config SET valor = '' WHERE clave = ?").run(k);
     dst.prepare("UPDATE config SET valor = ? WHERE clave = 'fac_razon_social'").run(nombre);
+    // Empresa nueva: no necesita la limpieza única de zonas y planes de las primeras empresas
+    for (const k of ['zonas_limpias', 'planes_limpios']) dst.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES (?, '1')").run(k);
     dst.exec('COMMIT');
   } catch (e) { try { dst.exec('ROLLBACK'); } catch { /* nada */ } throw e; } finally { dst.exec('PRAGMA foreign_keys = ON'); }
   registrar('Empresa creada', { detalle: nombre });
@@ -133,6 +136,19 @@ function moverRouter(routerId, empresaId) {
   const dir = path.join(DATA_DIR, 'respaldos'); fs.mkdirSync(dir, { recursive: true });
   const sello = new Date().toISOString().replace(/[:.]/g, '-');
   dbPrincipal.exec(`VACUUM INTO '${path.join(dir, `antes-de-mover-${sello}.db`).replace(/'/g, "''")}'`);
+  // Zonas, planes y métodos que necesita lo que se mueve
+  const L = s.lista, necesarios = { planes: [], zonas: [], metodos: [] };
+  const juntar = (sql) => dbPrincipal.prepare(sql).all().map((x) => x.v).filter((v) => v != null);
+  necesarios.planes = [...new Set([...juntar(`SELECT plan_id v FROM clientes WHERE id IN (${L(s.C)})`), ...(existe(dbPrincipal, 'cliente_conexiones') ? juntar(`SELECT plan_id v FROM cliente_conexiones WHERE id IN (${L(s.X)})`) : []),
+    ...(existe(dbPrincipal, 'pruebas_plan') ? juntar(`SELECT plan_id v FROM pruebas_plan WHERE cliente_id IN (${L(s.C)}) UNION SELECT plan_original_id FROM pruebas_plan WHERE cliente_id IN (${L(s.C)})`) : [])])];
+  necesarios.zonas = [...new Set([...juntar(`SELECT zona_id v FROM clientes WHERE id IN (${L(s.C)})`), ...juntar(`SELECT zona_id v FROM antenas WHERE id IN (${L(s.A)})`),
+    ...juntar(`SELECT zona_id v FROM tickets WHERE id IN (${L(s.T)})`), ...juntar(`SELECT id v FROM zonas WHERE router_id = ${s.r.id}`)])];
+  necesarios.metodos = [...new Set([...juntar(`SELECT metodo_id v FROM clientes WHERE id IN (${L(s.C)})`), ...(necesarios.zonas.length ? juntar(`SELECT metodo_id v FROM zonas WHERE id IN (${necesarios.zonas.join(',')})`) : [])])];
+  // Un plan o zona con el mismo número pero otro nombre (creado en la empresa) no se puede pisar
+  for (const [t, ids] of [['planes', necesarios.planes], ['zonas', necesarios.zonas]]) for (const id of ids) {
+    const ya = dst.prepare(`SELECT nombre FROM "${t}" WHERE id = ?`).get(id), mio = dbPrincipal.prepare(`SELECT nombre FROM "${t}" WHERE id = ?`).get(id);
+    if (ya && mio && ya.nombre !== mio.nombre) throw new Error(`En ${e.nombre} ya hay ${t === 'planes' ? 'un plan' : 'una zona'} "${ya.nombre}" con el mismo número que tu "${mio.nombre}". Mueve el router antes de crear ${t} en la empresa.`);
+  }
   // Si en la empresa ya hay algo con el mismo número (se creó ahí), no se puede mover con los mismos id
   for (const [t, cond] of Object.entries(R)) {
     if (!existe(dbPrincipal, t) || !existe(dst, t) || !cols(dst, t).includes('id')) continue;
@@ -145,12 +161,16 @@ function moverRouter(routerId, empresaId) {
   try {
     dst.exec('BEGIN'); dbPrincipal.exec('BEGIN');
     for (const [t, cond] of Object.entries(R)) movidos[t] = copiarFilas(dst, t, `WHERE ${cond}`);
-    // Los planes y zonas nuevos de la principal que la empresa todavía no tenga
-    for (const t of ['planes', 'plan_precios', 'zonas', 'metodos_facturacion']) {
+    // Solo las zonas y planes que usa lo que se mueve (lo que la empresa ya tenga no se toca)
+    for (const [t, ids] of [['planes', necesarios.planes], ['zonas', necesarios.zonas], ['metodos_facturacion', necesarios.metodos]]) {
       if (!existe(dst, t)) continue;
-      const tiene = new Set(cols(dst, t).includes('id') ? dst.prepare(`SELECT id FROM "${t}"`).all().map((x) => x.id) : []);
-      if (cols(dbPrincipal, t).includes('id')) for (const f of dbPrincipal.prepare(`SELECT id FROM "${t}"`).all()) if (!tiene.has(f.id)) copiarFilas(dst, t, 'WHERE id = ?', [f.id]);
+      for (const id of ids) {
+        const ya = dst.prepare(`SELECT * FROM "${t}" WHERE id = ?`).get(id);
+        if (!ya) copiarFilas(dst, t, 'WHERE id = ?', [id]);
+      }
     }
+    if (existe(dst, 'plan_precios') && necesarios.planes.length && necesarios.zonas.length)
+      copiarFilas(dst, 'plan_precios', `WHERE plan_id IN (${necesarios.planes.join(',')}) AND zona_id IN (${necesarios.zonas.join(',')})`);
     // Se borra de la principal en orden inverso (primero lo que depende)
     for (const [t, cond] of Object.entries(R).reverse()) if (existe(dbPrincipal, t)) dbPrincipal.prepare(`DELETE FROM "${t}" WHERE ${cond}`).run();
     dst.exec('COMMIT'); dbPrincipal.exec('COMMIT');
@@ -161,10 +181,12 @@ function moverRouter(routerId, empresaId) {
   } finally { dst.exec('PRAGMA foreign_keys = ON'); dbPrincipal.exec('PRAGMA foreign_keys = ON'); }
   // Cada uno con sus zonas
   try {
-    const zE = limpiarZonasEmpresa(empresaId), zP = limpiarZonasPrincipal(), pE = limpiarPlanesEmpresa(empresaId);
-    dst.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('zonas_limpias', '1')").run();
-    dst.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('planes_limpios', '1')").run();
-    movidos.zonasQuitadas = zE + zP; movidos.planesQuitados = pE;
+    // En la principal: fuera las zonas del router que se fue (si nadie las usa).
+    movidos.zonasQuitadas = limpiarZonasPrincipal();
+    // Empresas creadas antes de este cambio traían copia de todas tus zonas y planes: se limpian una sola vez
+    const hecho = (k) => (dst.prepare('SELECT valor FROM config WHERE clave = ?').get(k) || {}).valor === '1';
+    if (!hecho('zonas_limpias')) { limpiarZonasEmpresa(empresaId); dst.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('zonas_limpias', '1')").run(); }
+    if (!hecho('planes_limpios')) { limpiarPlanesEmpresa(empresaId); dst.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('planes_limpios', '1')").run(); }
   } catch (er) { console.error('Zonas al mover:', er.message); }
   registrar('Router movido a otra empresa', { detalle: `${s.r.nombre} → ${e.nombre}: ${s.C.length} clientes, ${s.A.length} antenas, ${s.F.length} facturas` });
   conEmpresa(empresaId, () => registrar('Router recibido de la empresa principal', { detalle: `${s.r.nombre}: ${s.C.length} clientes, ${s.A.length} antenas, ${s.F.length} facturas` }));
