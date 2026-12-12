@@ -38,10 +38,7 @@
     <div class="pie-form"><% if (editar) { %><a class="btn" href="/zonas">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>
   </form>
   <% if (editar) { %>
-  <form method="post" action="/zonas/<%= e.id %>/eliminar" onsubmit="return confirm('¿Eliminar la zona <%= e.nombre.replace(/'/g, '') %>?')" style="border-top:1px solid var(--borde);margin-top:16px;padding-top:12px">
-    <button class="btn rojo peq" <%= e.clientes ? 'disabled title="Tiene clientes"' : '' %>><%- icono('Trash2') %>Eliminar zona</button>
-    <% if (e.clientes) { %><span class="ayuda"> Tiene <%= e.clientes %> cliente(s): pásalos a otra zona para poder eliminarla.</span><% } %>
-  </form>
+  <%- include('partials/eliminar', { accion: '/zonas/' + e.id + '/eliminar', nombre: e.nombre, que: 'la zona', bloqueado: e.clientes ? 'Tiene ' + e.clientes + ' cliente(s): pásalos a otra zona para poder eliminarla.' : '' }) %>
   <% } %>
 </div></div>
 </div>

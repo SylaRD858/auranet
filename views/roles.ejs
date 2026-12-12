@@ -21,5 +21,6 @@
     </div>
     <div class="pie-form"><% if (editar) { %><a class="btn" href="/roles">Cancelar</a><% } %><button class="btn prim">Guardar rol</button></div>
   </form>
+  <% if (editar) { %><%- include('partials/eliminar', { accion: '/roles/' + editar.id + '/eliminar', nombre: editar.nombre, que: 'el rol', bloqueado: editar.sistema ? 'El rol de administrador no se puede eliminar.' : editar.usuarios ? 'Lo tienen ' + editar.usuarios + ' usuario(s): cámbiales el rol en Equipo para poder eliminarlo.' : '' }) %><% } %>
 </div></div>
 <%- include('partials/bottom') %>

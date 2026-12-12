@@ -1794,11 +1794,15 @@ app.post('/antenas/:id/eliminar', permiso('antenas.gestionar'), async (req, res)
   const a = db.prepare('SELECT * FROM antenas WHERE id = ?').get(req.params.id);
   if (a) {
     await ant.quitarAcceso(a);
-    db.prepare('DELETE FROM antena_lecturas WHERE antena_id = ?').run(a.id);
-    db.prepare('DELETE FROM estaciones WHERE antena_id = ?').run(a.id);
+    // Lo que dependía de ella: lecturas fuera; tickets y otras antenas quedan sin ella (no se pierden)
+    const borrar = (sql) => { try { db.prepare(sql).run(a.id); } catch { /* tabla que no existe */ } };
+    for (const t of ['antena_lecturas', 'estaciones', 'ap_carga', 'cambios_canal', 'alertas_calidad']) borrar(`DELETE FROM ${t} WHERE antena_id = ?`);
+    borrar("DELETE FROM vig_estado WHERE tipo = 'antena' AND equipo_id = ?");
+    borrar("UPDATE vig_caidas SET fin = COALESCE(fin, strftime('%s','now')) WHERE tipo = 'antena' AND equipo_id = ?");
+    for (const [t, c] of [['tickets', 'antena_id'], ['apagados', 'antena_id'], ['antenas', 'enlace_id']]) borrar(`UPDATE ${t} SET ${c} = NULL WHERE ${c} = ?`);
     db.prepare('DELETE FROM antenas WHERE id = ?').run(a.id);
     registrar('Antena eliminada', { usuario_id: req.usuario.id, detalle: `${a.nombre} (${a.ip})` });
-    flash(req, 'ok', `Antena ${a.nombre} eliminada`);
+    flash(req, 'ok', `Se eliminó la antena ${a.nombre}`);
   }
   res.redirect('/antenas');
 });
@@ -2121,7 +2125,7 @@ app.post('/olt/:id/eliminar', permiso('olt.gestionar'), async (req, res) => {
     db.prepare('DELETE FROM onus WHERE olt_id = ?').run(o.id);
     db.prepare('DELETE FROM olts WHERE id = ?').run(o.id);
     registrar('OLT eliminada', { usuario_id: req.usuario.id, detalle: `${o.nombre} (${o.ip})` });
-    flash(req, 'ok', `OLT ${o.nombre} eliminada`);
+    flash(req, 'ok', `Se eliminó la OLT ${o.nombre}`);
   }
   res.redirect('/olt');
 });
@@ -2524,15 +2528,71 @@ app.get('/routers/:id/siguiente-ip', permiso('clientes.crear', 'clientes.editar_
   res.json(ip ? { ip, rango: r.rango_ip, router: r.nombre } : { ip: null, motivo: `No quedan IPs libres en ${r.rango_ip}` });
 });
 
+// Eliminar un router: solo si ya no tiene clientes, antenas ni OLT (los retirados quedan sin router)
+app.post('/routers/:id/eliminar', permiso('routers.gestionar'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  try {
+    if (!r || !routerOk(req, r.id)) throw new Error('Router no encontrado');
+    const n = (sql) => { try { return db.prepare(sql).get(r.id).n; } catch { return 0; } };
+    const usos = [[n("SELECT COUNT(*) n FROM clientes WHERE router_id = ? AND estado != 'retirado'"), 'cliente(s)'], [n("SELECT COUNT(*) n FROM cliente_conexiones WHERE router_id = ? AND estado != 'retirado'"), 'conexión(es) adicional(es)'],
+      [n('SELECT COUNT(*) n FROM antenas WHERE router_id = ?'), 'antena(s)'], [n('SELECT COUNT(*) n FROM olts WHERE router_id = ?'), 'OLT']].filter(([x]) => x).map(([x, t]) => `${x} ${t}`);
+    if (usos.length) throw new Error(`${r.nombre} todavía tiene ${usos.join(', ')}. Pásalos a otro router (o quítalos) para poder eliminarlo.`);
+    if (r.conexion === 'vpn') await vpn.quitar(r).catch(() => {});
+    const q = (sql) => { try { db.prepare(sql).run(r.id); } catch { /* nada */ } };
+    for (const t of ['clientes', 'cliente_conexiones', 'zonas', 'tickets']) q(`UPDATE ${t} SET router_id = NULL WHERE router_id = ?`);
+    for (const t of ['router_salud', 'router_ultima_lectura', 'equipos_red', 'conexiones']) q(`DELETE FROM ${t} WHERE router_id = ?`);
+    q("DELETE FROM vig_estado WHERE tipo = 'router' AND equipo_id = ?");
+    q("UPDATE vig_caidas SET fin = COALESCE(fin, strftime('%s','now')) WHERE tipo = 'router' AND equipo_id = ?");
+    db.prepare("DELETE FROM trafico WHERE serie = ? OR serie LIKE ?").run(`red:${r.id}`, `i:${r.id}:%`);
+    db.prepare('DELETE FROM routers WHERE id = ?').run(r.id);
+    registrar('Router eliminado', { usuario_id: req.usuario.id, detalle: r.nombre });
+    flash(req, 'ok', `Se eliminó el router ${r.nombre}. En el MikroTik no se tocó nada${r.conexion === 'vpn' ? ' (su usuario de VPN se dio de baja)' : ''}.`);
+    return res.redirect('/routers');
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(`/routers?editar=${req.params.id}`);
+});
+// Eliminar un rol que nadie tiene (el de administrador no se puede)
+app.post('/roles/:id/eliminar', permiso('roles.gestionar'), (req, res) => {
+  const r = db.prepare('SELECT * FROM roles WHERE id = ?').get(req.params.id);
+  try {
+    if (!r) throw new Error('Ese rol no existe');
+    if (r.sistema) throw new Error('El rol de administrador no se puede eliminar');
+    const n = db.prepare('SELECT COUNT(*) n FROM usuarios WHERE rol_id = ?').get(r.id).n;
+    if (n) throw new Error(`El rol ${r.nombre} lo tienen ${n} usuario(s): cámbiales el rol en Equipo para poder eliminarlo.`);
+    db.prepare('DELETE FROM roles WHERE id = ?').run(r.id);
+    registrar('Rol eliminado', { usuario_id: req.usuario.id, detalle: r.nombre });
+    flash(req, 'ok', `Se eliminó el rol ${r.nombre}`);
+    return res.redirect('/roles');
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(`/roles?editar=${req.params.id}`);
+});
+// Eliminar un método de facturación que no usa ninguna zona ni cliente
+app.post('/facturacion/metodos/:id/eliminar', permiso('facturacion.gestionar'), (req, res) => {
+  const m = db.prepare('SELECT * FROM metodos_facturacion WHERE id = ?').get(req.params.id);
+  try {
+    if (!m) throw new Error('Ese método no existe');
+    const z = db.prepare('SELECT COUNT(*) n FROM zonas WHERE metodo_id = ?').get(m.id).n;
+    const c = db.prepare("SELECT COUNT(*) n FROM clientes WHERE metodo_id = ? AND estado != 'retirado'").get(m.id).n;
+    if (z || c) throw new Error(`${m.nombre} lo usan ${[z && `${z} zona(s)`, c && `${c} cliente(s)`].filter(Boolean).join(' y ')}: ponles otro método para poder eliminarlo.`);
+    db.prepare("UPDATE clientes SET metodo_id = NULL WHERE metodo_id = ?").run(m.id);
+    db.prepare('DELETE FROM metodos_facturacion WHERE id = ?').run(m.id);
+    registrar('Método de facturación eliminado', { usuario_id: req.usuario.id, detalle: m.nombre });
+    flash(req, 'ok', `Se eliminó el método ${m.nombre}`);
+    return res.redirect('/facturacion');
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(`/facturacion?metodo=${req.params.id}`);
+});
 app.post('/zonas/:id/eliminar', permiso('zonas.gestionar'), (req, res) => {
   const z = db.prepare('SELECT * FROM zonas WHERE id = ?').get(req.params.id);
   const n = z ? db.prepare("SELECT COUNT(*) n FROM clientes WHERE zona_id = ?").get(z.id).n : 0;
   if (!z) flash(req, 'error', 'Zona no encontrada');
   else if (n) flash(req, 'error', `No se puede eliminar ${z.nombre}: tiene ${n} cliente(s). Pásalos a otra zona primero.`);
   else {
+    try { db.prepare('DELETE FROM plan_precios WHERE zona_id = ?').run(z.id); } catch { /* nada */ }
+    for (const t of ['antenas', 'tickets', 'apagados']) { try { db.prepare(`UPDATE ${t} SET zona_id = NULL WHERE zona_id = ?`).run(z.id); } catch { /* nada */ } }
     db.prepare('DELETE FROM zonas WHERE id = ?').run(z.id);
     registrar('Zona eliminada', { usuario_id: req.usuario.id, detalle: z.nombre });
-    flash(req, 'ok', `Zona ${z.nombre} eliminada`);
+    flash(req, 'ok', `Se eliminó la zona ${z.nombre}`);
   }
   res.redirect('/zonas');
 });

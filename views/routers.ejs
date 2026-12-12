@@ -85,6 +85,7 @@
     </div>
     <div class="pie-form"><% if (editar) { %><a class="btn" href="/routers">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>
   </form>
+  <% if (editar) { %><%- include('partials/eliminar', { accion: '/routers/' + editar.id + '/eliminar', nombre: editar.nombre, que: 'el router', ayuda: 'Solo si ya no tiene clientes, antenas ni OLT. Se quita de AuraNet; en el MikroTik no se toca nada.' }) %><% } %>
   <% if (editar) { %>
   <div style="border-top:1px solid var(--borde);margin-top:18px;padding-top:14px">
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><%- icono('CalendarClock') %><strong style="flex:1">Zonas y facturación de este router</strong>

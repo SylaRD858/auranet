@@ -1,0 +1,14 @@
+<%# Bloque "Eliminar" igual en todo el sistema: botón, y al tocarlo pregunta Sí / No (sin la ventanita del navegador).
+    Parámetros: accion (url del POST), nombre, que (ej. "la antena"), ayuda (texto opcional), bloqueado (texto si no se puede) %>
+<% const _k = 'el' + Math.random().toString(36).slice(2, 8); %>
+<form method="post" action="<%= accion %>" class="caja-accion">
+  <h3><%- icono('Trash2') %>Eliminar</h3>
+  <% if (typeof bloqueado !== 'undefined' && bloqueado) { %>
+    <div class="ayuda"><%= bloqueado %></div>
+  <% } else { %>
+    <% if (typeof ayuda !== 'undefined' && ayuda) { %><div class="ayuda"><%= ayuda %></div><% } %>
+    <div class="pie-form" id="<%= _k %>-1"><button type="button" class="btn rojo" onclick="document.getElementById('<%= _k %>-1').hidden=true;document.getElementById('<%= _k %>-2').hidden=false"><%- icono('Trash2') %>Eliminar <%= nombre %></button></div>
+    <div class="pie-form" id="<%= _k %>-2" hidden><span>¿Seguro que quieres eliminar <%= que %> <strong><%= nombre %></strong>?</span>
+      <button type="button" class="btn" onclick="document.getElementById('<%= _k %>-2').hidden=true;document.getElementById('<%= _k %>-1').hidden=false">No</button><button class="btn rojo">Sí, eliminar</button></div>
+  <% } %>
+</form>

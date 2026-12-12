@@ -38,6 +38,7 @@
     </div>
     <div class="pie-form"><% if (editarMetodo) { %><a class="btn" href="/facturacion">Cancelar</a><% } %><button class="btn prim">Guardar</button></div>
   </form>
+  <% if (editarMetodo) { %><%- include('partials/eliminar', { accion: '/facturacion/metodos/' + em.id + '/eliminar', nombre: em.nombre, que: 'el método', ayuda: 'Solo si ninguna zona ni cliente lo usa.' }) %><% } %>
   <script>
     (function () {
       const M = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];

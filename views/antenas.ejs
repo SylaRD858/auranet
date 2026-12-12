@@ -77,8 +77,7 @@
   <script>(function () { const s = document.getElementById('acceso'), a = document.getElementById('ayuda-acceso'), t = a.textContent;
     const f = () => { a.textContent = s.value === 'nat' ? t : 'El servidor entra directo a la IP de la antena. Solo sirve si esa IP se alcanza desde internet o desde el servidor.'; }; s.onchange = f; f(); })();</script>
   <% if (editar) { %>
-  <form method="post" action="/antenas/<%= e.id %>/eliminar" onsubmit="return confirm('¿Quitar la antena <%= e.nombre.replace(/'/g, '') %>? También se borra su regla NAT del router.')" style="border-top:1px solid var(--borde);margin-top:14px;padding-top:12px">
-    <button class="btn rojo peq"><%- icono('Trash2') %>Quitar antena</button></form>
+  <%- include('partials/eliminar', { accion: '/antenas/' + e.id + '/eliminar', nombre: e.nombre, que: 'la antena', ayuda: 'Se quita de AuraNet y se borra su regla NAT del router. En la antena no se toca nada. Los tickets que la mencionan se conservan.' }) %>
   <% } %>
 </div></div>
 <% } %>

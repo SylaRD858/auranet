@@ -98,8 +98,7 @@
       document.querySelectorAll('.olt-snmp').forEach((x) => { x.style.display = s.value === 'snmp' ? '' : 'none'; }); };
     s.addEventListener('change', ver); ver(); })();</script>
   <% if (editar.id) { %>
-  <form method="post" action="/olt/<%= e.id %>/eliminar" onsubmit="return confirm('¿Quitar esta OLT del sistema? No se toca nada en la OLT; se borra la regla NAT del router.')" style="border-top:1px solid var(--borde);margin-top:14px;padding-top:12px">
-    <button class="btn rojo peq"><%- icono('Trash2') %>Quitar OLT</button></form>
+  <%- include('partials/eliminar', { accion: '/olt/' + e.id + '/eliminar', nombre: e.nombre, que: 'la OLT', ayuda: 'Se quita de AuraNet con sus ONU y lecturas, y se borra su regla NAT del router. En la OLT no se toca nada.' }) %>
   <% } %>
 </div></div>
 <% } %>
