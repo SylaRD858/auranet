@@ -428,35 +428,37 @@
     <span class="chip <%= viva ? 'activo' : 'retirado' %>" style="margin-left:auto" title="Último reporte de la ONU"><%= viva ? 'Reportándose' : 'Sin reportar' %> · <%= haceR(E.ultimo) %></span></div><div class="cuerpo">
     <div class="ayuda" style="margin-bottom:8px"><%= E.modelo || E.clase %> · <%= E.serie %><%= R.pppoe && R.pppoe.usuario ? ' · PPPoE ' + R.pppoe.usuario + (R.pppoe.estado ? ' (' + (R.pppoe.estado === 'Connected' ? 'conectado' : R.pppoe.estado) + ')' : '') : '' %></div>
     <% if (E.error) { %><div class="aviso error" style="margin:0 0 8px"><%- icono('AlertCircle') %><div>La ONU respondió: <%= E.error %></div></div><% } %>
-    <dl>
-      <% [['2.4 GHz', R.wifi24, '2.4'], ['5 GHz', R.wifi5, '5']].forEach(([nb, w, bd]) => { if (!w) return; const k = 'wb' + bd.replace('.', ''); %><dt>WiFi <%= nb %></dt><dd><strong><%= w.ssid %></strong>
-        <span class="chip <%= w.activo ? 'activo' : 'suspendido' %>"><%= w.activo ? 'Encendido' : 'Apagado' %></span><%= w.activo && w.conectados != null ? ' · ' + w.conectados + ' conectados' : '' %>
-        <% if (puede('clientes.editar_servicio') && w.rutasEnable && w.rutasEnable.length) { %><div style="margin-top:4px">
-          <% if (!w.activo) { %><form method="post" action="/clientes/<%= c.id %>/onu/wifi-encender" class="enlinea"><input type="hidden" name="encender" value="1"><input type="hidden" name="banda" value="<%= bd %>"><button class="btn peq verde"><%- icono('Wifi') %>Encender <%= nb %></button></form>
-          <% } else { %><span id="<%= k %>-1"><button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('<%= k %>-2').hidden=false"><%- icono('WifiOff') %>Apagar <%= nb %></button></span>
-          <form id="<%= k %>-2" hidden method="post" action="/clientes/<%= c.id %>/onu/wifi-encender" class="enlinea"><input type="hidden" name="encender" value="0"><input type="hidden" name="banda" value="<%= bd %>"><small>¿Apagar el WiFi <%= nb %>?</small>
-            <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('<%= k %>-1').hidden=false">No</button><button class="btn peq rojo">Sí, apagar</button></form><% } %>
-        </div><% } %></dd><% }) %>
-      <% if (dz.clave24 && puede('clientes.ver_pppoe')) { %><dt>Clave puesta desde AuraNet</dt><dd><code><%= dz.clave24 %></code><%= dz.clave5 && dz.clave5 !== dz.clave24 ? ' · 5G: ' + dz.clave5 : '' %></dd><% } %>
-    </dl>
+    <% const espera = remoto.tareas.find(t => t.estado === 'pendiente' && (() => { try { return JSON.parse(t.datos).grupo === 'wifi'; } catch { return false; } })());
+       const editar = puede('clientes.editar_servicio'), redes = [['2.4 GHz', R.wifi24, '24'], ['5 GHz', R.wifi5, '5']].filter(x => x[1]); %>
+    <% if (espera) { %><div class="aviso info" style="margin:0 0 8px"><%- icono('Clock') %><div>Hay cambios esperando a la ONU: <%= JSON.parse(espera.datos).que %>. Si guardas otros, reemplazan a esos.</div></div><% } %>
+    <form method="post" action="/clientes/<%= c.id %>/wifi" id="f-wifi">
+    <% redes.forEach(([nb, w, bd]) => { const pe = (remoto.pend || {})['b' + bd] || {}, on = typeof pe.on === 'boolean' ? pe.on : w.activo, ssid = pe.ssid || w.ssid; %>
+      <div class="red-wifi">
+        <div class="red-cab"><strong>WiFi <%= nb %></strong>
+          <span class="chip <%= w.activo ? 'activo' : 'suspendido' %>"><%= w.activo ? 'Encendido' : 'Apagado' %></span><small class="ayuda"><%= w.activo && w.conectados != null ? w.conectados + ' conectados' : '' %></small>
+          <% if (editar && w.rutasEnable && w.rutasEnable.length) { %><span class="seg" style="margin-left:auto">
+            <label><input type="radio" name="on<%= bd %>" value="1" <%= on ? 'checked' : '' %>><span>Encendido</span></label><label><input type="radio" name="on<%= bd %>" value="0" <%= on ? '' : 'checked' %>><span>Apagado</span></label></span><% } %></div>
+        <% if (on !== w.activo || ssid !== w.ssid || pe.clave) { %><div class="ayuda" style="color:#b45309">Esperando a la ONU: <%= [on !== w.activo && (on ? 'encender' : 'apagar'), ssid !== w.ssid && 'nombre ' + ssid, pe.clave && 'clave nueva'].filter(Boolean).join(', ') %></div><% } %>
+        <% if (editar) { %><div class="campos" style="grid-template-columns:1fr 1fr;margin-top:6px">
+          <div class="campo"><label>Nombre</label><input name="ssid<%= bd %>" maxlength="32" value="<%= ssid %>"></div>
+          <div class="campo"><label>Clave</label><input name="clave<%= bd %>" id="clave<%= bd %>" minlength="8" maxlength="63" autocomplete="off" placeholder="Vacía = no cambiarla"></div>
+        </div><% } else { %><div style="margin-top:4px"><%= w.ssid %></div><% } %>
+      </div>
+    <% }) %>
+    <% if (dz.clave24 && puede('clientes.ver_pppoe')) { %><div class="ayuda" style="margin-top:6px">Clave puesta desde AuraNet: <code><%= dz.clave24 %></code><%= dz.clave5 && dz.clave5 !== dz.clave24 ? ' · 5G: ' + dz.clave5 : '' %></div><% } %>
+    <% if (editar) { %>
+      <% if (R.wifi5) { %><label class="check" style="margin-top:6px"><input type="checkbox" name="misma" value="1" checked onchange="document.getElementById('clave5').disabled=this.checked"> La misma clave en las dos redes</label>
+      <script>document.getElementById('clave5').disabled = true;</script><% } %>
+      <div class="pie-form"><span class="ayuda" id="wifi-pend"></span><button class="btn prim"><%- icono('Save') %>Guardar cambios</button></div>
+      <script>(() => { const f = document.getElementById('f-wifi'), ini = new FormData(f), aviso = document.getElementById('wifi-pend');
+        f.addEventListener('input', () => { let n = 0; for (const [k, v] of new FormData(f)) if (String(ini.get(k) ?? '') !== String(v)) n++; aviso.textContent = n ? n + ' cambio' + (n > 1 ? 's' : '') + ' sin guardar' : ''; }); })();</script>
+    <% } %>
+    </form>
     <% const hs = R.hosts.filter(h => h.activo); if (hs.length) { %>
     <details style="margin-top:6px"><summary class="ayuda">Equipos conectados (<%= hs.length %>)</summary>
       <table style="width:100%;margin-top:4px"><tbody><% hs.forEach(h => { %><tr><td><%= h.nombre || '—' %></td><td><small class="ayuda"><%= h.ip %></small></td><td><small style="font-family:ui-monospace,monospace"><%= h.mac %></small></td></tr><% }) %></tbody></table></details>
     <% } %>
-    <% if (puede('clientes.editar_servicio')) { %>
-    <form method="post" action="/clientes/<%= c.id %>/wifi" style="margin-top:10px;border-top:1px solid var(--borde);padding-top:10px">
-      <div class="campos" style="grid-template-columns:1fr 1fr">
-        <div class="campo"><label>Nombre WiFi 2.4</label><input name="ssid24" maxlength="32" value="<%= R.wifi24 ? R.wifi24.ssid : '' %>"></div>
-        <div class="campo"><label>Clave WiFi 2.4</label><input name="clave24" minlength="8" maxlength="63" autocomplete="off" placeholder="Vacía = no cambiarla"></div>
-        <% if (R.wifi5) { %>
-        <div class="campo"><label>Nombre WiFi 5G</label><input name="ssid5" maxlength="32" value="<%= R.wifi5.ssid %>"></div>
-        <div class="campo"><label>Clave WiFi 5G</label><input name="clave5" minlength="8" maxlength="63" autocomplete="off" placeholder="Vacía = no cambiarla" id="clave5"></div>
-        <div class="campo ancho"><label class="check"><input type="checkbox" name="misma" value="1" checked onchange="document.getElementById('clave5').disabled=this.checked"> La misma clave en las dos redes</label></div>
-        <script>document.getElementById('clave5').disabled = true;</script>
-        <% } %>
-      </div>
-      <div class="pie-form"><button class="btn prim"><%- icono('Save') %>Cambiar WiFi</button></div>
-    </form>
+    <% if (editar) { %>
     <div class="cx-acc" style="margin-top:10px">
       <form method="post" action="/clientes/<%= c.id %>/onu/leer"><button class="btn peq"><%- icono('RefreshCw') %>Actualizar</button></form>
       <% if (puede('olt.gestionar')) { %><a class="btn peq" href="/onus-remotas/<%= E.id %>/datos?q=WLANConfiguration"><%- icono('ListTree') %>Datos</a><% } %>
@@ -466,7 +468,7 @@
         <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('rb-1').hidden=false">No</button><button class="btn peq rojo">Sí, reiniciar</button></form>
     </div>
     <% } %>
-    <% if (remoto.tareas.length) { const NOM = { spv: 'Cambio', reboot: 'Reinicio', leer: 'Lectura' }, EST = { pendiente: ['atraso', 'Esperando a la ONU'], enviada: ['atraso', 'Enviado'], hecha: ['activo', 'Hecho'], error: ['suspendido', 'Error'] }; %>
+    <% if (remoto.tareas.length) { const NOM = { spv: 'Cambio', reboot: 'Reinicio', leer: 'Lectura' }, EST = { pendiente: ['atraso', 'Esperando a la ONU'], enviada: ['atraso', 'Enviado'], hecha: ['activo', 'Hecho'], error: ['suspendido', 'Error'], reemplazada: ['retirado', 'Reemplazada'] }; %>
     <div class="ayuda" style="margin-top:10px">Últimas órdenes</div>
     <% remoto.tareas.forEach(t => { const d = JSON.parse(t.datos || '{}'); %><div style="font-size:13px;padding:2px 0">
       <span class="chip <%= EST[t.estado][0] %>"><%= EST[t.estado][1] %></span> <%= d.que || NOM[t.tipo] || t.tipo %> <small class="ayuda">· <%= haceR(t.creada) %><%= t.quien ? ' · ' + t.quien : '' %><%= t.resultado && t.estado === 'error' ? ' · ' + t.resultado : '' %></small></div><% }) %>

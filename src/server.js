@@ -845,7 +845,7 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   res.locals.empresaMayorista = !empresaActual() && req.usuario.sistema ? (() => { const e = empresas().find((x) => x.cliente_id === c.id); return e ? { ...e, routers: routersDeEmpresa(e.id) } : null; })() : null;
   // Su ONU por TR-069 (si ya se reporta a AuraNet)
   const eqRemoto = tiene(req, 'olt.ver') ? acs.equipoDeCliente((empresaActual() || {}).id || null, c.id) : null;
-  const remoto = eqRemoto ? { e: eqRemoto, r: acs.resumen(eqRemoto), tareas: acs.tareas(eqRemoto.id, 5), deseado: (() => { try { return JSON.parse(eqRemoto.wifi_deseado || '{}'); } catch { return {}; } })() } : null;
+  const remoto = eqRemoto ? { e: eqRemoto, r: acs.resumen(eqRemoto), pend: acs.pendienteWifi(eqRemoto), tareas: acs.tareas(eqRemoto.id, 5), deseado: (() => { try { return JSON.parse(eqRemoto.wifi_deseado || '{}'); } catch { return {}; } })() } : null;
   res.render('cliente', { remoto, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
     contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_estado rec_estado, rk.puede_consultar rec_consultar
       FROM contactos_cliente k LEFT JOIN clientes r ON r.id = k.cliente_ref LEFT JOIN contactos_cliente rk ON rk.cliente_id = k.cliente_ref AND rk.cliente_ref = k.cliente_id
@@ -2204,11 +2204,16 @@ async function avisarCambio(req, e, txt) {
 app.post('/clientes/:id/wifi', permiso('clientes.editar_servicio'), async (req, res) => {
   try {
     const e = remotoDe(req), b = req.body;
+    const on = (x) => (x === undefined ? undefined : x === '1');
     const misma = !!b.misma;
-    const d = { ssid24: String(b.ssid24 || '').trim(), clave24: String(b.clave24 || '').trim(), ssid5: String(b.ssid5 || '').trim(), clave5: String(misma ? b.clave24 || '' : b.clave5 || '').trim() };
+    const d = {
+      b24: { ssid: b.ssid24, clave: b.clave24, on: on(b.on24) },
+      b5: { ssid: b.ssid5, clave: misma ? b.clave24 : b.clave5, on: on(b.on5) },
+    };
     acs.tareaWifi(e, d, req.usuario.nombre);
-    registrar('WiFi cambiado (remoto)', { usuario_id: req.usuario.id, cliente_id: Number(req.params.id), detalle: [d.ssid24 && `2.4: ${d.ssid24}`, d.ssid5 && `5G: ${d.ssid5}`, (d.clave24 || d.clave5) && 'clave nueva'].filter(Boolean).join(' · ') });
-    await avisarCambio(req, e, 'Cambio de WiFi guardado.');
+    registrar('WiFi cambiado (remoto)', { usuario_id: req.usuario.id, cliente_id: Number(req.params.id),
+      detalle: [['2.4', d.b24], ['5G', d.b5]].map(([n, x]) => [x.on === true && 'encender', x.on === false && 'apagar', x.ssid && `nombre ${x.ssid}`, x.clave && 'clave nueva'].filter(Boolean).map((t) => `${n}: ${t}`).join(', ')).filter(Boolean).join(' · ') });
+    await avisarCambio(req, e, 'Cambios de WiFi guardados en una sola orden.');
   } catch (er) { flash(req, 'error', er.message); }
   res.redirect(`/clientes/${req.params.id}#wifi`);
 });

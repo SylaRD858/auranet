@@ -143,23 +143,56 @@ function encolar(equipoId, tipo, datos, quien) {
   const r = dbPrincipal.prepare('INSERT INTO acs_tareas (equipo_id, tipo, datos, quien, creada) VALUES (?, ?, ?, ?, ?)').run(equipoId, tipo, JSON.stringify(datos || {}), quien || null, ahora());
   return Number(r.lastInsertRowid);
 }
-// Cambiar WiFi: arma los valores con las rutas que ese equipo de verdad tiene
-function tareaWifi(e, { ssid24, clave24, ssid5, clave5 }, quien) {
-  const r = resumen(e), valores = [];
-  const poner = (w, ssid, clave) => {
-    if (!w) return;
-    if (ssid && ssid !== w.ssid) valores.push([w.rutaSsid, ssid, 'string']);
-    if (clave) valores.push([w.rutaClave, clave, 'string']);
-  };
-  for (const c of [clave24, clave5]) if (c && (c.length < 8 || c.length > 63)) throw new Error('La clave del WiFi debe tener de 8 a 63 letras o números');
-  for (const s of [ssid24, ssid5]) if (s && s.length > 32) throw new Error('El nombre del WiFi puede tener hasta 32 letras');
-  poner(r.wifi24, ssid24, clave24); poner(r.wifi5, ssid5, clave5);
+// Lo que pide la orden de WiFi que todavía espera a la ONU (para mostrarlo en la ficha y no perderlo al guardar otra vez)
+function pendienteWifi(e) {
+  const r = resumen(e), out = { b24: {}, b5: {} };
+  const t = dbPrincipal.prepare("SELECT datos FROM acs_tareas WHERE equipo_id = ? AND tipo = 'spv' AND estado = 'pendiente' ORDER BY id DESC").all(e.id)
+    .map((x) => { try { return JSON.parse(x.datos); } catch { return {}; } }).find((d) => d.grupo === 'wifi');
+  if (!t) return null;
+  for (const [w, o] of [[r.wifi24, out.b24], [r.wifi5, out.b5]]) {
+    if (!w) continue;
+    for (const [ruta, valor] of t.valores) {
+      if (ruta === w.rutaSsid) o.ssid = valor;
+      else if (ruta === w.rutaClave) o.clave = valor;
+      else if (w.rutasEnable.includes(ruta)) o.on = valor === '1' || valor === 'true';
+    }
+  }
+  return out;
+}
+// Cambios de WiFi en un solo paquete: encender/apagar, nombre y clave de cada red. Sale una sola orden;
+// si había otra de WiFi esperando, esta la reemplaza.
+function tareaWifi(e, { b24 = {}, b5 = {} }, quien) { // eslint-disable-line prefer-const
+  const r = resumen(e), p = leerParams(e), valores = [], resumenTxt = [];
+  // La clave de la orden que espera se conserva si ahora no se escribió otra
+  const previa = pendienteWifi(e);
+  if (previa) { if (!b24.clave && previa.b24.clave) b24 = { ...b24, clave: previa.b24.clave }; if (!b5.clave && previa.b5.clave) b5 = { ...b5, clave: previa.b5.clave }; }
+  const valorOn = (ruta, on) => (/^[01]$/.test(String((p[ruta] || {}).v)) ? (on ? '1' : '0') : (on ? 'true' : 'false'));
+  for (const [w, d, nb] of [[r.wifi24, b24, '2.4'], [r.wifi5, b5, '5G']]) {
+    if (!w) continue;
+    const ssid = String(d.ssid || '').trim(), clave = String(d.clave || '').trim(), cambios = [];
+    if (ssid.length > 32) throw new Error(`El nombre del WiFi ${nb} puede tener hasta 32 letras`);
+    if (clave && (clave.length < 8 || clave.length > 63)) throw new Error(`La clave del WiFi ${nb} debe tener de 8 a 63 letras o números`);
+    if (typeof d.on === 'boolean' && d.on !== w.activo && w.rutasEnable.length) {
+      for (const x of w.rutasEnable) if (String((p[x] || {}).v) !== valorOn(x, d.on) || !d.on) valores.push([x, valorOn(x, d.on), (p[x] || {}).t || 'boolean']);
+      cambios.push(d.on ? 'encender' : 'apagar');
+    }
+    if (ssid && ssid !== w.ssid) { valores.push([w.rutaSsid, ssid, 'string']); cambios.push('nombre'); }
+    if (clave) { valores.push([w.rutaClave, clave, 'string']); cambios.push('clave'); }
+    if (cambios.length) resumenTxt.push(`${nb}: ${cambios.join(', ')}`);
+  }
   if (!r.wifi.length) throw new Error('Todavía no se ha leído el WiFi de este equipo. Espera a que se reporte.');
-  if (!valores.length) throw new Error('No hay nada que cambiar');
+  if (!valores.length) throw new Error('No cambiaste nada');
   const antes = (() => { try { return JSON.parse(e.wifi_deseado || '{}'); } catch { return {}; } })();
-  const deseado = { ...antes, ...Object.fromEntries(Object.entries({ ssid24, clave24, ssid5, clave5 }).filter(([, x]) => x)) };
+  const nuevo = { ssid24: b24.ssid, clave24: b24.clave, ssid5: b5.ssid, clave5: b5.clave };
+  const deseado = { ...antes, ...Object.fromEntries(Object.entries(nuevo).filter(([, x]) => x)) };
   dbPrincipal.prepare('UPDATE acs_equipos SET wifi_deseado = ? WHERE id = ?').run(JSON.stringify(deseado), e.id);
-  return encolar(e.id, 'spv', { valores, que: 'WiFi' }, quien);
+  // La orden anterior de WiFi que no ha salido queda reemplazada por esta
+  for (const t of dbPrincipal.prepare("SELECT id, datos FROM acs_tareas WHERE equipo_id = ? AND tipo = 'spv' AND estado = 'pendiente'").all(e.id)) {
+    try { if (JSON.parse(t.datos).grupo === 'wifi') dbPrincipal.prepare("UPDATE acs_tareas SET estado = 'reemplazada', hecha = ? WHERE id = ?").run(ahora(), t.id); } catch { /* nada */ }
+  }
+  // Si la ONU no acepta todo junto, se prueba cada cambio por separado en la misma visita
+  const intentos = [valores, ...(valores.length > 1 ? valores.map((x) => [x]) : [])];
+  return encolar(e.id, 'spv', { valores, intentos, grupo: 'wifi', que: `WiFi (${resumenTxt.join(' · ')})` }, quien);
 }
 function tareaEncender(e, encender, quien, banda = null) {
   const r = resumen(e), p = leerParams(e), valores = [];
@@ -406,4 +439,4 @@ function iniciar(puerto = Number(process.env.ACS_PORT) || 7547) {
   return servidor;
 }
 
-module.exports = { tareaEncender, leerParams, iniciar, credenciales, resumen, equipo, equipoDeCliente, clienteDe, enlazar, buscarClientePorPppoe, encolar, tareaWifi, tareaPppoe, tareas, pedirConexion, manejar };
+module.exports = { pendienteWifi, tareaEncender, leerParams, iniciar, credenciales, resumen, equipo, equipoDeCliente, clienteDe, enlazar, buscarClientePorPppoe, encolar, tareaWifi, tareaPppoe, tareas, pedirConexion, manejar };

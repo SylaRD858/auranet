@@ -543,3 +543,13 @@ table tr[hidden], table.movil tr[hidden] { display: none !important; }
 
 /* Lo que tiene hidden nunca se ve, aunque su clase diga otra cosa (confirmaciones Sí/No) */
 [hidden] { display: none !important; }
+
+/* Redes WiFi de la ONU en la ficha */
+.red-wifi { padding: 8px 0; border-bottom: 1px solid var(--borde); }
+.red-wifi .red-cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.seg { display: inline-flex; border: 1px solid var(--borde); border-radius: 8px; overflow: hidden; }
+.seg label { cursor: pointer; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg span { display: block; padding: 4px 10px; font-size: 13px; }
+.seg input:checked + span { background: var(--azul, #2563eb); color: #fff; }
+.seg label:last-child input:checked + span { background: var(--rojo, #dc2626); }
