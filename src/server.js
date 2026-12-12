@@ -6,6 +6,7 @@ const bcrypt = require('bcryptjs');
 const lucide = require('lucide-static');
 const { db, dbPrincipal, config, permisosDeRol, registrar, hayUsuarios, PRECIO, precioPlan, llaveBase, empresas, empresaActual, conEmpresa, paraCadaEmpresa, baseDe } = require('./db');
 const sus = require('./suscripcion');
+const acs = require('./acs');
 const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
 const sv = require('./servicios');
@@ -842,7 +843,10 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   }
   // Cliente mayorista: otra empresa a la que este cliente le da servicio (solo el estado de su servidor)
   res.locals.empresaMayorista = !empresaActual() && req.usuario.sistema ? (() => { const e = empresas().find((x) => x.cliente_id === c.id); return e ? { ...e, routers: routersDeEmpresa(e.id) } : null; })() : null;
-  res.render('cliente', { consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
+  // Su ONU por TR-069 (si ya se reporta a AuraNet)
+  const eqRemoto = tiene(req, 'olt.ver') ? acs.equipoDeCliente((empresaActual() || {}).id || null, c.id) : null;
+  const remoto = eqRemoto ? { e: eqRemoto, r: acs.resumen(eqRemoto), tareas: acs.tareas(eqRemoto.id, 5), deseado: (() => { try { return JSON.parse(eqRemoto.wifi_deseado || '{}'); } catch { return {}; } })() } : null;
+  res.render('cliente', { remoto, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
     contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_estado rec_estado, rk.puede_consultar rec_consultar
       FROM contactos_cliente k LEFT JOIN clientes r ON r.id = k.cliente_ref LEFT JOIN contactos_cliente rk ON rk.cliente_id = k.cliente_ref AND rk.cliente_ref = k.cliente_id
       WHERE k.cliente_id = ? ORDER BY k.nombre`).all(c.id),
@@ -2161,6 +2165,74 @@ app.get('/onus/:id', permiso('olt.ver'), (req, res) => {
   res.render('onu', { u, hist: olt.historial(u.id, horas), rango: req.query.rango || '24h', calificar: olt.calificar, sug: u.cliente_id ? null : olt.sugerirCliente(u),
     clientes: tiene(req, 'olt.gestionar') ? db.prepare("SELECT id, codigo, nombre, pppoe_usuario FROM clientes WHERE estado != 'retirado' ORDER BY nombre").all() : [] });
 });
+// ---------- ONU remotas (TR-069) ----------
+const empresaIdActual = () => (empresaActual() || {}).id || null;
+// Nombre del cliente de un equipo, esté en la principal o en una empresa
+function clienteDeEquipo(e) {
+  const c = acs.clienteDe(e);
+  return c ? { id: c.id, nombre: c.nombre, codigo: c.codigo, empresa: e.empresa_id ? (empresas().find((x) => x.id === e.empresa_id) || {}).nombre : null } : null;
+}
+app.get('/onus-remotas', permiso('olt.ver'), (req, res) => {
+  const emp = empresaIdActual();
+  const lista = dbPrincipal.prepare('SELECT * FROM acs_equipos ORDER BY ultimo DESC').all()
+    .filter((e) => (e.cliente_id ? (e.empresa_id || null) === emp : !emp)) // cada empresa ve las suyas; las sin cliente, la principal
+    .map((e) => ({ ...e, r: acs.resumen(e), cli: clienteDeEquipo(e) }));
+  const cr = acs.credenciales();
+  res.render('onus_remotas', { titulo: 'ONU remotas', lista, cr, url: `http://${req.hostname}:${process.env.ACS_PORT || 7547}/` });
+});
+app.post('/onus-remotas/:id/cliente', permiso('olt.gestionar'), (req, res) => {
+  const e = acs.equipo(req.params.id);
+  const q = String(req.body.cliente || '').trim();
+  if (!e) { flash(req, 'error', 'Equipo no encontrado'); return res.redirect('/onus-remotas'); }
+  if (!q) { acs.enlazar(e.id, null, null); flash(req, 'ok', 'Equipo sin cliente.'); return res.redirect('/onus-remotas'); }
+  const c = db.prepare("SELECT id, nombre FROM clientes WHERE estado != 'retirado' AND (codigo = ? OR pppoe_usuario = ?)").get(q, q);
+  if (!c) { flash(req, 'error', `No encontré un cliente con código o usuario PPPoE "${q}"`); return res.redirect('/onus-remotas'); }
+  acs.enlazar(e.id, empresaIdActual(), c.id);
+  registrar('ONU remota enlazada', { usuario_id: req.usuario.id, cliente_id: c.id, detalle: `${e.modelo || e.clase} ${e.serie}` });
+  flash(req, 'ok', `Equipo enlazado a ${c.nombre}.`); res.redirect('/onus-remotas');
+});
+// Equipo remoto del cliente (de esta empresa)
+function remotoDe(req) {
+  const e = acs.equipoDeCliente(empresaIdActual(), Number(req.params.id));
+  if (!e) throw new Error('Este cliente no tiene una ONU reportándose a AuraNet');
+  return e;
+}
+async function avisarCambio(req, e, txt) {
+  const ya = await acs.pedirConexion(e);
+  flash(req, 'ok', `${txt} ${ya ? 'Se le pidió al equipo que lo aplique ahora mismo; en unos segundos toca Actualizar.' : 'Se aplica cuando el equipo se reporte (máximo 5 minutos).'}`);
+}
+app.post('/clientes/:id/wifi', permiso('clientes.editar_servicio'), async (req, res) => {
+  try {
+    const e = remotoDe(req), b = req.body;
+    const misma = !!b.misma;
+    const d = { ssid24: String(b.ssid24 || '').trim(), clave24: String(b.clave24 || '').trim(), ssid5: String(b.ssid5 || '').trim(), clave5: String(misma ? b.clave24 || '' : b.clave5 || '').trim() };
+    acs.tareaWifi(e, d, req.usuario.nombre);
+    registrar('WiFi cambiado (remoto)', { usuario_id: req.usuario.id, cliente_id: Number(req.params.id), detalle: [d.ssid24 && `2.4: ${d.ssid24}`, d.ssid5 && `5G: ${d.ssid5}`, (d.clave24 || d.clave5) && 'clave nueva'].filter(Boolean).join(' · ') });
+    await avisarCambio(req, e, 'Cambio de WiFi guardado.');
+  } catch (er) { flash(req, 'error', er.message); }
+  res.redirect(`/clientes/${req.params.id}#wifi`);
+});
+app.post('/clientes/:id/onu/reiniciar', permiso('clientes.editar_servicio'), async (req, res) => {
+  try { const e = remotoDe(req); acs.encolar(e.id, 'reboot', {}, req.usuario.nombre); registrar('ONU reiniciada (remoto)', { usuario_id: req.usuario.id, cliente_id: Number(req.params.id) }); await avisarCambio(req, e, 'Reinicio pedido: el cliente se queda sin internet 1 a 2 minutos.'); }
+  catch (er) { flash(req, 'error', er.message); }
+  res.redirect(`/clientes/${req.params.id}#wifi`);
+});
+app.post('/clientes/:id/onu/pppoe', permiso('clientes.editar_servicio'), async (req, res) => {
+  try {
+    const e = remotoDe(req), c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
+    if (!c.pppoe_usuario) throw new Error('El cliente no tiene usuario PPPoE en AuraNet');
+    acs.tareaPppoe(e, c.pppoe_usuario, c.pppoe_password, req.usuario.nombre);
+    registrar('PPPoE puesto en la ONU (remoto)', { usuario_id: req.usuario.id, cliente_id: c.id, detalle: c.pppoe_usuario });
+    await avisarCambio(req, e, `Se le pone a la ONU el usuario PPPoE "${c.pppoe_usuario}" con la clave de AuraNet.`);
+  } catch (er) { flash(req, 'error', er.message); }
+  res.redirect(`/clientes/${req.params.id}#wifi`);
+});
+app.post('/clientes/:id/onu/leer', permiso('olt.ver'), async (req, res) => {
+  try { const e = remotoDe(req); acs.encolar(e.id, 'leer', {}, req.usuario.nombre); await avisarCambio(req, e, 'Lectura pedida.'); }
+  catch (er) { flash(req, 'error', er.message); }
+  res.redirect(`/clientes/${req.params.id}#wifi`);
+});
+
 // Leer la OLT ahora mismo para ver cómo está la ONU de un cliente
 app.post('/onus/:id/leer', permiso('olt.ver'), async (req, res) => {
   const u = db.prepare('SELECT * FROM onus WHERE id = ?').get(req.params.id);
@@ -3086,6 +3158,7 @@ setInterval(() => { try { sus.revisar(); } catch (e) { console.error('Mensualida
 const PORT = process.env.PORT || 3000;
 if (require.main === module) {
   tr.iniciar();
+  acs.iniciar();
   pl.iniciar();
   ant.iniciar();
   olt.iniciar();

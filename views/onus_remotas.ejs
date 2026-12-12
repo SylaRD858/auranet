@@ -1,0 +1,34 @@
+<%- include('partials/top', { titulo: 'ONU remotas' }) %>
+<% const hace = (t) => { if (!t) return '—'; const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60)); return m < 1 ? 'ahora' : m < 60 ? 'hace ' + m + ' min' : m < 1440 ? 'hace ' + Math.floor(m / 60) + ' h' : 'hace ' + Math.floor(m / 1440) + ' d'; }; %>
+<div class="dos">
+<div>
+  <div class="tarjeta"><div class="cab"><%- icono('Wifi') %><h2>ONU que se reportan a AuraNet</h2><span class="ayuda"><%= lista.length %></span></div><div class="cuerpo sin tabla-scroll">
+    <% if (!lista.length) { %><div class="vacio">Todavía ninguna ONU se ha reportado. Ponle a una los datos de la derecha y en unos minutos sale aquí.</div><% } else { %>
+    <table><thead><tr><th>Equipo</th><th>Cliente</th><th>WiFi</th><th>PPPoE</th><th>Último reporte</th></tr></thead><tbody>
+    <% lista.forEach(e => { const viva = e.ultimo && Date.now() / 1000 - e.ultimo < 900; %><tr>
+      <td><strong><%= e.modelo || e.clase || 'Equipo' %></strong><br><small class="ayuda"><%= e.fabricante %> · <%= e.serie %></small><% if (e.error) { %><br><small style="color:var(--rojo)"><%= e.error %></small><% } %></td>
+      <td><% if (e.cli) { %><a href="/clientes/<%= e.cli.id %>#wifi"><%= e.cli.nombre %></a> <small class="ayuda"><%= e.cli.codigo %></small><% } else { %>
+        <% if (puede('olt.gestionar')) { %><form method="post" action="/onus-remotas/<%= e.id %>/cliente" class="enlinea"><input name="cliente" placeholder="Código o usuario PPPoE" style="width:170px"> <button class="btn peq">Enlazar</button></form><% } else { %><span class="ayuda">Sin cliente</span><% } %>
+      <% } %></td>
+      <td><%= e.r.wifi24 ? e.r.wifi24.ssid : '—' %><% if (e.r.wifi5) { %><br><small class="ayuda"><%= e.r.wifi5.ssid %></small><% } %></td>
+      <td><%= e.r.pppoe && e.r.pppoe.usuario ? e.r.pppoe.usuario : '—' %><% if (e.r.pppoe && e.r.pppoe.estado) { %><br><small class="ayuda"><%= e.r.pppoe.estado === 'Connected' ? 'Conectado' : e.r.pppoe.estado %></small><% } %></td>
+      <td><span class="chip <%= viva ? 'activo' : 'retirado' %>"><%= hace(e.ultimo) %></span></td></tr>
+    <% }) %></tbody></table><% } %>
+  </div></div>
+</div>
+<div>
+  <div class="tarjeta"><div class="cab"><%- icono('Settings') %><h2>Datos para poner en cada ONU</h2></div><div class="cuerpo">
+    <p class="ayuda" style="margin-top:0">En la página de la ONU: <strong>System Management → TR-069</strong> (o Administración → TR-069). Marca <em>Enable ACS Management</em> y <em>Enable Periodic Informing</em>, y llena:</p>
+    <dl>
+      <dt>ACS URL</dt><dd><code><%= url %></code></dd>
+      <dt>ACS User Name</dt><dd><code><%= cr.usuario %></code></dd>
+      <dt>ACS Password</dt><dd><code><%= cr.clave %></code></dd>
+      <dt>Informing Interval</dt><dd><code>300</code></dd>
+    </dl>
+    <p class="ayuda">Lo de <em>Connection Request</em> lo pone AuraNet solo la primera vez que la ONU se reporta.</p>
+    <div class="aviso info"><%- icono('Info') %><div>En la parte de <strong>WAN</strong> de la ONU, la conexión PPPoE debe tener el servicio <strong>TR069_INTERNET</strong> (o TR069 marcado). Si dice solo INTERNET, la ONU no sale a buscar a AuraNet.</div></div>
+    <p class="ayuda">Cuando la ONU se reporta, se enlaza sola al cliente por su usuario PPPoE. Si se resetea, al volver a ponerle estos datos recibe sola su PPPoE y el WiFi que se le puso desde AuraNet.</p>
+  </div></div>
+</div>
+</div>
+<%- include('partials/bottom') %>

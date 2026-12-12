@@ -422,6 +422,54 @@
         series: [{ nombre: 'Rx', color: G.COLORES.bajada, valores: h.map((x) => x.en_linea ? x.rx : null) }] }); }); })();</script>
   <% } %>
   <% } %>
+  <% if (remoto) { const R = remoto.r, E = remoto.e, viva = E.ultimo && Date.now() / 1000 - E.ultimo < 900, dz = remoto.deseado || {};
+       const haceR = (t) => { const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60)); return m < 1 ? 'ahora' : m < 60 ? 'hace ' + m + ' min' : m < 1440 ? 'hace ' + Math.floor(m / 60) + ' h' : 'hace ' + Math.floor(m / 1440) + ' d'; }; %>
+  <div class="tarjeta" id="wifi"><div class="cab"><%- icono('Wifi') %><h2>WiFi y ONU</h2>
+    <span class="chip <%= viva ? 'activo' : 'retirado' %>" style="margin-left:auto" title="Último reporte de la ONU"><%= viva ? 'Reportándose' : 'Sin reportar' %> · <%= haceR(E.ultimo) %></span></div><div class="cuerpo">
+    <div class="ayuda" style="margin-bottom:8px"><%= E.modelo || E.clase %> · <%= E.serie %><%= R.pppoe && R.pppoe.usuario ? ' · PPPoE ' + R.pppoe.usuario + (R.pppoe.estado ? ' (' + (R.pppoe.estado === 'Connected' ? 'conectado' : R.pppoe.estado) + ')' : '') : '' %></div>
+    <% if (E.error) { %><div class="aviso error" style="margin:0 0 8px"><%- icono('AlertCircle') %><div>La ONU respondió: <%= E.error %></div></div><% } %>
+    <dl>
+      <% if (R.wifi24) { %><dt>WiFi 2.4 GHz</dt><dd><strong><%= R.wifi24.ssid %></strong><%= R.wifi24.conectados != null ? ' · ' + R.wifi24.conectados + ' conectados' : '' %><%= R.wifi24.activo ? '' : ' (apagado)' %></dd><% } %>
+      <% if (R.wifi5) { %><dt>WiFi 5 GHz</dt><dd><strong><%= R.wifi5.ssid %></strong><%= R.wifi5.conectados != null ? ' · ' + R.wifi5.conectados + ' conectados' : '' %><%= R.wifi5.activo ? '' : ' (apagado)' %></dd><% } %>
+      <% if (dz.clave24 && puede('clientes.ver_pppoe')) { %><dt>Clave puesta desde AuraNet</dt><dd><code><%= dz.clave24 %></code><%= dz.clave5 && dz.clave5 !== dz.clave24 ? ' · 5G: ' + dz.clave5 : '' %></dd><% } %>
+    </dl>
+    <% const hs = R.hosts.filter(h => h.activo); if (hs.length) { %>
+    <details style="margin-top:6px"><summary class="ayuda">Equipos conectados (<%= hs.length %>)</summary>
+      <table style="width:100%;margin-top:4px"><tbody><% hs.forEach(h => { %><tr><td><%= h.nombre || '—' %></td><td><small class="ayuda"><%= h.ip %></small></td><td><small style="font-family:ui-monospace,monospace"><%= h.mac %></small></td></tr><% }) %></tbody></table></details>
+    <% } %>
+    <% if (puede('clientes.editar_servicio')) { %>
+    <form method="post" action="/clientes/<%= c.id %>/wifi" style="margin-top:10px;border-top:1px solid var(--borde);padding-top:10px">
+      <div class="campos" style="grid-template-columns:1fr 1fr">
+        <div class="campo"><label>Nombre WiFi 2.4</label><input name="ssid24" maxlength="32" value="<%= R.wifi24 ? R.wifi24.ssid : '' %>"></div>
+        <div class="campo"><label>Clave WiFi 2.4</label><input name="clave24" minlength="8" maxlength="63" autocomplete="off" placeholder="Vacía = no cambiarla"></div>
+        <% if (R.wifi5) { %>
+        <div class="campo"><label>Nombre WiFi 5G</label><input name="ssid5" maxlength="32" value="<%= R.wifi5.ssid %>"></div>
+        <div class="campo"><label>Clave WiFi 5G</label><input name="clave5" minlength="8" maxlength="63" autocomplete="off" placeholder="Vacía = no cambiarla" id="clave5"></div>
+        <div class="campo ancho"><label class="check"><input type="checkbox" name="misma" value="1" checked onchange="document.getElementById('clave5').disabled=this.checked"> La misma clave en las dos redes</label></div>
+        <script>document.getElementById('clave5').disabled = true;</script>
+        <% } %>
+      </div>
+      <div class="pie-form"><button class="btn prim"><%- icono('Save') %>Cambiar WiFi</button></div>
+    </form>
+    <div class="cx-acc" style="margin-top:10px">
+      <form method="post" action="/clientes/<%= c.id %>/onu/leer"><button class="btn peq"><%- icono('RefreshCw') %>Actualizar</button></form>
+      <% if (c.pppoe_usuario) { %><form method="post" action="/clientes/<%= c.id %>/onu/pppoe"><button class="btn peq" title="Le pone a la ONU el usuario y la clave PPPoE que tiene el cliente en AuraNet"><%- icono('KeyRound') %>Poner su PPPoE</button></form><% } %>
+      <span id="rb-1"><button type="button" class="btn peq rojo" onclick="this.parentNode.hidden=true;document.getElementById('rb-2').hidden=false"><%- icono('Power') %>Reiniciar ONU</button></span>
+      <form id="rb-2" hidden method="post" action="/clientes/<%= c.id %>/onu/reiniciar" class="enlinea"><small>¿Reiniciar? Se queda sin internet 1 a 2 min.</small>
+        <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('rb-1').hidden=false">No</button><button class="btn peq rojo">Sí, reiniciar</button></form>
+    </div>
+    <% } %>
+    <% if (remoto.tareas.length) { const NOM = { spv: 'Cambio', reboot: 'Reinicio', leer: 'Lectura' }, EST = { pendiente: ['atraso', 'Esperando a la ONU'], enviada: ['atraso', 'Enviado'], hecha: ['activo', 'Hecho'], error: ['suspendido', 'Error'] }; %>
+    <div class="ayuda" style="margin-top:10px">Últimas órdenes</div>
+    <% remoto.tareas.forEach(t => { const d = JSON.parse(t.datos || '{}'); %><div style="font-size:13px;padding:2px 0">
+      <span class="chip <%= EST[t.estado][0] %>"><%= EST[t.estado][1] %></span> <%= d.que || NOM[t.tipo] || t.tipo %> <small class="ayuda">· <%= haceR(t.creada) %><%= t.quien ? ' · ' + t.quien : '' %><%= t.resultado && t.estado === 'error' ? ' · ' + t.resultado : '' %></small></div><% }) %>
+    <% } %>
+  </div></div>
+  <% } else if (puede('olt.ver') && (onus.length || (c.conexion ? c.conexion === 'pppoe' : !!c.pppoe_usuario))) { %>
+  <div class="tarjeta" id="wifi"><div class="cab"><%- icono('Wifi') %><h2>WiFi y ONU</h2></div><div class="cuerpo">
+    <p class="ayuda" style="margin:0">Su ONU todavía no se reporta a AuraNet. Ponle los datos de <a href="/onus-remotas">ONU remotas</a> y podrás cambiarle el WiFi, reiniciarla y, si se resetea, devolverle su configuración desde aquí.</p>
+  </div></div>
+  <% } %>
   <% if (puede('planes.probar') || prueba) { %>
   <div class="tarjeta"><div class="cab"><%- icono('FlaskConical') %><h2>Probar otro plan</h2></div><div class="cuerpo">
     <% if (prueba) { %>

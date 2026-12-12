@@ -265,7 +265,7 @@ const archivoEmpresa = (e) => path.join(path.dirname(dbPrincipal.location ? dbPr
 
 // Deja la base de una empresa con las mismas tablas y columnas que la principal (incluye lo que se agregue en versiones nuevas).
 function sincronizarEsquema(dst) {
-  const objs = dbPrincipal.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'empresa%' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END").all();
+  const objs = dbPrincipal.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'empresa%' AND name NOT LIKE 'acs_%' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END").all();
   const hay = new Set(dst.prepare("SELECT name FROM sqlite_master").all().map((x) => x.name));
   for (const o of objs) {
     if (!hay.has(o.name)) { try { dst.exec(o.sql); } catch (e) { console.error('Esquema empresa:', o.name, e.message); } continue; }
