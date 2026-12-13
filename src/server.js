@@ -198,8 +198,20 @@ const vendedor = () => { const c = Object.fromEntries(dbPrincipal.prepare('SELEC
 const numFactura = (f) => `AN-${String(f.empresa_id).padStart(3, '0')}-${String(f.id).padStart(5, '0')}`;
 app.get('/mi-suscripcion', (req, res) => {
   if (!puedeSuscripcion(req)) return res.status(403).render('403');
+  try { sus.subirPlan(empresaActual().id); } catch { /* se revisa luego */ }
   const c = sus.cuenta(empresaActual().id);
-  res.render('mi_suscripcion', { titulo: 'Mi suscripción', c, v: vendedor(), instrucciones: sus.instrucciones(), numFactura, nombreMes: sus.nombreMes, hoy: sus.hoy() });
+  res.render('mi_suscripcion', { titulo: 'Mi suscripción', c, v: vendedor(), instrucciones: sus.instrucciones(), numFactura, nombreMes: sus.nombreMes, hoy: sus.hoy(), anual: c.modo === 'gratis' ? null : sus.cotizarAnual(c.empresa.id) });
+});
+app.post('/mi-suscripcion/anual', (req, res) => {
+  if (!puedeSuscripcion(req)) return res.status(403).render('403');
+  try {
+    const e = empresaActual(), r = sus.facturarAnual(e.id);
+    const admins = dbPrincipal.prepare('SELECT u.id FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1 AND r.sistema = 1 AND u.espejo_de IS NULL').all().map((u) => u.id);
+    conEmpresa(null, () => tk.avisar(admins, { titulo: `📅 ${e.nombre} quiere pagar un año`, texto: `Se le hizo la factura anual de RD$ ${r.monto.toLocaleString('en-US')} (${r.pct}% de descuento), de ${sus.nombreMes(r.desde)} a ${sus.nombreMes(r.hasta)}. Registra el pago cuando llegue.`, url: `/empresas/${e.id}/mensualidad` }));
+    flash(req, 'ok', 'Listo: se hizo tu factura del año. Cuando pagues, avisa con el comprobante.');
+    return res.redirect(`/mi-suscripcion/factura/${r.id}`);
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/mi-suscripcion');
 });
 app.get('/mi-suscripcion/factura/:id', (req, res) => {
   if (!puedeSuscripcion(req)) return res.status(403).render('403');
@@ -3372,7 +3384,7 @@ app.get('/empresas', soloPrincipal, (req, res) => {
   const previa = req.query.mover ? (() => { try { return { ...emp.vistaPrevia(Number(req.query.mover)), router_id: Number(req.query.mover), empresa_id: Number(req.query.a) || null }; } catch (er) { return { error: er.message }; } })() : null;
   const clientesPrincipal = db.prepare("SELECT id, codigo, nombre FROM clientes WHERE estado != 'retirado' ORDER BY nombre").all();
   const equipoPrincipal = db.prepare('SELECT u.id, u.nombre, u.usuario, r.nombre rol, r.sistema FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1 AND u.espejo_de IS NULL AND u.id != ? ORDER BY u.nombre').all(req.usuario.id);
-  res.render('empresas', { titulo: 'Empresas', lista, routers, previa, clientesPrincipal, equipoPrincipal, instruccionesCobro: sus.instrucciones(), planesSaas: sus.planes() });
+  res.render('empresas', { titulo: 'Empresas', lista, routers, previa, clientesPrincipal, equipoPrincipal, instruccionesCobro: sus.instrucciones(), planesSaas: sus.planes(), descAnual: sus.DESC_ANUAL() });
 });
 app.post('/empresas', soloPrincipal, (req, res) => {
   try { const id = emp.crear({ nombre: req.body.nombre }); flash(req, 'ok', `Empresa creada con tus planes, zonas, roles y diseño de factura. Entra a ella para ajustar sus datos y crear el usuario de su dueño.`); return res.redirect(`/empresas#e${id}`); }
@@ -3425,14 +3437,22 @@ app.post('/empresas/salir', (req, res) => {
 const empresaOk = (req, res, next) => { if (!dbPrincipal.prepare('SELECT 1 FROM empresas WHERE id = ?').get(Number(req.params.id))) { flash(req, 'error', 'Esa empresa no existe'); return res.redirect('/empresas'); } next(); };
 const aMensualidad = (req, res) => res.redirect(`/empresas/${req.params.id}/mensualidad`);
 app.get('/empresas/:id/mensualidad', soloPrincipal, empresaOk, (req, res) => {
-  res.render('empresa_mensualidad', { titulo: 'Mensualidad', c: sus.cuenta(Number(req.params.id)), hoy: sus.hoy(), planesSaas: sus.planes() });
+  try { sus.subirPlan(Number(req.params.id)); } catch { /* se revisa luego */ }
+  const c = sus.cuenta(Number(req.params.id));
+  res.render('empresa_mensualidad', { titulo: 'Mensualidad', c, hoy: sus.hoy(), planesSaas: sus.planes(), nombreMes: sus.nombreMes, anual: c.modo === 'gratis' ? null : sus.cotizarAnual(c.empresa.id) });
 });
 app.post('/empresas/:id/mensualidad', soloPrincipal, empresaOk, (req, res) => {
   try {
     sus.guardarAjustes(Number(req.params.id), req.body);
+    const subio = sus.subirPlan(Number(req.params.id));
     const ce = sus.cuenta(Number(req.params.id));
+    if (subio) { flash(req, 'ok', `Guardado, pero tiene ${ce.activosAhora} clientes activos: pasó solo al plan ${subio.nombre}.`); return aMensualidad(req, res); }
     flash(req, 'ok', { gratis: `Guardado: usa el sistema gratis${ce.plan ? ' con el plan ' + ce.plan.nombre : ''}. No se le factura ni le sale aviso.${ce.limite ? ` Si pasa de ${ce.limite} clientes activos te aviso para cambiarle el plan.` : ''}`, prueba: `Guardado: gratis hasta el ${fmtFecha(req.body.cobro_gratis_hasta)}; después se le factura sola cada mes.` }[ce.modo] || 'Guardado. Se le factura sola cada mes.');
   } catch (e) { flash(req, 'error', e.message); }
+  aMensualidad(req, res);
+});
+app.post('/empresas/:id/mensualidad/anual', soloPrincipal, empresaOk, (req, res) => {
+  try { const r = sus.facturarAnual(Number(req.params.id)); flash(req, 'ok', `Factura anual hecha: ${res.locals.dinero(r.monto)} (${r.pct}% de descuento), de ${sus.nombreMes(r.desde)} a ${sus.nombreMes(r.hasta)}. Esos meses ya no se facturan aparte.`); } catch (e) { flash(req, 'error', e.message); }
   aMensualidad(req, res);
 });
 app.post('/empresas/:id/mensualidad/facturar', soloPrincipal, empresaOk, (req, res) => {
@@ -3470,7 +3490,9 @@ app.post('/empresas/planes/:pid/borrar', soloPrincipal, (req, res) => {
   res.redirect('/empresas#planes');
 });
 app.post('/empresas/instrucciones', soloPrincipal, (req, res) => {
-  sus.guardarInstrucciones(req.body.instrucciones); flash(req, 'ok', 'Guardado: así les sale en el aviso de pago.'); res.redirect('/empresas#cobro');
+  sus.guardarInstrucciones(req.body.instrucciones);
+  if (req.body.desc_anual !== undefined) { const v = Math.min(50, Math.max(0, Number(req.body.desc_anual) || 0)); dbPrincipal.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('saas_desc_anual', ?)").run(String(v)); }
+  flash(req, 'ok', 'Guardado.'); res.redirect('/empresas#cobro');
 });
 
 // Logo de la empresa actual (si no tiene propio, el de siempre)

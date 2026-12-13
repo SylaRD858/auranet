@@ -12,9 +12,10 @@
       <img src="/static/logo-menu.png" alt="<%= v.nombre %>" class="sus-logo">
     </div>
     <div class="sus-cifras">
+      <div><span>Tus clientes</span><strong><%= c.activosAhora %> <small style="font-size:14px;opacity:.85">activos</small></strong><small><%= c.registradosAhora %> registrados<%= c.limite ? ' · tu plan cubre hasta ' + c.limite + ' activos' : '' %></small></div>
       <% if (c.modo === 'gratis') { %>
         <div><span>Tu plan</span><strong><%= c.plan ? c.plan.nombre : 'AuraNet' %></strong><small>Gratis · sin costo<%= c.limite ? ' hasta ' + c.limite + ' clientes activos' : ' mientras siga así' %></small></div>
-        <% if (c.limite) { %><div><span>Clientes activos</span><strong><%= c.activosAhora %> / <%= c.limite %></strong><small><%= c.excede ? 'Pasaste del límite del plan gratis' : 'Te quedan ' + (c.limite - c.activosAhora) + ' en el plan gratis' %></small></div><% } %>
+
       <% } else { %>
         <div><span><%= c.debe > 0 ? 'Debes' : 'Balance' %></span><strong><%= mon(c.debe) %></strong><small><%= c.debe > 0 && c.vieja ? 'La más vieja vence el ' + fecha(c.vieja.vence) : c.saldoAFavor > 0 ? 'Tienes ' + mon(c.saldoAFavor) + ' a favor' : 'Nada pendiente' %></small></div>
         <div><span>Próxima factura (estimada)</span><strong><%= mon(c.montoEstimado) %></strong><small><%= c.tipo === 'fijo' ? 'Monto cerrado de tu plan' : c.activosAhora + ' cliente' + (c.activosAhora === 1 ? '' : 's') + ' activo' + (c.activosAhora === 1 ? '' : 's') + ' hoy' %> · día <%= e.cobro_dia %> del mes<%= c.descuento ? ' · con tu descuento' : '' %></small></div>
@@ -31,7 +32,7 @@
       <% if (!c.facturas.length) { %><div class="vacio"><%= c.modo === 'gratis' ? 'No hay facturas: tu plan es gratis.' : 'La primera factura sale el día ' + e.cobro_dia + ' del mes.' %></div><% } %>
       <% c.facturas.forEach(f => { const s = FE[f.estado] || ['', '']; %>
       <a class="sus-fac <%= f.estado %>" href="/mi-suscripcion/factura/<%= f.id %>">
-        <div class="sus-fac-mes"><strong><%= f.nombre.charAt(0).toUpperCase() + f.nombre.slice(1) %></strong><small><%= numFactura(f) %> · <%= f.clientes %> clientes</small></div>
+        <div class="sus-fac-mes"><strong><%= f.nombre.charAt(0).toUpperCase() + f.nombre.slice(1) %></strong><small><%= numFactura(f) %> · <%= f.registrados != null ? f.registrados + ' registrados · ' : '' %><%= f.clientes %> activos</small></div>
         <div class="sus-fac-der"><strong><%= mon(f.monto) %></strong><span class="chip <%= s[1] %>"><%= s[0] %></span>
           <small><%= f.estado === 'pagada' ? 'el ' + fecha(f.emitida) : f.estado === 'anulada' ? '' : (f.resta < f.monto ? 'Resta ' + mon(f.resta) + ' · ' : '') + 'vence ' + fecha(f.vence) %></small></div>
         <%- icono('ChevronRight') %>
@@ -50,7 +51,8 @@
         <% if (c.plan || e.cobro_precio > 0) { %>
         <div class="sus-precio"><% if (c.tipo === 'fijo' && !(e.cobro_precio > 0)) { %><strong>Gratis</strong><% } else { %><strong class="<%= c.modo === 'gratis' ? 'tachado' : '' %>"><%= mon(e.cobro_precio) %></strong><span><%= c.tipo === 'fijo' ? 'al mes, monto cerrado' : 'por cliente activo al mes' %></span><% } %><% if (c.modo === 'gratis' && e.cobro_precio > 0) { %><span class="chip activo">Te sale gratis</span><% } %></div>
         <% if (c.limite) { %><div class="sus-limite <%= c.excede ? 'excede' : '' %>"><div><span>Clientes activos</span><strong><%= c.activosAhora %> de <%= c.limite %></strong></div><div class="barra"><i style="width:<%= Math.min(100, Math.round(c.activosAhora / c.limite * 100)) %>%"></i></div>
-          <% if (c.excede) { %><small>Pasaste del límite de tu plan. Te vamos a contactar para pasarte al plan que te toca.</small><% } else if (c.activosAhora / c.limite >= 0.85) { %><small>Te estás acercando al límite de tu plan.</small><% } %></div><% } %>
+          <small>Cuentan solo los <strong>activos</strong> (tienes <%= c.registradosAhora %> registrados).<% if (c.excede) { %> Pasaste del límite de tu plan.<% } else if (c.activosAhora / c.limite >= 0.85) { %> Te estás acercando al límite.<% } %></small></div><% } %>
+        <% if (c.siguiente) { %><div class="sus-sig"><%- icono('TrendingUp') %><span>Si pasas de <strong><%= c.limite %> activos</strong>, pasas solo al plan <strong><%= c.siguiente.nombre %></strong>: <%= c.siguiente.tipo === 'fijo' ? (c.siguiente.precio > 0 ? mon(c.siguiente.precio) + ' al mes' : 'gratis') : mon(c.siguiente.precio) + ' por cliente activo' %><%= c.siguiente.limite ? ', hasta ' + c.siguiente.limite + ' activos' : '' %>.</span></div><% } %>
         <% } else { %><p style="margin:0 0 10px">Usas AuraNet <strong>sin costo</strong>.</p><% } %>
         <% if (c.descuento && c.modo !== 'gratis') { %><div class="sus-oferta"><%- icono('Tag') %><span><strong><%= c.descuento.nota || 'Descuento' %>:</strong> <%= c.descuento.tipo === 'porciento' ? c.descuento.valor + '% menos' : mon(c.descuento.valor) + ' menos al mes' %><%= c.descuento.hasta ? ' hasta el ' + fecha(c.descuento.hasta) : '' %></span></div><% } %>
         <% if (c.plan && c.plan.descripcion) { %><div class="sus-incluye"><% c.plan.descripcion.split('\n').filter(x => x.trim()).forEach(x => { %><div><%- icono('Check') %><span><%= x.replace(/^[-•*]\s*/, '') %></span></div><% }) %></div><% } %>
@@ -65,6 +67,15 @@
         </ul><% } %>
       </div>
     </div></div>
+
+    <% if (c.anual) { %><div class="tarjeta"><div class="cab"><%- icono('CalendarRange') %><h2>Pago anual</h2><span class="chip activo" style="margin-left:auto">Año cubierto</span></div><div class="cuerpo">
+      <p style="margin:0">Tu plan está cubierto de <strong><%= nombreMes(c.anual.desde) %></strong> a <strong><%= nombreMes(c.anual.hasta) %></strong>. Esos meses no se facturan aparte.</p></div></div>
+    <% } else if (anual && anual.mensual > 0) { %><div class="tarjeta anual"><div class="cab"><%- icono('CalendarRange') %><h2>Paga un año y ahorra <%= anual.pct %>%</h2></div><div class="cuerpo">
+      <div class="anual-cifras"><div><span>12 meses</span><s><%= mon(anual.total) %></s></div><div><span>Pagando el año</span><strong><%= mon(anual.monto) %></strong></div><div><span>Ahorras</span><strong class="verde"><%= mon(anual.descuento) %></strong></div></div>
+      <p class="ayuda">Cubre de <%= nombreMes(anual.desde) %> a <%= nombreMes(anual.hasta) %>, con tu plan de hoy<%= c.tipo === 'fijo' ? '' : ' (' + anual.activos + ' clientes activos)' %>. Durante ese año no te llegan facturas mensuales.</p>
+      <span id="an1"><button type="button" class="btn prim" onclick="this.parentNode.hidden=true;document.getElementById('an2').hidden=false"><%- icono('CalendarRange') %>Quiero pagar el año</button></span>
+      <form id="an2" hidden method="post" action="/mi-suscripcion/anual" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><small>¿Hacer la factura del año por <%= mon(anual.monto) %>?</small><button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('an1').hidden=false">No</button><button class="btn peq prim">Sí, hacerla</button></form>
+    </div></div><% } %>
 
     <% if (instrucciones) { %><div class="tarjeta"><div class="cab"><%- icono('Landmark') %><h2>Cómo pagar</h2></div><div class="cuerpo">
       <div style="white-space:pre-line"><%= instrucciones %></div>
@@ -104,6 +115,13 @@
   .sus-limite .barra i { display: block; height: 100%; background: #1f6feb; border-radius: 99px; }
   .sus-limite.excede { background: #fff3f3; } .sus-limite.excede .barra i { background: #d33a3a; }
   .sus-limite small { color: var(--suave); font-size: 12px; }
+  .sus-sig { display: flex; gap: 8px; align-items: flex-start; background: #eef6ff; color: #1e4fa8; border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; font-size: 14px; }
+  .sus-sig svg { width: 18px; height: 18px; flex: none; margin-top: 2px; }
+  .anual { border-color: #c7d7fb; }
+  .anual-cifras { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 6px; }
+  .anual-cifras div { background: #f6f8fc; border-radius: 10px; padding: 8px 10px; }
+  .anual-cifras span { display: block; font-size: 12px; color: var(--suave); }
+  .anual-cifras strong, .anual-cifras s { font-size: 17px; } .anual-cifras .verde { color: #15803d; }
   .sus-plan ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
   .sus-plan li { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
   .sus-plan li svg { width: 18px; height: 18px; color: var(--suave); flex: none; margin-top: 2px; }

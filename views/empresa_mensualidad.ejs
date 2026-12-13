@@ -14,13 +14,16 @@
         <dt>Más vieja sin pagar</dt><dd><%= c.vieja.nombre %> · vence <%= fecha(c.vieja.vence) %></dd>
         <dt>Se bloquea</dt><dd><%= c.suspendida ? 'Ya está bloqueada desde el ' + fecha(c.corte) : 'el ' + fecha(c.bloqueaEl) %><% if (c.prorroga) { %> <small class="ayuda">(con prórroga hasta el <%= fecha(c.prorroga) %>)</small><% } %></dd>
         <% } %>
+        <dt>Clientes</dt><dd><%= c.registradosAhora %> registrados · <strong><%= c.activosAhora %> activos</strong><% if (c.siguiente) { %> <small class="ayuda">· pasa solo a <%= c.siguiente.nombre %> si pasa de <%= c.limite %> activos</small><% } %></dd>
+        <% if (c.anual) { %><dt>Pago anual</dt><dd><span class="chip activo">Año cubierto</span> <%= nombreMes(c.anual.desde) %> – <%= nombreMes(c.anual.hasta) %></dd><% } %>
         <dt>Clientes activos ahora</dt><dd><%= c.activosAhora %><% if (c.modo !== 'gratis') { %> <small class="ayuda">→ cobrando serían <%= dinero(c.montoEstimado) %></small><% } %></dd>
       </dl>
       <% if (c.suspendida) { %><div class="aviso error" style="margin-top:10px"><%- icono('Lock') %><div>Su equipo no puede usar el sistema hasta que se registre el pago. Sus clientes siguen navegando normal. Tú sí puedes entrar.</div></div><% } %>
     </div></div>
 
   <div class="tarjeta"><div class="cab"><%- icono('Receipt') %><h2>Facturas</h2>
-    <form method="post" action="/empresas/<%= e.id %>/mensualidad/facturar" class="enlinea" style="margin-left:auto"><button class="btn peq"><%- icono('Plus') %>Facturar este mes ahora</button></form></div>
+    <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"><% if (anual && anual.mensual > 0 && !c.anual) { %><form method="post" action="/empresas/<%= e.id %>/mensualidad/anual" class="enlinea" title="12 meses: <%= dinero(anual.total) %> − <%= anual.pct %>% = <%= dinero(anual.monto) %>"><button class="btn peq"><%- icono('CalendarRange') %>Facturar un año (−<%= anual.pct %>%)</button></form><% } %>
+    <form method="post" action="/empresas/<%= e.id %>/mensualidad/facturar" class="enlinea"><button class="btn peq"><%- icono('Plus') %>Facturar este mes ahora</button></form></span></div>
     <div class="cuerpo sin tabla-scroll">
     <% if (!c.facturas.length) { %><div class="vacio"><%= e.cobro_activo ? 'Todavía no tiene facturas. Se hace sola el día ' + e.cobro_dia + ' de cada mes.' : 'Usa el sistema gratis: no se le factura.' %></div><% } else { %>
     <table><thead><tr><th>Mes</th><th class="num">Clientes</th><th class="num">Monto</th><th class="num">Pagado</th><th>Vence</th><th>Estado</th><th></th></tr></thead><tbody>

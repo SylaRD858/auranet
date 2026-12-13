@@ -42,7 +42,7 @@ const colsP = new Set(dbPrincipal.prepare('PRAGMA table_info(saas_planes)').all(
 if (!colsP.has('tipo')) dbPrincipal.exec("ALTER TABLE saas_planes ADD COLUMN tipo TEXT NOT NULL DEFAULT 'cliente'");
 if (!colsP.has('limite')) dbPrincipal.exec('ALTER TABLE saas_planes ADD COLUMN limite INTEGER');
 const colsF = new Set(dbPrincipal.prepare('PRAGMA table_info(empresa_facturas)').all().map((c) => c.name));
-for (const [c, def] of [['plan_nombre', 'TEXT'], ['base', 'REAL'], ['descuento', 'REAL'], ['descuento_nota', 'TEXT'], ['tipo', 'TEXT'], ['limite', 'INTEGER']]) if (!colsF.has(c)) dbPrincipal.exec(`ALTER TABLE empresa_facturas ADD COLUMN ${c} ${def}`);
+for (const [c, def] of [['plan_nombre', 'TEXT'], ['base', 'REAL'], ['descuento', 'REAL'], ['descuento_nota', 'TEXT'], ['tipo', 'TEXT'], ['limite', 'INTEGER'], ['registrados', 'INTEGER'], ['meses', 'INTEGER NOT NULL DEFAULT 1'], ['hasta', 'TEXT']]) if (!colsF.has(c)) dbPrincipal.exec(`ALTER TABLE empresa_facturas ADD COLUMN ${c} ${def}`);
 
 const pad = (n) => String(n).padStart(2, '0');
 const hoy = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -60,6 +60,14 @@ function activos(empresaId) {
   conEmpresa(empresaId, () => { n = db.prepare("SELECT COUNT(*) n FROM clientes WHERE estado = 'activo'").get().n; });
   return n;
 }
+// Registrados: todos menos los retirados (activos + suspendidos)
+function registrados(empresaId) {
+  let n = 0;
+  conEmpresa(empresaId, () => { n = db.prepare("SELECT COUNT(*) n FROM clientes WHERE estado != 'retirado'").get().n; });
+  return n;
+}
+const sumarMeses = (p, k) => { const d = new Date(Number(p.slice(0, 4)), Number(p.slice(5, 7)) - 1 + k, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+const DESC_ANUAL = () => { const v = Number((dbPrincipal.prepare("SELECT valor FROM config WHERE clave = 'saas_desc_anual'").get() || {}).valor); return Number.isFinite(v) && v >= 0 ? v : 15; };
 // Fijo: el monto cerrado del plan, tenga los clientes que tenga (hasta su límite). Por cliente: clientes × precio, con su mínimo.
 const montoBase = (e, clientes) => redondo(e.cobro_tipo === 'fijo' ? Number(e.cobro_precio || 0) : Math.max(clientes * Number(e.cobro_precio || 0), Number(e.cobro_minimo || 0)));
 const excede = (e, n) => !!(e.cobro_limite && n > e.cobro_limite);
@@ -73,7 +81,15 @@ const montoPara = (e, clientes) => { const b = montoBase(e, clientes); return re
 const textoDescuento = (e) => (e.desc_tipo === 'porciento' ? `${Number(e.desc_valor)}% de descuento` : `RD$ ${Number(e.desc_valor).toLocaleString('en-US')} de descuento`) + (e.desc_nota ? ` (${e.desc_nota})` : '');
 
 const plan = (id) => (id ? dbPrincipal.prepare('SELECT * FROM saas_planes WHERE id = ?').get(Number(id)) || null : null);
-const planes = () => dbPrincipal.prepare(`SELECT p.*, (SELECT COUNT(*) FROM empresas e WHERE e.plan_id = p.id) empresas FROM saas_planes p ORDER BY p.activo DESC, p.precio, p.nombre`).all();
+// Los planes van en orden de tamaño: del que cubre menos clientes al que cubre más (sin límite al final)
+const planes = () => dbPrincipal.prepare(`SELECT p.*, (SELECT COUNT(*) FROM empresas e WHERE e.plan_id = p.id) empresas FROM saas_planes p
+  ORDER BY p.activo DESC, CASE WHEN p.limite IS NULL THEN 1 ELSE 0 END, p.limite, p.precio, p.nombre`).all();
+// El plan que le toca a quien tiene n clientes activos: el más pequeño (de los que se ofrecen) que los cubre
+function planPara(n, actual) {
+  const lista = planes().filter((p) => p.activo && (!p.limite || p.limite >= n));
+  const mayor = actual && actual.limite ? lista.filter((p) => !p.limite || p.limite > actual.limite) : lista;
+  return mayor[0] || null;
+}
 function guardarPlan(id, v) {
   const nombre = String(v.nombre || '').trim().slice(0, 60);
   if (!nombre) throw new Error('Ponle nombre al plan');
@@ -128,6 +144,8 @@ function facturar(empresaId, periodo = mesDe(hoy()), { forzar = false } = {}) {
   const e = empresa(empresaId);
   if (!e) throw new Error('Esa empresa no existe');
   if (!forzar && (!e.cobro_activo || (e.cobro_desde && periodo < e.cobro_desde) || (e.cobro_gratis_hasta && hoy() <= e.cobro_gratis_hasta))) return null;
+  const anual = dbPrincipal.prepare("SELECT * FROM empresa_facturas WHERE empresa_id = ? AND anulada = 0 AND meses > 1 AND periodo <= ? AND hasta >= ?").get(e.id, periodo, periodo);
+  if (anual) { if (forzar) throw new Error(`${nombreMes(periodo)} ya está cubierto por el pago anual (hasta ${nombreMes(anual.hasta)}).`); return null; }
   if (dbPrincipal.prepare('SELECT 1 FROM empresa_facturas WHERE empresa_id = ? AND periodo = ? AND anulada = 0').get(e.id, periodo)) {
     if (forzar) throw new Error(`Ya tiene la factura de ${nombreMes(periodo)}. Si está mal, anúlala primero.`);
     return null;
@@ -135,30 +153,74 @@ function facturar(empresaId, periodo = mesDe(hoy()), { forzar = false } = {}) {
   const n = activos(e.id);
   const emitida = hoy();
   const base = montoBase(e, n), desc = descuentoDe(e, base, emitida), pl = plan(e.plan_id);
-  const r = dbPrincipal.prepare('INSERT INTO empresa_facturas (empresa_id, periodo, emitida, vence, clientes, precio, monto, plan_nombre, base, descuento, descuento_nota, tipo, limite) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(e.id, periodo, emitida, sumarDias(emitida, e.cobro_plazo), n, Number(e.cobro_precio || 0), redondo(base - desc), pl ? pl.nombre : null, base, desc || null, desc ? textoDescuento(e) : null, e.cobro_tipo || 'cliente', e.cobro_limite || null);
+  const r = dbPrincipal.prepare('INSERT INTO empresa_facturas (empresa_id, periodo, emitida, vence, clientes, precio, monto, plan_nombre, base, descuento, descuento_nota, tipo, limite, registrados, hasta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(e.id, periodo, emitida, sumarDias(emitida, e.cobro_plazo), n, Number(e.cobro_precio || 0), redondo(base - desc), pl ? pl.nombre : null, base, desc || null, desc ? textoDescuento(e) : null, e.cobro_tipo || 'cliente', e.cobro_limite || null, registrados(e.id), periodo);
   return Number(r.lastInsertRowid);
 }
 
 // Revisa todas las empresas: si ya llegó su día de cobro este mes y no tiene factura, se le hace.
 function revisar(ahora = new Date()) {
   const f = hoy(ahora), dia = ahora.getDate();
-  // Empresas que pasaron del límite de clientes de su plan: aviso al administrador principal (una vez al mes)
-  for (const e of empresas()) {
-    if (!e.cobro_limite || e.limite_avisado === mesDe(f)) continue;
-    try {
-      const n = activos(e.id);
-      if (n <= e.cobro_limite) continue;
-      const pl = plan(e.plan_id);
-      const admins = dbPrincipal.prepare('SELECT u.id FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1 AND r.sistema = 1 AND u.espejo_de IS NULL').all().map((u) => u.id);
-      conEmpresa(null, () => require('./tickets').avisar(admins, { titulo: `📈 ${e.nombre} pasó del límite de su plan`, texto: `Tiene ${n} clientes activos y su plan${pl ? ' ' + pl.nombre : ''} cubre hasta ${e.cobro_limite}. Cámbiale el plan en su Mensualidad.`, url: `/empresas/${e.id}/mensualidad` }));
-      dbPrincipal.prepare('UPDATE empresas SET limite_avisado = ? WHERE id = ?').run(mesDe(f), e.id);
-    } catch (er) { console.error('Límite de plan', e.nombre, er.message); }
-  }
+  // Empresas que pasaron del límite de clientes activos de su plan: suben solas al plan que sigue
+  for (const e of empresas()) { try { subirPlan(e.id); } catch (er) { console.error('Subir plan', e.nombre, er.message); } }
   for (const e of empresas()) {
     if (!e.cobro_activo || dia < (e.cobro_dia || 1)) continue;
     try { facturar(e.id, mesDe(f)); } catch (er) { console.error('Mensualidad', e.nombre, er.message); }
   }
+}
+
+const adminsPrincipal = () => dbPrincipal.prepare('SELECT u.id FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1 AND r.sistema = 1 AND u.espejo_de IS NULL').all().map((u) => u.id);
+function avisar(empresaId, titulo, texto, url) {
+  const tk = require('./tickets');
+  try { conEmpresa(null, () => tk.avisar(adminsPrincipal(), { titulo, texto, url: url.principal })); } catch { /* sin aviso */ }
+  // y al administrador de la empresa
+  try { conEmpresa(empresaId, () => { const ids = db.prepare('SELECT u.id FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1 AND r.sistema = 1 AND u.espejo_de IS NULL').all().map((u) => u.id); tk.avisar(ids, { titulo, texto, url: url.empresa }); }); } catch { /* sin aviso */ }
+}
+// Si tiene más clientes activos que los que cubre su plan, pasa al plan que sigue (solo sube, nunca baja solo).
+// Si estaba en un plan gratis, empieza a pagar con el plan nuevo desde su próxima factura.
+function subirPlan(empresaId) {
+  const e = empresa(empresaId);
+  if (!e || !e.plan_id || !e.cobro_limite) return null;
+  const n = activos(e.id);
+  if (n <= e.cobro_limite) return null;
+  const viejo = plan(e.plan_id), nuevo = planPara(n, viejo);
+  if (!nuevo || nuevo.id === e.plan_id) {
+    // No hay un plan más grande: se avisa una vez al mes para que lo arregles a mano
+    if (e.limite_avisado !== mesDe(hoy())) {
+      avisar(e.id, `📈 ${e.nombre} pasó del límite de su plan`, `Tiene ${n} clientes activos y su plan${viejo ? ' ' + viejo.nombre : ''} cubre hasta ${e.cobro_limite}. No hay un plan más grande: créalo o cámbiale el precio.`, { principal: `/empresas/${e.id}/mensualidad`, empresa: '/mi-suscripcion' });
+      dbPrincipal.prepare('UPDATE empresas SET limite_avisado = ? WHERE id = ?').run(mesDe(hoy()), e.id);
+    }
+    return null;
+  }
+  const deGratis = !e.cobro_activo && viejo && !(viejo.precio > 0);
+  const cobra = deGratis ? nuevo.precio > 0 || nuevo.tipo === 'cliente' : !!e.cobro_activo;
+  dbPrincipal.prepare('UPDATE empresas SET plan_id = ?, cobro_precio = ?, cobro_minimo = ?, cobro_tipo = ?, cobro_limite = ?, cobro_activo = ?, cobro_desde = COALESCE(?, cobro_desde), limite_avisado = NULL WHERE id = ?')
+    .run(nuevo.id, nuevo.precio, nuevo.minimo || 0, nuevo.tipo || 'cliente', nuevo.limite || null, cobra ? 1 : 0, deGratis && cobra ? (new Date().getDate() < (e.cobro_dia || 1) ? mesDe(hoy()) : sumarMeses(mesDe(hoy()), 1)) : null, e.id);
+  const precio = nuevo.tipo === 'fijo' ? `RD$ ${Number(nuevo.precio).toLocaleString('en-US')} al mes` : `RD$ ${Number(nuevo.precio).toLocaleString('en-US')} por cliente activo`;
+  avisar(e.id, `⬆️ ${e.nombre} pasó al plan ${nuevo.nombre}`, `Tiene ${n} clientes activos y el plan ${viejo ? viejo.nombre : ''} cubre hasta ${e.cobro_limite}. Plan nuevo: ${nuevo.nombre} (${precio}${nuevo.limite ? ', hasta ' + nuevo.limite + ' activos' : ''}).${deGratis && cobra ? ' Desde su próxima factura empieza a pagar.' : ''}`,
+    { principal: `/empresas/${e.id}/mensualidad`, empresa: '/mi-suscripcion' });
+  try { conEmpresa(null, () => require('./db').registrar('Plan subido solo', { detalle: `${e.nombre}: ${viejo ? viejo.nombre : '?'} → ${nuevo.nombre} (${n} activos)` })); } catch { /* sin historial */ }
+  return nuevo;
+}
+// Pago anual: 12 meses de su plan con el descuento anual. Empieza el mes que viene si este ya está facturado.
+function cotizarAnual(empresaId) {
+  const e = empresa(empresaId);
+  if (!e) return null;
+  const n = activos(e.id), mensual = montoBase(e, n), pct = DESC_ANUAL();
+  let desde = mesDe(hoy());
+  while (dbPrincipal.prepare('SELECT 1 FROM empresa_facturas WHERE empresa_id = ? AND anulada = 0 AND periodo <= ? AND COALESCE(hasta, periodo) >= ?').get(e.id, desde, desde)) desde = sumarMeses(desde, 1);
+  const total = redondo(mensual * 12), desc = redondo(total * pct / 100);
+  return { mensual, total, pct, descuento: desc, monto: redondo(total - desc), desde, hasta: sumarMeses(desde, 11), activos: n };
+}
+function facturarAnual(empresaId) {
+  const e = empresa(empresaId), q = cotizarAnual(empresaId);
+  if (!e || !q) throw new Error('Esa empresa no existe');
+  if (!(q.mensual > 0)) throw new Error('Su plan es gratis: no hay nada que pagar por año');
+  if (dbPrincipal.prepare("SELECT 1 FROM empresa_facturas WHERE empresa_id = ? AND anulada = 0 AND meses > 1 AND hasta >= ?").get(e.id, mesDe(hoy()))) throw new Error('Ya tiene un pago anual vigente');
+  const emitida = hoy(), pl = plan(e.plan_id);
+  const r = dbPrincipal.prepare(`INSERT INTO empresa_facturas (empresa_id, periodo, emitida, vence, clientes, precio, monto, plan_nombre, base, descuento, descuento_nota, tipo, limite, registrados, meses, hasta)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 12, ?)`).run(e.id, q.desde, emitida, sumarDias(emitida, e.cobro_plazo), q.activos, q.mensual, q.monto, pl ? pl.nombre : null, q.total, q.descuento, `Pago anual: ${q.pct}% de descuento`, e.cobro_tipo || 'cliente', e.cobro_limite || null, registrados(e.id), q.hasta);
+  return { id: Number(r.lastInsertRowid), ...q };
 }
 
 // Estado de cuenta: los pagos se aplican a las facturas más viejas primero.
@@ -173,7 +235,7 @@ function cuenta(empresaId, f = hoy()) {
     x.pagado = redondo(Math.min(bolsa, x.monto)); bolsa = redondo(bolsa - x.pagado);
     x.resta = redondo(x.monto - x.pagado);
     x.estado = x.resta <= 0 ? 'pagada' : (x.vence < f ? 'vencida' : 'pendiente');
-    x.nombre = nombreMes(x.periodo);
+    x.nombre = x.meses > 1 ? `Año ${nombreMes(x.periodo)} – ${nombreMes(x.hasta)}` : nombreMes(x.periodo);
   }
   const abiertas = facturas.filter((x) => x.estado === 'pendiente' || x.estado === 'vencida');
   const debe = redondo(abiertas.reduce((s, x) => s + x.resta, 0));
@@ -189,6 +251,8 @@ function cuenta(empresaId, f = hoy()) {
     empresa: e, facturas: facturas.slice().reverse(), pagos, debe, saldoAFavor: bolsa, vieja, corte, bloqueaEl, prorroga, suspendida,
     gratis, modo: !e.cobro_activo ? 'gratis' : e.cobro_gratis_hasta ? 'prueba' : 'cobro',
     estado: gratis ? 'gratis' : suspendida ? 'suspendida' : vieja ? (vieja.estado === 'vencida' ? 'vencida' : 'pendiente') : 'al_dia',
+    registradosAhora: registrados(e.id), siguiente: e.plan_id && e.cobro_limite ? planes().find((p) => p.activo && p.id !== e.plan_id && (!p.limite || p.limite > e.cobro_limite)) || null : null,
+    anual: (() => { const a = facturas.find((x) => !x.anulada && x.meses > 1 && x.hasta >= mesDe(f)); return a ? { hasta: a.hasta, desde: a.periodo, id: a.id } : null; })(),
     activosAhora: n, montoEstimado: montoPara(e, n), montoSinDescuento: montoBase(e, n), limite: e.cobro_limite || null, excede: excede(e, n), tipo: e.cobro_tipo || 'cliente',
     plan: plan(e.plan_id), descuento: descActivo(e, f) ? { texto: textoDescuento(e), hasta: e.desc_hasta, tipo: e.desc_tipo, valor: e.desc_valor, nota: e.desc_nota } : null,
   };
@@ -215,4 +279,4 @@ function prorroga(empresaId, fecha) {
 const instrucciones = () => (dbPrincipal.prepare("SELECT valor FROM config WHERE clave = 'saas_instrucciones'").get() || {}).valor || '';
 const guardarInstrucciones = (t) => dbPrincipal.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('saas_instrucciones', ?)").run(String(t || '').slice(0, 1000));
 
-module.exports = { planes, plan, guardarPlan, borrarPlan, instrucciones, guardarInstrucciones, guardarAjustes, facturar, revisar, cuenta, registrarPago, anularPago, anularFactura, prorroga, hoy, nombreMes, mesDe };
+module.exports = { subirPlan, cotizarAnual, facturarAnual, DESC_ANUAL, planes, plan, guardarPlan, borrarPlan, instrucciones, guardarInstrucciones, guardarAjustes, facturar, revisar, cuenta, registrarPago, anularPago, anularFactura, prorroga, hoy, nombreMes, mesDe };

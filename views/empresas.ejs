@@ -43,11 +43,12 @@
   <% }) %>
 
   <div class="tarjeta" id="planes"><div class="cab"><%- icono('BadgeCheck') %><h2>Planes del sistema</h2><span class="ayuda">lo que les cobras a las empresas</span></div><div class="cuerpo">
+    <% if (planesSaas.length) { %><p class="ayuda" style="margin-top:0">Van en orden por cuántos clientes activos cubren. Cuando una empresa pasa del límite de su plan, sube sola al que sigue (nunca baja sola) y les llega un aviso a ti y a ella.</p><% } %>
     <% if (!planesSaas.length) { %><div class="vacio">Todavía no hay planes. Crea uno abajo (ej.: Básico, Pro) y luego asígnalo en la Mensualidad de cada empresa.</div><% } %>
     <div class="planes-saas">
-    <% planesSaas.forEach(p => { %>
+    <% let _orden = 0; planesSaas.forEach(p => { if (p.activo) _orden++; %>
       <div class="plan-saas <%= p.activo ? '' : 'inactivo' %>">
-        <div class="plan-saas-cab"><strong><%= p.nombre %></strong><% if (!p.activo) { %><span class="chip retirado">No se ofrece</span><% } %></div>
+        <div class="plan-saas-cab"><strong><% if (p.activo) { %><span class="plan-orden"><%= _orden %></span><% } %><%= p.nombre %></strong><% if (!p.activo) { %><span class="chip retirado">No se ofrece</span><% } %></div>
         <% if (p.tipo === 'fijo') { %><div class="plan-saas-precio"><%= p.precio > 0 ? dinero(p.precio) : 'Gratis' %><small><%= p.precio > 0 ? ' al mes, cerrado' : '' %></small></div>
         <% } else { %><div class="plan-saas-precio"><%= dinero(p.precio) %><small> por cliente activo</small></div>
         <% if (p.minimo > 0) { %><div class="ayuda">Mínimo <%= dinero(p.minimo) %> al mes</div><% } %><% } %>
@@ -90,6 +91,7 @@
     .planes-saas { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
     .plan-saas { border: 1px solid var(--borde); border-radius: 14px; padding: 14px; }
     .plan-saas.inactivo { opacity: .6; }
+    .plan-orden { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #e8efff; color: #1f6feb; font-size: 12px; margin-right: 6px; vertical-align: 1px; }
     .plan-saas-cab { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 16px; }
     .plan-saas-precio { font-size: 22px; font-weight: 700; color: var(--azul, #1f6feb); margin: 4px 0; }
     .plan-saas-precio small { font-size: 12px; font-weight: 400; color: var(--suave); }
@@ -103,6 +105,7 @@
       <div class="campo"><label>Instrucciones de pago <small class="ayuda">(les sale en el aviso de mensualidad)</small></label>
         <textarea name="instrucciones" rows="3" placeholder="Ej.: Transferencia a mi cuenta y envíame el comprobante por WhatsApp"><%= instruccionesCobro %></textarea></div>
       <div class="ayuda">Lo escribes tú aquí; no se guarda en ningún otro lado. Cuando te paguen, regístralo en la Mensualidad de esa empresa.</div>
+      <div class="campo" style="margin-top:10px;max-width:260px"><label>Descuento por pagar un año (%)</label><input name="desc_anual" inputmode="decimal" value="<%= descAnual %>"><small class="ayuda">Lo normal es 10% a 20% (15% ≈ casi 2 meses gratis).</small></div>
       <div class="pie-form"><button class="btn">Guardar</button></div>
     </form>
   </div></div>
