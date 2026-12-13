@@ -1253,13 +1253,13 @@ function ticketDe(pagoId) {
 app.get('/pagos/:id/ticket', permiso('pagos.ver'), (req, res) => {
   const t = ticketDe(Number(req.params.id));
   if (!t) return res.redirect('/pagos');
-  res.render('ticket', { ...t, volver: req.query.volver === 'cobros' ? '/cobros' : `/pagos/${t.p.id}/recibo` });
+  res.render('ticket', { ...t, vista: !!req.query.vista, volver: req.query.volver === 'cobros' ? '/cobros' : `/pagos/${t.p.id}/recibo` });
 });
 app.post('/cobros/ticket', permiso('config.gestionar'), (req, res) => {
   const set = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)');
   set.run('ticket_ancho', req.body.ancho === '80' ? '80' : '58');
   set.run('ticket_pie', String(req.body.pie || '').trim().slice(0, 200));
-  flash(req, 'ok', 'Ticket guardado.'); res.redirect('/cobros?v=promesas#ticket');
+  flash(req, 'ok', 'Recibo térmico guardado.'); res.redirect(req.body.volver === 'diseno' ? '/facturacion/diseno#ticket' : '/cobros?v=promesas#ticket');
 });
 app.post('/pagos/:id/anular', permiso('pagos.anular'), (req, res) => {
   try { sv.anularPago(Number(req.params.id), req.usuario.id); flash(req, 'ok', 'Pago anulado'); }
@@ -3446,7 +3446,8 @@ const CAMPOS_FACTURA = ['fac_razon_social', 'fac_lema', 'fac_rnc', 'fac_telefono
   'fac_concepto', 'fac_titulo_pagos', 'fac_formas_pago', 'fac_oficina', 'fac_gracias', 'fac_notas', 'fac_color'];
 app.get('/facturacion/diseno', permiso('facturacion.gestionar'), (req, res) => {
   const muestra = db.prepare("SELECT id FROM facturas WHERE estado != 'anulada' ORDER BY id DESC LIMIT 1").get();
-  res.render('factura_diseno', { muestra });
+  const pagoMuestra = db.prepare('SELECT id FROM pagos WHERE anulado = 0 ORDER BY id DESC LIMIT 1').get();
+  res.render('factura_diseno', { muestra, pagoMuestra });
 });
 app.post('/facturacion/diseno', permiso('facturacion.gestionar'), (req, res) => {
   const set = db.prepare('INSERT INTO config (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor');

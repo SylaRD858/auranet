@@ -103,7 +103,7 @@
   <% if (puede('config.gestionar')) { %><form method="post" action="/cobros/ticket" class="campos" style="grid-template-columns:1fr 2fr;margin-top:8px">
     <div class="campo"><label>Papel</label><select name="ancho"><option value="58" <%= cfg.ticket_ancho !== '80' ? 'selected' : '' %>>58 mm (32 letras)</option><option value="80" <%= cfg.ticket_ancho === '80' ? 'selected' : '' %>>80 mm (48 letras)</option></select></div>
     <div class="campo"><label>Mensaje al final</label><input name="pie" maxlength="200" value="<%= cfg.ticket_pie || '' %>" placeholder="Gracias por su pago"></div>
-    <div class="pie-form" style="grid-column:1/-1"><button class="btn">Guardar</button></div></form><% } %>
+    <div class="pie-form" style="grid-column:1/-1"><a class="btn" href="/facturacion/diseno#ticket">Ver cómo queda</a><button class="btn">Guardar</button></div></form><% } %>
 </div></div>
 <script>(() => { const c = document.getElementById('ticket-auto'); try { c.checked = localStorage.getItem('ticketAuto') === '1'; } catch {}
   c.onchange = () => { try { localStorage.setItem('ticketAuto', c.checked ? '1' : '0'); } catch {} };

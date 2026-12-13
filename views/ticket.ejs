@@ -22,7 +22,7 @@
 </style>
 </head>
 <body>
-<div class="barra">
+<div class="barra"<%- vista ? ' style="display:none"' : '' %>>
   <a href="<%= volver %>">← Volver</a>
   <button class="prim" id="bt" type="button">🖨️ Imprimir por Bluetooth</button>
   <a id="rawbt" href="#">RawBT</a>
