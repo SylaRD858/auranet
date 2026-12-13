@@ -5,6 +5,7 @@
   <% }) %>
   <span class="esp"></span>
   <% if (puede('clientes.crear')) { %><a class="btn prim" href="/clientes/nuevo"><%- icono('UserPlus') %>Nuevo cliente</a><% } %>
+  <% if (puede('clientes.crear') && typeof routersImportar !== 'undefined' && routersImportar.length) { %><% if (routersImportar.length === 1) { %><a class="btn" href="/routers/<%= routersImportar[0].id %>/importar"><%- icono('Download') %>Importar del router</a><% } else { %><a class="btn" href="/routers"><%- icono('Download') %>Importar del router</a><% } %><% } %>
 </div>
 <form class="busca-lista" method="get" action="/clientes"><input type="hidden" name="filtro" value="<%= filtro %>"><% if (routerF) { %><input type="hidden" name="router" value="<%= routerF.id %>"><% } %><%- icono('Search') %><input type="search" name="q" value="<%= q || '' %>" placeholder="Buscar por nombre, código, cédula, teléfono, PPPoE, IP o zona…" enterkeyhint="search"><button class="btn peq prim">Buscar</button></form>
 <% if (routerF) { %><div class="aviso info"><%- icono('Router') %><div>Solo clientes del router <strong><%= routerF.nombre %></strong> · <a href="/clientes?filtro=<%= filtro %><%= q ? '&q=' + encodeURIComponent(q) : '' %>">ver todos</a></div></div><% } %>

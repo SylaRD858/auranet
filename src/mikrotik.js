@@ -553,6 +553,20 @@ async function usuariosPppoe(router, { conClave = false, usuario = null } = {}) 
   }
 }
 
+// Colas simples fijas (no las dinámicas del PPPoE): para importar clientes por IP
+async function colasSimples(router) {
+  const api = await conectar(router);
+  try {
+    const l = await consultar(api, '/queue/simple/print').catch(() => []);
+    return l.filter((q) => q.dynamic !== 'true').map((q) => {
+      const t = String(q.target || '').split(',')[0].trim(), m = /^(\d+\.\d+\.\d+\.\d+)(?:\/(\d+))?$/.exec(t);
+      const [sube, baja] = String(q['max-limit'] || '').split('/');
+      return { id: q['.id'], nombre: q.name || '', ip: m && (!m[2] || m[2] === '32') ? m[1] : '', target: t, subida: sube || '', bajada: baja || '',
+        deshabilitado: q.disabled === 'true', comentario: q.comment || '' };
+    });
+  } finally { api.close().catch(() => {}); }
+}
+
 // MAC que el router ve para una IP (ARP o DHCP): es la que sirve para el amarre.
 async function macPorIp(router, ip) {
   if (!router || router.simulacion || !ip) return null;
@@ -874,4 +888,4 @@ async function claveSecrets(router, usuarios, clave) {
   }
 }
 
-module.exports = { claveSecrets, diagnostico, conectar, consultar, segundos, equiposEnRouter, sesionesRouter, usuariosPppoe, borrarEquipos, colaGuardar, colaAccion, colaAccionVarias, arreglarBindings, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { colasSimples, claveSecrets, diagnostico, conectar, consultar, segundos, equiposEnRouter, sesionesRouter, usuariosPppoe, borrarEquipos, colaGuardar, colaAccion, colaAccionVarias, arreglarBindings, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };

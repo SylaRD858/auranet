@@ -1,0 +1,89 @@
+<%- include('partials/top', { titulo: 'Importar clientes' }) %>
+<% const zonaRouter = (zonas.find(z => z.router_id === r.id) || {}).id || ''; %>
+<style>
+  .imp-tabla td, .imp-tabla th { padding: 6px 8px; vertical-align: middle; }
+  .imp-tabla input[type=text], .imp-tabla select { width: 100%; min-width: 120px; }
+  .imp-tabla tr.ya td { opacity: .45; }
+  .imp-barra { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--borde); border-radius: 10px; margin-bottom: 10px; }
+  .imp-barra .campo { margin: 0; }
+</style>
+<div class="tarjeta"><div class="cab"><%- icono('Download') %><h2>Importar clientes de <%= r.nombre %></h2><a class="btn peq" href="/routers/<%= r.id %>/ver" style="margin-left:auto">Volver al router</a></div><div class="cuerpo">
+  <p class="ayuda" style="margin-top:0">Lee los <b>usuarios PPPoE</b> y las <b>colas simples</b> del router que todavía no son de ningún cliente en AuraNet. Marcas los que quieres, revisas el nombre, el plan y la zona, y se crean todos de una vez. <b>En el router no se cambia nada</b>: se quedan con su usuario, su clave y su IP.</p>
+  <div id="imp-estado"><button type="button" class="btn prim" id="imp-leer"><%- icono('Search') %>Leer el router</button></div>
+  <div id="imp-zona" hidden>
+    <div class="imp-barra">
+      <div class="campo"><label>A los marcados que se ven: zona</label><select id="lote-zona"><option value="">—</option><% zonas.forEach(z => { %><option value="<%= z.id %>"><%= z.nombre %></option><% }) %></select></div>
+      <div class="campo"><label>plan</label><select id="lote-plan"><option value="">—</option></select></div>
+      <button type="button" class="btn peq" id="lote-aplicar">Aplicar</button>
+      <span style="flex:1"></span>
+      <div class="campo"><label>Pagados hasta <small class="ayuda">(no se les factura antes)</small></label><input type="date" id="pagado" value="<%= hoy %>"></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+      <div class="seg" id="imp-tipo"><a href="#" data-t="" class="sel">Todos</a><a href="#" data-t="pppoe">PPPoE</a><a href="#" data-t="cola">Colas (IP)</a><a href="#" data-t="sinplan">Sin plan</a></div>
+      <input id="imp-q" placeholder="Buscar usuario, IP o nombre" style="max-width:240px">
+      <span class="ayuda" id="imp-cuenta" style="margin-left:auto"></span>
+    </div>
+    <div style="overflow-x:auto"><table class="imp-tabla" style="min-width:880px"><thead><tr><th style="width:30px"><input type="checkbox" id="imp-todos"></th><th>En el router</th><th>Nombre del cliente</th><th>Plan</th><th>Zona</th><th>Teléfono</th><th>Estado</th></tr></thead><tbody id="imp-l"></tbody></table></div>
+    <div id="imp-msg" class="aviso" hidden style="margin-top:10px"></div>
+    <div class="pie-form"><button type="button" class="btn prim" id="imp-ok"><%- icono('UserPlus') %>Importar los marcados</button></div>
+  </div>
+</div></div>
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s), esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const ZONAS = <%- JSON.stringify(zonas.map(z => ({ id: z.id, nombre: z.nombre }))).replace(/</g, '\\u003c') %>, ZONA_R = '<%= zonaRouter %>';
+  let D = null, tipo = '';
+  const selPlan = (v) => '<select data-k="plan_id"><option value="">— Elige —</option>' + D.planes.map((p) => '<option value="' + p.id + '"' + (p.id === v ? ' selected' : '') + '>' + esc(p.nombre) + '</option>').join('') + '</select>';
+  const selZona = (v) => '<select data-k="zona_id"><option value="">—</option>' + ZONAS.map((z) => '<option value="' + z.id + '"' + (String(z.id) === String(v) ? ' selected' : '') + '>' + esc(z.nombre) + '</option>').join('') + '</select>';
+  $('#imp-leer').onclick = async () => {
+    $('#imp-estado').innerHTML = '<span class="ayuda">Leyendo el router… puede tardar unos segundos.</span>';
+    D = await fetch(location.pathname + '/leer').then((r) => r.json()).catch(() => ({ error: 'No se pudo conectar' }));
+    if (D.error) { $('#imp-estado').innerHTML = '<div class="aviso error">' + esc(D.error) + '</div><button type="button" class="btn" onclick="location.reload()">Intentar otra vez</button>'; return; }
+    if (!D.lista.length) { $('#imp-estado').innerHTML = '<div class="aviso">Todos los usuarios PPPoE y colas de este router ya son clientes en AuraNet. No hay nada que importar.</div>'; return; }
+    const np = D.lista.filter((x) => x.tipo === 'pppoe').length;
+    $('#imp-estado').innerHTML = '<div class="aviso" style="margin-bottom:10px">Encontré <b>' + D.lista.length + '</b> sin cliente: ' + np + ' usuarios PPPoE y ' + (D.lista.length - np) + ' colas simples. El nombre sale del comentario que tienen en el router; corrígelo si hace falta.</div>';
+    $('#lote-plan').innerHTML = '<option value="">—</option>' + D.planes.map((p) => '<option value="' + p.id + '">' + esc(p.nombre) + '</option>').join('');
+    $('#imp-l').innerHTML = D.lista.map((x, i) => '<tr data-i="' + i + '" data-tipo="' + x.tipo + '" data-txt="' + esc((x.usuario + ' ' + x.ip + ' ' + x.nombre).toLowerCase()) + '">'
+      + '<td><input type="checkbox" class="imp-ck"' + (x.plan_id ? ' checked' : '') + '></td>'
+      + '<td><b>' + esc(x.tipo === 'pppoe' ? x.usuario : x.ip) + '</b><div class="ayuda">' + (x.tipo === 'pppoe' ? 'PPPoE · ' + esc(x.perfil || 'sin perfil') + (x.ip ? ' · IP ' + esc(x.ip) : '') : 'Cola · ' + esc(x.perfil)) + '</div></td>'
+      + '<td><input type="text" data-k="nombre" value="' + esc(x.nombre) + '" maxlength="100"></td>'
+      + '<td>' + selPlan(x.plan_id) + '</td><td>' + selZona(ZONA_R) + '</td>'
+      + '<td><input type="text" data-k="telefono" placeholder="Opcional" style="min-width:110px"></td>'
+      + '<td>' + (x.deshabilitado ? '<span class="chip suspendido">Deshabilitado</span><div class="ayuda">entra suspendido</div>' : x.conectado ? '<span class="chip activo">Conectado</span>' : x.conectado === false ? '<span class="chip">Desconectado</span>' : '<span class="chip activo">Activa</span>') + '</td></tr>').join('');
+    $('#imp-zona').hidden = false; filtrar();
+  };
+  const filas = () => [...document.querySelectorAll('#imp-l tr')];
+  function filtrar() {
+    const q = $('#imp-q').value.trim().toLowerCase();
+    filas().forEach((tr) => { const x = D.lista[tr.dataset.i], sinplan = !tr.querySelector('[data-k=plan_id]').value;
+      tr.hidden = !((!tipo || (tipo === 'sinplan' ? sinplan : tr.dataset.tipo === tipo)) && (!q || tr.dataset.txt.includes(q))); });
+    contar();
+  }
+  function contar() { const m = filas().filter((tr) => tr.querySelector('.imp-ck').checked).length; $('#imp-cuenta').textContent = m + ' marcado' + (m === 1 ? '' : 's') + ' de ' + filas().length; $('#imp-ok').disabled = !m; }
+  document.addEventListener('change', (e) => { if (e.target.classList.contains('imp-ck')) contar(); if (e.target.dataset.k === 'plan_id' && e.target.value) e.target.closest('tr').querySelector('.imp-ck').checked = true, contar(); });
+  $('#imp-todos').onchange = (e) => { filas().filter((tr) => !tr.hidden).forEach((tr) => (tr.querySelector('.imp-ck').checked = e.target.checked)); contar(); };
+  $('#imp-q').oninput = filtrar;
+  document.querySelectorAll('#imp-tipo [data-t]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); tipo = a.dataset.t; document.querySelectorAll('#imp-tipo a').forEach((x) => x.classList.toggle('sel', x === a)); filtrar(); }));
+  $('#lote-aplicar').onclick = () => { const z = $('#lote-zona').value, p = $('#lote-plan').value;
+    filas().filter((tr) => !tr.hidden && tr.querySelector('.imp-ck').checked).forEach((tr) => { if (z) tr.querySelector('[data-k=zona_id]').value = z; if (p) tr.querySelector('[data-k=plan_id]').value = p; }); filtrar(); };
+  // Confirmación Sí/No antes de crear
+  $('#imp-ok').onclick = () => {
+    const sel = filas().filter((tr) => tr.querySelector('.imp-ck').checked), sinPlan = sel.filter((tr) => !tr.querySelector('[data-k=plan_id]').value).length;
+    const m = $('#imp-msg'); m.hidden = false; m.className = 'aviso';
+    if (sinPlan) { m.innerHTML = sinPlan + ' de los marcados no tienen plan. Elígeles uno (arriba, con "Aplicar").'; return; }
+    m.innerHTML = '¿Crear <b>' + sel.length + '</b> cliente' + (sel.length === 1 ? '' : 's') + ', pagados hasta el ' + $('#pagado').value.split('-').reverse().join('/') + '? <button type="button" class="btn peq" id="imp-no">No</button> <button type="button" class="btn peq prim" id="imp-si">Sí, importar</button>';
+    $('#imp-no').onclick = () => (m.hidden = true);
+    $('#imp-si').onclick = async () => {
+      m.innerHTML = 'Importando…';
+      const body = { pagado_hasta: $('#pagado').value, filas: sel.map((tr) => ({ clave: D.lista[tr.dataset.i].clave, nombre: tr.querySelector('[data-k=nombre]').value, plan_id: tr.querySelector('[data-k=plan_id]').value, zona_id: tr.querySelector('[data-k=zona_id]').value, telefono: tr.querySelector('[data-k=telefono]').value })) };
+      const r = await fetch(location.pathname, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo conectar' }));
+      if (r.error) { m.className = 'aviso error'; m.textContent = r.error; return; }
+      m.className = 'aviso ok';
+      m.innerHTML = '<b>' + r.creados.length + ' cliente' + (r.creados.length === 1 ? '' : 's') + ' creado' + (r.creados.length === 1 ? '' : 's') + '.</b> ' + (r.creados.slice(0, 8).map((c) => '<a href="/clientes/' + c.id + '">' + esc(c.codigo) + '</a>').join(' ') + (r.creados.length > 8 ? '…' : ''))
+        + (r.saltados.length ? '<div style="margin-top:6px">No se importaron ' + r.saltados.length + ':<br>' + r.saltados.map(esc).join('<br>') + '</div>' : '') + '<div style="margin-top:8px"><a class="btn peq" href="/clientes">Ver clientes</a> <button type="button" class="btn peq" onclick="location.reload()">Leer otra vez</button></div>';
+      sel.forEach((tr) => { tr.classList.add('ya'); tr.querySelector('.imp-ck').checked = false; tr.querySelector('.imp-ck').disabled = true; }); contar();
+    };
+  };
+})();
+</script>
+<%- include('partials/bottom') %>

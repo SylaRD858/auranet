@@ -561,7 +561,7 @@ app.get('/clientes', permiso('clientes.ver'), (req, res) => {
     routerF = db.prepare('SELECT id, nombre FROM routers WHERE id = ?').get(Number(req.query.router));
     if (routerF) { const ids = new Set(db.prepare('SELECT id FROM clientes WHERE router_id = ?').all(routerF.id).map((x) => x.id)); lista = lista.filter((c) => ids.has(c.id)); }
   }
-  res.render('clientes', { lista, q, filtro, routerF, hoy: sv.hoy() });
+  res.render('clientes', { lista, q, filtro, routerF, hoy: sv.hoy(), routersImportar: db.prepare('SELECT id FROM routers WHERE COALESCE(simulacion, 0) = 0').all().filter((x) => routerOk(req, x.id)) });
 });
 
 function opcionesForm() {
@@ -1986,6 +1986,77 @@ app.get('/routers/:id/pppoe', permiso('routers.ver'), async (req, res) => {
     }).sort((a, b) => (!!(a.cliente || a.conexion)) - (!!(b.cliente || b.conexion)) || (b.conectado - a.conectado) || a.usuario.localeCompare(b.usuario));
     res.json({ usuarios, puedeCrear: tiene(req, 'clientes.crear'), puedeServicio: tiene(req, 'clientes.editar_servicio'), puedeOnu: tiene(req, 'olt.gestionar'),
       porVincular: usuarios.filter((u) => u.cliente && u.onu && !u.onu.de && u.onu.clienteSinOnu).length });
+  } catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
+});
+// ---------- Importar clientes del router por lote ----------
+// Lee los usuarios PPPoE y las colas simples que todavía no son de ningún cliente, y los crea de una vez. En el router no se toca nada.
+const velNum = (v) => { const m = /^([\d.]+)\s*([kKmMgG]?)/.exec(String(v || '')); if (!m) return 0; return Number(m[1]) * ({ k: 1e3, m: 1e6, g: 1e9 }[m[2].toLowerCase()] || 1); };
+function candidatosImportar(r, ppp, colas) {
+  const usados = new Set([...db.prepare("SELECT pppoe_usuario u FROM clientes WHERE pppoe_usuario IS NOT NULL AND estado != 'retirado'").all(), ...db.prepare("SELECT pppoe_usuario u FROM cliente_conexiones WHERE pppoe_usuario IS NOT NULL AND estado != 'retirado'").all()].map((x) => x.u));
+  const ips = new Set([...db.prepare("SELECT ip FROM clientes WHERE ip IS NOT NULL AND estado != 'retirado'").all(), ...db.prepare("SELECT ip FROM cliente_conexiones WHERE ip IS NOT NULL AND estado != 'retirado'").all()].map((x) => x.ip));
+  const planes = ordenPlanes(db.prepare('SELECT id, nombre, bajada, subida, perfil_pppoe, tipo FROM planes WHERE activo = 1').all());
+  const porVel = (baja, sube) => planes.find((p) => p.tipo === 'cola_simple' && velNum(p.bajada) === velNum(baja) && velNum(p.subida) === velNum(sube)) || planes.find((p) => velNum(p.bajada) === velNum(baja) && velNum(p.subida) === velNum(sube));
+  const nombreDe = (com, alt) => { const c = String(com || '').replace(/^AuraNet\s*/i, '').trim(); return c && !/^(dynamic|default)/i.test(c) ? c.slice(0, 80) : alt; };
+  const l = [];
+  for (const u of ppp) if (u.usuario && !u.sinSecret && !usados.has(u.usuario)) {
+    const pl = planes.find((p) => p.perfil_pppoe && p.perfil_pppoe === u.perfil);
+    l.push({ clave: 'p:' + u.usuario, tipo: 'pppoe', usuario: u.usuario, ip: u.ipFija || '', perfil: u.perfil, plan_id: pl ? pl.id : null, nombre: nombreDe(u.comentario, u.usuario), comentario: u.comentario, conectado: u.conectado, deshabilitado: u.deshabilitado, mac: u.mac || '' });
+  }
+  for (const q of colas) if (q.ip && !ips.has(q.ip) && !/^AuraNet/i.test(q.nombre)) {
+    const pl = porVel(q.bajada, q.subida);
+    l.push({ clave: 'c:' + q.ip, tipo: 'cola', usuario: '', ip: q.ip, perfil: `${q.bajada || '?'}/${q.subida || '?'}`, plan_id: pl ? pl.id : null, nombre: nombreDe(q.comentario || q.nombre, q.nombre || q.ip), comentario: q.comentario, conectado: null, deshabilitado: q.deshabilitado });
+  }
+  return { lista: l, planes: planes.map((p) => ({ id: p.id, nombre: p.nombre, tipo: p.tipo })) };
+}
+async function leerParaImportar(r) {
+  const [ppp, colas] = await Promise.all([conTimeout(mk.usuariosPppoe(r, { conClave: true }), 20000).catch(() => []), conTimeout(mk.colasSimples(r), 20000).catch(() => [])]);
+  return { ppp, colas };
+}
+app.get('/routers/:id/importar', permiso('clientes.crear'), (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !routerOk(req, r.id)) return res.redirect('/routers');
+  const zonas = db.prepare('SELECT id, nombre, router_id FROM zonas ORDER BY nombre').all().filter((z) => !req.zonas || req.zonas.includes(z.id));
+  res.render('importar', { titulo: 'Importar clientes · ' + r.nombre, r, zonas, hoy: sv.hoy() });
+});
+app.get('/routers/:id/importar/leer', permiso('clientes.crear'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !routerOk(req, r.id)) return res.json({ error: 'Router no encontrado' });
+  if (r.simulacion) return res.json({ error: 'El router está en modo simulación: conéctalo primero para leer sus clientes' });
+  try { const { ppp, colas } = await leerParaImportar(r); const c = candidatosImportar(r, ppp, colas); c.lista.forEach((x) => delete x.mac); res.json(c); }
+  catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
+});
+app.post('/routers/:id/importar', permiso('clientes.crear'), express.json({ limit: '2mb' }), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !routerOk(req, r.id) || r.simulacion) return res.json({ error: 'Router no disponible' });
+  const filas = Array.isArray(req.body.filas) ? req.body.filas.slice(0, 2000) : [];
+  if (!filas.length) return res.json({ error: 'Marca los que vas a importar' });
+  const pagado = /^\d{4}-\d{2}-\d{2}$/.test(req.body.pagado_hasta || '') ? req.body.pagado_hasta : null;
+  try {
+    const { ppp, colas } = await leerParaImportar(r);
+    const disp = new Map(candidatosImportar(r, ppp, colas).lista.map((x) => [x.clave, x]));
+    const secretos = new Map(ppp.map((u) => [u.usuario, u]));
+    const creados = [], saltados = [];
+    const ins = db.prepare(`INSERT INTO clientes (codigo, nombre, telefono, sector, zona_id, zona, metodo_id, plan_id, router_id, pppoe_usuario, pppoe_password, ip, pagado_hasta, notas,
+      portal_password_hash, conexion, mac, amarre, wifi_nombre, wifi_clave, estado) VALUES (?, ?, ?, ?, ?, (SELECT nombre FROM zonas WHERE id = ?), (SELECT metodo_id FROM zonas WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'router', ?, ?, ?)`);
+    for (const f of filas) {
+      const c = disp.get(String(f.clave || ''));
+      if (!c) { saltados.push(`${String(f.clave || '').slice(2)}: ya es de un cliente o ya no está en el router`); continue; }
+      const nombre = String(f.nombre || '').trim().slice(0, 100) || c.nombre, zona = Number(f.zona_id) || null, plan = Number(f.plan_id) || c.plan_id;
+      if (!plan) { saltados.push(`${c.usuario || c.ip}: no tiene plan`); continue; }
+      if (req.zonas && zona && !req.zonas.includes(zona)) { saltados.push(`${nombre}: esa zona no es tuya`); continue; }
+      const s = c.tipo === 'pppoe' ? secretos.get(c.usuario) : null;
+      const codigo = `C${String((db.prepare('SELECT MAX(id) m FROM clientes').get().m || 0) + 1).padStart(4, '0')}`;
+      const w = config().wifi_auto === '1' ? wifiNuevo(nombre) : { wifi_nombre: null, wifi_clave: null };
+      const clavePortal = (s && s.clave) || codigo;
+      try {
+        const id = Number(ins.run(codigo, nombre, String(f.telefono || '').trim() || null, String(f.sector || '').trim() || null, zona, zona, zona, plan, r.id,
+          c.tipo === 'pppoe' ? c.usuario : null, s ? s.clave || null : null, c.ip || null, pagado, `Importado del router ${r.nombre}${c.comentario ? ' · ' + c.comentario : ''}`,
+          bcrypt.hashSync(clavePortal, 8), c.tipo, s && s.mac ? s.mac : null, w.wifi_nombre, w.wifi_clave, c.deshabilitado ? 'suspendido' : 'activo').lastInsertRowid);
+        registrar('Cliente importado del router', { cliente_id: id, usuario_id: req.usuario.id, detalle: `${codigo} ${nombre} · ${c.usuario || c.ip} de ${r.nombre}` });
+        creados.push({ id, codigo, nombre });
+      } catch (e) { saltados.push(`${nombre}: ${/UNIQUE/.test(e.message) ? 'ya existe' : e.message}`); }
+    }
+    res.json({ ok: true, creados, saltados });
   } catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
 });
 // Vincular de una vez la ONU de los clientes PPPoE que ya están en AuraNet y no tienen ONU (por la MAC con que marcan)
