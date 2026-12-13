@@ -5,7 +5,7 @@
   <p class="ayuda" style="margin:0 0 12px">Pago #<%= pagoId %> registrado.</p>
   <div style="display:grid;gap:8px">
     <a class="btn prim" data-qi="ticket" href="/pagos/<%= pagoId %>/ticket?auto=1<%= _vt %>" style="justify-content:flex-start"><%- icono('Printer') %>Recibo térmico (impresora de tickets)</a>
-    <a class="btn" data-qi="recibo" href="/pagos/<%= pagoId %>/recibo?imprimir=1" style="justify-content:flex-start"><%- icono('Receipt') %>Recibo de pago (hoja o PDF)</a>
+    <a class="btn" data-qi="recibo" href="/pagos/<%= pagoId %>/hoja?imprimir=1" style="justify-content:flex-start"><%- icono('Receipt') %>Recibo de pago (hoja o PDF)</a>
     <% facturas.forEach(f => { %><a class="btn" data-qi="factura" href="/facturas/<%= f.id %>/ver" style="justify-content:flex-start"><%- icono('FileText') %>Factura <%= f.numero %> <small class="ayuda" style="margin-left:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><%= String(f.descripcion || '').replace(/^Internet /, '') %></small></a><% }) %>
     <button type="button" class="btn" data-qi="nada" style="justify-content:flex-start"><%- icono('X') %>No imprimir nada</button>
   </div>

@@ -1199,6 +1199,17 @@ app.post('/pagos', permiso('pagos.registrar'), async (req, res) => {
   }
 });
 
+// Recibo de pago en hoja carta (imprimir o PDF), con el mismo diseño de la factura
+app.get('/pagos/:id/hoja', permiso('pagos.ver'), (req, res) => {
+  const p = db.prepare(`SELECT pg.*, c.nombre, c.codigo, c.cedula, c.telefono, c.pagado_hasta,
+      TRIM(COALESCE(c.direccion,'') || CASE WHEN c.sector IS NOT NULL AND c.sector != '' THEN CASE WHEN c.direccion IS NOT NULL AND c.direccion != '' THEN ', ' ELSE '' END || c.sector ELSE '' END) direccion,
+      pl.nombre plan, u.nombre cobrador FROM pagos pg JOIN clientes c ON c.id = pg.cliente_id LEFT JOIN planes pl ON pl.id = c.plan_id
+    LEFT JOIN usuarios u ON u.id = pg.usuario_id WHERE pg.id = ?`).get(req.params.id);
+  if (!p) return res.redirect('/pagos');
+  if (!zonaOk(req, p.cliente_id)) return res.status(403).render('403');
+  const aplicadas = db.prepare('SELECT f.id, f.numero, f.descripcion, f.monto total, pf.monto FROM pago_factura pf JOIN facturas f ON f.id = pf.factura_id WHERE pf.pago_id = ?').all(p.id);
+  res.render('recibo_hoja', { p, aplicadas, deuda: fac.deuda(p.cliente_id), imprimir: !!req.query.imprimir });
+});
 app.get('/pagos/:id/recibo', permiso('pagos.ver'), (req, res) => {
   const p = db.prepare(`SELECT pg.*, c.nombre, c.codigo, c.cedula, c.pagado_hasta, pl.nombre plan, u.nombre cobrador FROM pagos pg
     JOIN clientes c ON c.id = pg.cliente_id LEFT JOIN planes pl ON pl.id = c.plan_id
