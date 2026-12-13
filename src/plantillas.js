@@ -59,6 +59,8 @@ function paraCliente(id, cliente, { acsUrl, acsUsuario }) {
   const p = db.prepare('SELECT * FROM onu_plantillas WHERE id = ?').get(Number(id));
   if (!p || !fs.existsSync(ruta(p))) throw new Error('Ese archivo modelo ya no está');
   if (!cliente.pppoe_usuario) throw new Error('El cliente no tiene usuario PPPoE');
+  // Sin su WiFi en la ficha, el archivo dejaría el nombre y la clave de la ONU modelo y el cliente perdería su red
+  if (!cliente.wifi_nombre || !cliente.wifi_clave) throw new Error('Pon primero el nombre y la clave del WiFi del cliente en su ficha (Editar): los que tiene ahora o unos nuevos. Si no, el archivo le cambiaría su WiFi por el de la ONU modelo.');
   let xml = fs.readFileSync(ruta(p), 'utf8');
   // PPPoE: el usuario del cliente en la conexión de internet (la que lleva INTERNET en su servicio, o la primera)
   const ppp = [...xml.matchAll(/<WANPPPConnectionInstance\s[^>]*>/g)].map((m) => m[0]);
