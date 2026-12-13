@@ -520,7 +520,8 @@
       <form method="post" action="/clientes/<%= c.id %>/prueba" id="f-prueba">
         <div class="campos" style="grid-template-columns:1fr">
           <div class="campo"><label>Plan a probar</label><select name="plan_id" required>
-            <% planesPrueba.forEach(p => { %><option value="<%= p.id %>"><%= p.nombre %> · <%= p.bajada %>/<%= p.subida %></option><% }) %></select></div>
+            <% planesPrueba.forEach(p => { %><option value="<%= p.id %>" <%= planSugerido && planSugerido.id === p.id ? 'selected' : '' %>><%= p.nombre %> · <%= p.bajada %>/<%= p.subida %><%= planSugerido && planSugerido.id === p.id ? ' (el que sigue)' : '' %></option><% }) %></select>
+            <% if (planActual) { %><small class="ayuda">Tiene <%= planActual.nombre %> (<%= planActual.bajada %>/<%= planActual.subida %>)<%= planSugerido ? '. Te sugiero ' + planSugerido.nombre + ', el que le sigue.' : '. Ya tiene el plan más rápido.' %></small><% } %></div>
           <div class="campo"><label>Por cuánto tiempo</label><select name="duracion" id="duracion">
             <option value="24">1 día</option><option value="48">2 días</option><option value="72">3 días</option><option value="168">1 semana</option><option value="otro">Otro…</option></select></div>
           <div class="campo" id="otro-tiempo" style="display:none"><div style="display:flex;gap:8px;align-items:center">

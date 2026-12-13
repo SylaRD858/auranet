@@ -79,6 +79,8 @@ const velocidad = (v) => { // "10M" -> 10000000
   const m = String(v || '').trim().match(/^([\d.]+)\s*([kKmMgG]?)/);
   return m ? Number(m[1]) * ({ k: 1e3, m: 1e6, g: 1e9 }[m[2].toLowerCase()] || 1) : 0;
 };
+// Planes en orden de velocidad (de menor a mayor), aunque se hayan creado en otro orden
+const ordenPlanes = (lista) => lista.sort((a, b) => velocidad(a.bajada) - velocidad(b.bajada) || velocidad(a.subida) - velocidad(b.subida) || (a.precio || 0) - (b.precio || 0) || a.id - b.id);
 const fmtFecha = (f) => (f ? f.slice(0, 10).split('-').reverse().join('/') : '—');
 
 app.use((req, res, next) => {
@@ -517,7 +519,7 @@ app.get('/clientes', permiso('clientes.ver'), (req, res) => {
 function opcionesForm() {
   return {
     sectores: db.prepare("SELECT sector, zona_id, COUNT(*) n FROM clientes WHERE sector IS NOT NULL AND sector != '' GROUP BY sector, zona_id ORDER BY sector").all(),
-    planes: db.prepare('SELECT * FROM planes WHERE activo = 1 ORDER BY precio').all()
+    planes: ordenPlanes(db.prepare('SELECT * FROM planes WHERE activo = 1').all())
       .map((p) => ({ ...p, precios: Object.fromEntries(db.prepare('SELECT zona_id, precio FROM plan_precios WHERE plan_id = ?').all(p.id).map((x) => [x.zona_id, x.precio])) })),
     routers: db.prepare('SELECT * FROM routers ORDER BY nombre').all(),
     zonas: db.prepare(`SELECT z.*, r.nombre router, m.nombre metodo FROM zonas z LEFT JOIN routers r ON r.id = z.router_id
@@ -869,7 +871,10 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const prueba = pl.pruebaActiva(c.id);
   const antenas = tiene(req, 'antenas.ver') ? db.prepare('SELECT * FROM antenas WHERE cliente_id = ?').all(c.id).map((a) => ({ ...a, d: a.ultima ? JSON.parse(a.ultima) : null, cal: ant.calificar(a.ultima ? JSON.parse(a.ultima).senal : null) })) : [];
   const tipoActual = (c.plan_id && db.prepare('SELECT tipo FROM planes WHERE id = ?').get(c.plan_id) || {}).tipo || 'pppoe';
-  const planesPrueba = db.prepare('SELECT * FROM planes WHERE activo = 1 AND id != ? AND tipo = ? ORDER BY precio').all(c.plan_id || 0, tipoActual);
+  const planesPrueba = ordenPlanes(db.prepare('SELECT * FROM planes WHERE activo = 1 AND id != ? AND tipo = ?').all(c.plan_id || 0, tipoActual));
+  // Se sugiere el plan que le sigue al suyo (el primero más rápido)
+  const planActual = c.plan_id ? db.prepare('SELECT * FROM planes WHERE id = ?').get(c.plan_id) : null;
+  const planSugerido = planActual ? planesPrueba.find((p) => velocidad(p.bajada) > velocidad(planActual.bajada) || (velocidad(p.bajada) === velocidad(planActual.bajada) && velocidad(p.subida) > velocidad(planActual.subida))) || null : null;
   const estCliente = tiene(req, 'antenas.ver') ? db.prepare(`SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?`).all(c.id) : [];
   const onus = tiene(req, 'olt.ver') ? db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.cliente_id = ?').all(c.id)
     .map((u) => ({ ...u, hist: olt.historial(u.id, 24) })) : [];
@@ -911,7 +916,7 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const cs = srv ? { ...c, conexion_id: srv.id, codigo: srv.codigo, pppoe_usuario: srv.pppoe_usuario, pppoe_password: srv.pppoe_password, wifi_nombre: srv.wifi_nombre, wifi_clave: srv.wifi_clave, conexion: srv.conexion } : c;
   const remoto = eqRemoto ? { e: eqRemoto, r: acs.resumen(eqRemoto), pend: acs.pendienteWifi(eqRemoto), tareas: acs.tareas(eqRemoto.id, 5), deseado: (() => { try { return JSON.parse(eqRemoto.wifi_deseado || '{}'); } catch { return {}; } })() } : null;
   const archivosOnu = tiene(req, 'clientes.editar_servicio') ? plantillas.lista() : [];
-  res.render('cliente', { remoto, archivosOnu, srv, cs, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
+  res.render('cliente', { remoto, archivosOnu, srv, cs, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, planActual, planSugerido, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
     contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_estado rec_estado, rk.puede_consultar rec_consultar
       FROM contactos_cliente k LEFT JOIN clientes r ON r.id = k.cliente_ref LEFT JOIN contactos_cliente rk ON rk.cliente_id = k.cliente_ref AND rk.cliente_ref = k.cliente_id
       WHERE k.cliente_id = ? ORDER BY k.nombre`).all(c.id),
@@ -1170,8 +1175,9 @@ app.get('/reportes', permiso('finanzas.reportes'), (req, res) => {
 app.get('/planes', permiso('planes.ver'), (req, res) => {
   const planes = db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM clientes c WHERE c.plan_id = p.id AND c.estado != 'retirado') clientes,
     (SELECT COUNT(*) FROM pruebas_plan pr WHERE pr.plan_id = p.id AND pr.estado = 'activa') en_prueba
-    FROM planes p ORDER BY p.activo DESC, p.precio`).all().map((p) => ({ ...p, mk: mk.limites(p),
+    FROM planes p`).all().map((p) => ({ ...p, mk: mk.limites(p),
       zonas: db.prepare('SELECT pp.zona_id, pp.precio, z.nombre FROM plan_precios pp JOIN zonas z ON z.id = pp.zona_id WHERE pp.plan_id = ? ORDER BY z.nombre').all(p.id) }));
+  ordenPlanes(planes); planes.sort((a, b) => (b.activo || 0) - (a.activo || 0) || String(a.tipo).localeCompare(String(b.tipo))); // activos primero, por tipo y cada grupo por velocidad
   const zonas = db.prepare('SELECT id, nombre FROM zonas ORDER BY nombre').all();
   const editar = req.query.editar ? planes.find((p) => p.id === Number(req.query.editar)) : null;
   const pruebas = db.prepare(`SELECT pr.*, c.nombre cliente, c.codigo, p.nombre plan, o.nombre plan_original FROM pruebas_plan pr
@@ -1422,7 +1428,7 @@ app.get('/routers/:id/equipos', permiso('routers.ver'), async (req, res) => {
     res.json({ equipos, puedeCrear: tiene(req, 'clientes.crear'), puedeAsignar: tiene(req, 'routers.gestionar'), puedeAntena: tiene(req, 'antenas.gestionar'),
       routers: db.prepare('SELECT id, nombre FROM routers WHERE id != ? ORDER BY nombre').all(r.id),
       antenas: db.prepare("SELECT id, nombre, ip, tipo FROM antenas ORDER BY CASE tipo WHEN 'ptp' THEN 0 WHEN 'ap' THEN 1 ELSE 2 END, nombre").all(),
-      planes: db.prepare("SELECT id, nombre, bajada, subida, precio FROM planes WHERE activo = 1 AND tipo = 'cola_simple' ORDER BY precio").all(),
+      planes: ordenPlanes(db.prepare("SELECT id, nombre, bajada, subida, precio FROM planes WHERE activo = 1 AND tipo = 'cola_simple'").all()),
       puedeServicio: tiene(req, 'clientes.editar_servicio'), amarreRouter: mk.amarreTexto(r.amarre || 'ninguno') });
   } catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
 });
@@ -1621,7 +1627,7 @@ app.get('/routers/:id/pppoe', permiso('routers.ver'), async (req, res) => {
     const clis = new Map(db.prepare("SELECT id, codigo, nombre, estado, pppoe_usuario, router_id FROM clientes WHERE pppoe_usuario IS NOT NULL AND estado != 'retirado'").all().map((c) => [c.pppoe_usuario, c]));
     const cxsP = new Map(db.prepare(`SELECT x.id, x.numero, x.nombre, x.pppoe_usuario, c.id cliente_id, c.codigo, c.nombre cliente FROM cliente_conexiones x JOIN clientes c ON c.id = x.cliente_id
       WHERE x.pppoe_usuario IS NOT NULL AND x.estado != 'retirado'`).all().map((x) => [x.pppoe_usuario, x]));
-    const planes = db.prepare("SELECT id, nombre, bajada, subida, perfil_pppoe FROM planes WHERE activo = 1 AND tipo != 'cola_simple' ORDER BY precio").all();
+    const planes = ordenPlanes(db.prepare("SELECT id, nombre, bajada, subida, perfil_pppoe, precio FROM planes WHERE activo = 1 AND tipo != 'cola_simple'").all());
     const onus = onusDeRouter(r.id);
     const conOnu = new Set(onus.filter((o) => o.cliente_id).map((o) => o.cliente_id));
     const usuarios = lista.map((u) => {
