@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prueba AuraNet gratis · sistema para WISP e ISP</title>
+<link rel="icon" href="/static/favicon.png">
+<style>
+  :root { --tinta: #14213d; --suave: #5b6478; --borde: #e3e7ef; --marca: #1f6feb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--tinta); background: #f3f5f9; }
+  .cab { background: linear-gradient(160deg, #0f1b3d 0%, #13265a 55%, #1f6feb 140%); color: #fff; padding: 30px 18px 96px; text-align: center; }
+  .cab img { height: 70px; }
+  .cab h1 { margin: 14px 0 6px; font-size: 26px; line-height: 1.2; }
+  .cab p { margin: 0 auto; max-width: 520px; opacity: .85; }
+  .puntos { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }
+  .puntos span { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2); border-radius: 99px; padding: 4px 12px; font-size: 13px; }
+  main { max-width: 620px; margin: -70px auto 30px; padding: 0 14px; }
+  .caja { background: #fff; border: 1px solid var(--borde); border-radius: 18px; padding: 24px 22px; box-shadow: 0 10px 30px rgba(15,27,61,.08); }
+  h2 { font-size: 15px; margin: 18px 0 10px; color: var(--suave); text-transform: uppercase; letter-spacing: .06em; }
+  h2:first-child { margin-top: 0; }
+  .fila { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .campo { margin-bottom: 12px; }
+  label { display: block; font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+  label small { font-weight: 400; color: var(--suave); }
+  input, select { width: 100%; padding: 11px 12px; border: 1px solid var(--borde); border-radius: 10px; font: inherit; background: #fff; }
+  input:focus, select:focus { outline: 2px solid var(--marca); outline-offset: -1px; }
+  .btn { display: block; width: 100%; padding: 13px; border: 0; border-radius: 12px; background: var(--marca); color: #fff; font: 700 16px system-ui; cursor: pointer; margin-top: 8px; }
+  .error { background: #fdecec; color: #b91c1c; border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; }
+  .ok { text-align: center; }
+  .ok .ico { width: 64px; height: 64px; border-radius: 50%; background: #dcfce7; color: #15803d; display: grid; place-items: center; margin: 0 auto 10px; font-size: 30px; }
+  .ok .dato { background: #f6f8fc; border-radius: 12px; padding: 12px; margin: 14px 0; }
+  .nota { color: var(--suave); font-size: 13px; text-align: center; margin-top: 12px; }
+  .trampa { position: absolute; left: -9999px; }
+  @media (max-width: 520px) { .fila { grid-template-columns: 1fr; } .cab h1 { font-size: 22px; } }
+</style>
+</head>
+<body>
+<header class="cab">
+  <img src="/static/logo.png" alt="AuraNet">
+  <h1><%= listo ? '¡Tu empresa está lista!' : 'Maneja tu WISP o ISP con AuraNet' %></h1>
+  <% if (!listo && !cerrado) { %><p>Clientes, facturación, cortes y reconexión automática con MikroTik, OLT y ONU remotas, tickets, inventario y más. Crea tu cuenta y empieza a probar hoy.</p>
+  <div class="puntos"><span>Sin tarjeta</span><span><%= nuevas && nuevas.plan && nuevas.plan.tipo === 'fijo' && !(nuevas.plan.precio > 0) ? 'Gratis hasta ' + nuevas.plan.limite + ' clientes' : nuevas && nuevas.dias ? nuevas.dias + ' días gratis' : 'Prueba gratis' %></span><span>Tus datos aparte</span></div><% } %>
+</header>
+<main><div class="caja">
+<% if (cerrado) { %>
+  <p style="text-align:center;margin:0">El registro no está abierto ahora mismo. Escríbenos para crear tu cuenta.</p>
+<% } else if (listo) { %>
+  <div class="ok"><div class="ico">✓</div>
+    <p style="margin:0">Creamos <strong><%= listo.empresa %></strong>. Entra con tu usuario y la contraseña que escogiste:</p>
+    <div class="dato">Usuario: <strong><%= listo.usuario %></strong></div>
+    <a class="btn" href="/login" style="text-decoration:none">Entrar a mi sistema</a>
+    <p class="nota">Adentro, en <strong>Configuración</strong> pones tus datos y tu logo, y en <strong>Routers</strong> conectas tu MikroTik. Si necesitas ayuda, escríbenos por WhatsApp.</p></div>
+<% } else { %>
+  <% if (error) { %><div class="error"><%= error %></div><% } %>
+  <form method="post" action="/registro" autocomplete="on">
+    <input class="trampa" name="sitio" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <h2>Tu empresa</h2>
+    <div class="campo"><label>Nombre de la empresa</label><input name="empresa" required maxlength="60" value="<%= v.empresa || '' %>" placeholder="Ej.: NetVilla WISP"></div>
+    <div class="fila">
+      <div class="campo"><label>Dónde está <small>(ciudad o provincia)</small></label><input name="ubicacion" maxlength="80" value="<%= v.ubicacion || '' %>" placeholder="Ej.: Baní, Peravia"></div>
+      <div class="campo"><label>¿Cuántos clientes tienes?</label><select name="clientes_aprox"><% ['Menos de 30', '30 a 100', '100 a 300', '300 a 1000', 'Más de 1000'].forEach(o => { %><option <%= v.clientes_aprox === o ? 'selected' : '' %>><%= o %></option><% }) %></select></div>
+    </div>
+    <h2>Tú</h2>
+    <div class="campo"><label>Tu nombre</label><input name="dueno" required maxlength="80" value="<%= v.dueno || '' %>" autocomplete="name"></div>
+    <div class="fila">
+      <div class="campo"><label>WhatsApp</label><input name="telefono" required inputmode="tel" value="<%= v.telefono || '' %>" placeholder="809 555 1234" autocomplete="tel"></div>
+      <div class="campo"><label>Correo <small>(opcional)</small></label><input name="correo" type="email" value="<%= v.correo || '' %>" autocomplete="email"></div>
+    </div>
+    <h2>Tu acceso</h2>
+    <div class="campo"><label>Usuario para entrar</label><input name="usuario" required minlength="3" maxlength="30" pattern="[A-Za-z0-9._\-]{3,30}" value="<%= v.usuario || '' %>" autocomplete="username" autocapitalize="none"></div>
+    <div class="fila">
+      <div class="campo"><label>Contraseña <small>(8 o más)</small></label><input name="clave" type="password" required minlength="8" autocomplete="new-password"></div>
+      <div class="campo"><label>Repite la contraseña</label><input name="clave2" type="password" required minlength="8" autocomplete="new-password"></div>
+    </div>
+    <button class="btn">Crear mi cuenta</button>
+    <p class="nota">¿Ya tienes cuenta? <a href="/login">Entra aquí</a></p>
+  </form>
+<% } %>
+</div></main>
+</body>
+</html>

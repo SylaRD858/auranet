@@ -5,9 +5,17 @@
 <div class="dos">
 <div>
   <% if (!lista.length) { %><div class="tarjeta"><div class="cuerpo"><div class="vacio">Todavía no hay otras empresas. Crea la primera con el formulario.</div></div></div><% } %>
-  <% lista.forEach(e => { %>
-  <div class="tarjeta" id="e<%= e.id %>"><div class="cab"><%- icono('Building2') %><h2><%= e.nombre %></h2>
-    <form method="post" action="/empresas/<%= e.id %>/entrar" class="enlinea" style="margin-left:auto"><button class="btn peq prim"><%- icono('LogIn') %>Entrar</button></form></div>
+  <% const nInact = lista.filter(e => e.act && e.act.inactiva).length; %>
+  <% if (lista.length) { %><div class="seg" style="margin-bottom:12px">
+    <a href="/empresas" class="<%= !filtro ? 'sel' : '' %>">Todas (<%= lista.length %>)</a><a href="/empresas?f=activas" class="<%= filtro === 'activas' ? 'sel' : '' %>">Activas (<%= lista.length - nInact %>)</a><a href="/empresas?f=inactivas" class="<%= filtro === 'inactivas' ? 'sel' : '' %>">Inactivas (<%= nInact %>)</a></div>
+    <% if (filtro === 'inactivas') { %><p class="ayuda" style="margin-top:0">Sin movimiento de su gente en <%= diasInactiva %> días o más (o nadie ha entrado desde que se creó). Contacta al dueño o elimínalas.</p><% } %><% } %>
+  <% lista.filter(e => !filtro || (filtro === 'inactivas') === !!(e.act && e.act.inactiva)).forEach(e => { const tel = String(e.telefono || '').replace(/\D/g, ''), wa = tel ? (tel.length === 10 ? '1' + tel : tel) : ''; %>
+  <div class="tarjeta emp-tarjeta" id="e<%= e.id %>"><div class="cab"><%- icono('Building2') %><h2><%= e.nombre %></h2>
+    <% if (e.act && e.act.inactiva) { %><span class="chip suspendido" title="Último movimiento de su gente"><%= e.act.ultima ? 'Inactiva · ' + e.act.dias + ' días' : 'Sin usar' %></span><% } %>
+    <% if (e.origen === 'web') { %><span class="chip sim">Registro web</span><% } else if (e.origen === 'whatsapp') { %><span class="chip sim">WhatsApp</span><% } %>
+    <span style="margin-left:auto;display:flex;gap:6px;align-items:center"><form method="post" action="/empresas/<%= e.id %>/entrar" class="enlinea"><button class="btn peq prim"><%- icono('LogIn') %>Entrar</button></form>
+      <button type="button" class="btn peq emp-ver" onclick="const d=this.closest('.tarjeta').querySelector('.emp-det');d.open=!d.open;this.textContent=d.open?'Ocultar':'Ver'">Ver</button></span></div>
+    <details class="emp-det"><summary hidden></summary>
     <div class="cuerpo">
       <% if (e.error) { %><div class="aviso error"><%- icono('AlertCircle') %><div><%= e.error %></div></div><% } else { %>
       <dl>
@@ -16,6 +24,14 @@
         <dt>Usuarios</dt><dd><%= e.usuarios.length ? e.usuarios.map(u => u.nombre + ' (' + u.usuario + ')').join(', ') : 'Ninguno todavía: entra y créalo en Equipo' %></dd>
         <dt>Caídas ahora</dt><dd><%= e.caidos ? e.caidos : 'Ninguna' %></dd>
         <dt>Creada</dt><dd><%= fecha(e.creada) %></dd>
+        <dt>Actividad</dt><dd><%= e.act ? (e.act.ultima ? 'Último movimiento de su gente hace ' + e.act.dias + ' día' + (e.act.dias === 1 ? '' : 's') : 'Nadie de su gente ha entrado todavía') : '—' %></dd>
+        <dt>Dueño</dt><dd><%= e.dueno || '—' %><% if (e.telefono) { %> · <%= e.telefono %><% } %><% if (e.correo) { %> · <%= e.correo %><% } %><% if (e.ubicacion) { %> · <%= e.ubicacion %><% } %><% if (e.clientes_aprox) { %> <small class="ayuda">(dijo ~<%= e.clientes_aprox %> clientes)</small><% } %>
+          <% if (wa) { %> <a class="btn peq" href="https://wa.me/<%= wa %>?text=<%= encodeURIComponent('Hola ' + (e.dueno || '') + ', te escribo de AuraNet sobre ' + e.nombre + '.') %>" target="_blank" rel="noopener"><%- icono('MessageCircle') %>WhatsApp</a><% } %>
+          <details style="display:inline-block"><summary class="ayuda" style="cursor:pointer;display:inline">editar</summary>
+            <form method="post" action="/empresas/<%= e.id %>/contacto" class="campos" style="margin-top:6px;grid-template-columns:1fr 1fr">
+              <div class="campo"><label>Nombre</label><input name="dueno" value="<%= e.dueno || '' %>"></div><div class="campo"><label>WhatsApp</label><input name="telefono" inputmode="tel" value="<%= e.telefono || '' %>"></div>
+              <div class="campo"><label>Correo</label><input name="correo" value="<%= e.correo || '' %>"></div><div class="campo"><label>Dónde está</label><input name="ubicacion" value="<%= e.ubicacion || '' %>"></div>
+              <button class="btn peq prim">Guardar</button></form></details></dd>
         <% const _pl = planesSaas.find(p => p.id === e.plan_id); %>
         <dt>Plan</dt><dd><%= _pl ? _pl.nombre : (e.cobro_activo ? 'Precio a la medida' : '—') %><% if (!e.cobro_activo && _pl) { %> <span class="chip activo">Gratis</span><% } %><% if (e.desc_tipo && e.desc_valor > 0 && (!e.desc_hasta || e.desc_hasta >= new Date().toISOString().slice(0, 10))) { %> <span class="chip sim"><%= e.desc_tipo === 'porciento' ? e.desc_valor + '%' : dinero(e.desc_valor) %> off<%= e.desc_hasta ? ' hasta ' + fecha(e.desc_hasta) : '' %></span><% } %></dd>
         <% if (e.cobro_limite && e.activos > e.cobro_limite) { %><dt>Límite</dt><dd><span class="chip suspendido"><%= e.activos %> de <%= e.cobro_limite %> clientes</span> <small class="ayuda">pasó del límite de su plan</small></dd><% } %>
@@ -36,11 +52,30 @@
       <% } %>
       <div class="campo" style="margin-top:10px"><label>Logo de la empresa <small class="ayuda">(sale en el menú y en la factura)</small></label>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-          <% if (e.logo) { %><span class="chip activo">Tiene logo propio</span><% } else { %><span class="ayuda">Usa el logo de la principal</span><% } %>
+          <% if (e.logo) { %><span class="chip activo">Tiene logo propio</span><% } else { %><span class="ayuda">Sin logo: se muestra su nombre</span><% } %>
           <input type="file" accept="image/png,image/jpeg,image/webp" class="subir-logo" data-id="<%= e.id %>">
         </div></div>
-    </div></div>
+      <div class="emp-borrar">
+        <span id="eb1-<%= e.id %>"><button type="button" class="btn peq rojo" onclick="this.parentNode.hidden=true;document.getElementById('eb2-<%= e.id %>').hidden=false"><%- icono('Trash2') %>Eliminar empresa</button></span>
+        <form id="eb2-<%= e.id %>" hidden method="post" action="/empresas/<%= e.id %>/eliminar">
+          <div class="aviso error" style="margin:0 0 8px"><%- icono('AlertTriangle') %><div>Se quita la empresa con <strong><%= e.clientes || 0 %> clientes</strong> y <strong><%= (e.routers || []).length %> routers</strong>. Su gente ya no podrá entrar. Su base se guarda aparte en el servidor por si hay que recuperarla.<% if ((e.routers || []).length) { %> Si un router suyo era tuyo, pásalo de vuelta antes.<% } %></div></div>
+          <div class="campo"><label>Para confirmar, escribe su nombre: <strong><%= e.nombre %></strong></label><input name="confirmar" autocomplete="off" required></div>
+          <div class="pie-form"><button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('eb1-<%= e.id %>').hidden=false">No, dejarla</button><button class="btn peq rojo">Sí, eliminar</button></div>
+        </form></div>
+    </div></details></div>
   <% }) %>
+  <script>(() => { const h = location.hash.match(/^#e(\d+)$/); if (h) { const t = document.getElementById('e' + h[1]); if (t) { t.querySelector('.emp-det').open = true; t.querySelector('.emp-ver').textContent = 'Ocultar'; } } })();</script>
+  <style>.emp-det > summary { display: none; } .emp-tarjeta .cab { flex-wrap: wrap; gap: 6px; } .emp-borrar { margin-top: 14px; border-top: 1px solid var(--borde); padding-top: 12px; }</style>
+
+  <div class="tarjeta" id="nuevas"><div class="cab"><%- icono('Sparkles') %><h2>Empresas nuevas</h2></div><div class="cuerpo">
+    <form method="post" action="/empresas/nuevas"><div class="campos">
+      <div class="campo"><label>Plan con el que empiezan</label><select name="plan_id"><option value="">Automático (el de 30 clientes, o el más pequeño)</option><% planesSaas.filter(p => p.activo).forEach(p => { %><option value="<%= p.id %>" <%= nuevas.elegido && nuevas.plan && nuevas.plan.id === p.id ? 'selected' : '' %>><%= p.nombre %><%= p.limite ? ' · hasta ' + p.limite : '' %></option><% }) %></select>
+        <small class="ayuda">Ahora: <%= nuevas.plan ? nuevas.plan.nombre : 'ninguno (crea un plan)' %></small></div>
+      <div class="campo"><label>Días de prueba gratis <small class="ayuda">(si el plan cobra)</small></label><input name="dias" type="number" min="0" max="90" value="<%= nuevas.dias %>"></div>
+      <div class="campo" style="grid-column:1/-1"><label class="check"><input type="checkbox" name="registro" value="1" <%= registro ? 'checked' : '' %>> Registro abierto en la web: cualquier WISP/ISP puede crear su empresa y entrar a probar</label>
+        <small class="ayuda">Enlace para compartir: <a href="/registro" target="_blank"><%= typeof host !== 'undefined' ? host : '' %>/registro</a>. Te llega un aviso por cada empresa nueva.</small></div></div>
+      <div class="pie-form"><button class="btn prim">Guardar</button></div></form>
+  </div></div>
 
   <div class="tarjeta" id="planes"><div class="cab"><%- icono('BadgeCheck') %><h2>Planes del sistema</h2><span class="ayuda">lo que les cobras a las empresas</span></div><div class="cuerpo">
     <% if (planesSaas.length) { %><p class="ayuda" style="margin-top:0">Van en orden por cuántos clientes activos cubren. Cuando una empresa pasa del límite de su plan, sube sola al que sigue (nunca baja sola) y les llega un aviso a ti y a ella.</p><% } %>
@@ -141,6 +176,8 @@
   <div class="tarjeta"><div class="cab"><%- icono('Plus') %><h2>Nueva empresa</h2></div><div class="cuerpo">
     <form method="post" action="/empresas">
       <div class="campo"><label>Nombre</label><input name="nombre" required placeholder="SmarTinez"></div>
+      <div class="campos" style="grid-template-columns:1fr 1fr"><div class="campo"><label>Dueño <small class="ayuda">(opcional)</small></label><input name="dueno"></div><div class="campo"><label>WhatsApp <small class="ayuda">(opcional)</small></label><input name="telefono" inputmode="tel"></div></div>
+      <% if (nuevas.plan) { %><p class="ayuda">Empieza con el plan <strong><%= nuevas.plan.nombre %></strong><%= nuevas.plan.tipo === 'fijo' && !(nuevas.plan.precio > 0) ? ' (gratis)' : nuevas.dias > 0 ? ' con ' + nuevas.dias + ' días de prueba gratis' : '' %>. Lo cambias en <a href="#nuevas">Empresas nuevas</a>.</p><% } %>
       <p class="ayuda">Arranca con <strong>tus</strong> roles, métodos de facturación y diseño de factura, pero con su nombre. <strong>Zonas y planes no</strong>: los crea la empresa, o le llegan los que usan sus clientes cuando le pasas un router. Después, dentro de la empresa, ajustas sus datos (RNC, teléfono…) en Configuración y le creas el usuario a su dueño en Equipo.</p>
       <div class="pie-form"><button class="btn prim"><%- icono('Plus') %>Crear empresa</button></div>
     </form>

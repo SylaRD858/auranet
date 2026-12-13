@@ -125,6 +125,7 @@ app.use((req, res, next) => {
   res.locals.bytes = (n) => { let i = 0; n = Number(n) || 0; const u = ['B', 'KB', 'MB', 'GB', 'TB']; while (n >= 1000 && i < 4) { n /= 1000; i++; } return `${n.toFixed(i ? (n < 10 ? 2 : 1) : 0)} ${u[i]}`; };
   res.locals.bps = (n) => { let i = 0; n = Number(n) || 0; const u = ['bps', 'Kbps', 'Mbps', 'Gbps']; while (n >= 1000 && i < 3) { n /= 1000; i++; } return `${n.toFixed(i ? (n < 10 ? 2 : 1) : 0)} ${u[i]}`; };
   res.locals.json = (x) => JSON.stringify(x).replace(/</g, '\\u003c');
+  res.locals.registroAbierto = () => { try { return registroAbierto(); } catch { return false; } };
   // Logo: una empresa sin logo propio muestra su nombre (no el logo de la principal)
   res.locals.marca = (empresaId) => {
     const e = empresaId ? empresas().find((x) => x.id === Number(empresaId)) : empresaActual();
@@ -377,6 +378,26 @@ app.post('/instalar', (req, res) => {
 });
 
 app.get('/login', (req, res) => res.render('login', { error: null, usuarioIngresado: '' }));
+
+// ---------- Registro web de empresas (WISP/ISP que quieren probar el sistema) ----------
+const registroAbierto = () => (dbPrincipal.prepare("SELECT valor FROM config WHERE clave = 'saas_registro'").get() || {}).valor === '1';
+const registrosIp = new Map();
+app.get('/registro', (req, res) => {
+  if (!registroAbierto()) return res.status(404).render('registro', { cerrado: true, error: null, v: {}, listo: null, cfgP: {} });
+  res.render('registro', { cerrado: false, error: null, v: {}, listo: null, nuevas: sus.ajustesNuevas() });
+});
+app.post('/registro', (req, res) => {
+  if (!registroAbierto()) return res.redirect('/registro');
+  const v = req.body || {};
+  if (v.sitio) return res.redirect('/registro'); // campo trampa para robots
+  const ip = req.ip, r = registrosIp.get(ip) || { n: 0, desde: Date.now() };
+  if (Date.now() - r.desde > 3600e3) { r.n = 0; r.desde = Date.now(); }
+  if (r.n >= 3) return res.status(429).render('registro', { cerrado: false, error: 'Ya se crearon varias cuentas desde aquí. Escríbenos por WhatsApp.', v, listo: null, nuevas: sus.ajustesNuevas() });
+  try {
+    const x = emp.registrarEmpresa(v, 'web'); r.n++; registrosIp.set(ip, r);
+    res.render('registro', { cerrado: false, error: null, v: {}, listo: { empresa: String(v.empresa).trim(), usuario: x.usuario }, nuevas: sus.ajustesNuevas() });
+  } catch (e) { res.status(400).render('registro', { cerrado: false, error: e.message, v, listo: null, nuevas: sus.ajustesNuevas() }); }
+});
 
 app.post('/login', (req, res) => {
   if (bloqueado(req.ip)) return res.status(429).render('login', { error: 'Demasiados intentos. Espera 15 minutos.', usuarioIngresado: '' });
@@ -3384,16 +3405,16 @@ app.get('/empresas', soloPrincipal, (req, res) => {
       caidos: caidas.todosCaidos().length,
     }; }); } catch (er) { datos.error = er.message; }
     let cuenta = null; try { cuenta = sus.cuenta(e.id); } catch { /* nada */ }
-    return { ...e, ...datos, cuenta, logo: fs.existsSync(emp.archivoLogo(e.id, 'logo')) };
+    return { ...e, ...datos, cuenta, logo: fs.existsSync(emp.archivoLogo(e.id, 'logo')), act: emp.actividad(e) };
   });
   const routers = db.prepare('SELECT id, nombre FROM routers ORDER BY nombre').all();
   const previa = req.query.mover ? (() => { try { return { ...emp.vistaPrevia(Number(req.query.mover)), router_id: Number(req.query.mover), empresa_id: Number(req.query.a) || null }; } catch (er) { return { error: er.message }; } })() : null;
   const clientesPrincipal = db.prepare("SELECT id, codigo, nombre FROM clientes WHERE estado != 'retirado' ORDER BY nombre").all();
   const equipoPrincipal = db.prepare('SELECT u.id, u.nombre, u.usuario, r.nombre rol, r.sistema FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1 AND u.espejo_de IS NULL AND u.id != ? ORDER BY u.nombre').all(req.usuario.id);
-  res.render('empresas', { titulo: 'Empresas', lista, routers, previa, clientesPrincipal, equipoPrincipal, instruccionesCobro: sus.instrucciones(), planesSaas: sus.planes(), descAnual: sus.DESC_ANUAL() });
+  res.render('empresas', { titulo: 'Empresas', lista, routers, previa, clientesPrincipal, equipoPrincipal, instruccionesCobro: sus.instrucciones(), planesSaas: sus.planes(), descAnual: sus.DESC_ANUAL(), nuevas: sus.ajustesNuevas(), registro: registroAbierto(), host: `${req.secure || req.get('x-forwarded-proto') === 'https' || !/localhost|127\.0\.0\.1/.test(req.get('host')) ? 'https' : 'http'}://${req.get('host')}`, filtro: ['activas', 'inactivas'].includes(req.query.f) ? req.query.f : '', diasInactiva: emp.DIAS_INACTIVA });
 });
 app.post('/empresas', soloPrincipal, (req, res) => {
-  try { const id = emp.crear({ nombre: req.body.nombre }); flash(req, 'ok', `Empresa creada con tus planes, zonas, roles y diseño de factura. Entra a ella para ajustar sus datos y crear el usuario de su dueño.`); return res.redirect(`/empresas#e${id}`); }
+  try { const id = emp.crear({ nombre: req.body.nombre, dueno: req.body.dueno, telefono: req.body.telefono }); flash(req, 'ok', `Empresa creada con tus planes, zonas, roles y diseño de factura. Entra a ella para ajustar sus datos y crear el usuario de su dueño.`); return res.redirect(`/empresas#e${id}`); }
   catch (e) { flash(req, 'error', e.message); }
   res.redirect('/empresas');
 });
@@ -3482,6 +3503,21 @@ app.post('/empresas/:id/mensualidad/facturas/:fid/anular', soloPrincipal, empres
 app.post('/empresas/:id/mensualidad/prorroga', soloPrincipal, empresaOk, (req, res) => {
   const f = sus.prorroga(req.params.id, req.body.fecha);
   flash(req, 'ok', f ? `No se bloquea hasta el ${fmtFecha(f)}.` : 'Prórroga quitada.'); aMensualidad(req, res);
+});
+app.post('/empresas/nuevas', soloPrincipal, (req, res) => {
+  sus.guardarNuevas(req.body.plan_id, req.body.dias);
+  dbPrincipal.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('saas_registro', ?)").run(req.body.registro ? '1' : '0');
+  flash(req, 'ok', 'Guardado: así empiezan las empresas nuevas.'); res.redirect('/empresas#nuevas');
+});
+app.post('/empresas/:id/eliminar', soloPrincipal, (req, res) => {
+  try { const r = emp.eliminar(Number(req.params.id), req.body.confirmar); flash(req, 'ok', `${r.nombre} eliminada. Su base quedó guardada aparte por si hace falta recuperarla.${r.vueltos.length ? ' Vuelven a tu equipo: ' + r.vueltos.join(', ') + '.' : ''}`); return res.redirect('/empresas'); }
+  catch (e) { flash(req, 'error', e.message); }
+  res.redirect(`/empresas#e${req.params.id}`);
+});
+app.post('/empresas/:id/contacto', soloPrincipal, (req, res) => {
+  const t = (x, n) => String(x || '').trim().slice(0, n) || null, b = req.body;
+  dbPrincipal.prepare('UPDATE empresas SET dueno = ?, telefono = ?, correo = ?, ubicacion = ? WHERE id = ?').run(t(b.dueno, 80), t(b.telefono, 30), t(b.correo, 120), t(b.ubicacion, 80), Number(req.params.id));
+  flash(req, 'ok', 'Datos del dueño guardados.'); res.redirect(`/empresas#e${req.params.id}`);
 });
 app.post('/empresas/planes', soloPrincipal, (req, res) => {
   try { sus.guardarPlan(null, req.body); flash(req, 'ok', `Plan ${req.body.nombre} creado. Asígnalo en la Mensualidad de cada empresa.`); } catch (e) { flash(req, 'error', e.message); }

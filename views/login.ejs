@@ -15,6 +15,7 @@
       <div class="ayuda">Clientes: tu cédula, código o usuario PPPoE</div></div>
     <div class="campo"><label>Contraseña</label><input name="clave" type="password" autocomplete="current-password" required></div>
     <button class="btn prim">Entrar</button>
+    <% if (typeof registroAbierto === 'function' && registroAbierto()) { %><p class="ayuda" style="text-align:center;margin:14px 0 0">¿Tienes un WISP o ISP? <a href="/registro">Prueba AuraNet gratis</a></p><% } %>
   </form>
 </div>
 </body>

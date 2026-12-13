@@ -279,4 +279,18 @@ function prorroga(empresaId, fecha) {
 const instrucciones = () => (dbPrincipal.prepare("SELECT valor FROM config WHERE clave = 'saas_instrucciones'").get() || {}).valor || '';
 const guardarInstrucciones = (t) => dbPrincipal.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('saas_instrucciones', ?)").run(String(t || '').slice(0, 1000));
 
-module.exports = { subirPlan, cotizarAnual, facturarAnual, DESC_ANUAL, planes, plan, guardarPlan, borrarPlan, instrucciones, guardarInstrucciones, guardarAjustes, facturar, revisar, cuenta, registrarPago, anularPago, anularFactura, prorroga, hoy, nombreMes, mesDe };
+// Con qué plan empiezan las empresas nuevas (lo eliges en Empresas). Si no has elegido: el de 30 clientes, o el más pequeño.
+const cfgP = (k) => (dbPrincipal.prepare('SELECT valor FROM config WHERE clave = ?').get(k) || {}).valor;
+function ajustesNuevas() {
+  const lista = planes().filter((p) => p.activo);
+  const elegido = plan(cfgP('saas_plan_nuevas'));
+  const pl = (elegido && elegido.activo ? elegido : null) || lista.find((p) => p.limite === 30) || lista[0] || null;
+  const d = Number(cfgP('saas_dias_prueba'));
+  return { plan: pl, elegido: !!elegido, dias: Number.isFinite(d) && d >= 0 && cfgP('saas_dias_prueba') != null ? d : 15 };
+}
+function guardarNuevas(planId, dias) {
+  const set = dbPrincipal.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)');
+  set.run('saas_plan_nuevas', plan(planId) ? String(Number(planId)) : '');
+  set.run('saas_dias_prueba', String(Math.max(0, Math.min(90, Math.round(Number(dias) || 0)))));
+}
+module.exports = { ajustesNuevas, guardarNuevas, subirPlan, cotizarAnual, facturarAnual, DESC_ANUAL, planes, plan, guardarPlan, borrarPlan, instrucciones, guardarInstrucciones, guardarAjustes, facturar, revisar, cuenta, registrarPago, anularPago, anularFactura, prorroga, hoy, nombreMes, mesDe };

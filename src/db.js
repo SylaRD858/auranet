@@ -264,7 +264,11 @@ dbPrincipal.exec(`CREATE TABLE IF NOT EXISTS empresas (
   id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, archivo TEXT NOT NULL UNIQUE, activa INTEGER NOT NULL DEFAULT 1,
   creada TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
 if (!dbPrincipal.prepare('PRAGMA table_info(empresas)').all().some((c) => c.name === 'cliente_id')) dbPrincipal.exec('ALTER TABLE empresas ADD COLUMN cliente_id INTEGER'); // su cliente mayorista en la principal
+// Datos del dueño (para contactarlo) y por dónde llegó: manual, web (formulario de registro) o whatsapp
+for (const c of ['dueno', 'telefono', 'correo', 'ubicacion', 'clientes_aprox', 'origen']) if (!dbPrincipal.prepare('PRAGMA table_info(empresas)').all().some((x) => x.name === c)) dbPrincipal.exec(`ALTER TABLE empresas ADD COLUMN ${c} TEXT`);
 const abiertas = new Map();
+// Cierra la base de una empresa (antes de quitarla)
+function cerrarBase(empresaId) { const d = abiertas.get(empresaId); if (d) { try { d.close(); } catch { /* ya cerrada */ } abiertas.delete(empresaId); } }
 const archivoEmpresa = (e) => path.join(path.dirname(dbPrincipal.location ? dbPrincipal.location() : path.join(DATA_DIR, 'x')), e.archivo);
 
 // Deja la base de una empresa con las mismas tablas y columnas que la principal (incluye lo que se agregue en versiones nuevas).
@@ -317,5 +321,5 @@ function cerrarSesionesDe(usuarioId, empresaId = null) {
   }
 }
 
-module.exports = { cerrarSesionesDe, llaveBase, DATA_DIR, PRECIO, precioPlan, db, dbPrincipal, config, permisosDeRol, registrar, hayUsuarios,
+module.exports = { cerrarBase, cerrarSesionesDe, llaveBase, DATA_DIR, PRECIO, precioPlan, db, dbPrincipal, config, permisosDeRol, registrar, hayUsuarios,
   empresas, empresaActual, conEmpresa, paraCadaEmpresa, baseDe, sincronizarEsquema, archivoEmpresa };

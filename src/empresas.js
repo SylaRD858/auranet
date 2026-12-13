@@ -24,7 +24,7 @@ function copiarFilas(dst, tabla, where = '', params = []) {
   return filas.length;
 }
 
-function crear({ nombre }) {
+function crear({ nombre, dueno, telefono, correo, ubicacion, clientes_aprox, origen } = {}) {
   nombre = String(nombre || '').trim();
   if (nombre.length < 2) throw new Error('Pon el nombre de la empresa');
   if (empresas().some((e) => e.nombre.toLowerCase() === nombre.toLowerCase())) throw new Error('Ya hay una empresa con ese nombre');
@@ -45,9 +45,91 @@ function crear({ nombre }) {
     for (const k of ['zonas_limpias', 'planes_limpios']) dst.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES (?, '1')").run(k);
     dst.exec('COMMIT');
   } catch (e) { try { dst.exec('ROLLBACK'); } catch { /* nada */ } throw e; } finally { dst.exec('PRAGMA foreign_keys = ON'); }
-  registrar('Empresa creada', { detalle: nombre });
+  const t = (x, n) => String(x || '').trim().slice(0, n) || null;
+  dbPrincipal.prepare('UPDATE empresas SET dueno = ?, telefono = ?, correo = ?, ubicacion = ?, clientes_aprox = ?, origen = ? WHERE id = ?')
+    .run(t(dueno, 80), t(telefono, 30), t(correo, 120), t(ubicacion, 80), t(clientes_aprox, 20), ['web', 'whatsapp'].includes(origen) ? origen : 'manual', id);
+  // Plan de las empresas nuevas (el que elijas en Empresas): si es gratis queda gratis; si no, de prueba unos días
+  try {
+    const sus = require('./suscripcion'), c = sus.ajustesNuevas(), pl = c.plan;
+    if (pl) {
+      const gratis = pl.tipo === 'fijo' && !(pl.precio > 0);
+      const hasta = new Date(Date.now() + c.dias * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' });
+      sus.guardarAjustes(id, { plan_id: String(pl.id), modo: gratis ? 'gratis' : (c.dias > 0 ? 'prueba' : 'cobro'), cobro_gratis_hasta: hasta, cobro_dia: 1, cobro_plazo: 5, cobro_gracia: 5 });
+    }
+  } catch (e) { console.error('Plan de empresa nueva:', e.message); }
+  registrar('Empresa creada', { detalle: nombre + (origen === 'web' ? ' (registro web)' : origen === 'whatsapp' ? ' (por WhatsApp)' : '') });
   try { aplicarLogosGuardados(); } catch { /* sin logo guardado */ }
   return id;
+}
+
+// ¿Ese usuario ya existe en alguna base? (el inicio de sesión los busca en todas)
+function usuarioExiste(usuario) {
+  const u = String(usuario || '').trim();
+  if (dbPrincipal.prepare('SELECT 1 FROM usuarios WHERE usuario = ?').get(u)) return true;
+  return empresas().some((e) => { try { return !!baseDe(e.id).prepare('SELECT 1 FROM usuarios WHERE usuario = ?').get(u); } catch { return false; } });
+}
+// Registro de una empresa nueva con su administrador (formulario web o, más adelante, la IA de WhatsApp)
+function registrarEmpresa(v, origen = 'web') {
+  const t = (x) => String(x || '').trim();
+  const nombre = t(v.empresa), dueno = t(v.dueno), usuario = t(v.usuario).toLowerCase(), clave = String(v.clave || '');
+  if (nombre.length < 2) throw new Error('Escribe el nombre de tu empresa');
+  if (dueno.length < 3) throw new Error('Escribe tu nombre');
+  if (t(v.telefono).replace(/\D/g, '').length < 10) throw new Error('Escribe tu WhatsApp con el código de área (10 dígitos)');
+  if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) throw new Error('El usuario debe tener de 3 a 30 letras o números, sin espacios');
+  if (clave.length < 8) throw new Error('La contraseña debe tener al menos 8 caracteres');
+  if (v.clave2 !== undefined && clave !== v.clave2) throw new Error('Las contraseñas no coinciden');
+  if (usuarioExiste(usuario)) throw new Error('Ese usuario ya existe: elige otro');
+  const id = crear({ nombre, dueno, telefono: t(v.telefono), correo: t(v.correo), ubicacion: t(v.ubicacion), clientes_aprox: t(v.clientes_aprox), origen });
+  const b = baseDe(id), rol = b.prepare('SELECT id FROM roles WHERE sistema = 1 ORDER BY id LIMIT 1').get();
+  const uid = Number(b.prepare('INSERT INTO usuarios (nombre, usuario, password_hash, rol_id, activo) VALUES (?, ?, ?, ?, 1)').run(dueno, usuario, require('bcryptjs').hashSync(clave, 10), rol.id).lastInsertRowid);
+  conEmpresa(id, () => registrar('Cuenta creada por el dueño', { usuario_id: uid, detalle: origen === 'web' ? 'Formulario de registro' : 'WhatsApp' }));
+  // Aviso al administrador principal
+  try {
+    const admins = dbPrincipal.prepare('SELECT u.id FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1 AND r.sistema = 1 AND u.espejo_de IS NULL').all().map((u) => u.id);
+    conEmpresa(null, () => require('./tickets').avisar(admins, { titulo: `🆕 Empresa nueva: ${nombre}`, texto: `${dueno} · ${t(v.telefono)}${v.ubicacion ? ' · ' + t(v.ubicacion) : ''}${v.clientes_aprox ? ' · ~' + t(v.clientes_aprox) + ' clientes' : ''}. Se registró por ${origen === 'web' ? 'la página web' : 'WhatsApp'}.`, url: `/empresas#e${id}` }));
+  } catch { /* sin aviso */ }
+  return { id, usuario };
+}
+
+// Actividad: lo último que hizo alguien de la empresa (sin contar tus entradas como administrador principal)
+const DIAS_INACTIVA = 15;
+function actividad(e) {
+  let ultima = null, usuarios = 0;
+  try {
+    const b = baseDe(e.id);
+    usuarios = b.prepare('SELECT COUNT(*) n FROM usuarios WHERE activo = 1 AND espejo_de IS NULL').get().n;
+    ultima = (b.prepare('SELECT MAX(h.fecha) f FROM historial h JOIN usuarios u ON u.id = h.usuario_id WHERE u.espejo_de IS NULL').get() || {}).f || null;
+  } catch { /* base no disponible */ }
+  const desde = ultima || e.creada;
+  const dias = Math.floor((Date.now() - new Date(String(desde).replace(' ', 'T')).getTime()) / 864e5);
+  return { ultima, usuarios, dias, inactiva: dias >= DIAS_INACTIVA || (!usuarios && dias >= 3) };
+}
+
+// Quitar una empresa: su base se guarda en "empresas-borradas" por si acaso, y los de tu equipo que habías pasado vuelven a tu empresa
+function eliminar(empresaId, confirmacion) {
+  const e = dbPrincipal.prepare('SELECT * FROM empresas WHERE id = ?').get(Number(empresaId));
+  if (!e) throw new Error('Esa empresa no existe');
+  if (String(confirmacion || '').trim().toLowerCase() !== e.nombre.trim().toLowerCase()) throw new Error(`Para eliminarla escribe su nombre exacto: ${e.nombre}`);
+  let pasados = [];
+  try { pasados = baseDe(e.id).prepare('SELECT id FROM usuarios WHERE espejo_de IS NULL').all().map((x) => x.id); } catch { /* nada */ }
+  require('./db').cerrarBase(e.id);
+  const origen = archivoEmpresa(e), dir = path.join(DATA_DIR, 'empresas-borradas');
+  fs.mkdirSync(dir, { recursive: true });
+  const sello = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  for (const suf of ['', '-wal', '-shm']) if (fs.existsSync(origen + suf)) fs.renameSync(origen + suf, path.join(dir, `${path.basename(origen, '.db')}-${sello}.db${suf}`));
+  for (const tipo of ['logo', 'menu']) { const f = archivoLogo(e.id, tipo); if (fs.existsSync(f)) fs.unlinkSync(f); }
+  // Los de tu equipo que habías pasado: vuelven activos a tu empresa
+  const vueltos = [];
+  for (const u of dbPrincipal.prepare('SELECT * FROM usuarios WHERE activo = 0 AND usuario LIKE ?').all(`%·en ${e.nombre}`)) {
+    if (!pasados.includes(u.id)) continue;
+    const orig = u.usuario.split('·en ')[0];
+    if (dbPrincipal.prepare('SELECT 1 FROM usuarios WHERE usuario = ? AND id != ?').get(orig, u.id)) continue;
+    dbPrincipal.prepare('UPDATE usuarios SET activo = 1, usuario = ? WHERE id = ?').run(orig, u.id); vueltos.push(u.nombre);
+  }
+  dbPrincipal.prepare('UPDATE acs_equipos SET empresa_id = NULL, cliente_id = NULL, conexion_id = NULL WHERE empresa_id = ?').run(e.id);
+  dbPrincipal.prepare('DELETE FROM empresas WHERE id = ?').run(e.id);
+  registrar('Empresa eliminada', { detalle: `${e.nombre}${vueltos.length ? ' · vuelven a tu equipo: ' + vueltos.join(', ') : ''}` });
+  return { nombre: e.nombre, vueltos };
 }
 
 // Usuario espejo del administrador principal dentro de una empresa (para entrar sin otra contraseña)
@@ -320,4 +402,4 @@ function aplicarLogosGuardados() {
   }
 }
 
-module.exports = { aplicarLogosGuardados, limpiarPlanesEmpresa, revisarZonas, limpiarZonasEmpresa, moverUsuarios, crear, espejo, vistaPrevia, moverRouter, archivoLogo, guardarLogo };
+module.exports = { registrarEmpresa, usuarioExiste, actividad, eliminar, DIAS_INACTIVA, aplicarLogosGuardados, limpiarPlanesEmpresa, revisarZonas, limpiarZonasEmpresa, moverUsuarios, crear, espejo, vistaPrevia, moverRouter, archivoLogo, guardarLogo };
