@@ -133,6 +133,9 @@ async function leerRouter(router) {
       .run(router.id, Math.floor(t / 60) * 60, Number(r['cpu-load'] || 0), tot ? Math.round(((tot - libre) / tot) * 100) : null, datos.activos.length);
 
     // Sesiones PPPoE: quién se conectó y quién se cayó
+    // Una sola sesión abierta por cliente: si quedaron repetidas (dos lecturas a la vez) o en otro router, se cierran
+    db.prepare(`UPDATE conexiones SET fin = ? WHERE fin IS NULL AND cliente_id IN (SELECT cliente_id FROM conexiones WHERE fin IS NULL GROUP BY cliente_id HAVING COUNT(*) > 1)
+      AND id NOT IN (SELECT MAX(id) FROM conexiones WHERE fin IS NULL GROUP BY cliente_id)`).run(t);
     const abiertas = db.prepare('SELECT * FROM conexiones WHERE router_id = ? AND fin IS NULL').all(router.id);
     const abiertaPorCliente = new Map(abiertas.map((a) => [a.cliente_id, a]));
     const activosIds = new Set();
@@ -164,6 +167,10 @@ async function recolectar() {
   leyendo = true;
   try {
     const routers = db.prepare('SELECT * FROM routers WHERE simulacion = 0').all();
+    // Sesiones que ya no pueden cerrarse solas: de un router que no está, de un cliente borrado o que cambió de router
+    // (pasa al mover un router de empresa o al cambiar un cliente de router)
+    db.prepare(`UPDATE conexiones SET fin = ? WHERE fin IS NULL AND (router_id NOT IN (SELECT id FROM routers WHERE simulacion = 0)
+      OR NOT EXISTS (SELECT 1 FROM clientes c WHERE c.id = conexiones.cliente_id AND c.router_id = conexiones.router_id AND c.estado != 'retirado'))`).run(ahora());
     const caidas = require('./caidas');
     await Promise.all(routers.map((r) => leerRouter(r).then(() => {
       try { caidas.lecturaOk('router', r); } catch (er) { console.error('Caídas:', er.message); }
@@ -268,7 +275,8 @@ function salud(routerId, r) {
 }
 
 function conectadosAhora(routerId) {
-  return db.prepare(`SELECT COUNT(*) n FROM conexiones WHERE fin IS NULL ${routerId ? 'AND router_id = ?' : ''}`).get(...(routerId ? [routerId] : [])).n;
+  return db.prepare(`SELECT COUNT(DISTINCT x.cliente_id) n FROM conexiones x JOIN clientes c ON c.id = x.cliente_id AND c.router_id = x.router_id AND c.estado != 'retirado'
+    WHERE x.fin IS NULL ${routerId ? 'AND x.router_id = ?' : ''}`).get(...(routerId ? [routerId] : [])).n;
 }
 
 function sesiones(clienteId, limite = 20) {
