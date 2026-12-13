@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS acs_tareas (
   id INTEGER PRIMARY KEY, equipo_id INTEGER NOT NULL, tipo TEXT NOT NULL, datos TEXT, estado TEXT NOT NULL DEFAULT 'pendiente',
   resultado TEXT, quien TEXT, creada INTEGER NOT NULL, hecha INTEGER);
 `);
+if (!dbPrincipal.prepare('PRAGMA table_info(acs_equipos)').all().some((c) => c.name === 'conexion_id')) dbPrincipal.exec('ALTER TABLE acs_equipos ADD COLUMN conexion_id INTEGER'); // conexión adicional del cliente (otra casa)
 if (!dbPrincipal.prepare('PRAGMA table_info(acs_equipos)').all().some((c) => c.name === 'ultima_lectura')) dbPrincipal.exec('ALTER TABLE acs_equipos ADD COLUMN ultima_lectura INTEGER');
 // Lo aprendido de cada modelo: si acepta los cambios juntos o hay que mandarlos uno por uno, y qué datos rechaza
 dbPrincipal.exec(`CREATE TABLE IF NOT EXISTS acs_modelos (modelo TEXT PRIMARY KEY, separado INTEGER NOT NULL DEFAULT 0, rechazos TEXT, actualizado INTEGER)`);
@@ -126,18 +127,27 @@ function resumen(e) {
 function buscarClientePorPppoe(usuario) {
   if (!usuario) return null;
   for (const id of [null, ...empresas().map((e) => e.id)]) {
-    try { const c = baseDe(id).prepare("SELECT id FROM clientes WHERE pppoe_usuario = ? AND estado != 'retirado'").get(usuario); if (c) return { empresa_id: id, cliente_id: c.id }; } catch { /* base no disponible */ }
+    try {
+      const c = baseDe(id).prepare("SELECT id FROM clientes WHERE pppoe_usuario = ? AND estado != 'retirado'").get(usuario); if (c) return { empresa_id: id, cliente_id: c.id, conexion_id: null };
+      const x = baseDe(id).prepare("SELECT id, cliente_id FROM cliente_conexiones WHERE pppoe_usuario = ? AND estado != 'retirado'").get(usuario); if (x) return { empresa_id: id, cliente_id: x.cliente_id, conexion_id: x.id };
+    } catch { /* base no disponible */ }
   }
   return null;
 }
 function clienteDe(e) {
   if (!e.cliente_id) return null;
-  try { return baseDe(e.empresa_id || null).prepare('SELECT * FROM clientes WHERE id = ?').get(e.cliente_id) || null; } catch { return null; }
+  try {
+    const b = baseDe(e.empresa_id || null), c = b.prepare('SELECT * FROM clientes WHERE id = ?').get(e.cliente_id) || null;
+    if (!c || !e.conexion_id) return c;
+    // Conexión adicional (otra casa): sus datos con la forma de un cliente
+    const x = b.prepare('SELECT * FROM cliente_conexiones WHERE id = ?').get(e.conexion_id);
+    return x ? { ...c, conexion_id: x.id, codigo: `${c.codigo}-${x.numero}`, servicio_nombre: x.nombre, pppoe_usuario: x.pppoe_usuario, pppoe_password: x.pppoe_password, wifi_nombre: x.wifi_nombre, wifi_clave: x.wifi_clave } : c;
+  } catch { return null; }
 }
-function enlazar(equipoId, empresaId, clienteId) {
-  dbPrincipal.prepare('UPDATE acs_equipos SET empresa_id = ?, cliente_id = ? WHERE id = ?').run(empresaId || null, clienteId || null, equipoId);
+function enlazar(equipoId, empresaId, clienteId, conexionId = null) {
+  dbPrincipal.prepare('UPDATE acs_equipos SET empresa_id = ?, cliente_id = ?, conexion_id = ? WHERE id = ?').run(empresaId || null, clienteId || null, clienteId ? conexionId || null : null, equipoId);
 }
-const equipoDeCliente = (empresaId, clienteId) => dbPrincipal.prepare('SELECT * FROM acs_equipos WHERE COALESCE(empresa_id, 0) = ? AND cliente_id = ? ORDER BY ultimo DESC LIMIT 1').get(empresaId || 0, clienteId) || null;
+const equipoDeCliente = (empresaId, clienteId, conexionId = null) => dbPrincipal.prepare('SELECT * FROM acs_equipos WHERE COALESCE(empresa_id, 0) = ? AND cliente_id = ? AND COALESCE(conexion_id, 0) = ? ORDER BY ultimo DESC LIMIT 1').get(empresaId || 0, clienteId, conexionId || 0) || null;
 const equipo = (id) => dbPrincipal.prepare('SELECT * FROM acs_equipos WHERE id = ?').get(Number(id)) || null;
 
 // ---------- lo aprendido por modelo ----------
@@ -219,7 +229,7 @@ function tareaWifi(e, { b24 = {}, b5 = {} }, quien) { // eslint-disable-line pre
   dbPrincipal.prepare('UPDATE acs_equipos SET wifi_deseado = ? WHERE id = ?').run(JSON.stringify(deseado), e.id);
   // La ficha del cliente guarda el WiFi nuevo (para el próximo cambio de ONU o reset)
   if (e.cliente_id && (deseado.ssid24 || deseado.clave24)) {
-    try { baseDe(e.empresa_id || null).prepare('UPDATE clientes SET wifi_nombre = COALESCE(?, wifi_nombre), wifi_clave = COALESCE(?, wifi_clave) WHERE id = ?').run(b24.ssid || null, b24.clave || null, e.cliente_id); } catch { /* nada */ }
+    try { baseDe(e.empresa_id || null).prepare(`UPDATE ${e.conexion_id ? 'cliente_conexiones' : 'clientes'} SET wifi_nombre = COALESCE(?, wifi_nombre), wifi_clave = COALESCE(?, wifi_clave) WHERE id = ?`).run(b24.ssid || null, b24.clave || null, e.conexion_id || e.cliente_id); } catch { /* nada */ }
   }
   // La orden anterior de WiFi que no ha salido queda reemplazada por esta
   for (const t of dbPrincipal.prepare("SELECT id, datos FROM acs_tareas WHERE equipo_id = ? AND tipo = 'spv' AND estado = 'pendiente'").all(e.id)) {
@@ -367,8 +377,8 @@ function fase2(s, reset) {
     const c = buscarClientePorPppoe(r.pppoe.usuario);
     if (c) {
       // ¿El cliente ya tenía otra ONU? Entonces esta la reemplaza: recibe su WiFi y la vieja se retira del cliente
-      const vieja = equipoDeCliente(c.empresa_id, c.cliente_id);
-      enlazar(e.id, c.empresa_id, c.cliente_id); e = equipo(e.id);
+      const vieja = equipoDeCliente(c.empresa_id, c.cliente_id, c.conexion_id);
+      enlazar(e.id, c.empresa_id, c.cliente_id, c.conexion_id); e = equipo(e.id);
       const cli = clienteDe(e);
       if (vieja && vieja.id !== e.id) {
         const w = wifiDeCliente(cli, wifiConocido(vieja)) || wifiConocido(vieja);
@@ -533,8 +543,8 @@ function iniciar(puerto = Number(process.env.ACS_PORT) || 7547) {
 }
 
 // Deja en espera el WiFi de la ficha del cliente para su ONU (se usa al bajar su archivo de configuración)
-function ponerWifiCliente(empresaId, clienteId) {
-  const e = equipoDeCliente(empresaId, clienteId);
+function ponerWifiCliente(empresaId, clienteId, conexionId = null) {
+  const e = equipoDeCliente(empresaId, clienteId, conexionId);
   if (!e) return null;
   const w = wifiDeCliente(clienteDe(e));
   if (!w) return null;

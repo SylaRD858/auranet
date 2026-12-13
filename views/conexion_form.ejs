@@ -41,6 +41,8 @@
   <div class="campo"><label>Tipo de equipo</label><select name="equipo_tipo" id="cx-eq-tipo"><option value="">—</option>
     <% [['antena', 'Antena'], ['router', 'Router por cable'], ['onu', 'ONU (fibra)']].forEach(([v, t]) => { %><option value="<%= v %>" <%= cx.equipo_tipo === v ? 'selected' : '' %>><%= t %></option><% }) %></select></div>
   <div class="campo"><label>Nombre del equipo</label><input name="equipo_nombre" id="cx-eq-nombre" value="<%= cx.equipo_nombre || '' %>"></div>
+  <div class="campo"><label>Nombre del WiFi</label><input name="wifi_nombre" maxlength="32" value="<%= cx.wifi_nombre || '' %>"></div>
+  <div class="campo"><label>Clave del WiFi</label><input name="wifi_clave" minlength="8" maxlength="63" autocomplete="off" value="<%= cx.wifi_clave || '' %>"></div>
   <div class="campo ancho"><label>Notas</label><input name="notas" value="<%= cx.notas || '' %>"></div>
   <div class="campo ancho"><label class="check"><input type="checkbox" name="crear_en_router" value="1" checked> <%= cx.id ? 'Actualizar también en el MikroTik' : 'Crear en el MikroTik' %></label></div>
 </div></div></div>

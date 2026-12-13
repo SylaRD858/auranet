@@ -25,6 +25,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS cliente_conexiones (
   UNIQUE (cliente_id, numero)
 )`);
 
+for (const col of ['wifi_nombre', 'wifi_clave']) if (!db.prepare('PRAGMA table_info(cliente_conexiones)').all().some((c) => c.name === col)) db.exec(`ALTER TABLE cliente_conexiones ADD COLUMN ${col} TEXT`);
 for (const col of ['lat', 'lng']) if (!db.prepare('PRAGMA table_info(cliente_conexiones)').all().some((c) => c.name === col)) db.exec(`ALTER TABLE cliente_conexiones ADD COLUMN ${col} REAL`);
 
 const codigo = (cl, cx) => `${cl.codigo}-${cx.numero}`;
@@ -59,6 +60,7 @@ function leer(b) {
     equipo_tipo: ['antena', 'router', 'onu'].includes(b.equipo_tipo) ? b.equipo_tipo : null,
     equipo_nombre: String(b.equipo_nombre || '').trim().slice(0, 80) || null,
     direccion: String(b.direccion || '').trim() || null, sector: String(b.sector || '').trim() || null,
+    wifi_nombre: String(b.wifi_nombre || '').trim().slice(0, 32) || null, wifi_clave: String(b.wifi_clave || '').trim().slice(0, 63) || null,
     gratis: b.gratis ? 1 : 0, notas: String(b.notas || '').trim() || null,
     ...(() => { const lat = Number(b.lat), lng = Number(b.lng);
       return b.lat !== '' && b.lat != null && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng)
@@ -78,6 +80,7 @@ function quienUsa(campo, valor, { clienteId = 0, conexionId = 0 } = {}) {
 function validar(d, conexionId = 0, { usuarioExistente = null } = {}) {
   if (!d.nombre) return 'Ponle un nombre a la conexión (ej.: Negocio, Casa de la playa)';
   if (!d.router_id) return 'Elige el router de la conexión';
+  if (d.wifi_clave && d.wifi_clave.length < 8) return 'La clave del WiFi debe tener al menos 8 caracteres';
   const r = db.prepare('SELECT servicio, amarre FROM routers WHERE id = ?').get(d.router_id);
   if (!r) return 'Ese router no existe';
   if (r.servicio !== 'mixto') d.conexion = r.servicio;
@@ -150,14 +153,14 @@ async function conCliente(clienteId, accion, usuarioId, motivo) {
 
 function crear(clienteId, d) {
   const n = (db.prepare('SELECT MAX(numero) n FROM cliente_conexiones WHERE cliente_id = ?').get(clienteId).n || 1) + 1;
-  const info = db.prepare(`INSERT INTO cliente_conexiones (cliente_id, numero, nombre, router_id, plan_id, conexion, ip, mac, amarre, pppoe_usuario, pppoe_password, equipo_tipo, equipo_nombre, direccion, sector, gratis, notas, lat, lng)
-    VALUES (@cliente_id, @numero, @nombre, @router_id, @plan_id, @conexion, @ip, @mac, @amarre, @pppoe_usuario, @pppoe_password, @equipo_tipo, @equipo_nombre, @direccion, @sector, @gratis, @notas, @lat, @lng)`)
+  const info = db.prepare(`INSERT INTO cliente_conexiones (cliente_id, numero, nombre, router_id, plan_id, conexion, ip, mac, amarre, pppoe_usuario, pppoe_password, equipo_tipo, equipo_nombre, direccion, sector, gratis, notas, lat, lng, wifi_nombre, wifi_clave)
+    VALUES (@cliente_id, @numero, @nombre, @router_id, @plan_id, @conexion, @ip, @mac, @amarre, @pppoe_usuario, @pppoe_password, @equipo_tipo, @equipo_nombre, @direccion, @sector, @gratis, @notas, @lat, @lng, @wifi_nombre, @wifi_clave)`)
     .run({ ...d, cliente_id: clienteId, numero: n });
   return Number(info.lastInsertRowid);
 }
 function actualizar(id, d) {
   db.prepare(`UPDATE cliente_conexiones SET nombre=@nombre, router_id=@router_id, plan_id=@plan_id, conexion=@conexion, ip=@ip, mac=@mac, amarre=@amarre, pppoe_usuario=@pppoe_usuario,
-    pppoe_password=@pppoe_password, equipo_tipo=@equipo_tipo, equipo_nombre=@equipo_nombre, direccion=@direccion, sector=@sector, gratis=@gratis, notas=@notas, lat=@lat, lng=@lng WHERE id=@id`).run({ ...d, id });
+    pppoe_password=@pppoe_password, equipo_tipo=@equipo_tipo, equipo_nombre=@equipo_nombre, direccion=@direccion, sector=@sector, gratis=@gratis, notas=@notas, lat=@lat, lng=@lng, wifi_nombre=@wifi_nombre, wifi_clave=@wifi_clave WHERE id=@id`).run({ ...d, id });
 }
 
 module.exports = { codigo, comoCliente, datos, deCliente, leer, validar, quienUsa, sincronizar, suspender, activar, retirar, conCliente, crear, actualizar };

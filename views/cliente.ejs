@@ -427,12 +427,13 @@
        const haceR = (t) => { const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60)); return m < 1 ? 'ahora' : m < 60 ? 'hace ' + m + ' min' : m < 1440 ? 'hace ' + Math.floor(m / 60) + ' h' : 'hace ' + Math.floor(m / 1440) + ' d'; }; %>
   <div class="tarjeta" id="wifi"><div class="cab"><%- icono('Wifi') %><h2>WiFi y ONU</h2>
     <span class="chip <%= viva ? 'activo' : 'retirado' %>" style="margin-left:auto" title="Último reporte de la ONU"><%= viva ? 'Reportándose' : 'Sin reportar' %> · <%= haceR(E.ultimo) %></span></div><div class="cuerpo">
+    <% if (conexiones.length) { %><div class="seg" style="margin-bottom:10px;flex-wrap:wrap"><a href="/clientes/<%= c.id %>#wifi" class="<%= srv ? '' : 'sel' %>">Principal</a><% conexiones.forEach(x => { %><a href="/clientes/<%= c.id %>?srv=<%= x.id %>#wifi" class="<%= srv && srv.id === x.id ? 'sel' : '' %>"><%= x.nombre %></a><% }) %></div><% } %>
     <div class="ayuda" style="margin-bottom:8px"><%= E.modelo || E.clase %> · <%= E.serie %><%= R.pppoe && R.pppoe.usuario ? ' · PPPoE ' + R.pppoe.usuario + (R.pppoe.estado ? ' (' + (R.pppoe.estado === 'Connected' ? 'conectado' : R.pppoe.estado) + ')' : '') : '' %></div>
     <% if (E.error) { %><div class="aviso error" style="margin:0 0 8px"><%- icono('AlertCircle') %><div>La ONU respondió: <%= E.error %></div></div><% } %>
     <% const espera = remoto.tareas.find(t => t.estado === 'pendiente' && (() => { try { return JSON.parse(t.datos).grupo === 'wifi'; } catch { return false; } })());
        const editar = puede('clientes.editar_servicio'), redes = [['2.4 GHz', R.wifi24, '24'], ['5 GHz', R.wifi5, '5']].filter(x => x[1]); %>
     <% if (espera) { %><div class="aviso info" style="margin:0 0 8px"><%- icono('Clock') %><div>Hay cambios esperando a la ONU: <%= JSON.parse(espera.datos).que %>. Si guardas otros, reemplazan a esos.</div></div><% } %>
-    <form method="post" action="/clientes/<%= c.id %>/wifi" id="f-wifi">
+    <form method="post" action="/clientes/<%= c.id %>/wifi" id="f-wifi"><% if (srv) { %><input type="hidden" name="cx" value="<%= srv.id %>"><% } %>
     <% redes.forEach(([nb, w, bd]) => { const pe = (remoto.pend || {})['b' + bd] || {}, on = typeof pe.on === 'boolean' ? pe.on : w.activo, ssid = pe.ssid || w.ssid; %>
       <div class="red-wifi">
         <div class="red-cab"><strong>WiFi <%= nb %></strong>
@@ -461,20 +462,20 @@
     <% } %>
     <% if (editar) { %>
     <div class="cx-acc" style="margin-top:10px">
-      <form method="post" action="/clientes/<%= c.id %>/onu/leer"><button class="btn peq"><%- icono('RefreshCw') %>Actualizar</button></form>
+      <form method="post" action="/clientes/<%= c.id %>/onu/leer"><% if (srv) { %><input type="hidden" name="cx" value="<%= srv.id %>"><% } %><button class="btn peq"><%- icono('RefreshCw') %>Actualizar</button></form>
       <% if (puede('olt.gestionar')) { %><a class="btn peq" href="/onus-remotas/<%= E.id %>/datos?q=WLANConfiguration"><%- icono('ListTree') %>Datos</a><% } %>
-      <% if (c.pppoe_usuario) { %><form method="post" action="/clientes/<%= c.id %>/onu/pppoe"><button class="btn peq" title="Le pone a la ONU el usuario y la clave PPPoE que tiene el cliente en AuraNet"><%- icono('KeyRound') %>Poner su PPPoE</button></form><% } %>
+      <% if (cs.pppoe_usuario) { %><form method="post" action="/clientes/<%= c.id %>/onu/pppoe"><% if (srv) { %><input type="hidden" name="cx" value="<%= srv.id %>"><% } %><button class="btn peq" title="Le pone a la ONU el usuario y la clave PPPoE que tiene el cliente en AuraNet"><%- icono('KeyRound') %>Poner su PPPoE</button></form><% } %>
       <span id="rb-1"><button type="button" class="btn peq rojo" onclick="this.parentNode.hidden=true;document.getElementById('rb-2').hidden=false"><%- icono('Power') %>Reiniciar ONU</button></span>
-      <form id="rb-2" hidden method="post" action="/clientes/<%= c.id %>/onu/reiniciar" class="enlinea"><small>¿Reiniciar? Se queda sin internet 1 a 2 min.</small>
+      <form id="rb-2" hidden method="post" action="/clientes/<%= c.id %>/onu/reiniciar" class="enlinea"><% if (srv) { %><input type="hidden" name="cx" value="<%= srv.id %>"><% } %><small>¿Reiniciar? Se queda sin internet 1 a 2 min.</small>
         <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('rb-1').hidden=false">No</button><button class="btn peq rojo">Sí, reiniciar</button></form>
     </div>
     <% } %>
-    <% if (archivosOnu.length && c.pppoe_usuario) { %>
-    <form method="get" action="/clientes/<%= c.id %>/onu-archivo" class="enlinea" style="margin-top:10px;border-top:1px solid var(--borde);padding-top:10px;flex-wrap:wrap;gap:6px">
-      <span class="ayuda" style="width:100%">Archivo para su ONU (si se resetea o es nueva): súbelo en la ONU en <em>Configuration File → Update Configuration File</em>.</span>
+    <% if (archivosOnu.length && cs.pppoe_usuario) { %>
+    <form method="get" action="/clientes/<%= c.id %>/onu-archivo" style="display:flex;align-items:center;margin-top:10px;border-top:1px solid var(--borde);padding-top:10px;flex-wrap:wrap;gap:6px"><% if (srv) { %><input type="hidden" name="cx" value="<%= srv.id %>"><% } %>
+      <span class="ayuda" style="width:100%">Archivo para su ONU (si se resetea o es nueva): súbelo en la ONU en <em>Update Configuration File</em> o <em>Restore</em>.</span>
       <% if (archivosOnu.length > 1) { %><select name="p"><% archivosOnu.forEach(a => { %><option value="<%= a.id %>"><%= a.nombre %></option><% }) %></select><% } else { %><input type="hidden" name="p" value="<%= archivosOnu[0].id %>"><% } %>
-      <% if (c.wifi_nombre && c.wifi_clave) { %><button class="btn peq"><%- icono('Download') %>Descargar archivo<%= archivosOnu.length === 1 ? ' (' + archivosOnu[0].nombre + ')' : '' %></button>
-      <% } else { %><span class="ayuda" style="color:#b45309">Para bajarlo, pon primero el nombre y la clave de su WiFi en <a href="/clientes/<%= c.id %>/editar">Editar</a> (los que tiene ahora o unos nuevos).</span><% } %>
+      <% if (cs.wifi_nombre && cs.wifi_clave) { %><button class="btn peq"><%- icono('Download') %>Descargar archivo<%= archivosOnu.length === 1 ? ' (' + archivosOnu[0].nombre + ')' : '' %></button>
+      <% } else { %><span class="ayuda" style="color:#b45309">Para bajarlo, pon primero el nombre y la clave de su WiFi en <a href="<%= srv ? '/conexiones/' + srv.id + '/editar' : '/clientes/' + c.id + '/editar' %>">Editar</a> (los que tiene ahora o unos nuevos).</span><% } %>
     </form><% } %>
     <% if (remoto.tareas.length) { const NOM = { spv: 'Cambio', reboot: 'Reinicio', leer: 'Lectura' }, EST = { pendiente: ['atraso', 'Esperando a la ONU'], enviada: ['atraso', 'Enviado'], hecha: ['activo', 'Hecho'], error: ['suspendido', 'Error'], reemplazada: ['retirado', 'Reemplazada'] }; %>
     <div class="ayuda" style="margin-top:10px">Últimas órdenes</div>
@@ -482,17 +483,18 @@
       <span class="chip <%= EST[t.estado][0] %>"><%= EST[t.estado][1] %></span> <%= d.que || NOM[t.tipo] || t.tipo %> <small class="ayuda">· <%= haceR(t.creada) %><%= t.quien ? ' · ' + t.quien : '' %><%= t.resultado && t.estado === 'error' ? ' · ' + t.resultado : '' %></small></div><% }) %>
     <% } %>
   </div></div>
-  <% } else if (puede('olt.ver') && (archivosOnu.length || onus.length || (c.conexion ? c.conexion === 'pppoe' : !!c.pppoe_usuario))) { %>
+  <% } else if (puede('olt.ver') && (archivosOnu.length || conexiones.length || onus.length || (cs.conexion ? cs.conexion === 'pppoe' : !!cs.pppoe_usuario))) { %>
   <div class="tarjeta" id="wifi"><div class="cab"><%- icono('Wifi') %><h2>WiFi y ONU</h2></div><div class="cuerpo">
-    <p class="ayuda" style="margin:0">Su ONU todavía no se reporta a AuraNet. Ponle los datos de <a href="/onus-remotas">ONU remotas</a> y podrás cambiarle el WiFi, reiniciarla y, si se resetea, devolverle su configuración desde aquí.</p>
-    <% if (archivosOnu.length && c.pppoe_usuario) { %>
-    <form method="get" action="/clientes/<%= c.id %>/onu-archivo" class="enlinea" style="margin-top:10px;border-top:1px solid var(--borde);padding-top:10px;flex-wrap:wrap;gap:6px">
-      <span class="ayuda" style="width:100%">Archivo para su ONU (si se resetea o es nueva): súbelo en la ONU en <em>Configuration File → Update Configuration File</em>.</span>
+    <% if (conexiones.length) { %><div class="seg" style="margin-bottom:10px;flex-wrap:wrap"><a href="/clientes/<%= c.id %>#wifi" class="<%= srv ? '' : 'sel' %>">Principal</a><% conexiones.forEach(x => { %><a href="/clientes/<%= c.id %>?srv=<%= x.id %>#wifi" class="<%= srv && srv.id === x.id ? 'sel' : '' %>"><%= x.nombre %></a><% }) %></div><% } %>
+    <p class="ayuda" style="margin:0"><%= srv ? 'La ONU de ' + srv.nombre : 'Su ONU' %> todavía no se reporta a AuraNet. Ponle los datos de <a href="/onus-remotas">ONU remotas</a> y podrás cambiarle el WiFi, reiniciarla y, si se resetea, devolverle su configuración desde aquí.</p>
+    <% if (archivosOnu.length && cs.pppoe_usuario) { %>
+    <form method="get" action="/clientes/<%= c.id %>/onu-archivo" style="display:flex;align-items:center;margin-top:10px;border-top:1px solid var(--borde);padding-top:10px;flex-wrap:wrap;gap:6px"><% if (srv) { %><input type="hidden" name="cx" value="<%= srv.id %>"><% } %>
+      <span class="ayuda" style="width:100%">Archivo para su ONU (si se resetea o es nueva): súbelo en la ONU en <em>Update Configuration File</em> o <em>Restore</em>.</span>
       <% if (archivosOnu.length > 1) { %><select name="p"><% archivosOnu.forEach(a => { %><option value="<%= a.id %>"><%= a.nombre %></option><% }) %></select><% } else { %><input type="hidden" name="p" value="<%= archivosOnu[0].id %>"><% } %>
-      <% if (c.wifi_nombre && c.wifi_clave) { %><button class="btn peq"><%- icono('Download') %>Descargar archivo<%= archivosOnu.length === 1 ? ' (' + archivosOnu[0].nombre + ')' : '' %></button>
-      <% } else { %><span class="ayuda" style="color:#b45309">Para bajarlo, pon primero el nombre y la clave de su WiFi en <a href="/clientes/<%= c.id %>/editar">Editar</a> (los que tiene ahora o unos nuevos).</span><% } %>
+      <% if (cs.wifi_nombre && cs.wifi_clave) { %><button class="btn peq"><%- icono('Download') %>Descargar archivo<%= archivosOnu.length === 1 ? ' (' + archivosOnu[0].nombre + ')' : '' %></button>
+      <% } else { %><span class="ayuda" style="color:#b45309">Para bajarlo, pon primero el nombre y la clave de su WiFi en <a href="<%= srv ? '/conexiones/' + srv.id + '/editar' : '/clientes/' + c.id + '/editar' %>">Editar</a> (los que tiene ahora o unos nuevos).</span><% } %>
     </form><% } else if (archivosOnu.length) { %>
-    <p class="ayuda" style="margin-top:10px;color:#b45309">Para bajar el archivo de su ONU, este cliente necesita su <strong>usuario PPPoE</strong>. Pónselo en <a href="/clientes/<%= c.id %>/editar">Editar</a>.</p>
+    <p class="ayuda" style="margin-top:10px;color:#b45309">Para bajar el archivo de su ONU, este cliente necesita su <strong>usuario PPPoE</strong>. Pónselo en <a href="<%= srv ? '/conexiones/' + srv.id + '/editar' : '/clientes/' + c.id + '/editar' %>">Editar</a>.</p>
     <% } %>
   </div></div>
   <% } %>
