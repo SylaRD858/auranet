@@ -2338,6 +2338,8 @@ const TABLAS_MAPA = { cliente: 'clientes', antena: 'antenas', router: 'routers',
 // ---------- fibra (FTTH) en el mapa ----------
 app.get('/fibra/datos', permiso('mapa.ver'), (req, res) => res.json({ ...fib.datos(), puedeEditar: tiene(req, 'fibra.gestionar') }));
 const fibraJson = (fn) => (req, res) => { try { res.json({ ok: true, ...(fn(req) || {}) }); } catch (e) { res.json({ error: e.message }); } };
+app.post('/fibra/tipos', permiso('fibra.gestionar'), express.json(), fibraJson((req) => ({ id: fib.guardarTipo(req.body.id, req.body) })));
+app.post('/fibra/tipos/:id/borrar', permiso('fibra.gestionar'), fibraJson((req) => { fib.borrarTipo(req.params.id); }));
 app.post('/fibra/proyectos', permiso('fibra.gestionar'), express.json(), fibraJson((req) => ({ id: fib.guardarProyecto(req.body.id, req.body) })));
 app.post('/fibra/proyectos/:id/borrar', permiso('fibra.gestionar'), express.json(), fibraJson((req) => { fib.borrarProyecto(req.params.id, { conTodo: !!req.body.conTodo }); }));
 app.post('/fibra/elementos', permiso('fibra.gestionar'), express.json(), fibraJson((req) => ({ id: fib.guardarElemento(req.body.id, req.body, req.usuario.nombre) })));
