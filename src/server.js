@@ -942,7 +942,7 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const cs = srv ? { ...c, conexion_id: srv.id, codigo: srv.codigo, pppoe_usuario: srv.pppoe_usuario, pppoe_password: srv.pppoe_password, wifi_nombre: srv.wifi_nombre, wifi_clave: srv.wifi_clave, conexion: srv.conexion } : c;
   const remoto = eqRemoto ? { e: eqRemoto, r: acs.resumen(eqRemoto), pend: acs.pendienteWifi(eqRemoto), tareas: acs.tareas(eqRemoto.id, 5), deseado: (() => { try { return JSON.parse(eqRemoto.wifi_deseado || '{}'); } catch { return {}; } })() } : null;
   const archivosOnu = tiene(req, 'clientes.editar_servicio') ? plantillas.lista() : [];
-  res.render('cliente', { remoto, archivosOnu, srv, cs, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), promesa: cob.promesaActiva(c.id), prueba, planesPrueba, planActual, planSugerido, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
+  res.render('cliente', { remoto, archivosOnu, srv, cs, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), promesa: cob.promesaActiva(c.id), reconexion: fac.reconexionPendiente(c.id), prueba, planesPrueba, planActual, planSugerido, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
     contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_estado rec_estado, rk.puede_consultar rec_consultar
       FROM contactos_cliente k LEFT JOIN clientes r ON r.id = k.cliente_ref LEFT JOIN contactos_cliente rk ON rk.cliente_id = k.cliente_ref AND rk.cliente_ref = k.cliente_id
       WHERE k.cliente_id = ? ORDER BY k.nombre`).all(c.id),
@@ -1259,6 +1259,21 @@ app.post('/cobros/:id/pagar', permiso('pagos.registrar'), async (req, res) => {
     flash(req, r.reconexion && r.reconexion.error ? 'error' : 'ok', txt);
   } catch (e) { flash(req, 'error', e.message); }
   res.redirect((req.get('Referer') || '/cobros').split('#')[0]);
+});
+app.post('/clientes/:id/reconexion/exonerar', permiso('pagos.anular'), async (req, res) => {
+  const id = Number(req.params.id), f = fac.reconexionPendiente(id);
+  try {
+    if (!f) throw new Error('No tiene una reconexión pendiente');
+    fac.anularFactura(f.id);
+    registrar('Reconexión exonerada', { cliente_id: id, usuario_id: req.usuario.id, detalle: `${f.numero} · ${f.monto}` });
+    let txt = 'Reconexión exonerada.';
+    const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
+    if (c.estado === 'suspendido' && config().reconectar_al_pagar === '1' && !fac.cumpleCorte(c)) {
+      try { await sv.activarCliente(id, req.usuario.id, 'Al día tras exonerar la reconexión'); txt += ' Ya estaba al día: servicio reconectado.'; } catch (e) { txt += ` No se pudo reconectar: ${e.message}`; }
+    }
+    flash(req, 'ok', txt);
+  } catch (e) { flash(req, 'error', e.message); }
+  volver(req, res, `/clientes/${id}`);
 });
 app.post('/clientes/:id/promesa', permiso('pagos.registrar'), async (req, res) => {
   try {
@@ -3070,6 +3085,8 @@ app.post('/configuracion', permiso('config.gestionar'), (req, res) => {
   set.run(String(b.moneda || 'RD$'), 'moneda');
   set.run(b.corte_automatico ? '1' : '0', 'corte_automatico');
   set.run(b.reconectar_al_pagar ? '1' : '0', 'reconectar_al_pagar');
+  { const up = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)'); up.run('reconexion_activo', b.reconexion_activo ? '1' : '0');
+    up.run('reconexion_monto', String(Math.max(0, Number(String(b.reconexion_monto || '').replace(/,/g, '')) || 0))); }
   if ('wifi_prefijo' in b) {
     const up = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)');
     up.run('wifi_auto', b.wifi_auto ? '1' : '0'); up.run('wifi_prefijo', String(b.wifi_prefijo || '').trim().slice(0, 20) || 'AuraNet Home');
@@ -3158,14 +3175,15 @@ app.get('/zonas', permiso('zonas.gestionar'), (req, res) => {
 app.post('/zonas', permiso('zonas.gestionar'), (req, res) => {
   const b = req.body;
   const d = { nombre: String(b.nombre || '').trim(), router_id: b.router_id ? Number(b.router_id) : null,
-    metodo_id: b.metodo_id ? Number(b.metodo_id) : fac.metodoGeneral().id };
+    metodo_id: b.metodo_id ? Number(b.metodo_id) : fac.metodoGeneral().id,
+    reconexion_monto: String(b.reconexion_monto ?? '').trim() === '' ? null : Math.max(0, Number(String(b.reconexion_monto).replace(/,/g, '')) || 0) };
   try {
     if (!d.nombre) throw new Error('Ponle un nombre a la zona');
     if (b.id) {
-      db.prepare('UPDATE zonas SET nombre=@nombre, router_id=@router_id, metodo_id=@metodo_id WHERE id=@id').run({ ...d, id: Number(b.id) });
+      db.prepare('UPDATE zonas SET nombre=@nombre, router_id=@router_id, metodo_id=@metodo_id, reconexion_monto=@reconexion_monto WHERE id=@id').run({ ...d, id: Number(b.id) });
       db.prepare('UPDATE clientes SET zona = ? WHERE zona_id = ?').run(d.nombre, Number(b.id));
       if (b.mover_router && d.router_id) db.prepare('UPDATE clientes SET router_id = ? WHERE zona_id = ?').run(d.router_id, Number(b.id));
-    } else db.prepare('INSERT INTO zonas (nombre, router_id, metodo_id) VALUES (@nombre,@router_id,@metodo_id)').run(d);
+    } else db.prepare('INSERT INTO zonas (nombre, router_id, metodo_id, reconexion_monto) VALUES (@nombre,@router_id,@metodo_id,@reconexion_monto)').run(d);
     registrar(b.id ? 'Zona editada' : 'Zona creada', { usuario_id: req.usuario.id, detalle: d.nombre });
     flash(req, 'ok', b.id ? 'Zona guardada' : `Zona ${d.nombre} creada`);
   } catch (e) { flash(req, 'error', /UNIQUE/.test(e.message) ? 'Ya existe una zona con ese nombre' : e.message); }
@@ -3423,7 +3441,7 @@ app.get('/facturas/:id/ver', (req, res) => {
   const pagos = db.prepare(`SELECT pg.fecha, pf.monto, u.nombre cobrador FROM pago_factura pf JOIN pagos pg ON pg.id = pf.pago_id
     LEFT JOIN usuarios u ON u.id = pg.usuario_id WHERE pf.factura_id = ? AND pg.anulado = 0 ORDER BY pg.fecha`).all(f.id);
   f.lineas = db.prepare('SELECT * FROM factura_lineas WHERE factura_id = ? ORDER BY orden, id').all(f.id);
-  f.periodoTxt = `${fac.nombrePeriodo(f.periodo)} (${fac.rangoPeriodo(f.periodo)})`;
+  f.periodoTxt = /^\d{4}-\d{2}/.test(f.periodo) ? `${fac.nombrePeriodo(f.periodo)} (${fac.rangoPeriodo(f.periodo)})` : '';
   res.render('factura', { f, limite, fechaPago: `${vy}-${vm}-01`, pagos, propio, muestra: !!req.query.vista });
 });
 

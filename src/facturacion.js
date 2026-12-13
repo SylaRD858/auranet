@@ -281,7 +281,31 @@ function paraCorte(fecha = hoy()) {
 
 function cumpleCorte(c, fecha = hoy()) {
   if (require('./cobros').promesaActiva(c.id)) return false;
+  // Cortado con la reconexión sin pagar: sigue cortado hasta que la pague (o se la exoneren)
+  if (c.estado === 'suspendido' && reconexionPendiente(c.id)) return true;
   return vencidas(c.id, fecha).length >= metodoDe(c).facturas_corte;
+}
+
+// ---------- Cobro de reconexión ----------
+// Al cortar por falta de pago se le suma a lo que debe; para volver paga la deuda más la reconexión.
+if (!db.prepare('PRAGMA table_info(zonas)').all().some((x) => x.name === 'reconexion_monto')) db.exec('ALTER TABLE zonas ADD COLUMN reconexion_monto REAL'); // vacío = el monto general
+const reconexionPendiente = (clienteId) => db.prepare("SELECT * FROM facturas WHERE cliente_id = ? AND estado = 'pendiente' AND periodo LIKE '0RX-%' ORDER BY id DESC LIMIT 1").get(clienteId) || null;
+function montoReconexion(c) {
+  const cfg = require('./db').config();
+  if (cfg.reconexion_activo !== '1') return 0;
+  const z = c.zona_id ? db.prepare('SELECT reconexion_monto FROM zonas WHERE id = ?').get(c.zona_id) : null;
+  return plataDe(z && z.reconexion_monto != null ? z.reconexion_monto : cfg.reconexion_monto);
+}
+function cobrarReconexion(c) {
+  if (c.gratis || reconexionPendiente(c.id)) return null;
+  const monto = montoReconexion(c);
+  if (!(monto > 0)) return null;
+  const f = hoy();
+  const info = db.prepare(`INSERT INTO facturas (numero, cliente_id, periodo, descripcion, monto, emision, vence) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    .run(siguienteNumero(), c.id, `0RX-${Date.now()}`, 'Cargo por reconexión', monto, f, f);
+  db.prepare("INSERT INTO factura_lineas (factura_id, concepto, monto, tipo, orden) VALUES (?, 'Cargo por reconexión', ?, 'reconexion', 0)").run(info.lastInsertRowid, monto);
+  actualizarPagadoHasta(c.id);
+  return db.prepare('SELECT * FROM facturas WHERE id = ?').get(info.lastInsertRowid);
 }
 
 function deuda(clienteId) {
@@ -308,7 +332,7 @@ function financiar(clienteId, { cuotas, recargo = 0, usuarioId = null } = {}) {
   });
 }
 
-module.exports = {
+module.exports = { reconexionPendiente, montoReconexion, cobrarReconexion,
   lineasDe, totalDe, financiar,
   ciclo, metodoDe, metodoGeneral, generar, generarAutomatico, facturarCliente, aplicarPago, revertirPago, anularFactura,
   vencidas, paraCorte, cumpleCorte, deuda, actualizarPagadoHasta, nombrePeriodo, rangoPeriodo, hoy,

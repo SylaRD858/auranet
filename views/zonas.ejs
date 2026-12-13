@@ -32,6 +32,7 @@
       <div class="campo"><label>Método de facturación</label><select name="metodo_id">
         <% metodos.forEach(m => { %><option value="<%= m.id %>" <%= e.metodo_id == m.id ? 'selected' : '' %>><%= m.nombre %> (<%= m.modalidad === 'pospago' ? 'pospago' : 'prepago' %>, factura <%= m.dia_factura %>, corte <%= m.dia_corte %>, <%= m.facturas_corte %> fact.)</option><% }) %></select>
         <% if (puede('facturacion.gestionar')) { %><div class="ayuda">Los métodos se crean en <a href="/facturacion">Facturación</a>.</div><% } %></div>
+      <div class="campo"><label>Reconexión en esta zona <small class="ayuda">(vacío = el monto general)</small></label><input name="reconexion_monto" inputmode="decimal" value="<%= e.reconexion_monto ?? '' %>" placeholder="<%= cfg.reconexion_monto || 'el general' %>"></div>
       <% if (editar) { %><div class="campo"><label class="check"><input type="checkbox" name="mover_router" value="1"> Pasar también los clientes de esta zona a ese router</label></div><% } %>
     </div>
     <% if (routerSugerido && !editar) { %><input type="hidden" name="volver" value="router"><% } %>

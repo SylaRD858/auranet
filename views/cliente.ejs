@@ -18,6 +18,9 @@
     <% if (puede('clientes.editar') || puede('clientes.editar_servicio')) { %><a class="btn" href="/clientes/<%= c.id %>/editar"><%- icono('Pencil') %>Editar</a><% } %>
   </div>
 </div>
+<% if (reconexion) { %><div class="aviso info" style="margin:10px 0"><%- icono('PlugZap') %><div>Tiene un <strong>cargo por reconexión</strong> de <%= dinero(reconexion.monto) %> (<%= reconexion.numero %>) por el corte por falta de pago. Para volver, paga la deuda y la reconexión.
+  <% if (puede('pagos.anular')) { %><span id="rx1"><button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('rx2').hidden=false">Exonerar</button></span>
+  <form id="rx2" hidden method="post" action="/clientes/<%= c.id %>/reconexion/exonerar" style="display:inline-flex;gap:6px;align-items:center"><small>¿No cobrarle la reconexión?</small><button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('rx1').hidden=false">No</button><button class="btn peq prim">Sí, exonerar</button></form><% } %></div></div><% } %>
 <% if (puede('pagos.registrar') && !promesa && deuda.n) { %><form id="f-promesa" hidden method="post" action="/clientes/<%= c.id %>/promesa" class="tarjeta" style="padding:12px 14px;margin:10px 0">
   <strong>Promesa de pago</strong> <small class="ayuda">· debe <%= dinero(deuda.t) %>. Hasta esa fecha no se corta<%= c.estado === 'suspendido' ? ', y se reconecta ahora' : '' %>.</small>
   <div class="campos" style="grid-template-columns:1fr 1fr 2fr;margin-top:8px"><div class="campo"><label>Paga el</label><input type="date" name="hasta" required></div><div class="campo"><label>Cuánto</label><input name="monto" inputmode="decimal" value="<%= Number(deuda.t).toFixed(2) %>"></div><div class="campo"><label>Nota</label><input name="nota" maxlength="200"></div></div>

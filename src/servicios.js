@@ -114,6 +114,8 @@ async function corteAutomatico() {
   for (const c of morososParaCorte()) {
     try {
       await suspenderCliente(c.id, null, 'Corte automático por falta de pago');
+      // Cobro de reconexión (solo en los cortes por falta de pago, no en los manuales)
+      try { const rx = fac.cobrarReconexion(c); if (rx) registrar('Cargo por reconexión', { cliente_id: c.id, detalle: `${rx.numero} · ${rx.monto}` }); } catch (e) { registrar('Error en cargo de reconexión', { cliente_id: c.id, detalle: e.message }); }
       res.push({ cliente: c.codigo, ok: true });
     } catch (e) {
       registrar('Error en corte automático', { cliente_id: c.id, detalle: e.message });
