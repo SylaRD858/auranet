@@ -1,0 +1,68 @@
+<%# Escáner de código de barras con la cámara del celular. Uso: escanear((codigos) => …) — devuelve los códigos que se tocaron (serie, MAC…) %>
+<div class="modal-fondo" id="esc-fondo" hidden><div class="modal-caja" style="max-width:480px">
+  <h3 style="margin:0 0 6px">Escanear código</h3>
+  <p class="ayuda" style="margin:0 0 8px">Apunta al código de barras de la caja o de la etiqueta de abajo del equipo. Los códigos que lea salen abajo: toca los que son de este equipo.</p>
+  <div id="esc-lector" style="width:100%;min-height:200px;background:#0f172a;border-radius:10px;overflow:hidden"></div>
+  <div id="esc-msg" class="ayuda" style="margin-top:6px"></div>
+  <div id="esc-codigos" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
+  <div class="pie-form" style="flex-wrap:wrap;gap:6px">
+    <label class="btn peq" style="margin-right:auto"><%- icono('Camera') %>Leer de una foto<input type="file" accept="image/*" capture="environment" id="esc-foto" hidden></label>
+    <button type="button" class="btn peq" id="esc-cancelar">Cancelar</button><button type="button" class="btn prim" id="esc-listo" disabled>Usar</button>
+  </div>
+</div></div>
+<style>
+  .esc-cod { border: 1px solid var(--borde); background: #fff; border-radius: 8px; padding: 6px 10px; font: 13px ui-monospace, monospace; cursor: pointer; }
+  .esc-cod.sel { background: var(--azul, #2563eb); color: #fff; border-color: transparent; }
+  .esc-cod small { display: block; font: 11px system-ui; opacity: .75; }
+  #esc-lector video { width: 100% !important; }
+</style>
+<script src="/static/vendor/html5-qrcode.min.js"></script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let lector = null, cb = null, vistos = [], elegidos = new Set();
+  const esMac = (s) => /^[0-9A-F]{12}$/i.test(s.replace(/[:\-.]/g, ''));
+  const tipoDe = (s) => (esMac(s) ? 'MAC' : /^[A-Z]{4}[0-9A-F]{8}$/i.test(s) || /^[0-9A-F]{16}$/i.test(s) ? 'Serie (GPON/EPON)' : 'Código');
+  function pintar() {
+    $('esc-codigos').innerHTML = '';
+    vistos.forEach((c) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'esc-cod' + (elegidos.has(c) ? ' sel' : '');
+      b.innerHTML = '<small>' + tipoDe(c) + '</small>'; b.append(c);
+      b.onclick = () => { elegidos.has(c) ? elegidos.delete(c) : elegidos.add(c); pintar(); };
+      $('esc-codigos').append(b);
+    });
+    $('esc-listo').disabled = !elegidos.size;
+  }
+  function nuevo(t) {
+    t = String(t || '').trim(); if (!t || vistos.includes(t)) return;
+    vistos.push(t);
+    // El primero que se lee y los que parecen serie o MAC quedan marcados
+    if (vistos.length === 1 || tipoDe(t) !== 'Código') elegidos.add(t);
+    if (navigator.vibrate) navigator.vibrate(60);
+    pintar();
+  }
+  async function parar() { if (lector) { try { if (lector.isScanning) await lector.stop(); lector.clear(); } catch {} lector = null; } }
+  async function cerrar(usar) {
+    await parar(); $('esc-fondo').hidden = true;
+    if (usar && cb) cb([...elegidos].sort((a, b) => vistos.indexOf(a) - vistos.indexOf(b)));
+  }
+  window.escanear = async (fn) => {
+    cb = fn; vistos = []; elegidos = new Set(); pintar(); $('esc-msg').textContent = 'Abriendo la cámara…'; $('esc-fondo').hidden = false;
+    try {
+      lector = new Html5Qrcode('esc-lector', { verbose: false, useBarCodeDetectorIfSupported: true });
+      await lector.start({ facingMode: 'environment' }, { fps: 10, qrbox: (w, h) => ({ width: Math.floor(w * 0.9), height: Math.floor(Math.min(h, w) * 0.45) }) }, nuevo, () => {});
+      $('esc-msg').textContent = 'Buscando códigos… acércalo hasta que se vea nítido.';
+    } catch (e) {
+      $('esc-msg').textContent = 'No se pudo abrir la cámara en vivo (' + (e && e.message || e) + '). Usa "Leer de una foto".';
+    }
+  };
+  $('esc-foto').onchange = async (ev) => {
+    const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
+    await parar(); $('esc-msg').textContent = 'Leyendo la foto…';
+    try { const l = new Html5Qrcode('esc-lector', { verbose: false }); const r = await l.scanFileV2(f, false); nuevo(r.decodedText); $('esc-msg').textContent = 'Leído. Si la etiqueta tiene otro código, toma otra foto de ese.'; l.clear(); }
+    catch { $('esc-msg').textContent = 'No encontré un código en esa foto. Tómala más de cerca, con buena luz y un solo código a la vista.'; }
+  };
+  $('esc-cancelar').onclick = () => cerrar(false);
+  $('esc-listo').onclick = () => cerrar(true);
+})();
+</script>

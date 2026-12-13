@@ -1,0 +1,159 @@
+<%- include('partials/top', { titulo: 'Inventario' }) %>
+<% const ges = puede('inventario.gestionar'), dinero = (n) => n == null ? '—' : 'RD$ ' + Number(n).toLocaleString('es-DO', { maximumFractionDigits: 2 });
+   const CH = { disponible: 'activo', tecnico: 'atraso', instalado: 'sim', revision: 'suspendido', baja: 'retirado' };
+   const fch = (f) => f ? String(f).slice(0, 10).split('-').reverse().join('/') : '—';
+   const TABS = [['resumen', 'Resumen', 'LayoutDashboard'], ['equipos', 'Equipos', 'Router'], ['materiales', 'Materiales', 'Cable'], ['tecnicos', 'Técnicos', 'Truck'], ['compras', 'Compras', 'Receipt'], ['proveedores', 'Proveedores y precios', 'Store'], ['movimientos', 'Movimientos', 'History']]; %>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+  <div class="seg" style="flex-wrap:wrap"><% TABS.forEach(([k, t]) => { %><a href="/inventario?v=<%= k %>" class="<%= v === k ? 'sel' : '' %>"><%= t %></a><% }) %></div>
+  <% if (ges) { %><span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"><a class="btn prim" href="/inventario/entrada"><%- icono('PackagePlus') %>Entrada al almacén</a><a class="btn" href="/inventario/entregar"><%- icono('Truck') %>Entregar a técnico</a></span><% } %>
+</div>
+<% if (nuevos) { %><div class="aviso info"><%- icono('Info') %><div>Se registraron o actualizaron <%= nuevos %> equipo(s) con lo que AuraNet ve en la red (ONU remotas, OLT y antenas de clientes).</div></div><% } %>
+
+<% const accionesEq = (e) => { if (!ges) return ''; let h = ''; const f = (acc, cont, extra = '') => `<form method="post" action="/inventario/equipos/${e.id}/accion" class="inv-acc"><input type="hidden" name="accion" value="${acc}">${extra}${cont}</form>`;
+     const tecSel = `<select name="tecnico_id" required><option value="">Técnico…</option>${tecnicos.map(u => `<option value="${u.id}">${u.nombre}</option>`).join('')}</select>`;
+     const cli = `<input name="cliente" placeholder="Código del cliente" required style="width:130px">`;
+     const baja = `<span id="bj-${e.id}"><button type="button" class="btn peq rojo" onclick="this.parentNode.hidden=true;this.parentNode.nextElementSibling.hidden=false">Dañado</button></span><form method="post" action="/inventario/equipos/${e.id}/accion" class="inv-acc" hidden><input type="hidden" name="accion" value="baja"><small>¿Dar de baja?</small><button type="button" class="btn peq" onclick="this.form.hidden=true;this.form.previousElementSibling.hidden=false">No</button><button class="btn peq rojo">Sí</button></form>`;
+     if (e.estado === 'disponible') h += f('entregar', tecSel + '<button class="btn peq">Entregar</button>') + f('instalar', cli + '<button class="btn peq">Instalado en…</button>') + baja;
+     if (e.estado === 'tecnico') h += f('devolver', '<button class="btn peq">Devuelto al almacén</button>') + f('instalar', cli + '<button class="btn peq">Instalado en…</button>');
+     if (e.estado === 'instalado') h += f('retirar', '<button class="btn peq">Retirado (a revisión)</button>');
+     if (e.estado === 'revision') h += f('sirve', '<button class="btn peq">Sirve (al almacén)</button>') + baja;
+     return h ? `<details class="inv-det"><summary class="btn peq">Acciones</summary><div>${h}</div></details>` : ''; }; %>
+<% const filaEq = (e) => { %><tr>
+  <td><strong><%= TIPOS[e.tipo] || e.tipo %> <%= e.modelo || '' %></strong><br><small class="ayuda"><%= e.marca || '' %><%= e.proveedor ? ' · ' + e.proveedor : '' %><%= e.costo ? ' · ' + dinero(e.costo) : '' %></small></td>
+  <td style="font-family:ui-monospace,monospace;font-size:12px"><%= e.serie || '' %><% if (e.mac) { %><br><%= e.mac %><% } %></td>
+  <td><span class="chip <%= CH[e.estado] %>"><%= ESTADOS[e.estado] %></span><br><small class="ayuda">
+    <% if (e.estado === 'instalado' && e.cliente) { %><a href="/clientes/<%= e.cliente_id %><%= e.conexion_id ? '?srv=' + e.conexion_id : '' %>#wifi"><%= e.cliente %></a> <%= e.cliente_codigo %><%= e.conexion ? '-' + e.conexion_numero + ' (' + e.conexion + ')' : '' %>
+    <% } else if (e.estado === 'tecnico') { %><%= e.tecnico %><% } else if (e.notas) { %><%= e.notas %><% } %></small></td>
+  <td><%- accionesEq(e) %> <a class="btn peq" href="/inventario?v=movimientos&equipo=<%= e.id %>" title="Su historial"><%- icono('History') %></a></td></tr><% }; %>
+
+<% if (v === 'resumen') { %>
+<div class="dos"><div>
+  <div class="tarjeta"><div class="cab"><%- icono('Router') %><h2>Equipos</h2></div><div class="cuerpo sin tabla-scroll">
+    <% const tiposCon = Object.keys(conteo); if (!tiposCon.length) { %><div class="vacio">Todavía no hay equipos. Los instalados salen solos cuando AuraNet los ve en la red; los nuevos se agregan en <a href="/inventario/entrada">Entrada al almacén</a>.</div><% } else { %>
+    <table><thead><tr><th></th><% Object.entries(ESTADOS).forEach(([k, t]) => { %><th style="text-align:center"><%= t %></th><% }) %></tr></thead><tbody>
+    <% tiposCon.forEach(t => { %><tr><td><strong><%= TIPOS[t] || t %></strong></td><% Object.keys(ESTADOS).forEach(k => { %><td style="text-align:center"><% if (conteo[t][k]) { %><a href="/inventario?v=equipos&tipo=<%= t %>&estado=<%= k %>"><%= conteo[t][k] %></a><% } else { %><span class="ayuda">—</span><% } %></td><% }) %></tr><% }) %>
+    </tbody></table><% } %>
+  </div></div>
+  <div class="tarjeta"><div class="cab"><%- icono('Cable') %><h2>Materiales</h2></div><div class="cuerpo sin tabla-scroll">
+    <% if (!materiales.length) { %><div class="vacio">Sin materiales. Agrega cable y conectores en <a href="/inventario/entrada">Entrada al almacén</a>.</div><% } else { %>
+    <table><thead><tr><th>Material</th><th>Almacén</th><th>Con técnicos</th></tr></thead><tbody>
+    <% materiales.forEach(m => { %><tr><td><%= m.nombre %><% if (m.bajo) { %> <span class="chip suspendido">Queda poco</span><% } %></td><td><%= m.almacen %> <small class="ayuda"><%= m.unidad %></small></td><td><%= m.enTecnicos %> <small class="ayuda"><%= m.unidad %></small></td></tr><% }) %>
+    </tbody></table><% } %>
+  </div></div>
+</div><div>
+  <div class="tarjeta"><div class="cab"><%- icono('History') %><h2>Últimos movimientos</h2><a class="btn peq" style="margin-left:auto" href="/inventario?v=movimientos">Ver todos</a></div><div class="cuerpo">
+    <%- include('partials/inv_movs', { movs: movs.slice(0, 12), fch }) %>
+  </div></div>
+</div></div>
+<% } %>
+
+<% if (v === 'equipos') { %>
+<div class="tarjeta"><div class="cab"><%- icono('Router') %><h2>Equipos</h2><span class="ayuda"><%= lista.length %><%= lista.length === 500 ? '+' : '' %></span></div><div class="cuerpo sin tabla-scroll">
+  <form method="get" action="/inventario" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"><input type="hidden" name="v" value="equipos">
+    <select name="estado" onchange="this.form.submit()"><option value="">Todos (menos dados de baja)</option><% Object.entries(ESTADOS).forEach(([k, t]) => { %><option value="<%= k %>" <%= f.estado === k ? 'selected' : '' %>><%= t %></option><% }) %></select>
+    <select name="tipo" onchange="this.form.submit()"><option value="">Todos los tipos</option><% Object.entries(TIPOS).forEach(([k, t]) => { %><option value="<%= k %>" <%= f.tipo === k ? 'selected' : '' %>><%= t %></option><% }) %></select>
+    <input name="q" value="<%= f.q || '' %>" placeholder="Serie, MAC, modelo o cliente" style="flex:1;min-width:150px"><button class="btn peq"><%- icono('Search') %>Buscar</button>
+    <button type="button" class="btn peq" onclick="escanear((c) => { this.form.q.value = c[0] || ''; this.form.submit(); })" title="Buscar con la cámara"><%- icono('ScanLine') %></button></form>
+  <% if (!lista.length) { %><div class="vacio">No hay equipos con ese filtro.</div><% } else { %>
+  <table class="movil"><thead><tr><th>Equipo</th><th>Serie / MAC</th><th>Dónde está</th><th></th></tr></thead><tbody><% lista.forEach(filaEq) %></tbody></table><% } %>
+</div></div>
+<%- include('partials/escaner') %>
+<% } %>
+
+<% if (v === 'materiales') { %>
+<div class="dos"><div>
+<div class="tarjeta"><div class="cab"><%- icono('Cable') %><h2>Materiales</h2></div><div class="cuerpo sin tabla-scroll">
+  <% if (!materiales.length) { %><div class="vacio">Sin materiales todavía.</div><% } else { %>
+  <table><thead><tr><th>Material</th><th>Almacén</th><th>Con técnicos</th><th>Usado</th><th>Precio</th><th></th></tr></thead><tbody>
+  <% materiales.forEach(m => { %><tr><td><strong><%= m.nombre %></strong><% if (m.bajo) { %> <span class="chip suspendido">Queda poco</span><% } %><br><small class="ayuda"><%= m.minimo != null ? 'Avisar con ' + m.minimo + ' o menos' : '' %></small></td>
+    <td><%= m.almacen %> <small class="ayuda"><%= m.unidad %></small></td><td><%= m.enTecnicos %></td><td><%= m.usado %></td><td><%= m.costo ? dinero(m.costo) : '—' %></td>
+    <td><% if (ges) { %><details class="inv-det"><summary class="btn peq">Ajustar</summary><div>
+      <form method="post" action="/inventario/materiales/<%= m.id %>/ajuste" class="inv-acc"><input name="cantidad" inputmode="decimal" placeholder="+10 o -3" required style="width:90px"><input name="nota" placeholder="Motivo" style="width:120px"><button class="btn peq">Ajustar</button></form>
+      <form method="post" action="/inventario/materiales/<%= m.id %>" class="inv-acc"><input name="minimo" inputmode="decimal" value="<%= m.minimo ?? '' %>" placeholder="Mínimo" style="width:80px"><button class="btn peq">Guardar mínimo</button></form>
+    </div></details><% } %> <a class="btn peq" href="/inventario?v=movimientos&material=<%= m.id %>"><%- icono('History') %></a></td></tr><% }) %>
+  </tbody></table><% } %>
+</div></div></div><div>
+<% if (ges) { %><div class="tarjeta"><div class="cab"><%- icono('Plus') %><h2>Material nuevo</h2></div><div class="cuerpo">
+  <form method="post" action="/inventario/materiales"><div class="campos">
+    <div class="campo"><label>Nombre</label><input name="nombre" required maxlength="60" placeholder="Ej.: Conector SC/APC"></div>
+    <div class="campo"><label>Se cuenta en</label><select name="unidad"><option value="unidades">unidades</option><option value="metros">metros</option></select></div>
+    <div class="campo"><label>Avisar cuando queden</label><input name="minimo" inputmode="decimal"></div></div>
+    <p class="ayuda">Las cantidades entran con <a href="/inventario/entrada">Entrada al almacén</a> (con su precio y factura).</p>
+    <div class="pie-form"><button class="btn prim">Agregar</button></div></form>
+</div></div><% } %>
+</div></div>
+<% } %>
+
+<% if (v === 'tecnicos') { %>
+<% const conAlgo = tecnicosInv.filter(t => t.equipos.length || t.materiales.length); %>
+<% if (!conAlgo.length) { %><div class="tarjeta"><div class="cuerpo"><div class="vacio">Ningún técnico tiene equipos o materiales ahora. Usa <a href="/inventario/entregar">Entregar a técnico</a>.</div></div></div><% } %>
+<% conAlgo.forEach(t => { %>
+<div class="tarjeta"><div class="cab"><%- icono('User') %><h2><%= t.nombre %></h2><small class="ayuda">Última entrega: <%= fch(t.ultima) %></small>
+  <span style="margin-left:auto;display:flex;gap:6px"><% if (ges) { %><a class="btn peq" href="/inventario/entregar?t=<%= t.id %>"><%- icono('Truck') %>Entregarle más</a><% } %><a class="btn peq" href="/inventario?v=movimientos&tecnico=<%= t.id %>"><%- icono('History') %></a></span></div><div class="cuerpo sin tabla-scroll">
+  <% if (t.equipos.length) { %><table class="movil"><thead><tr><th>Equipo</th><th>Serie / MAC</th><th>Estado</th><th></th></tr></thead><tbody><% t.equipos.forEach(filaEq) %></tbody></table><% } %>
+  <% t.materiales.forEach(m => { %><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:6px 0;border-top:1px solid var(--borde)">
+    <div style="min-width:160px"><strong><%= m.nombre %></strong>: <%= m.cantidad %> <%= m.unidad %></div>
+    <% if (ges) { %><form method="post" action="/inventario/materiales/<%= m.id %>/tecnico" class="inv-acc"><input type="hidden" name="tecnico_id" value="<%= t.id %>"><input type="hidden" name="tipo" value="uso">
+      <input name="cantidad" inputmode="decimal" placeholder="Cantidad" required style="width:80px"><input name="cliente" placeholder="Cliente (código)" style="width:120px"><button class="btn peq">Gastado</button></form>
+    <form method="post" action="/inventario/materiales/<%= m.id %>/tecnico" class="inv-acc"><input type="hidden" name="tecnico_id" value="<%= t.id %>"><input type="hidden" name="tipo" value="devolucion">
+      <input name="cantidad" inputmode="decimal" placeholder="Cantidad" required style="width:80px"><button class="btn peq">Devuelto</button></form><% } %>
+  </div><% }) %>
+</div></div><% }) %>
+<% } %>
+
+<% if (v === 'compras') { %>
+<div class="tarjeta"><div class="cab"><%- icono('Receipt') %><h2>Compras</h2></div><div class="cuerpo sin tabla-scroll">
+  <% if (!compras.length) { %><div class="vacio">Sin compras registradas. Se registran en <a href="/inventario/entrada">Entrada al almacén</a>.</div><% } else { %>
+  <table class="movil"><thead><tr><th>Fecha</th><th>Proveedor</th><th>Factura</th><th>Total</th><th>Lo que entró</th><th>Foto</th></tr></thead><tbody>
+  <% compras.forEach(c => { %><tr><td><%= fch(c.fecha) %></td><td><%= c.proveedor || '—' %></td><td><%= c.numero || '—' %><% if (c.nota) { %><br><small class="ayuda"><%= c.nota %></small><% } %></td><td><%= dinero(c.total) %></td>
+    <td><%= [c.equipos && c.equipos + ' equipo(s)', c.materiales && c.materiales + ' material(es)'].filter(Boolean).join(', ') || '—' %></td>
+    <td><% if (c.foto) { %><a class="btn peq" href="/inventario/compras/<%= c.id %>/foto" target="_blank"><%- icono('Image') %>Ver</a>
+      <% if (c.foto_drive) { %><a class="btn peq" href="<%= c.foto_drive %>" target="_blank" rel="noopener">Drive</a>
+      <% } else if (ges) { %><form method="post" action="/inventario/compras/<%= c.id %>/drive" class="inv-acc" title="<%= c.foto_error || '' %>"><button class="btn peq">Subir a Drive</button></form><% if (c.foto_error) { %><br><small style="color:#b45309"><%= c.foto_error %></small><% } %><% } %>
+    <% } else { %>—<% } %></td></tr><% }) %>
+  </tbody></table><% } %>
+</div></div>
+<% } %>
+
+<% if (v === 'proveedores') { %>
+<div class="dos"><div>
+<div class="tarjeta"><div class="cab"><%- icono('Store') %><h2>Proveedores</h2></div><div class="cuerpo sin tabla-scroll">
+  <% if (!proveedores.length) { %><div class="vacio">Sin proveedores.</div><% } else { %>
+  <table><thead><tr><th>Proveedor</th><th>Compras</th><th>Gastado</th><th>Última</th></tr></thead><tbody>
+  <% proveedores.forEach(p => { %><tr><td><strong><%= p.nombre %></strong><br><small class="ayuda"><%= [p.telefono, p.contacto, p.notas].filter(Boolean).join(' · ') %></small>
+    <% if (ges) { %><details class="inv-det"><summary class="ayuda" style="cursor:pointer">Editar</summary><form method="post" action="/inventario/proveedores/<%= p.id %>" class="campos" style="margin-top:6px">
+      <div class="campo"><label>Nombre</label><input name="nombre" value="<%= p.nombre %>" required></div><div class="campo"><label>Teléfono</label><input name="telefono" value="<%= p.telefono || '' %>"></div>
+      <div class="campo"><label>Contacto</label><input name="contacto" value="<%= p.contacto || '' %>"></div><div class="campo"><label>Notas</label><input name="notas" value="<%= p.notas || '' %>"></div><button class="btn peq prim">Guardar</button></form></details><% } %></td>
+    <td><%= p.compras %></td><td><%= dinero(p.gastado) %></td><td><%= fch(p.ultima) %></td></tr><% }) %>
+  </tbody></table><% } %>
+</div></div>
+<% if (ges) { %><div class="tarjeta"><div class="cab"><%- icono('Plus') %><h2>Proveedor nuevo</h2></div><div class="cuerpo">
+  <form method="post" action="/inventario/proveedores"><div class="campos">
+    <div class="campo"><label>Nombre</label><input name="nombre" required maxlength="80"></div><div class="campo"><label>Teléfono</label><input name="telefono" inputmode="tel"></div>
+    <div class="campo"><label>Contacto</label><input name="contacto"></div><div class="campo"><label>Notas</label><input name="notas"></div></div>
+    <div class="pie-form"><button class="btn prim">Agregar</button></div></form></div></div><% } %>
+</div><div>
+<div class="tarjeta"><div class="cab"><%- icono('BadgeDollarSign') %><h2>Precios por proveedor</h2></div><div class="cuerpo sin tabla-scroll">
+  <% if (!precios.eq.length && !precios.mt.length) { %><div class="vacio">Los precios salen de las compras que registres.</div><% } %>
+  <% if (precios.eq.length) { %><table><thead><tr><th>Equipo</th><th>Proveedor</th><th>Precio</th><th>Última vez</th></tr></thead><tbody>
+  <% precios.eq.forEach(x => { %><tr><td><%= TIPOS[x.tipo] %> <%= x.marca || '' %> <%= x.modelo || '' %></td><td><%= x.proveedor || '—' %></td><td><%= dinero(x.costo) %></td><td><%= fch(x.fecha) %></td></tr><% }) %></tbody></table><% } %>
+  <% if (precios.mt.length) { %><table style="margin-top:10px"><thead><tr><th>Material</th><th>Proveedor</th><th>Precio</th><th>Última vez</th></tr></thead><tbody>
+  <% precios.mt.forEach(x => { %><tr><td><%= x.nombre %></td><td><%= x.proveedor || '—' %></td><td><%= dinero(x.costo) %> <small class="ayuda">/ <%= x.unidad === 'metros' ? 'metro' : 'uno' %></small></td><td><%= fch(x.fecha) %></td></tr><% }) %></tbody></table><% } %>
+</div></div>
+</div></div>
+<% } %>
+
+<% if (v === 'movimientos') { %>
+<div class="tarjeta"><div class="cab"><%- icono('History') %><h2>Movimientos<%= titMov ? ' · ' + titMov : '' %></h2><% if (titMov) { %><a class="btn peq" style="margin-left:auto" href="/inventario?v=movimientos">Ver todos</a><% } %></div><div class="cuerpo">
+  <%- include('partials/inv_movs', { movs, fch }) %>
+</div></div>
+<% } %>
+<style>
+  .inv-acc { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
+  .inv-acc[hidden] { display: none; }
+  .inv-det { display: inline-block; }
+  .inv-det > div { margin-top: 4px; }
+  .inv-det summary { list-style: none; }
+  .inv-det summary::-webkit-details-marker { display: none; }
+</style>
+<%- include('partials/bottom') %>

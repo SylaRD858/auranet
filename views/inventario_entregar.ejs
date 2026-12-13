@@ -1,0 +1,56 @@
+<%- include('partials/top', { titulo: 'Entregar a técnico' }) %>
+<p><a href="/inventario?v=tecnicos">← Técnicos</a></p>
+<form id="f-ent" onsubmit="return false">
+<div class="tarjeta"><div class="cab"><%- icono('Truck') %><h2>¿A quién?</h2></div><div class="cuerpo">
+  <div class="campos">
+    <div class="campo"><label>Técnico</label><select name="tecnico_id" required><option value="">— elige —</option><% tecnicos.forEach(u => { %><option value="<%= u.id %>" <%= Number(sel) === u.id ? 'selected' : '' %>><%= u.nombre %></option><% }) %></select></div>
+    <div class="campo"><label>Nota</label><input name="nota" maxlength="200" placeholder="Ej.: instalaciones de la semana"></div>
+  </div>
+</div></div>
+<div class="tarjeta"><div class="cab"><%- icono('Router') %><h2>Equipos</h2><span class="ayuda"><%= disponibles.length %> en el almacén</span></div><div class="cuerpo">
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"><button type="button" class="btn prim" id="b-esc"><%- icono('ScanLine') %>Escanear equipo</button>
+    <input id="filtro" placeholder="Buscar serie, MAC o modelo" style="flex:1;min-width:160px"></div>
+  <% if (!disponibles.length) { %><div class="vacio">No hay equipos en el almacén. Agrégalos en <a href="/inventario/entrada">Entrada al almacén</a>.</div><% } %>
+  <div id="lista-disp" style="max-height:340px;overflow:auto">
+  <% disponibles.forEach(e => { %><label class="check fila-eq" style="padding:4px 0" data-txt="<%= [e.serie, e.mac, e.marca, e.modelo].filter(Boolean).join(' ').toUpperCase() %>" data-serie="<%= e.serie || '' %>" data-mac="<%= e.mac || '' %>">
+    <input type="checkbox" name="eq" value="<%= e.id %>"> <span><strong><%= TIPOS[e.tipo] %> <%= e.modelo || '' %></strong> <small style="font-family:ui-monospace,monospace"><%= e.serie || '' %><%= e.serie && e.mac ? ' · ' : '' %><%= e.mac || '' %></small></span></label><% }) %>
+  </div>
+  <div class="ayuda" id="n-eq" style="margin-top:6px"></div>
+</div></div>
+<div class="tarjeta"><div class="cab"><%- icono('Cable') %><h2>Materiales</h2></div><div class="cuerpo">
+  <% if (!materiales.length) { %><div class="vacio">No hay materiales registrados.</div><% } %>
+  <% materiales.forEach(m => { %><div class="campos" style="grid-template-columns:1fr 140px;align-items:end;margin-bottom:6px">
+    <div><strong><%= m.nombre %></strong><br><small class="ayuda">En el almacén: <%= m.almacen %> <%= m.unidad %></small></div>
+    <div class="campo"><label>Cantidad (<%= m.unidad %>)</label><input class="mat" data-id="<%= m.id %>" inputmode="decimal" <%= m.almacen > 0 ? '' : 'disabled' %>></div></div><% }) %>
+</div></div>
+<div class="pie-form"><span class="ayuda" id="msg"></span><button type="button" class="btn prim" id="b-ok"><%- icono('Truck') %>Entregar</button></div>
+</form>
+<%- include('partials/escaner') %>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id), filas = [...document.querySelectorAll('.fila-eq')];
+  const limpio = (s) => String(s).replace(/[^0-9A-Z]/gi, '').toUpperCase();
+  const contar = () => { const n = document.querySelectorAll('[name=eq]:checked').length; $('n-eq').textContent = n ? n + ' equipo' + (n > 1 ? 's' : '') + ' elegido' + (n > 1 ? 's' : '') : ''; };
+  document.querySelectorAll('[name=eq]').forEach((c) => (c.onchange = contar));
+  $('filtro').oninput = () => { const q = $('filtro').value.trim().toUpperCase(); filas.forEach((f) => (f.hidden = q && !f.dataset.txt.includes(q))); };
+  $('b-esc').onclick = () => escanear((cods) => {
+    let ok = 0, no = [];
+    for (const c of cods) {
+      const f = filas.find((x) => (x.dataset.serie && limpio(x.dataset.serie) === limpio(c)) || (x.dataset.mac && limpio(x.dataset.mac) === limpio(c)));
+      if (f) { f.querySelector('input').checked = true; f.hidden = false; ok++; } else no.push(c);
+    }
+    contar();
+    $('msg').style.color = no.length && !ok ? '#b91c1c' : '';
+    $('msg').textContent = ok ? 'Marcado.' : 'Ese código no está entre los equipos del almacén: ' + no.join(', ');
+  });
+  $('b-ok').onclick = async () => {
+    const f = $('f-ent'), d = { tecnico_id: f.tecnico_id.value, nota: f.nota.value, equipos: [...document.querySelectorAll('[name=eq]:checked')].map((c) => c.value),
+      materiales: [...document.querySelectorAll('.mat')].map((i) => ({ id: Number(i.dataset.id), cantidad: i.value })).filter((m) => Number(m.cantidad) > 0) };
+    $('b-ok').disabled = true;
+    const r = await (await fetch('/inventario/entregar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) })).json();
+    if (r.error) { $('msg').style.color = '#b91c1c'; $('msg').textContent = r.error; $('b-ok').disabled = false; return; }
+    location.href = r.ir;
+  };
+})();
+</script>
+<%- include('partials/bottom') %>

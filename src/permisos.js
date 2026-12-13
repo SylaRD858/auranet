@@ -73,6 +73,13 @@ const MODULOS = [
     ],
   },
   {
+    modulo: 'Inventario',
+    permisos: [
+      { clave: 'inventario.ver', nombre: 'Ver inventario (equipos, materiales, compras y lo que tiene cada técnico)' },
+      { clave: 'inventario.gestionar', nombre: 'Agregar al almacén, entregar a técnicos, proveedores y compras' },
+    ],
+  },
+  {
     modulo: 'Administración',
     permisos: [
       { clave: 'staff.gestionar', nombre: 'Gestionar equipo' },
@@ -122,6 +129,7 @@ const MENU = [
       { texto: 'Calidad de la red', url: '/calidad', icono: 'Gauge', permiso: 'antenas.ver' },
       { texto: 'OLT', url: '/olt', icono: 'Cable', permiso: 'olt.ver' },
       { texto: 'ONU remotas', url: '/onus-remotas', icono: 'Wifi', permiso: 'olt.ver' },
+      { texto: 'Inventario', url: '/inventario', icono: 'Package', permiso: 'inventario.ver' },
       { texto: 'Planes', url: '/planes', icono: 'Gauge', permiso: 'planes.ver' },
       { texto: 'Facturación', url: '/facturacion', icono: 'CalendarClock', permiso: 'facturacion.gestionar' },
       { texto: 'Plantilla de factura', url: '/facturacion/diseno', icono: 'FileEdit', permiso: 'facturacion.gestionar' },

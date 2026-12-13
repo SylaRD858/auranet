@@ -1,0 +1,11 @@
+<% const TM = { entrada: ['activo', 'Entrada'], entrega: ['atraso', 'Entregado'], devolucion: ['activo', 'Devuelto'], instalado: ['sim', 'Instalado'], retiro: ['suspendido', 'Retirado'], uso: ['retirado', 'Gastado'], ajuste: ['retirado', 'Ajuste'], revision: ['suspendido', 'A revisión'], baja: ['retirado', 'Baja'], disponible: ['activo', 'Al almacén'] }; %>
+<% if (!movs.length) { %><div class="vacio">Sin movimientos.</div><% } else { %>
+<% movs.forEach(m => { const t = TM[m.tipo] || ['retirado', m.tipo]; %><div style="font-size:13px;padding:5px 0;border-bottom:1px solid var(--borde)">
+  <span class="chip <%= t[0] %>"><%= t[1] %></span>
+  <% if (m.equipo_id) { %><strong><%= m.eq_modelo || m.eq_tipo %></strong> <small style="font-family:ui-monospace,monospace"><%= m.eq_serie || m.eq_mac || '' %></small><% } %>
+  <% if (m.material_id) { %><strong><%= m.cantidad %> <%= m.unidad %></strong> de <%= m.material %><% } %>
+  <%= m.tecnico ? (m.tipo === 'entrega' ? '→ ' : '· ') + m.tecnico : '' %>
+  <% if (m.cliente) { %>· <a href="/clientes/<%= m.cliente_id %>"><%= m.cliente %></a><% } %>
+  <% if (m.costo) { %>· RD$ <%= Number(m.costo).toLocaleString('es-DO') %><% } %>
+  <br><small class="ayuda"><%= fch(m.fecha) %> <%= String(m.fecha).slice(11, 16) %><%= m.quien ? ' · ' + m.quien : '' %><%= m.nota ? ' · ' + m.nota : '' %></small></div><% }) %>
+<% } %>

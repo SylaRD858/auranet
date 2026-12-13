@@ -142,7 +142,14 @@ function doPost(e) {
   const d = JSON.parse(e.postData.contents);
   if (d.clave !== CLAVE) return salida({ ok: false, error: 'Clave incorrecta' });
   const carpeta = buscarCarpeta();
-  if (d.prueba) return salida({ ok: true, correo: Session.getEffectiveUser().getEmail(), carpeta: carpeta.getUrl() });
+  if (d.prueba) return salida({ ok: true, version: 2, correo: Session.getEffectiveUser().getEmail(), carpeta: carpeta.getUrl() });
+  if (d.carpeta) {
+    // Otros archivos (fotos de facturas): van a su propia carpeta y no se borran
+    const it2 = DriveApp.getFoldersByName(d.carpeta);
+    const otra = it2.hasNext() ? it2.next() : DriveApp.createFolder(d.carpeta);
+    const f = otra.createFile(Utilities.newBlob(Utilities.base64Decode(d.contenido), d.tipo || 'application/octet-stream', d.nombre));
+    return salida({ ok: true, id: f.getId(), url: f.getUrl() });
+  }
   carpeta.createFile(Utilities.newBlob(Utilities.base64Decode(d.contenido), 'application/gzip', d.nombre));
   const archivos = [];
   const it = carpeta.getFiles();
@@ -186,12 +193,42 @@ async function probarScript(url) {
   if (m[2] === 'dev') throw new Error('Esa es la URL de prueba (/dev). Copia la que termina en /exec.');
   url = m[0];
   const d = await llamarScript({ prueba: true }, url);
-  set('drive_script_url', url); set('drive_cuenta', d.correo || ''); set('drive_carpeta_url', d.carpeta || '');
+  set('drive_script_url', url); set('drive_script_version', d.version || 1); set('drive_cuenta', d.correo || ''); set('drive_carpeta_url', d.carpeta || '');
   registrar('Google Drive conectado para copias de seguridad', { detalle: d.correo || '' });
   return d;
 }
 async function subirConScript(archivo) {
   return llamarScript({ nombre: path.basename(archivo), contenido: fs.readFileSync(archivo).toString('base64') });
+}
+
+// Sube otro archivo (foto de factura) a su carpeta en el Drive. Devuelve { url } o lanza el motivo.
+const CARPETA_FACTURAS = 'AuraNet · facturas de compras';
+async function subirArchivo(nombre, buf, tipo = 'image/jpeg') {
+  const c = config();
+  if (c.drive_script_url) {
+    if (String(c.drive_script_version || '1') !== '2') {
+      const p = await llamarScript({ prueba: true });
+      if (p.version !== 2) throw new Error('El script de Google Drive es de antes: en Configuración → Copias de seguridad copia el código nuevo, pégalo en Apps Script y publica una versión nueva');
+      set('drive_script_version', 2);
+    }
+    const d = await llamarScript({ nombre, contenido: buf.toString('base64'), tipo, carpeta: CARPETA_FACTURAS });
+    return { url: d.url };
+  }
+  if (c.drive_refresh) {
+    const tk = await token();
+    let carp = c.drive_carpeta_facturas;
+    if (carp) { try { const f = await pedirJson(`https://www.googleapis.com/drive/v3/files/${carp}?fields=id,trashed`, { headers: { Authorization: `Bearer ${tk}` } }); if (f.trashed) carp = null; } catch { carp = null; } }
+    if (!carp) {
+      carp = (await pedirJson('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { Authorization: `Bearer ${tk}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: CARPETA_FACTURAS, mimeType: 'application/vnd.google-apps.folder' }) })).id;
+      set('drive_carpeta_facturas', carp);
+    }
+    const limite = 'auranet' + Date.now();
+    const cuerpo = Buffer.concat([Buffer.from(`--${limite}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: nombre, parents: [carp] })}\r\n--${limite}\r\nContent-Type: ${tipo}\r\n\r\n`), buf, Buffer.from(`\r\n--${limite}--`)]);
+    const f = await pedirJson('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method: 'POST', headers: { Authorization: `Bearer ${tk}`, 'Content-Type': `multipart/related; boundary=${limite}` }, body: cuerpo });
+    return { url: f.webViewLink || `https://drive.google.com/file/d/${f.id}/view` };
+  }
+  throw new Error('Google Drive no está conectado (Configuración → Copias de seguridad)');
 }
 
 // ---------- la copia ----------
@@ -315,4 +352,4 @@ function iniciar() {
   setInterval(revisar, 10 * 60 * 1000);
 }
 
-module.exports = { codigoScript, probarScript, iniciar, hacerCopia, estado, archivoLocal, iniciarConexion, estadoConexion, desconectar, DIR };
+module.exports = { subirArchivo, codigoScript, probarScript, iniciar, hacerCopia, estado, archivoLocal, iniciarConexion, estadoConexion, desconectar, DIR };

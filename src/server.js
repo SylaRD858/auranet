@@ -9,6 +9,7 @@ const sus = require('./suscripcion');
 const crypto = require('crypto');
 const acs = require('./acs');
 const plantillas = require('./plantillas');
+const inv = require('./inventario');
 const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
 const sv = require('./servicios');
@@ -37,6 +38,7 @@ app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, '..', 'views'));
 app.use(express.urlencoded({ extended: true }));
 app.use('/static', express.static(path.join(__dirname, '..', 'public')));
+app.use('/static/vendor/html5-qrcode.min.js', (req, res) => res.sendFile(path.join(__dirname, '..', 'node_modules', 'html5-qrcode', 'html5-qrcode.min.js')));
 app.use('/static/leaflet', express.static(path.join(__dirname, '..', 'node_modules', 'leaflet', 'dist')));
 app.get('/api/salud', (req, res) => res.json({ ok: true }));
 app.use(session({
@@ -2331,6 +2333,128 @@ app.post('/clientes/:id/onu/leer', permiso('olt.ver'), async (req, res) => {
   try { const e = remotoDe(req); acs.encolar(e.id, 'leer', {}, req.usuario.nombre); await avisarCambio(req, e, 'Lectura pedida.'); }
   catch (er) { flash(req, 'error', er.message); }
   res.redirect(volverWifi(req));
+});
+
+// ---------- inventario ----------
+// Cliente por código (C0021 o C0021-2 para una conexión adicional)
+function clientePorCodigo(q) {
+  q = String(q || '').trim().toUpperCase(); if (!q) return null;
+  const c = db.prepare("SELECT id, nombre FROM clientes WHERE UPPER(codigo) = ? OR pppoe_usuario = ?").get(q, q.toLowerCase());
+  if (c) return { cliente_id: c.id, conexion_id: null, nombre: c.nombre };
+  const m = q.match(/^(.+)-(\d+)$/);
+  if (m) { const x = db.prepare('SELECT x.id, x.cliente_id, c.nombre FROM cliente_conexiones x JOIN clientes c ON c.id = x.cliente_id WHERE UPPER(c.codigo) = ? AND x.numero = ?').get(m[1], Number(m[2])); if (x) return { cliente_id: x.cliente_id, conexion_id: x.id, nombre: x.nombre }; }
+  return null;
+}
+const tecnicosLista = () => db.prepare('SELECT id, nombre FROM usuarios WHERE activo = 1 ORDER BY nombre').all();
+app.get('/inventario', permiso('inventario.ver'), (req, res) => {
+  const v = ['resumen', 'equipos', 'materiales', 'tecnicos', 'compras', 'proveedores', 'movimientos'].includes(req.query.v) ? req.query.v : 'resumen';
+  let nuevos = 0; try { nuevos = inv.sincronizar(); } catch (e) { console.error('inventario: sincronizar', e.message); }
+  const f = { estado: inv.ESTADOS[req.query.estado] ? req.query.estado : '', tipo: inv.TIPOS[req.query.tipo] ? req.query.tipo : '', q: String(req.query.q || '').trim() };
+  const d = { v, f, nuevos, TIPOS: inv.TIPOS, ESTADOS: inv.ESTADOS, tecnicos: tecnicosLista(), conteo: {}, materiales: [], movs: [], lista: [], tecnicosInv: [], compras: [], proveedores: [], precios: { eq: [], mt: [] }, titMov: '' };
+  if (v === 'resumen') { d.conteo = inv.conteo(); d.materiales = inv.materiales(); d.movs = inv.movimientos({ limite: 12 }); }
+  if (v === 'equipos') d.lista = inv.equipos(f);
+  if (v === 'materiales') d.materiales = inv.materiales();
+  if (v === 'tecnicos') d.tecnicosInv = inv.porTecnico();
+  if (v === 'compras') d.compras = inv.compras();
+  if (v === 'proveedores') { d.proveedores = inv.proveedores(); d.precios = inv.precios(); }
+  if (v === 'movimientos') {
+    const q = { equipo_id: Number(req.query.equipo) || null, material_id: Number(req.query.material) || null, tecnico_id: Number(req.query.tecnico) || null, limite: 300 };
+    d.movs = inv.movimientos(q);
+    if (q.equipo_id) { const e = inv.equipo(q.equipo_id); d.titMov = e ? `${inv.TIPOS[e.tipo]} ${e.modelo || ''} ${e.serie || e.mac || ''}` : ''; }
+    if (q.material_id) d.titMov = (db.prepare('SELECT nombre FROM inv_materiales WHERE id = ?').get(q.material_id) || {}).nombre || '';
+    if (q.tecnico_id) d.titMov = (db.prepare('SELECT nombre FROM usuarios WHERE id = ?').get(q.tecnico_id) || {}).nombre || '';
+  }
+  res.render('inventario', { titulo: 'Inventario', ...d });
+});
+app.get('/inventario/entrada', permiso('inventario.gestionar'), (req, res) => {
+  const dis = (col) => db.prepare(`SELECT DISTINCT ${col} v FROM inv_equipos WHERE ${col} IS NOT NULL ORDER BY 1`).all().map((x) => x.v);
+  res.render('inventario_entrada', { titulo: 'Entrada al almacén', TIPOS: inv.TIPOS, proveedores: inv.proveedores(), materiales: inv.materiales(), marcas: dis('marca'), modelos: dis('modelo'),
+    hoy: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' }), drive: !!(config().drive_script_url || config().drive_refresh) });
+});
+async function fotoADrive(compraId) {
+  const c = inv.compra(compraId), ruta = inv.rutaFoto(c);
+  if (!ruta) return;
+  try {
+    const nombre = `${c.fecha} ${c.proveedor || 'compra'}${c.numero ? ' factura ' + c.numero : ''} (${c.id}).jpg`.replace(/[\\/:*?"<>|]/g, '-');
+    const r = await require('./respaldos').subirArchivo(nombre, fs.readFileSync(ruta));
+    db.prepare('UPDATE inv_compras SET foto_drive = ?, foto_error = NULL WHERE id = ?').run(r.url, c.id);
+  } catch (e) { db.prepare('UPDATE inv_compras SET foto_error = ? WHERE id = ?').run(String(e.message).slice(0, 300), c.id); }
+}
+app.post('/inventario/entrada', permiso('inventario.gestionar'), express.json({ limit: '12mb' }), async (req, res) => {
+  try {
+    const r = inv.entrada(req.body || {}, req.usuario.nombre);
+    if (req.body.foto && r.compraId) { inv.guardarFoto(r.compraId, req.body.foto); const emp = empresaActual(); setImmediate(() => (emp ? conEmpresa(emp.id, () => fotoADrive(r.compraId)) : fotoADrive(r.compraId))); }
+    registrar('Entrada al almacén', { usuario_id: req.usuario.id, detalle: [r.equipos && `${r.equipos} equipo(s)`, r.materiales && `${r.materiales} material(es)`].filter(Boolean).join(', ') });
+    flash(req, 'ok', `Entrada guardada: ${[r.equipos && r.equipos + ' equipo(s) en el almacén', r.materiales && r.materiales + ' material(es)', req.body.foto && 'foto de la factura'].filter(Boolean).join(', ')}.`);
+    res.json({ ok: true, ir: r.equipos ? '/inventario?v=equipos&estado=disponible' : r.compraId ? '/inventario?v=compras' : '/inventario?v=materiales' });
+  } catch (e) { res.json({ error: e.message }); }
+});
+app.get('/inventario/compras/:id/foto', permiso('inventario.ver'), (req, res) => {
+  const ruta = inv.rutaFoto(inv.compra(req.params.id));
+  if (!ruta || !fs.existsSync(ruta)) return res.status(404).render('403', { mensaje: 'Foto no encontrada' });
+  res.sendFile(ruta);
+});
+app.post('/inventario/compras/:id/drive', permiso('inventario.gestionar'), async (req, res) => {
+  await fotoADrive(Number(req.params.id));
+  const c = inv.compra(req.params.id);
+  flash(req, c && c.foto_drive ? 'ok' : 'error', c && c.foto_drive ? 'Foto subida a Google Drive.' : `No se pudo subir: ${c ? c.foto_error : 'compra no encontrada'}`);
+  res.redirect('/inventario?v=compras');
+});
+app.get('/inventario/entregar', permiso('inventario.gestionar'), (req, res) => {
+  res.render('inventario_entregar', { titulo: 'Entregar a técnico', TIPOS: inv.TIPOS, tecnicos: tecnicosLista(), sel: req.query.t, disponibles: inv.equipos({ estado: 'disponible' }), materiales: inv.materiales() });
+});
+app.post('/inventario/entregar', permiso('inventario.gestionar'), express.json(), (req, res) => {
+  try {
+    const r = inv.entregar({ ...req.body, nota: String(req.body.nota || '').slice(0, 200) }, req.usuario.nombre);
+    registrar('Entrega a técnico', { usuario_id: req.usuario.id, detalle: `${r.tecnico}: ${r.n} cosa(s)` });
+    flash(req, 'ok', `Entregado a ${r.tecnico}.`);
+    res.json({ ok: true, ir: '/inventario?v=tecnicos' });
+  } catch (e) { res.json({ error: e.message }); }
+});
+app.post('/inventario/equipos/:id/accion', permiso('inventario.gestionar'), (req, res) => {
+  try {
+    const b = req.body, extra = { tecnico_id: Number(b.tecnico_id) || null, nota: String(b.nota || '').slice(0, 200) || undefined };
+    if (b.accion === 'instalar') { const c = clientePorCodigo(b.cliente); if (!c) throw new Error(`No encontré el cliente "${b.cliente}"`); Object.assign(extra, c); }
+    const e = inv.accionEquipo(req.params.id, b.accion, extra, req.usuario.nombre);
+    flash(req, 'ok', `${inv.TIPOS[e.tipo]} ${e.serie || e.mac || ''}: ${inv.ESTADOS[e.estado].toLowerCase()}.`);
+  } catch (e) { flash(req, 'error', e.message); }
+  volver(req, res, '/inventario?v=equipos');
+});
+app.post('/inventario/materiales', permiso('inventario.gestionar'), (req, res) => {
+  const n = String(req.body.nombre || '').trim().slice(0, 60);
+  if (!n) { flash(req, 'error', 'Ponle nombre al material'); return res.redirect('/inventario?v=materiales'); }
+  if (db.prepare('SELECT id FROM inv_materiales WHERE lower(nombre) = lower(?)').get(n)) { flash(req, 'error', 'Ya hay un material con ese nombre'); return res.redirect('/inventario?v=materiales'); }
+  db.prepare('INSERT INTO inv_materiales (nombre, unidad, minimo) VALUES (?, ?, ?)').run(n, req.body.unidad === 'metros' ? 'metros' : 'unidades', req.body.minimo === '' || req.body.minimo == null ? null : Number(req.body.minimo) || 0);
+  flash(req, 'ok', `${n} agregado. Ponle cantidad con Entrada al almacén.`); res.redirect('/inventario?v=materiales');
+});
+app.post('/inventario/materiales/:id', permiso('inventario.gestionar'), (req, res) => {
+  db.prepare('UPDATE inv_materiales SET minimo = ? WHERE id = ?').run(req.body.minimo === '' ? null : Number(req.body.minimo) || 0, Number(req.params.id));
+  flash(req, 'ok', 'Guardado.'); res.redirect('/inventario?v=materiales');
+});
+app.post('/inventario/materiales/:id/ajuste', permiso('inventario.gestionar'), (req, res) => {
+  const q = Number(String(req.body.cantidad || '').replace(',', '.'));
+  if (!q) { flash(req, 'error', 'Pon la cantidad (ej.: +10 o -3)'); return res.redirect('/inventario?v=materiales'); }
+  inv.mover({ tipo: 'ajuste', material_id: Number(req.params.id), cantidad: q, quien: req.usuario.nombre, nota: String(req.body.nota || '').slice(0, 200) || 'Ajuste de conteo' });
+  flash(req, 'ok', 'Cantidad ajustada.'); res.redirect('/inventario?v=materiales');
+});
+app.post('/inventario/materiales/:id/tecnico', permiso('inventario.gestionar'), (req, res) => {
+  try {
+    let cli;
+    if (req.body.tipo === 'uso' && String(req.body.cliente || '').trim()) { const c = clientePorCodigo(req.body.cliente); if (!c) throw new Error(`No encontré el cliente "${req.body.cliente}"`); cli = c.cliente_id; }
+    const m = inv.devolverMaterial(req.params.id, req.body.tecnico_id, String(req.body.cantidad || '').replace(',', '.'), req.usuario.nombre, req.body.tipo === 'uso' ? cli || null : undefined);
+    flash(req, 'ok', `${m.nombre}: ${req.body.tipo === 'uso' ? 'gastado' : 'devuelto al almacén'}.`);
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/inventario?v=tecnicos');
+});
+app.post('/inventario/proveedores', permiso('inventario.gestionar'), (req, res) => {
+  const b = req.body, n = String(b.nombre || '').trim().slice(0, 80);
+  if (n) db.prepare('INSERT INTO inv_proveedores (nombre, telefono, contacto, notas) VALUES (?, ?, ?, ?)').run(n, String(b.telefono || '').trim() || null, String(b.contacto || '').trim() || null, String(b.notas || '').trim() || null);
+  flash(req, n ? 'ok' : 'error', n ? `Proveedor ${n} agregado.` : 'Ponle nombre al proveedor'); res.redirect('/inventario?v=proveedores');
+});
+app.post('/inventario/proveedores/:id', permiso('inventario.gestionar'), (req, res) => {
+  const b = req.body, n = String(b.nombre || '').trim().slice(0, 80);
+  if (n) db.prepare('UPDATE inv_proveedores SET nombre = ?, telefono = ?, contacto = ?, notas = ? WHERE id = ?').run(n, String(b.telefono || '').trim() || null, String(b.contacto || '').trim() || null, String(b.notas || '').trim() || null, Number(req.params.id));
+  flash(req, 'ok', 'Proveedor guardado.'); res.redirect('/inventario?v=proveedores');
 });
 
 // Leer la OLT ahora mismo para ver cómo está la ONU de un cliente
