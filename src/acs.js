@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS acs_tareas (
   resultado TEXT, quien TEXT, creada INTEGER NOT NULL, hecha INTEGER);
 `);
 if (!dbPrincipal.prepare('PRAGMA table_info(acs_equipos)').all().some((c) => c.name === 'conexion_id')) dbPrincipal.exec('ALTER TABLE acs_equipos ADD COLUMN conexion_id INTEGER'); // conexión adicional del cliente (otra casa)
-for (const [col, tipo] of [['reemplazo_de', 'INTEGER'], ['reemplazo_fecha', 'INTEGER'], ['no_enlazar', 'INTEGER NOT NULL DEFAULT 0']]) if (!dbPrincipal.prepare('PRAGMA table_info(acs_equipos)').all().some((c) => c.name === col)) dbPrincipal.exec(`ALTER TABLE acs_equipos ADD COLUMN ${col} ${tipo}`); // cambio de ONU: cuál reemplazó y si se deshizo
+for (const [col, tipo] of [['revision', 'TEXT'], ['revision_nota', 'TEXT'], ['reemplazo_de', 'INTEGER'], ['reemplazo_fecha', 'INTEGER'], ['no_enlazar', 'INTEGER NOT NULL DEFAULT 0']]) if (!dbPrincipal.prepare('PRAGMA table_info(acs_equipos)').all().some((c) => c.name === col)) dbPrincipal.exec(`ALTER TABLE acs_equipos ADD COLUMN ${col} ${tipo}`); // cambio de ONU: cuál reemplazó y si se deshizo
 if (!dbPrincipal.prepare('PRAGMA table_info(acs_equipos)').all().some((c) => c.name === 'ultima_lectura')) dbPrincipal.exec('ALTER TABLE acs_equipos ADD COLUMN ultima_lectura INTEGER');
 // Lo aprendido de cada modelo: si acepta los cambios juntos o hay que mandarlos uno por uno, y qué datos rechaza
 dbPrincipal.exec(`CREATE TABLE IF NOT EXISTS acs_modelos (modelo TEXT PRIMARY KEY, separado INTEGER NOT NULL DEFAULT 0, rechazos TEXT, actualizado INTEGER)`);
@@ -146,7 +146,7 @@ function clienteDe(e) {
   } catch { return null; }
 }
 function enlazar(equipoId, empresaId, clienteId, conexionId = null) {
-  dbPrincipal.prepare('UPDATE acs_equipos SET empresa_id = ?, cliente_id = ?, conexion_id = ?, no_enlazar = 0 WHERE id = ?').run(empresaId || null, clienteId || null, clienteId ? conexionId || null : null, equipoId);
+  dbPrincipal.prepare(`UPDATE acs_equipos SET empresa_id = ?, cliente_id = ?, conexion_id = ?, no_enlazar = 0${clienteId ? ', revision = NULL, revision_nota = NULL' : ''} WHERE id = ?`).run(empresaId || null, clienteId || null, clienteId ? conexionId || null : null, equipoId);
 }
 const equipoDeCliente = (empresaId, clienteId, conexionId = null) => dbPrincipal.prepare('SELECT * FROM acs_equipos WHERE COALESCE(empresa_id, 0) = ? AND cliente_id = ? AND COALESCE(conexion_id, 0) = ? ORDER BY ultimo DESC LIMIT 1').get(empresaId || 0, clienteId, conexionId || 0) || null;
 const equipo = (id) => dbPrincipal.prepare('SELECT * FROM acs_equipos WHERE id = ?').get(Number(id)) || null;
@@ -385,6 +385,9 @@ function fase2(s, reset) {
         const w = wifiDeCliente(cli, wifiConocido(vieja)) || wifiConocido(vieja);
         dbPrincipal.prepare('UPDATE acs_equipos SET wifi_deseado = ? WHERE id = ?').run(JSON.stringify(w), e.id); e = equipo(e.id);
         enlazar(vieja.id, null, null);
+        // La ONU retirada no sale del inventario: queda en revisión hasta saber si se repara o se da de baja
+        dbPrincipal.prepare("UPDATE acs_equipos SET empresa_id = ?, revision = 'revision', revision_nota = ? WHERE id = ?").run(c.empresa_id || null,
+          `Retirada de ${cli ? cli.nombre + (cli.servicio_nombre ? ' (' + cli.servicio_nombre + ')' : '') + ' · ' + cli.codigo : 'un cliente'} el ${new Date().toLocaleDateString('es-DO')}`, vieja.id);
         dbPrincipal.prepare('UPDATE acs_equipos SET reemplazo_de = ?, reemplazo_fecha = ? WHERE id = ?').run(vieja.id, Math.floor(Date.now() / 1000), e.id);
         const t = ordenWifi(e, w, `WiFi de la ONU anterior (${w.ssid24 || w.ssid5 || 'sin nombre'})`);
         try { conEmpresa(c.empresa_id, () => avisarCambioOnu(cli, vieja, e)); } catch { /* sin aviso */ }
@@ -565,6 +568,7 @@ function deshacerCambio(e) {
   if (!vieja) throw new Error('No hay un cambio de ONU que deshacer');
   if (vieja.cliente_id) throw new Error('La ONU anterior ya está con otro cliente');
   enlazar(vieja.id, e.empresa_id, e.cliente_id, e.conexion_id);
+  dbPrincipal.prepare('UPDATE acs_equipos SET revision = NULL, revision_nota = NULL WHERE id = ?').run(vieja.id);
   dbPrincipal.prepare('UPDATE acs_equipos SET cliente_id = NULL, conexion_id = NULL, no_enlazar = 1, reemplazo_de = NULL, reemplazo_fecha = NULL WHERE id = ?').run(e.id);
   dbPrincipal.prepare("UPDATE acs_tareas SET estado = 'reemplazada' WHERE equipo_id = ? AND estado = 'pendiente'").run(e.id);
   return vieja;

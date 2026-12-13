@@ -2196,7 +2196,7 @@ function clienteDeEquipo(e) {
 app.get('/onus-remotas', permiso('olt.ver'), (req, res) => {
   const emp = empresaIdActual();
   const lista = dbPrincipal.prepare('SELECT * FROM acs_equipos ORDER BY ultimo DESC').all()
-    .filter((e) => (e.cliente_id ? (e.empresa_id || null) === emp : !emp)) // cada empresa ve las suyas; las sin cliente, la principal
+    .filter((e) => e.revision !== 'baja' && (e.cliente_id || e.revision ? (e.empresa_id || null) === emp : !emp)) // cada empresa ve las suyas; las sin cliente, la principal; las dadas de baja ya no
     .map((e) => ({ ...e, r: acs.resumen(e), cli: clienteDeEquipo(e) }));
   const cr = acs.credenciales();
   res.render('onus_remotas', { titulo: 'ONU remotas', lista, cr, modelos: acs.modelosAprendidos(), archivos: plantillas.lista(), url: `http://${req.hostname}:${process.env.ACS_PORT || 7547}/` });
@@ -2230,6 +2230,15 @@ app.get('/clientes/:id/onu-archivo', permiso('clientes.editar_servicio'), (req, 
     res.set('Content-Disposition', `attachment; filename="config-${c.codigo}.xml"`);
     res.send(datos);
   } catch (e) { flash(req, 'error', e.message); res.redirect(volverWifi(req)); }
+});
+// ONU retirada de un cliente: en revisión → reparada (queda disponible) o dañada (sale del inventario)
+app.post('/onus-remotas/:id/revision', permiso('olt.gestionar'), (req, res) => {
+  const e = acs.equipo(req.params.id), r = req.body.resultado;
+  if (!e || !['reparada', 'baja'].includes(r) || ((e.empresa_id || null) !== empresaIdActual())) { flash(req, 'error', 'Equipo no encontrado'); return res.redirect('/onus-remotas'); }
+  dbPrincipal.prepare('UPDATE acs_equipos SET revision = ?, revision_nota = ? WHERE id = ?').run(r, `${e.revision_nota ? e.revision_nota + '. ' : ''}${r === 'reparada' ? 'Revisada: sirve' : 'Revisada: dañada, dada de baja'} (${req.usuario.nombre}, ${new Date().toLocaleDateString('es-DO')})`, e.id);
+  registrar(r === 'reparada' ? 'ONU revisada: sirve' : 'ONU dada de baja', { usuario_id: req.usuario.id, detalle: `${e.modelo || e.clase} ${e.serie}` });
+  flash(req, 'ok', r === 'reparada' ? `${e.modelo || e.clase} ${e.serie} quedó disponible para otro cliente.` : `${e.modelo || e.clase} ${e.serie} se dio de baja y ya no sale en la lista.`);
+  res.redirect('/onus-remotas');
 });
 app.post('/onus-remotas/olvidar', permiso('olt.gestionar'), (req, res) => {
   const n = acs.olvidarModelo(String(req.body.modelo || ''));
