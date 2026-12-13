@@ -1,0 +1,28 @@
+<%# Después de cobrar: ¿qué se imprime? Recibo térmico, recibo en hoja o la factura. Se puede recordar en este equipo. %>
+<% const _vt = locals.desdeCobros ? '&volver=cobros' : ''; %>
+<div class="modal-fondo" id="qi" hidden onclick="if (event.target === this) this.hidden = true"><div class="modal-caja" style="max-width:420px">
+  <h3 style="margin:0 0 4px">¿Qué vas a imprimir?</h3>
+  <p class="ayuda" style="margin:0 0 12px">Pago #<%= pagoId %> registrado.</p>
+  <div style="display:grid;gap:8px">
+    <a class="btn prim" data-qi="ticket" href="/pagos/<%= pagoId %>/ticket?auto=1<%= _vt %>" style="justify-content:flex-start"><%- icono('Printer') %>Recibo térmico (impresora de tickets)</a>
+    <a class="btn" data-qi="recibo" href="/pagos/<%= pagoId %>/recibo?imprimir=1" style="justify-content:flex-start"><%- icono('Receipt') %>Recibo de pago (hoja o PDF)</a>
+    <% facturas.forEach(f => { %><a class="btn" data-qi="factura" href="/facturas/<%= f.id %>/ver" style="justify-content:flex-start"><%- icono('FileText') %>Factura <%= f.numero %> <small class="ayuda" style="margin-left:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><%= String(f.descripcion || '').replace(/^Internet /, '') %></small></a><% }) %>
+    <button type="button" class="btn" data-qi="nada" style="justify-content:flex-start"><%- icono('X') %>No imprimir nada</button>
+  </div>
+  <label class="check" style="margin-top:12px"><input type="checkbox" id="qi-rec"> Recordar en este equipo y no volver a preguntar</label>
+</div></div>
+<script>
+(() => {
+  const m = document.getElementById('qi'), FACT = <%= facturas.length %>;
+  let pref = null; try { pref = localStorage.getItem('alCobrar'); } catch {}
+  m.querySelectorAll('[data-qi]').forEach((b) => b.addEventListener('click', () => {
+    if (document.getElementById('qi-rec').checked) try { localStorage.setItem('alCobrar', b.dataset.qi); } catch {}
+    if (b.dataset.qi === 'nada') m.hidden = true;
+  }));
+  // Elección recordada: se hace sola (la factura solo si el pago fue a una sola)
+  const ir = pref && m.querySelector('[data-qi="' + pref + '"]');
+  if (pref === 'nada') return;
+  if (ir && (pref !== 'factura' || FACT === 1)) { location.href = ir.href; return; }
+  m.hidden = false;
+})();
+</script>

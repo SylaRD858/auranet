@@ -1192,7 +1192,7 @@ app.post('/pagos', permiso('pagos.registrar'), async (req, res) => {
     txt += r.deuda.n ? ` Todavía debe ${r.deuda.t.toFixed(2)} (${r.deuda.n} factura/s).` : ' Queda al día.';
     if (r.reconexion) txt += r.reconexion.error ? ` No se pudo reconectar: ${r.reconexion.error}` : ' Servicio reconectado.';
     flash(req, r.reconexion && r.reconexion.error ? 'error' : 'ok', txt);
-    res.redirect(`/pagos/${r.pago_id}/recibo`);
+    res.redirect(`/pagos/${r.pago_id}/recibo?nuevo=1`);
   } catch (e) {
     flash(req, 'error', e.message);
     volver(req, res, '/pagos');
@@ -1204,9 +1204,9 @@ app.get('/pagos/:id/recibo', permiso('pagos.ver'), (req, res) => {
     JOIN clientes c ON c.id = pg.cliente_id LEFT JOIN planes pl ON pl.id = c.plan_id
     LEFT JOIN usuarios u ON u.id = pg.usuario_id WHERE pg.id = ?`).get(req.params.id);
   if (!p) return res.redirect('/pagos');
-  const aplicadas = db.prepare(`SELECT f.numero, f.descripcion, pf.monto FROM pago_factura pf JOIN facturas f ON f.id = pf.factura_id
+  const aplicadas = db.prepare(`SELECT f.id, f.numero, f.descripcion, pf.monto FROM pago_factura pf JOIN facturas f ON f.id = pf.factura_id
     WHERE pf.pago_id = ?`).all(p.id);
-  res.render('recibo', { p, aplicadas, deuda: fac.deuda(p.cliente_id) });
+  res.render('recibo', { p, aplicadas, deuda: fac.deuda(p.cliente_id), nuevo: !!req.query.nuevo && !p.anulado, imprimir: !!req.query.imprimir });
 });
 
 // Ticket para impresora térmica (58 u 80 mm): texto de ancho fijo que sirve para imprimir directo por Bluetooth (ESC/POS) o desde el navegador
@@ -1306,15 +1306,17 @@ app.get('/cobros', permiso('pagos.registrar'), (req, res) => {
   const lista = v === 'deben' ? cob.porCobrar({ q: f.q, zonaId: f.zona, soloVencidas: !f.todas, zonasSql: zonaSql(req) }) : [];
   const promesas = cob.promesasActivas(zonaSql(req));
   const ultimo = req.session.ultimoPago ? db.prepare('SELECT pg.*, c.nombre, c.telefono FROM pagos pg JOIN clientes c ON c.id = pg.cliente_id WHERE pg.id = ?').get(req.session.ultimoPago) : null;
+  if (ultimo) ultimo.facturas = db.prepare('SELECT f.id, f.numero, f.descripcion FROM pago_factura pf JOIN facturas f ON f.id = pf.factura_id WHERE pf.pago_id = ?').all(ultimo.id);
+  const preguntar = ultimo && req.session.preguntarImprimir === ultimo.id; delete req.session.preguntarImprimir;
   delete req.session.ultimoPago;
-  res.render('cobros', { titulo: 'Cobros en la calle', v, f, zonas, lista, promesas, ultimo, reglas: cob.reglas(), caja: cob.cajaDe(req.usuario.id), hoy: cob.hoy() });
+  res.render('cobros', { titulo: 'Cobros en la calle', preguntar, v, f, zonas, lista, promesas, ultimo, reglas: cob.reglas(), caja: cob.cajaDe(req.usuario.id), hoy: cob.hoy() });
 });
 app.post('/cobros/:id/pagar', permiso('pagos.registrar'), async (req, res) => {
   const id = Number(req.params.id);
   try {
     if (!zonaOk(req, id)) throw new Error('Ese cliente no es de tus zonas');
     const r = await sv.registrarPago(id, { monto: String(req.body.monto || '').replace(/,/g, ''), metodo: req.body.metodo, referencia: req.body.referencia, nota: 'Cobro en la calle' }, req.usuario.id);
-    req.session.ultimoPago = r.pago_id;
+    req.session.ultimoPago = r.pago_id; req.session.preguntarImprimir = r.pago_id;
     let txt = `Cobrado. ${r.deuda.n ? 'Todavía debe ' + res.locals.dinero(r.deuda.t) + '.' : 'Quedó al día.'}`;
     if (r.promesa === 'cumplida') txt += ' Su promesa de pago quedó cumplida.';
     if (r.reconexion) txt += r.reconexion.error ? ` No se pudo reconectar: ${r.reconexion.error}` : ' Servicio reconectado.';
