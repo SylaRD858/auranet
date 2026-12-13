@@ -1,0 +1,79 @@
+<%- include('partials/top', { titulo: 'Factura de otros servicios' }) %>
+<% const hoyF = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' }); %>
+<style>
+  .fo-lineas { width: 100%; border-collapse: collapse; }
+  .fo-lineas th { text-align: left; font-size: 12px; color: var(--suave); font-weight: 600; padding: 4px; }
+  .fo-lineas td { padding: 4px; vertical-align: middle; }
+  .fo-lineas input { width: 100%; }
+  .fo-tot { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; max-width: 320px; margin-left: auto; font-size: 15px; }
+  .fo-tot .grande { font-size: 20px; font-weight: 700; }
+  @media (max-width: 640px) {
+    .fo-lineas thead { display: none; }
+    .fo-lineas tr { display: grid; grid-template-columns: 70px 1fr auto 34px; gap: 6px; padding: 8px 0; border-top: 1px solid var(--borde); }
+    .fo-lineas td { padding: 0; } .fo-lineas td.art { grid-column: 1 / -1; }
+  }
+</style>
+<div class="tarjeta"><div class="cab"><%- icono('ShoppingCart') %><h2>Factura de otros servicios · <a href="/clientes/<%= c.id %>"><%= c.codigo %> <%= c.nombre %></a></h2></div><div class="cuerpo">
+  <p class="ayuda" style="margin-top:0">Para cobrar algo que no es la mensualidad del internet: una instalación, un router que se le vende, una visita, cable… Pon cada artículo con su cantidad y su precio.</p>
+  <form id="fo">
+    <div class="campo" style="margin-bottom:10px"><label>Título de la factura (opcional)</label><input name="titulo" maxlength="80" placeholder="Si lo dejas vacío se usa el primer artículo"></div>
+    <table class="fo-lineas"><thead><tr><th>Artículo o servicio</th><th style="width:90px">Cantidad</th><th style="width:130px">Precio</th><th style="width:120px;text-align:right">Total</th><th style="width:40px"></th></tr></thead><tbody id="fo-l"></tbody></table>
+    <datalist id="fo-sug"><% sugerencias.forEach(x => { %><option value="<%= x.concepto %>"<%- x.precio != null ? ' data-precio="' + Number(x.precio) + '"' : '' %>><%= x.precio != null ? 'RD$ ' + Number(x.precio).toLocaleString('es-DO') : 'Inventario' %></option><% }) %></datalist>
+    <button type="button" class="btn peq" id="fo-mas" style="margin-top:8px"><%- icono('Plus') %>Agregar otro artículo</button>
+
+    <div class="dos" style="margin-top:16px;align-items:start">
+      <div class="campos" style="grid-template-columns:1fr 1fr">
+        <div class="campo"><label>Descuento (RD$)</label><input name="descuento" inputmode="decimal" placeholder="0"></div>
+        <div class="campo"><label>Pagar a más tardar</label><input type="date" name="vence" min="<%= hoyF %>" value="<%= hoyF %>"></div>
+        <div class="campo" style="grid-column:1/-1"><label class="check"><input type="checkbox" name="itbis"> Sumar ITBIS 18 %</label></div>
+        <div class="campo" style="grid-column:1/-1"><label class="check"><input type="checkbox" name="corte"> Si no la paga a tiempo, cuenta para cortarle el servicio</label>
+          <div class="ayuda">Si no la marcas, queda como deuda pero no le corta el internet.</div></div>
+        <div class="campo" style="grid-column:1/-1"><label>Nota (sale en la factura)</label><input name="nota" maxlength="300" placeholder="Ej.: se paga en 2 partes"></div>
+      </div>
+      <div>
+        <div class="fo-tot">
+          <span>Subtotal</span><b id="t-sub">RD$ 0</b>
+          <span id="l-desc" hidden>Descuento</span><b id="t-desc" hidden></b>
+          <span id="l-itb" hidden>ITBIS 18 %</span><b id="t-itb" hidden></b>
+          <span class="grande">Total</span><span class="grande" id="t-tot">RD$ 0</span>
+          <% if (c.saldo_favor > 0) { %><span class="ayuda" style="grid-column:1/-1">Tiene RD$ <%= Number(c.saldo_favor).toLocaleString('es-DO') %> a favor: se le descuenta de esta factura.</span><% } %>
+        </div>
+      </div>
+    </div>
+    <div id="fo-msg" class="aviso" hidden style="margin-top:10px"></div>
+    <div class="pie-form"><a class="btn" href="/clientes/<%= c.id %>">Cancelar</a><button class="btn prim" id="fo-ok"><%- icono('FileCheck') %>Crear factura</button></div>
+  </form>
+</div></div>
+<script>
+(function () {
+  const tb = document.getElementById('fo-l'), f = document.getElementById('fo'), sug = [...document.querySelectorAll('#fo-sug option')];
+  const num = (x) => Number(String(x || '').replace(/,/g, '')) || 0;
+  const rd = (n) => (n < 0 ? '−' : '') + 'RD$ ' + Math.abs(n).toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function fila(v = {}) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td class="art"><input data-k="concepto" list="fo-sug" maxlength="120" placeholder="Ej.: Instalación de fibra"></td><td><input data-k="cantidad" inputmode="decimal" value="1"></td><td><input data-k="precio" inputmode="decimal" placeholder="0.00"></td><td data-t style="text-align:right;font-weight:600;white-space:nowrap">RD$ 0.00</td><td><button type="button" class="btn peq" title="Quitar">✕</button></td>';
+    Object.entries(v).forEach(([k, x]) => (tr.querySelector('[data-k="' + k + '"]').value = x));
+    tr.querySelector('[data-k="concepto"]').addEventListener('input', (e) => { const o = sug.find((s) => s.value === e.target.value); const p = tr.querySelector('[data-k="precio"]'); if (o && o.dataset.precio && !p.value) { p.value = o.dataset.precio; calc(); } });
+    tr.querySelector('button').onclick = () => { tr.remove(); if (!tb.children.length) fila(); calc(); };
+    tr.addEventListener('input', calc); tb.append(tr); return tr;
+  }
+  function lineas() { return [...tb.children].map((tr) => ({ concepto: tr.querySelector('[data-k="concepto"]').value.trim(), cantidad: num(tr.querySelector('[data-k="cantidad"]').value), precio: num(tr.querySelector('[data-k="precio"]').value) })); }
+  function calc() {
+    let sub = 0; [...tb.children].forEach((tr, i) => { const l = lineas()[i], t = Math.round(l.cantidad * l.precio * 100) / 100; sub += t; tr.querySelector('[data-t]').textContent = rd(t); });
+    const d = Math.min(sub, num(f.descuento.value)), it = f.itbis.checked ? Math.round((sub - d) * 18) / 100 : 0;
+    document.getElementById('t-sub').textContent = rd(sub);
+    ['l-desc', 't-desc'].forEach((x) => (document.getElementById(x).hidden = !d)); document.getElementById('t-desc').textContent = rd(-d);
+    ['l-itb', 't-itb'].forEach((x) => (document.getElementById(x).hidden = !it)); document.getElementById('t-itb').textContent = rd(it);
+    document.getElementById('t-tot').textContent = rd(sub - d + it);
+  }
+  document.getElementById('fo-mas').onclick = () => fila().querySelector('input').focus();
+  f.descuento.addEventListener('input', calc); f.itbis.addEventListener('change', calc);
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault(); const m = document.getElementById('fo-msg'), b = document.getElementById('fo-ok'); m.hidden = true; b.disabled = true;
+    const r = await fetch(location.pathname, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titulo: f.titulo.value, lineas: lineas(), descuento: f.descuento.value, itbis: f.itbis.checked, corte: f.corte.checked, vence: f.vence.value, nota: f.nota.value }) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo conectar' }));
+    b.disabled = false; if (r.ok) location.href = r.ir; else { m.textContent = r.error; m.hidden = false; }
+  });
+  fila(); calc();
+})();
+</script>
+<%- include('partials/bottom') %>

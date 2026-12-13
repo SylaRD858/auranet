@@ -3393,6 +3393,25 @@ app.post('/facturacion/automatica', permiso('facturacion.gestionar'), (req, res)
   res.redirect('/facturacion');
 });
 
+// Factura de otros servicios: artículos con cantidad y precio
+app.get('/clientes/:id/factura-otros', permiso('facturacion.gestionar'), (req, res) => {
+  const c = db.prepare('SELECT id, codigo, nombre, saldo_favor, estado FROM clientes WHERE id = ?').get(req.params.id);
+  if (!c) return res.status(404).render('403', { mensaje: 'Cliente no encontrado' });
+  // Para sugerir: lo que ya se ha facturado antes (con su último precio) y los materiales del inventario
+  const usados = db.prepare(`SELECT l.concepto, l.precio FROM factura_lineas l JOIN facturas f ON f.id = l.factura_id
+    WHERE l.tipo = 'otro' AND f.estado != 'anulada' AND l.id IN (SELECT MAX(id) FROM factura_lineas WHERE tipo = 'otro' GROUP BY concepto) ORDER BY l.concepto`).all();
+  let mats = []; try { mats = db.prepare('SELECT nombre concepto, NULL precio FROM inv_materiales ORDER BY nombre').all(); } catch { /* sin inventario */ }
+  const vistos = new Set(usados.map((x) => x.concepto.toLowerCase()));
+  res.render('factura_otros', { titulo: 'Factura de otros servicios', c, sugerencias: [...usados, ...mats.filter((m) => !vistos.has(m.concepto.toLowerCase()))] });
+});
+app.post('/clientes/:id/factura-otros', permiso('facturacion.gestionar'), express.json(), (req, res) => {
+  try {
+    const f = fac.facturaOtros(req.params.id, req.body);
+    registrar('Factura de otros servicios', { cliente_id: f.cliente_id, usuario_id: req.usuario.id, detalle: `${f.numero} ${f.descripcion} · RD$ ${f.monto}` });
+    flash(req, 'ok', `Factura ${f.numero} creada: ${f.descripcion}`);
+    res.json({ ok: true, id: f.id, ir: `/clientes/${f.cliente_id}` });
+  } catch (e) { res.json({ error: e.message }); }
+});
 app.post('/clientes/:id/facturar', permiso('facturacion.gestionar'), (req, res) => {
   const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
   const f = c ? fac.facturarCliente({ ...c, pagado_hasta: null }) : null;
@@ -3516,6 +3535,7 @@ app.get('/facturas/:id/ver', (req, res) => {
     LEFT JOIN usuarios u ON u.id = pg.usuario_id WHERE pf.factura_id = ? AND pg.anulado = 0 ORDER BY pg.fecha`).all(f.id);
   f.lineas = db.prepare('SELECT * FROM factura_lineas WHERE factura_id = ? ORDER BY orden, id').all(f.id);
   f.periodoTxt = /^\d{4}-\d{2}/.test(f.periodo) ? `${fac.nombrePeriodo(f.periodo)} (${fac.rangoPeriodo(f.periodo)})` : '';
+  f.otros = fac.esOtros(f);
   res.render('factura', { f, limite, fechaPago: `${vy}-${vm}-01`, pagos, propio, muestra: !!req.query.vista });
 });
 

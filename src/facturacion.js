@@ -268,13 +268,13 @@ function anularFactura(facturaId) {
 
 // Facturas vencidas sin pagar (vence <= fecha)
 function vencidas(clienteId, fecha = hoy()) {
-  return db.prepare("SELECT * FROM facturas WHERE cliente_id = ? AND estado = 'pendiente' AND vence <= ? ORDER BY vence").all(clienteId, fecha);
+  return db.prepare("SELECT * FROM facturas WHERE cliente_id = ? AND estado = 'pendiente' AND vence <= ? AND COALESCE(corte, 1) = 1 ORDER BY vence").all(clienteId, fecha);
 }
 
 // Clientes activos que cumplen la regla de corte de su método.
 function paraCorte(fecha = hoy()) {
   const cands = db.prepare(`SELECT DISTINCT c.* FROM clientes c JOIN facturas f ON f.cliente_id = c.id
-    WHERE c.estado = 'activo' AND c.gratis = 0 AND f.estado = 'pendiente' AND f.vence <= ?`).all(fecha);
+    WHERE c.estado = 'activo' AND c.gratis = 0 AND f.estado = 'pendiente' AND f.vence <= ? AND COALESCE(f.corte, 1) = 1`).all(fecha);
   const prom = require('./cobros').conPromesa(); // con promesa de pago vigente no se cortan
   return cands.filter((c) => !prom.has(c.id) && vencidas(c.id, fecha).length >= metodoDe(c).facturas_corte);
 }
@@ -284,6 +284,43 @@ function cumpleCorte(c, fecha = hoy()) {
   // Cortado con la reconexión sin pagar: sigue cortado hasta que la pague (o se la exoneren)
   if (c.estado === 'suspendido' && reconexionPendiente(c.id)) return true;
   return vencidas(c.id, fecha).length >= metodoDe(c).facturas_corte;
+}
+
+// ---------- Factura de otros servicios (instalación, venta de equipos, visitas…) ----------
+// Con artículos, cantidad y precio. No es la del mes de internet; si no la paga, solo cuenta para el corte si se marca.
+for (const [t, c, d] of [['facturas', 'corte', 'INTEGER NOT NULL DEFAULT 1'], ['facturas', 'nota', 'TEXT'], ['factura_lineas', 'cantidad', 'REAL'], ['factura_lineas', 'precio', 'REAL']])
+  if (!db.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${d}`);
+const esOtros = (f) => /^0OS-/.test(f.periodo || '');
+function facturaOtros(clienteId, d) {
+  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(Number(clienteId));
+  if (!c) throw new Error('Cliente no encontrado');
+  const n = (x) => Number(String(x ?? '').replace(/,/g, '')) || 0;
+  let l = d.lineas; if (typeof l === 'string') { try { l = JSON.parse(l); } catch { l = []; } }
+  const lineas = (Array.isArray(l) ? l : []).map((x) => ({ concepto: String(x.concepto || '').trim().slice(0, 120), cantidad: n(x.cantidad) || 1, precio: n(x.precio) }))
+    .filter((x) => x.concepto && x.precio > 0 && x.cantidad > 0).map((x) => ({ ...x, monto: plataDe(x.cantidad * x.precio) }));
+  if (!lineas.length) throw new Error('Agrega al menos un artículo con su precio');
+  const sub = plataDe(lineas.reduce((s, x) => s + x.monto, 0)), desc = Math.min(sub, Math.max(0, n(d.descuento)));
+  const itbis = d.itbis ? plataDe((sub - desc) * 0.18) : 0, total = plataDe(sub - desc + itbis);
+  if (!(total > 0)) throw new Error('El total tiene que ser mayor que cero');
+  const f0 = hoy(), vence = /^\d{4}-\d{2}-\d{2}$/.test(d.vence || '') && d.vence >= f0 ? d.vence : f0;
+  const titulo = String(d.titulo || '').trim().slice(0, 80) || (lineas.length === 1 ? lineas[0].concepto : `${lineas[0].concepto} + ${lineas.length - 1} más`);
+  return transaccion(() => {
+    const info = db.prepare('INSERT INTO facturas (numero, cliente_id, periodo, descripcion, monto, emision, vence, corte, nota) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(siguienteNumero(), c.id, `0OS-${Date.now()}`, titulo, total, f0, vence, d.corte ? 1 : 0, String(d.nota || '').trim().slice(0, 300) || null);
+    const id = Number(info.lastInsertRowid), ins = db.prepare('INSERT INTO factura_lineas (factura_id, concepto, monto, tipo, orden, cantidad, precio) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    lineas.forEach((x, i) => ins.run(id, x.concepto, x.monto, 'otro', i, x.cantidad, x.precio));
+    if (desc) ins.run(id, 'Descuento', -desc, 'descuento', 900, 1, -desc);
+    if (itbis) ins.run(id, 'ITBIS 18%', itbis, 'itbis', 950, 1, itbis);
+    // Saldo a favor del cliente: se usa aquí también
+    const saldo = db.prepare('SELECT saldo_favor FROM clientes WHERE id = ?').get(c.id).saldo_favor || 0;
+    if (saldo > 0) {
+      const usa = Math.min(saldo, total);
+      db.prepare("UPDATE facturas SET pagado = ?, estado = CASE WHEN ? >= monto THEN 'pagada' ELSE estado END WHERE id = ?").run(usa, usa, id);
+      db.prepare('UPDATE clientes SET saldo_favor = saldo_favor - ? WHERE id = ?').run(usa, c.id);
+    }
+    actualizarPagadoHasta(c.id);
+    return db.prepare('SELECT * FROM facturas WHERE id = ?').get(id);
+  });
 }
 
 // ---------- Cobro de reconexión ----------
@@ -332,7 +369,7 @@ function financiar(clienteId, { cuotas, recargo = 0, usuarioId = null } = {}) {
   });
 }
 
-module.exports = { reconexionPendiente, montoReconexion, cobrarReconexion,
+module.exports = { facturaOtros, esOtros, reconexionPendiente, montoReconexion, cobrarReconexion,
   lineasDe, totalDe, financiar,
   ciclo, metodoDe, metodoGeneral, generar, generarAutomatico, facturarCliente, aplicarPago, revertirPago, anularFactura,
   vencidas, paraCorte, cumpleCorte, deuda, actualizarPagadoHasta, nombrePeriodo, rangoPeriodo, hoy,
