@@ -109,7 +109,7 @@
     <td><%= [c.equipos && c.equipos + ' equipo(s)', c.materiales && c.materiales + ' material(es)'].filter(Boolean).join(', ') || '—' %></td>
     <td><% if (c.foto) { %><a class="btn peq" href="/inventario/compras/<%= c.id %>/foto" target="_blank"><%- icono('Image') %>Ver</a>
       <% if (c.foto_drive) { %><a class="btn peq" href="<%= c.foto_drive %>" target="_blank" rel="noopener">Drive</a>
-      <% } else if (ges) { %><form method="post" action="/inventario/compras/<%= c.id %>/drive" class="inv-acc" title="<%= c.foto_error || '' %>"><button class="btn peq">Subir a Drive</button></form><% if (c.foto_error) { %><br><small style="color:#b45309"><%= c.foto_error %></small><% } %><% } %>
+      <% } else if (ges && drive) { %><form method="post" action="/inventario/compras/<%= c.id %>/drive" class="inv-acc" title="<%= c.foto_error || '' %>"><button class="btn peq">Subir a Drive</button></form><% if (c.foto_error) { %><br><small style="color:#b45309"><%= c.foto_error %></small><% } %><% } %>
     <% } else { %>—<% } %></td></tr><% }) %>
   </tbody></table><% } %>
 </div></div>

@@ -2350,12 +2350,12 @@ app.get('/inventario', permiso('inventario.ver'), (req, res) => {
   const v = ['resumen', 'equipos', 'materiales', 'tecnicos', 'compras', 'proveedores', 'movimientos'].includes(req.query.v) ? req.query.v : 'resumen';
   let nuevos = 0; try { nuevos = inv.sincronizar(); } catch (e) { console.error('inventario: sincronizar', e.message); }
   const f = { estado: inv.ESTADOS[req.query.estado] ? req.query.estado : '', tipo: inv.TIPOS[req.query.tipo] ? req.query.tipo : '', q: String(req.query.q || '').trim() };
-  const d = { v, f, nuevos, TIPOS: inv.TIPOS, ESTADOS: inv.ESTADOS, tecnicos: tecnicosLista(), conteo: {}, materiales: [], movs: [], lista: [], tecnicosInv: [], compras: [], proveedores: [], precios: { eq: [], mt: [] }, titMov: '' };
+  const d = { v, f, nuevos, TIPOS: inv.TIPOS, ESTADOS: inv.ESTADOS, tecnicos: tecnicosLista(), conteo: {}, materiales: [], movs: [], lista: [], tecnicosInv: [], compras: [], proveedores: [], precios: { eq: [], mt: [] }, titMov: '', drive: false };
   if (v === 'resumen') { d.conteo = inv.conteo(); d.materiales = inv.materiales(); d.movs = inv.movimientos({ limite: 12 }); }
   if (v === 'equipos') d.lista = inv.equipos(f);
   if (v === 'materiales') d.materiales = inv.materiales();
   if (v === 'tecnicos') d.tecnicosInv = inv.porTecnico();
-  if (v === 'compras') d.compras = inv.compras();
+  if (v === 'compras') { d.compras = inv.compras(); d.drive = !!(config().drive_script_url || config().drive_refresh); }
   if (v === 'proveedores') { d.proveedores = inv.proveedores(); d.precios = inv.precios(); }
   if (v === 'movimientos') {
     const q = { equipo_id: Number(req.query.equipo) || null, material_id: Number(req.query.material) || null, tecnico_id: Number(req.query.tecnico) || null, limite: 300 };
@@ -2383,7 +2383,7 @@ async function fotoADrive(compraId) {
 app.post('/inventario/entrada', permiso('inventario.gestionar'), express.json({ limit: '12mb' }), async (req, res) => {
   try {
     const r = inv.entrada(req.body || {}, req.usuario.nombre);
-    if (req.body.foto && r.compraId) { inv.guardarFoto(r.compraId, req.body.foto); const emp = empresaActual(); setImmediate(() => (emp ? conEmpresa(emp.id, () => fotoADrive(r.compraId)) : fotoADrive(r.compraId))); }
+    if (req.body.foto && r.compraId) { inv.guardarFoto(r.compraId, req.body.foto); if (!(config().drive_script_url || config().drive_refresh)) { /* solo en AuraNet */ } else { const emp = empresaActual(); setImmediate(() => (emp ? conEmpresa(emp.id, () => fotoADrive(r.compraId)) : fotoADrive(r.compraId))); } }
     registrar('Entrada al almacén', { usuario_id: req.usuario.id, detalle: [r.equipos && `${r.equipos} equipo(s)`, r.materiales && `${r.materiales} material(es)`].filter(Boolean).join(', ') });
     flash(req, 'ok', `Entrada guardada: ${[r.equipos && r.equipos + ' equipo(s) en el almacén', r.materiales && r.materiales + ' material(es)', req.body.foto && 'foto de la factura'].filter(Boolean).join(', ')}.`);
     res.json({ ok: true, ir: r.equipos ? '/inventario?v=equipos&estado=disponible' : r.compraId ? '/inventario?v=compras' : '/inventario?v=materiales' });

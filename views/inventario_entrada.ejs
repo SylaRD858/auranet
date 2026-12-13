@@ -13,7 +13,7 @@
   <div class="campo" style="margin-top:8px"><label>Foto de la factura</label>
     <label class="btn peq" style="width:max-content"><%- icono('Camera') %><span id="foto-txt">Tomar o elegir foto</span><input type="file" accept="image/*" capture="environment" id="foto" hidden></label>
     <img id="foto-ver" hidden style="max-width:220px;border-radius:8px;margin-top:6px;border:1px solid var(--borde)">
-    <small class="ayuda"><%= drive ? 'Se guarda en AuraNet y una copia en tu Google Drive (carpeta "AuraNet · facturas de compras").' : 'Se guarda en AuraNet. Si conectas Google Drive en Configuración, también se guarda una copia allá.' %></small></div>
+    <small class="ayuda"><%= drive ? 'Se guarda en AuraNet y una copia en tu Google Drive (carpeta "AuraNet · facturas de compras").' : 'Se guarda en AuraNet.' %></small></div>
   <div class="campo" style="margin-top:8px"><label>Nota</label><input name="nota" maxlength="200"></div>
 </div></div>
 
