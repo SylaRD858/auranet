@@ -28,8 +28,37 @@ const COLORES = [['Azul', '#1f6feb'], ['Naranja', '#f28c28'], ['Verde', '#2e9e5b
   ['Rojo', '#d64545'], ['Negro', '#222222'], ['Amarillo', '#f2c200'], ['Violeta', '#7b4bd1'], ['Rosa', '#f08bb4'], ['Aqua', '#2ec4c4']];
 // Pérdidas típicas (dB) para calcular la potencia que llega
 const PERDIDA = { fusion: 0.1, splitter: { 2: 3.7, 4: 7.3, 8: 10.5, 16: 13.7, 32: 17.1, 64: 20.5 } };
-const perdidaSplitter = (t) => { const m = /1\s*[x×:]\s*(\d+)/i.exec(String(t || '')); return m ? (PERDIDA.splitter[m[1]] ?? 10 * Math.log10(Number(m[1])) + 0.7) : 0; };
-const salidasSplitter = (t) => { const m = /1\s*[x×:]\s*(\d+)/i.exec(String(t || '')); return m ? Number(m[1]) : 0; };
+// 1x2 desbalanceados: pérdida (dB) de la rama chica y de la grande, según tablas de fabricante
+const DESB = { 1: [20.0, 0.3], 5: [13.7, 0.32], 10: [10.6, 0.56], 15: [8.9, 0.85], 20: [7.4, 1.06], 25: [6.3, 1.4], 30: [5.6, 1.65], 35: [4.9, 2.0], 40: [4.4, 2.4], 45: [3.8, 2.9] };
+// "1x8" (balanceado) o "10/90:10" (desbalanceado, por la rama del 10 %)
+function splitterDe(t) {
+  const x = String(t || '').trim(); if (!x) return null;
+  let m = /^(\d{1,2})\s*\/\s*(\d{2})(?:\s*:\s*(\d{1,2}))?$/.exec(x);
+  if (m) {
+    const a = Number(m[1]), b = Number(m[2]), rama = m[3] != null ? Number(m[3]) : null;
+    if (a + b !== 100 || !DESB[Math.min(a, b)]) return { error: 'Ese desbalanceado no existe (ej.: 10/90, 20/80, 30/70)' };
+    if (rama != null && rama !== a && rama !== b) return { error: 'La rama tiene que ser ' + a + ' o ' + b };
+    const chico = Math.min(a, b), [pc, pg] = DESB[chico];
+    return { desb: true, familia: chico + '/' + (100 - chico), rama, salidas: 2, perdida: rama == null ? null : rama === chico ? pc : pg };
+  }
+  m = /^1\s*[x×:]\s*(\d+)$/i.exec(x);
+  if (m) { const n = Number(m[1]); return { familia: '1x' + n, salidas: n, perdida: PERDIDA.splitter[n] ?? 10 * Math.log10(n) + 0.7 }; }
+  return { error: 'El splitter se escribe así: 1x2, 1x8… o desbalanceado 10/90' };
+}
+const perdidaSplitter = (t) => { const x = splitterDe(t); return x && !x.error ? x.perdida || 0 : 0; };
+const salidasSplitter = (t) => { const x = splitterDe(t); return x && !x.error ? x.salidas : 0; };
+// Lista para elegir en las fusiones
+const SPLITTERS = [...[2, 4, 8, 16, 32, 64].map((n) => ({ v: '1x' + n, t: '1x' + n + ' (−' + PERDIDA.splitter[n] + ' dB)' })),
+  ...Object.entries(DESB).flatMap(([c, [pc, pg]]) => [{ v: `${c}/${100 - c}:${c}`, t: `${c}/${100 - c} · rama ${c}% (−${pc} dB)`, desb: true }, { v: `${c}/${100 - c}:${100 - c}`, t: `${c}/${100 - c} · rama ${100 - c}% (−${pg} dB)`, desb: true }])];
+// Las salidas de un mismo splitter: misma familia; en el desbalanceado, una por cada rama
+function cabeEnSplitter(spl, existentes) {
+  const n = splitterDe(spl);
+  if (!n || n.error) return false;
+  if (!existentes.every((u) => { const e = splitterDe(u.splitter); return e && !e.error && e.familia === n.familia; })) return false;
+  if (existentes.length >= n.salidas) return false;
+  if (n.desb && existentes.some((u) => splitterDe(u.splitter).rama === n.rama)) return false;
+  return true;
+}
 const TIPOS_INICIALES = [['ADSS 24 hilos', 'troncal', 24], ['ADSS 12 hilos', 'distribucion', 12], ['Figura 8 · 6 hilos', 'distribucion', 6], ['Drop plano 1 hilo', 'drop', 1], ['Drop 2 hilos', 'drop', 2]];
 const colorHilo = (n) => { const c = COLORES[(n - 1) % 12]; return { nombre: c[0], hex: c[1], tubo: Math.ceil(n / 12) }; };
 
@@ -68,7 +97,7 @@ function datos() {
   const enNap = db.prepare("SELECT id, codigo, nombre, estado, nap_id, nap_puerto FROM clientes WHERE nap_id IS NOT NULL AND estado != 'retirado'").all();
   const tipos = tiposFibra();
   let olts = []; try { olts = db.prepare('SELECT id, nombre FROM olts ORDER BY nombre').all(); } catch { /* sin OLT */ }
-  return { proyectos, elementos, cables, fusiones, enNap, tipos, olts, potencia: potencias(elementos, cables, fusiones, tipos), TIPOS, CABLES, USOS, COLORES, PERDIDA };
+  return { proyectos, elementos, cables, fusiones, enNap, tipos, olts, potencia: potencias(elementos, cables, fusiones, tipos), SPLITTERS, TIPOS, CABLES, USOS, COLORES, PERDIDA };
 }
 
 // ---------- tipos de fibra (catálogo para elegir al desplegar) ----------
@@ -223,7 +252,7 @@ function fusionar(v) {
   const e = db.prepare('SELECT * FROM fibra_elementos WHERE id = ?').get(Number(v.elemento_id));
   if (!e) throw new Error('Elemento no encontrado');
   const dE = JSON.parse(e.datos || '{}'), spl = txt(v.splitter, 12);
-  if (spl && !salidasSplitter(spl)) throw new Error('El splitter se escribe así: 1x2, 1x4, 1x8…');
+  if (spl) { const x = splitterDe(spl); if (x.error) throw new Error(x.error); if (x.desb && x.rama == null) throw new Error('Di por cuál rama sale (la del ' + x.familia.replace('/', '% o la del ') + '%)'); }
   // Puerto PON de la OLT → hilo de un cable
   if (v.puerto != null && v.puerto !== '') {
     if (e.tipo !== 'olt') throw new Error('Los puertos PON son de la OLT');
@@ -231,7 +260,7 @@ function fusionar(v) {
     if (!(p >= 1 && p <= (dE.puertos || 8))) throw new Error('Ese puerto PON no existe');
     if (!cb || !(hb >= 1 && hb <= cb.hilos)) throw new Error('Elige el cable y el hilo');
     const usados = db.prepare('SELECT * FROM fibra_fusiones WHERE elemento_id = ? AND cable_a = 0 AND hilo_a = ?').all(e.id, p);
-    if (usados.length && !(spl && usados.every((u) => u.splitter === spl) && usados.length < salidasSplitter(spl))) throw new Error(`El PON ${p} ya tiene salida (para sacar varias, usa el mismo splitter en todas)`);
+    if (usados.length && !(spl && cabeEnSplitter(spl, usados))) throw new Error(`El PON ${p} ya tiene salida (para sacar varias, usa el mismo splitter en todas)`);
     if (db.prepare('SELECT 1 FROM fibra_fusiones WHERE elemento_id = ? AND ((cable_a = ? AND hilo_a = ?) OR (cable_b = ? AND hilo_b = ?))').get(e.id, cb.id, hb, cb.id, hb)) throw new Error('Ese hilo ya está conectado aquí');
     return Number(db.prepare('INSERT INTO fibra_fusiones (elemento_id, cable_a, hilo_a, cable_b, hilo_b, nota, splitter) VALUES (?, 0, ?, ?, ?, ?, ?)').run(e.id, p, cb.id, hb, txt(v.nota, 120), spl).lastInsertRowid);
   }
@@ -255,8 +284,8 @@ function fusionar(v) {
     const conA = db.prepare('SELECT * FROM fibra_fusiones WHERE elemento_id = ? AND cable_a = ? AND hilo_a = ?').all(e.id, ca.id, ha);
     const bLibre = !db.prepare('SELECT 1 FROM fibra_fusiones WHERE elemento_id = ? AND ((cable_a = ? AND hilo_a = ?) OR (cable_b = ? AND hilo_b = ?))').get(e.id, cb.id, hb, cb.id, hb);
     const otros = db.prepare('SELECT 1 FROM fibra_fusiones WHERE elemento_id = ? AND cable_b = ? AND hilo_b = ?').get(e.id, ca.id, ha);
-    if (!(spl && bLibre && !otros && conA.length && conA.every((u) => u.splitter === spl) && conA.length < salidasSplitter(spl)))
-      throw new Error(spl ? 'Ese hilo ya está fusionado aquí (o el splitter ya tiene todas sus salidas)' : 'Uno de esos hilos ya está fusionado aquí. Si sale a varios, pon el splitter.');
+    if (!(spl && bLibre && !otros && conA.length && cabeEnSplitter(spl, conA)))
+      throw new Error(spl ? 'Ese hilo ya está fusionado aquí, el splitter ya tiene todas sus salidas o esa rama ya está usada' : 'Uno de esos hilos ya está fusionado aquí. Si sale a varios, pon el splitter.');
   }
   return Number(db.prepare('INSERT INTO fibra_fusiones (elemento_id, cable_a, hilo_a, cable_b, hilo_b, nota, splitter) VALUES (?, ?, ?, ?, ?, ?, ?)').run(e.id, ca.id, ha, cb.id, hb, txt(v.nota, 120), spl).lastInsertRowid);
 }
