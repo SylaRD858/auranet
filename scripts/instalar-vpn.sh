@@ -65,7 +65,7 @@ cat > /usr/local/sbin/auranet-vpn-auth <<'EOF'
 #!/bin/bash
 # $1 = archivo con usuario (linea 1) y clave (linea 2)
 U=$(sed -n 1p "$1"); P=$(sed -n 2p "$1")
-[[ "$U" =~ ^r[0-9]{1,6}$ ]] || exit 1
+[[ "$U" =~ ^(e[0-9]{1,6})?r[0-9]{1,6}(x[0-9]{1,3})?$ ]] || exit 1
 L=$(grep "^$U " /etc/openvpn/server/auranet/usuarios) || exit 1
 SAL=$(echo "$L" | cut -d' ' -f2); H=$(echo "$L" | cut -d' ' -f3)
 [ "$(printf '%s%s' "$SAL" "$P" | sha256sum | cut -d' ' -f1)" = "$H" ] && exit 0
@@ -84,7 +84,7 @@ D=/etc/openvpn/server/auranet
 case "${1:-}" in
   agregar)
     U="$2"; IP="$3"
-    [[ "$U" =~ ^r[0-9]{1,6}$ ]] || { echo "usuario invalido" >&2; exit 2; }
+    [[ "$U" =~ ^(e[0-9]{1,6})?r[0-9]{1,6}(x[0-9]{1,3})?$ ]] || { echo "usuario invalido" >&2; exit 2; }
     [[ "$IP" =~ ^10\.99\.0\.([0-9]{1,3})$ ]] && [ "${BASH_REMATCH[1]}" -ge 2 ] && [ "${BASH_REMATCH[1]}" -le 249 ] || { echo "ip invalida" >&2; exit 2; }
     read -r P
     [[ "$P" =~ ^[A-Za-z0-9]{12,64}$ ]] || { echo "clave invalida" >&2; exit 2; }
@@ -96,7 +96,7 @@ case "${1:-}" in
     echo ok ;;
   quitar)
     U="$2"
-    [[ "$U" =~ ^r[0-9]{1,6}$ ]] || { echo "usuario invalido" >&2; exit 2; }
+    [[ "$U" =~ ^(e[0-9]{1,6})?r[0-9]{1,6}(x[0-9]{1,3})?$ ]] || { echo "usuario invalido" >&2; exit 2; }
     { grep -v "^$U " $D/usuarios || true; } > $D/usuarios.nuevo
     mv $D/usuarios.nuevo $D/usuarios; chmod 600 $D/usuarios
     rm -f $D/ccd/$U
