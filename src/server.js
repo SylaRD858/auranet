@@ -39,6 +39,11 @@ app.set('views', path.join(__dirname, '..', 'views'));
 app.use(express.urlencoded({ extended: true }));
 app.use('/static', express.static(path.join(__dirname, '..', 'public')));
 app.use('/static/vendor/html5-qrcode.min.js', (req, res) => res.sendFile(path.join(__dirname, '..', 'node_modules', 'html5-qrcode', 'html5-qrcode.min.js')));
+// Leer facturas en el celular: OCR (tesseract.js con español) y texto de PDF (pdf.js)
+app.use('/static/vendor/tesseract', express.static(path.join(__dirname, '..', 'node_modules', 'tesseract.js', 'dist')));
+app.use('/static/vendor/tesseract-core', express.static(path.join(__dirname, '..', 'node_modules', 'tesseract.js-core')));
+app.use('/static/vendor/tessdata', express.static(path.join(__dirname, '..', 'node_modules', '@tesseract.js-data', 'spa', '4.0.0')));
+app.use('/static/vendor/pdfjs', express.static(path.join(__dirname, '..', 'node_modules', 'pdfjs-dist', 'build')));
 app.use('/static/leaflet', express.static(path.join(__dirname, '..', 'node_modules', 'leaflet', 'dist')));
 app.get('/api/salud', (req, res) => res.json({ ok: true }));
 app.use(session({
@@ -2355,7 +2360,12 @@ app.get('/inventario', permiso('inventario.ver'), (req, res) => {
   if (v === 'equipos') d.lista = inv.equipos(f);
   if (v === 'materiales') d.materiales = inv.materiales();
   if (v === 'tecnicos') d.tecnicosInv = inv.porTecnico();
-  if (v === 'compras') { d.compras = inv.compras(); d.drive = !!(config().drive_script_url || config().drive_refresh); }
+  if (v === 'compras') {
+    const mes = /^\d{4}-\d{2}$/.test(req.query.mes || '') ? req.query.mes : new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' }).slice(0, 7);
+    d.fc = { q: String(req.query.q || '').trim(), mes, todo: req.query.todo === '1', tipo: ['compra', 'gasto'].includes(req.query.tipo) ? req.query.tipo : '' };
+    d.compras = inv.compras({ q: d.fc.q, mes: d.fc.todo || d.fc.q ? null : mes, tipo: d.fc.tipo }); d.totales = inv.totalesMes(mes); d.CATEGORIAS = inv.CATEGORIAS;
+    d.drive = !!(config().drive_script_url || config().drive_refresh);
+  }
   if (v === 'proveedores') { d.proveedores = inv.proveedores(); d.precios = inv.precios(); }
   if (v === 'movimientos') {
     const q = { equipo_id: Number(req.query.equipo) || null, material_id: Number(req.query.material) || null, tecnico_id: Number(req.query.tecnico) || null, limite: 300 };
@@ -2380,14 +2390,35 @@ async function fotoADrive(compraId) {
     db.prepare('UPDATE inv_compras SET foto_drive = ?, foto_error = NULL WHERE id = ?').run(r.url, c.id);
   } catch (e) { db.prepare('UPDATE inv_compras SET foto_error = ? WHERE id = ?').run(String(e.message).slice(0, 300), c.id); }
 }
-app.post('/inventario/entrada', permiso('inventario.gestionar'), express.json({ limit: '12mb' }), async (req, res) => {
+app.post('/inventario/entrada', permiso('inventario.gestionar'), express.json({ limit: '25mb' }), async (req, res) => {
   try {
     const r = inv.entrada(req.body || {}, req.usuario.nombre);
     if (req.body.foto && r.compraId) { inv.guardarFoto(r.compraId, req.body.foto); if (!(config().drive_script_url || config().drive_refresh)) { /* solo en AuraNet */ } else { const emp = empresaActual(); setImmediate(() => (emp ? conEmpresa(emp.id, () => fotoADrive(r.compraId)) : fotoADrive(r.compraId))); } }
     registrar('Entrada al almacén', { usuario_id: req.usuario.id, detalle: [r.equipos && `${r.equipos} equipo(s)`, r.materiales && `${r.materiales} material(es)`].filter(Boolean).join(', ') });
-    flash(req, 'ok', `Entrada guardada: ${[r.equipos && r.equipos + ' equipo(s) en el almacén', r.materiales && r.materiales + ' material(es)', req.body.foto && 'foto de la factura'].filter(Boolean).join(', ')}.`);
+    flash(req, 'ok', `Entrada guardada: ${[r.equipos && r.equipos + ' equipo(s) en el almacén', r.materiales && r.materiales + ' material(es)', req.body.foto && 'la factura'].filter(Boolean).join(', ')}.`);
     res.json({ ok: true, ir: r.equipos ? '/inventario?v=equipos&estado=disponible' : r.compraId ? '/inventario?v=compras' : '/inventario?v=materiales' });
   } catch (e) { res.json({ error: e.message }); }
+});
+app.post('/inventario/gastos', permiso('inventario.gestionar'), (req, res) => {
+  try {
+    inv.gasto(req.body, req.usuario.nombre);
+    registrar('Gasto sin factura', { usuario_id: req.usuario.id, detalle: `RD$ ${req.body.monto} · ${req.body.lugar}` });
+    flash(req, 'ok', `Gasto de RD$ ${Number(String(req.body.monto).replace(/,/g, '')).toLocaleString('es-DO')} en ${req.body.lugar} guardado.`);
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/inventario?v=compras');
+});
+app.post('/inventario/compras/:id/borrar', permiso('inventario.gestionar'), (req, res) => {
+  const c = inv.compra(req.params.id);
+  if (c && c.tipo === 'gasto') { db.prepare('DELETE FROM inv_compras WHERE id = ?').run(c.id); registrar('Gasto borrado', { usuario_id: req.usuario.id, detalle: `RD$ ${c.total} · ${c.lugar}` }); flash(req, 'ok', 'Gasto borrado.'); }
+  else flash(req, 'error', 'Solo se pueden borrar gastos sin factura');
+  res.redirect('/inventario?v=compras');
+});
+app.get('/inventario/compras/:id', permiso('inventario.ver'), (req, res) => {
+  const c = inv.compra(req.params.id);
+  if (!c) return res.status(404).render('403', { mensaje: 'Compra no encontrada' });
+  const eqs = db.prepare('SELECT * FROM inv_equipos WHERE compra_id = ?').all(c.id);
+  const mats = db.prepare('SELECT m.*, mt.nombre, mt.unidad FROM inv_movimientos m JOIN inv_materiales mt ON mt.id = m.material_id WHERE m.compra_id = ?').all(c.id);
+  res.render('inventario_compra', { titulo: c.tipo === 'gasto' ? 'Gasto' : 'Factura de compra', c, lineas: (() => { try { return JSON.parse(c.lineas || '[]'); } catch { return []; } })(), eqs, mats, TIPOS: inv.TIPOS, CATEGORIAS: inv.CATEGORIAS });
 });
 app.get('/inventario/compras/:id/foto', permiso('inventario.ver'), (req, res) => {
   const ruta = inv.rutaFoto(inv.compra(req.params.id));

@@ -2,7 +2,7 @@
 <% const ges = puede('inventario.gestionar'), dinero = (n) => n == null ? '—' : 'RD$ ' + Number(n).toLocaleString('es-DO', { maximumFractionDigits: 2 });
    const CH = { disponible: 'activo', tecnico: 'atraso', instalado: 'sim', revision: 'suspendido', baja: 'retirado' };
    const fch = (f) => f ? String(f).slice(0, 10).split('-').reverse().join('/') : '—';
-   const TABS = [['resumen', 'Resumen', 'LayoutDashboard'], ['equipos', 'Equipos', 'Router'], ['materiales', 'Materiales', 'Cable'], ['tecnicos', 'Técnicos', 'Truck'], ['compras', 'Compras', 'Receipt'], ['proveedores', 'Proveedores y precios', 'Store'], ['movimientos', 'Movimientos', 'History']]; %>
+   const TABS = [['resumen', 'Resumen', 'LayoutDashboard'], ['equipos', 'Equipos', 'Router'], ['materiales', 'Materiales', 'Cable'], ['tecnicos', 'Técnicos', 'Truck'], ['compras', 'Compras y gastos', 'Receipt'], ['proveedores', 'Proveedores y precios', 'Store'], ['movimientos', 'Movimientos', 'History']]; %>
 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
   <div class="seg" style="flex-wrap:wrap"><% TABS.forEach(([k, t]) => { %><a href="/inventario?v=<%= k %>" class="<%= v === k ? 'sel' : '' %>"><%= t %></a><% }) %></div>
   <% if (ges) { %><span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"><a class="btn prim" href="/inventario/entrada"><%- icono('PackagePlus') %>Entrada al almacén</a><a class="btn" href="/inventario/entregar"><%- icono('Truck') %>Entregar a técnico</a></span><% } %>
@@ -101,17 +101,38 @@
 </div></div><% }) %>
 <% } %>
 
-<% if (v === 'compras') { %>
-<div class="tarjeta"><div class="cab"><%- icono('Receipt') %><h2>Compras</h2></div><div class="cuerpo sin tabla-scroll">
-  <% if (!compras.length) { %><div class="vacio">Sin compras registradas. Se registran en <a href="/inventario/entrada">Entrada al almacén</a>.</div><% } else { %>
-  <table class="movil"><thead><tr><th>Fecha</th><th>Proveedor</th><th>Factura</th><th>Total</th><th>Lo que entró</th><th>Foto</th></tr></thead><tbody>
-  <% compras.forEach(c => { %><tr><td><%= fch(c.fecha) %></td><td><%= c.proveedor || '—' %></td><td><%= c.numero || '—' %><% if (c.nota) { %><br><small class="ayuda"><%= c.nota %></small><% } %></td><td><%= dinero(c.total) %></td>
-    <td><%= [c.equipos && c.equipos + ' equipo(s)', c.materiales && c.materiales + ' material(es)'].filter(Boolean).join(', ') || '—' %></td>
-    <td><% if (c.foto) { %><a class="btn peq" href="/inventario/compras/<%= c.id %>/foto" target="_blank"><%- icono('Image') %>Ver</a>
-      <% if (c.foto_drive) { %><a class="btn peq" href="<%= c.foto_drive %>" target="_blank" rel="noopener">Drive</a>
-      <% } else if (ges && drive) { %><form method="post" action="/inventario/compras/<%= c.id %>/drive" class="inv-acc" title="<%= c.foto_error || '' %>"><button class="btn peq">Subir a Drive</button></form><% if (c.foto_error) { %><br><small style="color:#b45309"><%= c.foto_error %></small><% } %><% } %>
-    <% } else { %>—<% } %></td></tr><% }) %>
+<% if (v === 'compras') { const tot = Object.fromEntries(totales.map(t => [t.tipo, t])); const nomMes = new Date(fc.mes + '-15').toLocaleDateString('es-DO', { month: 'long', year: 'numeric' }); %>
+<div class="dos"><div>
+<div class="tarjeta"><div class="cab"><%- icono('Receipt') %><h2>Compras y gastos</h2></div><div class="cuerpo sin tabla-scroll">
+  <form method="get" action="/inventario" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"><input type="hidden" name="v" value="compras">
+    <input type="month" name="mes" value="<%= fc.mes %>" onchange="this.form.submit()">
+    <select name="tipo" onchange="this.form.submit()"><option value="">Compras y gastos</option><option value="compra" <%= fc.tipo === 'compra' ? 'selected' : '' %>>Solo compras</option><option value="gasto" <%= fc.tipo === 'gasto' ? 'selected' : '' %>>Solo gastos</option></select>
+    <input name="q" value="<%= fc.q %>" placeholder="Buscar proveedor, NCF, artículo, lugar…" style="flex:1;min-width:150px"><button class="btn peq"><%- icono('Search') %>Buscar</button></form>
+  <p class="ayuda" style="margin:0 0 8px"><%= fc.q ? 'Resultados de "' + fc.q + '" en todas las fechas.' : 'En ' + nomMes + ': compras ' + dinero((tot.compra || {}).total || 0) + ' · gastos sin factura ' + dinero((tot.gasto || {}).total || 0) %></p>
+  <% if (!compras.length) { %><div class="vacio">Nada en este mes.</div><% } else { %>
+  <table class="movil"><thead><tr><th>Fecha</th><th>De</th><th>Total</th><th>Detalle</th><th></th></tr></thead><tbody>
+  <% compras.forEach(c => { %><tr><td><%= fch(c.fecha) %></td>
+    <td><% if (c.tipo === 'gasto') { %><span class="chip retirado">Gasto</span> <%= c.lugar %><% } else { %><strong><%= c.proveedor || 'Compra' %></strong><% } %>
+      <br><small class="ayuda"><%= c.tipo === 'gasto' ? (CATEGORIAS[c.categoria] || '') : [c.ncf, c.numero && 'Fact. ' + c.numero].filter(Boolean).join(' · ') %><%= c.nota ? ' · ' + c.nota : '' %></small></td>
+    <td><%= dinero(c.total) %></td>
+    <td><small><%= [c.equipos && c.equipos + ' equipo(s)', c.materiales && c.materiales + ' material(es)', c.lineas && JSON.parse(c.lineas).length + ' artículo(s) en la factura'].filter(Boolean).join(', ') || '—' %></small></td>
+    <td style="white-space:nowrap"><a class="btn peq" href="/inventario/compras/<%= c.id %>">Ver</a><% if (c.foto) { %> <a class="btn peq" href="/inventario/compras/<%= c.id %>/foto" target="_blank" title="La original"><%- icono(c.archivo_tipo === 'application/pdf' ? 'FileText' : 'Image') %></a><% } %>
+      <% if (c.foto && drive) { %><% if (c.foto_drive) { %> <a class="btn peq" href="<%= c.foto_drive %>" target="_blank" rel="noopener">Drive</a><% } else if (ges) { %><form method="post" action="/inventario/compras/<%= c.id %>/drive" class="inv-acc" title="<%= c.foto_error || '' %>"><button class="btn peq">Subir a Drive</button></form><% } %><% } %></td></tr><% }) %>
   </tbody></table><% } %>
+</div></div></div><div>
+<% if (ges) { %><div class="tarjeta"><div class="cab"><%- icono('Receipt') %><h2>Compra con factura</h2></div><div class="cuerpo">
+  <p class="ayuda" style="margin-top:0">Toma la foto de la factura o sube el PDF: AuraNet lee el proveedor, RNC, NCF, fecha, total y los artículos, y tú revisas antes de guardar.</p>
+  <a class="btn prim" href="/inventario/entrada"><%- icono('ScanText') %>Registrar factura</a>
+</div></div>
+<div class="tarjeta"><div class="cab"><%- icono('Wallet') %><h2>Gasto sin factura</h2></div><div class="cuerpo">
+  <form method="post" action="/inventario/gastos"><div class="campos">
+    <div class="campo"><label>Cuánto (RD$)</label><input name="monto" inputmode="decimal" required></div>
+    <div class="campo"><label>Dónde</label><input name="lugar" required maxlength="80" placeholder="Ej.: Colmado La Esquina, comedor"></div>
+    <div class="campo"><label>De qué</label><select name="categoria"><% Object.entries(CATEGORIAS).forEach(([k, t]) => { %><option value="<%= k %>"><%= t %></option><% }) %></select></div>
+    <div class="campo"><label>Fecha</label><input type="date" name="fecha" value="<%= new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' }) %>"></div>
+    <div class="campo" style="grid-column:1/-1"><label>Nota</label><input name="nota" maxlength="200" placeholder="Ej.: almuerzo de la brigada"></div></div>
+    <div class="pie-form"><button class="btn prim"><%- icono('Save') %>Guardar gasto</button></div></form>
+</div></div><% } %>
 </div></div>
 <% } %>
 

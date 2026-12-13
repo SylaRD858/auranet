@@ -1,19 +1,32 @@
 <%- include('partials/top', { titulo: 'Entrada al almacén' }) %>
 <p><a href="/inventario">← Inventario</a></p>
 <form id="f-entrada" onsubmit="return false">
-<div class="tarjeta"><div class="cab"><%- icono('Receipt') %><h2>Compra</h2><span class="ayuda">opcional</span></div><div class="cuerpo">
+<div class="tarjeta"><div class="cab"><%- icono('Receipt') %><h2>Factura</h2><span class="ayuda">opcional</span></div><div class="cuerpo">
+  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+    <label class="btn prim"><%- icono('Camera') %>Tomar foto de la factura<input type="file" accept="image/*" capture="environment" class="f-arch" hidden></label>
+    <label class="btn"><%- icono('FileText') %>Subir PDF o imagen<input type="file" accept="application/pdf,image/*" class="f-arch" hidden></label>
+  </div>
+  <div id="lectura" class="aviso info" hidden style="margin:0 0 10px"><%- icono('ScanText') %><div id="lectura-txt"></div></div>
+  <img id="foto-ver" hidden style="max-width:220px;border-radius:8px;margin-bottom:8px;border:1px solid var(--borde)">
   <div class="campos">
     <div class="campo"><label>Proveedor</label><select name="proveedor_id" id="prov"><option value="">— Sin proveedor —</option><% proveedores.forEach(p => { %><option value="<%= p.id %>"><%= p.nombre %></option><% }) %><option value="nuevo">+ Proveedor nuevo…</option></select></div>
     <div class="campo" id="prov-nuevo" hidden><label>Nombre del proveedor nuevo</label><input name="proveedor_nuevo" maxlength="80"></div>
     <div class="campo" id="prov-tel" hidden><label>Teléfono del proveedor</label><input name="proveedor_telefono" inputmode="tel"></div>
+    <div class="campo"><label>RNC del proveedor</label><input name="rnc" maxlength="15" inputmode="numeric"></div>
+    <div class="campo"><label>NCF</label><input name="ncf" maxlength="19" style="text-transform:uppercase"></div>
     <div class="campo"><label>Nº de factura</label><input name="numero" maxlength="40"></div>
     <div class="campo"><label>Fecha</label><input type="date" name="fecha" value="<%= hoy %>"></div>
+    <div class="campo"><label>ITBIS (RD$)</label><input name="itbis" inputmode="decimal"><input type="hidden" name="subtotal"></div>
     <div class="campo"><label>Total de la factura (RD$)</label><input name="total" inputmode="decimal"></div>
   </div>
-  <div class="campo" style="margin-top:8px"><label>Foto de la factura</label>
-    <label class="btn peq" style="width:max-content"><%- icono('Camera') %><span id="foto-txt">Tomar o elegir foto</span><input type="file" accept="image/*" capture="environment" id="foto" hidden></label>
-    <img id="foto-ver" hidden style="max-width:220px;border-radius:8px;margin-top:6px;border:1px solid var(--borde)">
-    <small class="ayuda"><%= drive ? 'Se guarda en AuraNet y una copia en tu Google Drive (carpeta "AuraNet · facturas de compras").' : 'Se guarda en AuraNet.' %></small></div>
+  <div id="art" hidden style="margin-top:12px">
+    <h3 style="margin:0 0 4px;font-size:15px">Artículos de la factura</h3>
+    <p class="ayuda" style="margin:0 0 6px">Revisa lo leído (puedes corregirlo) y di qué va al inventario. Lo demás queda en la copia de la factura.</p>
+    <div style="overflow:auto"><table style="width:100%;min-width:560px"><thead><tr><th style="width:70px">Cant.</th><th>Descripción</th><th style="width:90px">Precio</th><th style="width:100px">Importe</th><th style="width:170px">Al inventario</th><th></th></tr></thead><tbody id="lista-art"></tbody></table></div>
+    <button type="button" class="btn peq" id="b-art" style="margin-top:6px"><%- icono('Plus') %>Agregar artículo</button>
+    <details style="margin-top:8px"><summary class="ayuda" style="cursor:pointer">Ver el texto que se leyó</summary><pre id="texto-leido" style="white-space:pre-wrap;font-size:12px"></pre></details>
+  </div>
+  <small class="ayuda">La original (foto o PDF) se guarda en AuraNet<%= drive ? ' y una copia en tu Google Drive' : '' %>; lo leído queda como copia que puedes consultar y buscar.</small>
   <div class="campo" style="margin-top:8px"><label>Nota</label><input name="nota" maxlength="200"></div>
 </div></div>
 
@@ -43,9 +56,11 @@
 <div class="pie-form"><span class="ayuda" id="resumen"></span><button type="button" class="btn prim" id="b-guardar"><%- icono('Save') %>Guardar entrada</button></div>
 </form>
 <%- include('partials/escaner') %>
+<script src="/static/factura-leer.js"></script>
 <script>
 (() => {
   const MATS = <%- json(materiales.map(m => ({ id: m.id, nombre: m.nombre, unidad: m.unidad, costo: m.costo }))) %>, TIPOS = <%- json(TIPOS) %>;
+  const PROVS = <%- json(proveedores.map(p => ({ id: p.id, nombre: p.nombre, rnc: p.rnc }))) %>;
   const f = document.getElementById('f-entrada'), $ = (id) => document.getElementById(id);
   const eqs = []; let foto = null;
   $('prov').onchange = () => { const n = $('prov').value === 'nuevo'; $('prov-nuevo').hidden = !n; $('prov-tel').hidden = !n; };
@@ -95,22 +110,125 @@
     return [...document.querySelectorAll('.fila-mat')].map((d) => ({ id: d.querySelector('.m-id').value === 'nuevo' ? null : d.querySelector('.m-id').value, nombre: d.querySelector('.m-nombre').value,
       unidad: d.querySelector('.m-unidad').value, cantidad: d.querySelector('.m-cant').value, costo: d.querySelector('.m-costo').value })).filter((m) => (m.id || m.nombre) && Number(m.cantidad) > 0);
   }
-  function resumen() { $('resumen').style.color = ''; const m = materiales().length; $('resumen').textContent = [eqs.length && eqs.length + ' equipo' + (eqs.length > 1 ? 's' : ''), m && m + ' material' + (m > 1 ? 'es' : ''), foto && 'foto'].filter(Boolean).join(' · '); }
-  // foto: se achica en el celular antes de subirla
-  $('foto').onchange = async (ev) => {
-    const file = ev.target.files[0]; if (!file) return;
-    const img = await createImageBitmap(file), k = Math.min(1, 1800 / Math.max(img.width, img.height));
+  function resumen() { $('resumen').style.color = ''; const m = materiales().length + (typeof matsDeFactura === 'function' ? matsDeFactura().length : 0); $('resumen').textContent = [eqs.length && eqs.length + ' equipo' + (eqs.length > 1 ? 's' : ''), m && m + ' material' + (m > 1 ? 'es' : ''), foto && 'factura'].filter(Boolean).join(' · '); }
+  // ---------- la factura: foto o PDF, se lee aquí mismo en el celular ----------
+  let texto = '';
+  const art = []; // { cantidad, descripcion, precio, importe, destino, fila }
+  const aviso = (t, malo) => { $('lectura').hidden = !t; $('lectura').className = 'aviso ' + (malo ? 'error' : 'info'); $('lectura-txt').textContent = t || ''; };
+  const leerComo = (file, modo) => new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = mal; r[modo](file); });
+  async function imagenACanvas(src, max) {
+    const img = await createImageBitmap(src), k = Math.min(1, max / Math.max(img.width, img.height));
     const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    foto = c.toDataURL('image/jpeg', 0.82); $('foto-ver').src = foto; $('foto-ver').hidden = false; $('foto-txt').textContent = 'Cambiar foto'; resumen();
-  };
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c;
+  }
+  let tess = null;
+  async function ocr(canvas, paso) {
+    if (!window.Tesseract) await new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = '/static/vendor/tesseract/tesseract.min.js'; sc.onload = ok; sc.onerror = () => mal(new Error('no cargó el lector')); document.head.append(sc); });
+    if (!tess) {
+      aviso('Preparando el lector de texto (la primera vez tarda un poco)…');
+      tess = await Tesseract.createWorker('spa', 1, { workerPath: '/static/vendor/tesseract/worker.min.js', corePath: '/static/vendor/tesseract-core', langPath: '/static/vendor/tessdata',
+        logger: (m) => { if (m.status === 'recognizing text') aviso(`Leyendo la factura${paso ? ' (' + paso + ')' : ''}… ${Math.round(m.progress * 100)}%`); } });
+      await tess.setParameters({ preserve_interword_spaces: '1' });
+    }
+    const { data } = await tess.recognize(canvas);
+    return data.text;
+  }
+  async function leerPdf(buf) {
+    const pdfjs = await import('/static/vendor/pdfjs/pdf.min.mjs');
+    pdfjs.GlobalWorkerOptions.workerSrc = '/static/vendor/pdfjs/pdf.worker.min.mjs';
+    const doc = await pdfjs.getDocument({ data: buf }).promise;
+    let t = '';
+    for (let i = 1; i <= Math.min(doc.numPages, 5); i++) {
+      const pg = await doc.getPage(i), tc = await pg.getTextContent();
+      // arma las líneas por su altura en la página
+      const filas = new Map();
+      for (const it of tc.items) { const y = Math.round(it.transform[5] / 3); if (!filas.has(y)) filas.set(y, []); filas.get(y).push(it); }
+      t += [...filas.entries()].sort((a, b) => b[0] - a[0]).map(([, its]) => its.sort((a, b) => a.transform[4] - b.transform[4]).map((x) => x.str).join('  ')).join('\n') + '\n';
+    }
+    if (t.replace(/\s/g, '').length > 40) return { texto: t, doc };
+    // PDF escaneado (sin texto): se lee como imagen
+    let o = '';
+    for (let i = 1; i <= Math.min(doc.numPages, 3); i++) {
+      const pg = await doc.getPage(i), vp = pg.getViewport({ scale: 2.2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+      await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      o += await ocr(c, 'página ' + i) + '\n';
+    }
+    return { texto: o, doc };
+  }
+  document.querySelectorAll('.f-arch').forEach((inp) => inp.onchange = async (ev) => {
+    const file = ev.target.files[0]; ev.target.value = ''; if (!file) return;
+    try {
+      if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+        if (file.size > 15 * 1024 * 1024) throw new Error('El PDF pasa de 15 MB');
+        foto = await leerComo(file, 'readAsDataURL'); if (!/^data:application\/pdf/.test(foto)) foto = 'data:application/pdf;base64,' + foto.split(',')[1];
+        aviso('Leyendo el PDF…');
+        const r = await leerPdf(new Uint8Array(await leerComo(file, 'readAsArrayBuffer')));
+        texto = r.texto;
+        const pg = await r.doc.getPage(1), vp = pg.getViewport({ scale: 0.6 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+        await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; $('foto-ver').src = c.toDataURL('image/jpeg', 0.7); $('foto-ver').hidden = false;
+      } else {
+        const chica = await imagenACanvas(file, 1800); foto = chica.toDataURL('image/jpeg', 0.82); $('foto-ver').src = foto; $('foto-ver').hidden = false;
+        aviso('Leyendo la factura…');
+        const grande = await imagenACanvas(file, 2600), g = grande.getContext('2d'), px = g.getImageData(0, 0, grande.width, grande.height), d = px.data;
+        for (let i = 0; i < d.length; i += 4) { const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; d[i] = d[i + 1] = d[i + 2] = y; }
+        g.putImageData(px, 0, 0);
+        texto = await ocr(grande);
+      }
+      aplicar(leerFactura(texto));
+    } catch (e) { aviso('No se pudo leer: ' + (e && e.message || e) + '. La original igual se guarda y puedes escribir los datos a mano.', true); }
+    resumen();
+  });
+  const normal = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 2);
+  function parecido(a, b) { const A = new Set(normal(a)), B = normal(b); if (!B.length) return 0; return B.filter((w) => A.has(w)).length / B.length; }
+  function aplicar(r) {
+    $('texto-leido').textContent = texto;
+    const pon = (n, v) => { if (v != null && v !== '' && !f[n].value) f[n].value = v; };
+    pon('rnc', r.rnc); pon('ncf', r.ncf); pon('numero', r.numero); pon('fecha', r.fecha); pon('itbis', r.itbis); pon('subtotal', r.subtotal); pon('total', r.total);
+    if (r.fecha) f.fecha.value = r.fecha;
+    const p = PROVS.find((x) => r.rnc && x.rnc === r.rnc) || PROVS.map((x) => [x, parecido(r.proveedor, x.nombre)]).filter(([, k]) => k >= 0.6).sort((a, b) => b[1] - a[1]).map(([x]) => x)[0];
+    if (p) { $('prov').value = p.id; $('prov').onchange(); }
+    else if (r.proveedor) { $('prov').value = 'nuevo'; $('prov').onchange(); if (!f.proveedor_nuevo.value) f.proveedor_nuevo.value = r.proveedor; }
+    art.length = 0; r.lineas.forEach((l) => art.push({ ...l, destino: adivinar(l.descripcion) })); pintarArt();
+    const n = r.lineas.length;
+    aviso(`Leído: ${[r.proveedor && 'proveedor', r.rnc && 'RNC', r.ncf && 'NCF', r.fecha && 'fecha', r.total && 'total', n && n + ' artículo' + (n > 1 ? 's' : '')].filter(Boolean).join(', ') || 'muy poco'}. Revisa que esté bien antes de guardar.`);
+  }
+  function adivinar(desc) {
+    const m = MATS.map((x) => [x, parecido(desc, x.nombre)]).sort((a, b) => b[1] - a[1])[0];
+    if (m && m[1] >= 0.5) return 'm' + m[0].id;
+    if (/\b(onu|ont|router|antena|switch|cpe|nanostation|litebeam)\b/i.test(desc)) return 'eq';
+    if (/cable|drop|conector|fibra|grapa|tensor|caja|splitter|patch|pigtail|cinta|hebilla|ferreter/i.test(desc)) return 'nuevo';
+    return '';
+  }
+  function pintarArt() {
+    $('art').hidden = false; $('lista-art').innerHTML = '';
+    art.forEach((a, i) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><input class="a-c" inputmode="decimal" style="width:100%"></td><td><input class="a-d" style="width:100%"></td><td><input class="a-p" inputmode="decimal" style="width:100%"></td><td><input class="a-i" inputmode="decimal" style="width:100%"></td>
+        <td><select class="a-x" style="width:100%"><option value="">No va al inventario</option>${MATS.map((m) => `<option value="m${m.id}">${m.nombre}</option>`).join('')}<option value="nuevo">Material nuevo</option><option value="eq">Equipos (escanéalos abajo)</option></select></td><td><button type="button" class="btn peq rojo">×</button></td>`;
+      const [c, d, p, im] = tr.querySelectorAll('input'), x = tr.querySelector('select');
+      c.value = a.cantidad ?? ''; d.value = a.descripcion; p.value = a.precio ?? ''; im.value = a.importe ?? ''; x.value = a.destino || '';
+      c.oninput = () => { a.cantidad = c.value; resumen(); }; d.oninput = () => { a.descripcion = d.value; }; p.oninput = () => { a.precio = p.value; }; im.oninput = () => { a.importe = im.value; };
+      x.onchange = () => { a.destino = x.value; if (x.value === 'eq') { $('g-modelo').value = $('g-modelo').value || a.descripcion; $('g-costo').value = a.precio || ''; $('g-modelo').scrollIntoView({ behavior: 'smooth', block: 'center' }); } resumen(); };
+      tr.querySelector('button').onclick = () => { art.splice(i, 1); pintarArt(); };
+      $('lista-art').append(tr);
+    });
+    resumen();
+  }
+  $('b-art').onclick = () => { art.push({ cantidad: 1, descripcion: '', precio: '', importe: '', destino: '' }); pintarArt(); };
+  // Lo de la factura que va al inventario como material
+  function matsDeFactura() {
+    return art.filter((a) => a.destino && a.destino !== 'eq' && Number(a.cantidad) > 0).map((a) => {
+      if (a.destino === 'nuevo') return { nombre: a.descripcion, unidad: /\b(mts?|metros?|pies|cable|drop)\b/i.test(a.descripcion) ? 'metros' : 'unidades', cantidad: a.cantidad, costo: a.precio };
+      return { id: a.destino.slice(1), cantidad: a.cantidad, costo: a.precio };
+    });
+  }
   $('b-guardar').onclick = async () => {
     const fd = Object.fromEntries(new FormData(f));
     if (fd.proveedor_id === 'nuevo') fd.proveedor_id = ''; else delete fd.proveedor_nuevo;
     const grupos = eqs.map((e) => ({ tipo: e.tipo, marca: e.marca, modelo: e.modelo, costo: e.costo, series: [{ serie: e.serie, mac: e.mac }] }));
     const b = $('b-guardar'); b.disabled = true;
     try {
-      const r = await fetch('/inventario/entrada', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...fd, foto, equipos: grupos, materiales: materiales() }) });
+      const r = await fetch('/inventario/entrada', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...fd, foto, texto, lineas: art.map(({ cantidad, descripcion, precio, importe }) => ({ cantidad, descripcion, precio, importe })), equipos: grupos, materiales: [...materiales(), ...matsDeFactura()] }) });
       const d = await r.json();
       if (d.error) { alertar(d.error); b.disabled = false; return; }
       location.href = d.ir;

@@ -24,6 +24,11 @@ CREATE TABLE IF NOT EXISTS inv_movimientos (id INTEGER PRIMARY KEY, fecha TEXT N
 CREATE INDEX IF NOT EXISTS inv_equipos_serie ON inv_equipos(serie);
 CREATE INDEX IF NOT EXISTS inv_mov_material ON inv_movimientos(material_id);
 `);
+// Copia de la factura (lo que se leyó de la foto o del PDF) y gastos sin factura
+for (const [col, def] of [['tipo', "TEXT NOT NULL DEFAULT 'compra'"], ['categoria', 'TEXT'], ['lugar', 'TEXT'], ['rnc', 'TEXT'], ['ncf', 'TEXT'], ['itbis', 'REAL'], ['subtotal', 'REAL'],
+  ['archivo_tipo', 'TEXT'], ['texto', 'TEXT'], ['lineas', 'TEXT']]) if (!db.prepare('PRAGMA table_info(inv_compras)').all().some((c) => c.name === col)) db.exec(`ALTER TABLE inv_compras ADD COLUMN ${col} ${def}`);
+if (!db.prepare('PRAGMA table_info(inv_proveedores)').all().some((c) => c.name === 'rnc')) db.exec('ALTER TABLE inv_proveedores ADD COLUMN rnc TEXT');
+const CATEGORIAS = { comida: 'Comida', combustible: 'Combustible', transporte: 'Transporte', materiales: 'Materiales', herramientas: 'Herramientas', pago: 'Pago a alguien', otro: 'Otro' };
 
 const TIPOS = { onu: 'ONU', router: 'Router', antena: 'Antena', switch: 'Switch', otro: 'Otro' };
 const ESTADOS = { disponible: 'En almacén', tecnico: 'Con técnico', instalado: 'Instalado', revision: 'En revisión', baja: 'Dado de baja' };
@@ -183,8 +188,24 @@ function movimientos({ equipo_id, material_id, tecnico_id, limite = 100 } = {}) 
 }
 const proveedores = () => db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM inv_compras c WHERE c.proveedor_id = p.id) compras,
   (SELECT SUM(total) FROM inv_compras c WHERE c.proveedor_id = p.id) gastado, (SELECT MAX(fecha) FROM inv_compras c WHERE c.proveedor_id = p.id) ultima FROM inv_proveedores p ORDER BY p.nombre`).all();
-const compras = () => db.prepare(`SELECT c.*, p.nombre proveedor, (SELECT COUNT(*) FROM inv_equipos e WHERE e.compra_id = c.id) equipos,
-  (SELECT COUNT(*) FROM inv_movimientos m WHERE m.compra_id = c.id AND m.material_id IS NOT NULL) materiales FROM inv_compras c LEFT JOIN inv_proveedores p ON p.id = c.proveedor_id ORDER BY c.fecha DESC, c.id DESC LIMIT 200`).all();
+function compras({ q, mes, tipo } = {}) {
+  const w = ['1'], p = [];
+  if (mes) { w.push("substr(c.fecha, 1, 7) = ?"); p.push(mes); }
+  if (tipo) { w.push('c.tipo = ?'); p.push(tipo); }
+  if (q) { const l = `%${q}%`; w.push('(p.nombre LIKE ? OR c.numero LIKE ? OR c.ncf LIKE ? OR c.rnc LIKE ? OR c.lugar LIKE ? OR c.nota LIKE ? OR c.texto LIKE ? OR c.lineas LIKE ?)'); p.push(l, l, l, l, l, l, l, l); }
+  return db.prepare(`SELECT c.*, p.nombre proveedor, (SELECT COUNT(*) FROM inv_equipos e WHERE e.compra_id = c.id) equipos,
+    (SELECT COUNT(*) FROM inv_movimientos m WHERE m.compra_id = c.id AND m.material_id IS NOT NULL) materiales FROM inv_compras c LEFT JOIN inv_proveedores p ON p.id = c.proveedor_id
+    WHERE ${w.join(' AND ')} ORDER BY c.fecha DESC, c.id DESC LIMIT 300`).all(...p);
+}
+function gasto(d, quien) {
+  const monto = Number(String(d.monto || '').replace(/,/g, ''));
+  if (!(monto > 0)) throw new Error('Pon cuánto se gastó');
+  const lugar = String(d.lugar || '').trim().slice(0, 80);
+  if (!lugar) throw new Error('Pon dónde se gastó (ej.: Colmado La Esquina)');
+  return Number(db.prepare("INSERT INTO inv_compras (tipo, fecha, total, lugar, categoria, nota, quien) VALUES ('gasto', ?, ?, ?, ?, ?, ?)")
+    .run(String(d.fecha || ahora().slice(0, 10)).slice(0, 10), monto, lugar, CATEGORIAS[d.categoria] ? d.categoria : 'otro', String(d.nota || '').trim().slice(0, 200) || null, quien).lastInsertRowid);
+}
+const totalesMes = (mes) => db.prepare("SELECT tipo, SUM(total) total, COUNT(*) n FROM inv_compras WHERE substr(fecha, 1, 7) = ? GROUP BY tipo").all(mes);
 const compra = (id) => db.prepare('SELECT c.*, p.nombre proveedor FROM inv_compras c LEFT JOIN inv_proveedores p ON p.id = c.proveedor_id WHERE c.id = ?').get(Number(id)) || null;
 // Último precio de cada modelo y material, por proveedor (para comparar)
 function precios() {
@@ -208,14 +229,19 @@ function entrada(d, quien) {
     series.push({ serie, mac, g });
   }
   const mats = (d.materiales || []).filter((m) => Number(m.cantidad) > 0);
-  if (!series.length && !mats.length && !d.foto) throw new Error('No hay nada que agregar: escanea al menos una serie o pon un material con su cantidad');
+  if (!series.length && !mats.length && !d.foto && !(d.lineas || []).length) throw new Error('No hay nada que agregar: escanea al menos una serie o pon un material con su cantidad');
   let compraId = null, provId = Number(d.proveedor_id) || null;
   db.exec('BEGIN');
     try {
-      if (!provId && String(d.proveedor_nuevo || '').trim()) provId = Number(db.prepare('INSERT INTO inv_proveedores (nombre, telefono) VALUES (?, ?)').run(String(d.proveedor_nuevo).trim().slice(0, 80), String(d.proveedor_telefono || '').trim() || null).lastInsertRowid);
-      if (provId || d.numero || d.foto || Number(d.total)) {
-        compraId = Number(db.prepare('INSERT INTO inv_compras (fecha, proveedor_id, numero, total, nota, quien) VALUES (?, ?, ?, ?, ?, ?)')
-          .run(String(d.fecha || ahora().slice(0, 10)).slice(0, 10), provId, String(d.numero || '').trim() || null, Number(d.total) || null, String(d.nota || '').trim() || null, quien).lastInsertRowid);
+      const rnc = String(d.rnc || '').replace(/\D/g, '') || null;
+      if (!provId && rnc) provId = (db.prepare('SELECT id FROM inv_proveedores WHERE rnc = ?').get(rnc) || {}).id || null;
+      if (!provId && String(d.proveedor_nuevo || '').trim()) provId = Number(db.prepare('INSERT INTO inv_proveedores (nombre, telefono, rnc) VALUES (?, ?, ?)').run(String(d.proveedor_nuevo).trim().slice(0, 80), String(d.proveedor_telefono || '').trim() || null, rnc).lastInsertRowid);
+      if (provId && rnc) db.prepare('UPDATE inv_proveedores SET rnc = COALESCE(rnc, ?) WHERE id = ?').run(rnc, provId);
+      const lineas = (Array.isArray(d.lineas) ? d.lineas : []).slice(0, 200).map((l) => ({ cantidad: Number(l.cantidad) || null, descripcion: String(l.descripcion || '').slice(0, 120), precio: Number(l.precio) || null, importe: Number(l.importe) || null }));
+      if (provId || d.numero || d.foto || Number(d.total) || lineas.length) {
+        compraId = Number(db.prepare('INSERT INTO inv_compras (fecha, proveedor_id, numero, total, nota, quien, rnc, ncf, itbis, subtotal, texto, lineas) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(String(d.fecha || ahora().slice(0, 10)).slice(0, 10), provId, String(d.numero || '').trim() || null, Number(d.total) || null, String(d.nota || '').trim() || null, quien,
+            rnc, String(d.ncf || '').trim().toUpperCase() || null, Number(d.itbis) || null, Number(d.subtotal) || null, String(d.texto || '').slice(0, 50000) || null, lineas.length ? JSON.stringify(lineas) : null).lastInsertRowid);
       }
       for (const s of series) {
         const id = Number(db.prepare(`INSERT INTO inv_equipos (tipo, marca, modelo, serie, mac, estado, compra_id, proveedor_id, costo, origen, actualizado)
@@ -238,12 +264,15 @@ function entrada(d, quien) {
   return { compraId, equipos: series.length, materiales: mats.length };
 }
 function guardarFoto(compraId, base64) {
+  const tipo = (String(base64).match(/^data:([^;,]+)/) || [])[1] || 'image/jpeg';
   const buf = Buffer.from(String(base64).replace(/^data:[^,]+,/, ''), 'base64');
-  if (buf.length < 100 || buf.length > 8 * 1024 * 1024) throw new Error('La foto no es válida o es muy grande');
+  const pdf = buf.slice(0, 5).toString('latin1') === '%PDF-';
+  if (buf.length < 100 || buf.length > 15 * 1024 * 1024) throw new Error('El archivo de la factura no es válido o pasa de 15 MB');
+  if (!pdf && !/^image\//.test(tipo)) throw new Error('La factura debe ser una foto o un PDF');
   fs.mkdirSync(FOTOS, { recursive: true });
-  const nombre = `e${(empresaActual() || {}).id || 0}-compra${compraId}-${Date.now()}.jpg`;
+  const nombre = `e${(empresaActual() || {}).id || 0}-compra${compraId}-${Date.now()}.${pdf ? 'pdf' : 'jpg'}`;
   fs.writeFileSync(path.join(FOTOS, nombre), buf, { mode: 0o600 });
-  db.prepare('UPDATE inv_compras SET foto = ? WHERE id = ?').run(nombre, compraId);
+  db.prepare('UPDATE inv_compras SET foto = ?, archivo_tipo = ? WHERE id = ?').run(nombre, pdf ? 'application/pdf' : 'image/jpeg', compraId);
   return { nombre, buf };
 }
 const rutaFoto = (c) => (c && c.foto ? path.join(FOTOS, path.basename(c.foto)) : null);
@@ -307,5 +336,5 @@ function marcarAcs(e, revision) {
   }
 }
 
-module.exports = { TIPOS, ESTADOS, normSerie, normMac, sincronizar, equipos, equipo, conteo, materiales, porTecnico, movimientos, proveedores, compras, compra, precios,
+module.exports = { CATEGORIAS, gasto, totalesMes, TIPOS, ESTADOS, normSerie, normMac, sincronizar, equipos, equipo, conteo, materiales, porTecnico, movimientos, proveedores, compras, compra, precios,
   entrada, guardarFoto, rutaFoto, entregar, devolverMaterial, accionEquipo, mover };

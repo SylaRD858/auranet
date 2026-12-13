@@ -1,0 +1,41 @@
+<%- include('partials/top', { titulo }) %>
+<% const dinero = (n) => n == null ? '—' : 'RD$ ' + Number(n).toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); const fch = (f) => f ? String(f).slice(0, 10).split('-').reverse().join('/') : '—'; %>
+<p><a href="/inventario?v=compras">← Compras y gastos</a></p>
+<div class="dos"><div>
+<div class="tarjeta ficha"><div class="cab"><%- icono(c.tipo === 'gasto' ? 'Wallet' : 'Receipt') %><h2><%= c.tipo === 'gasto' ? 'Gasto sin factura' : 'Copia de la factura' %></h2>
+  <% if (c.foto) { %><a class="btn peq" style="margin-left:auto" href="/inventario/compras/<%= c.id %>/foto" target="_blank"><%- icono(c.archivo_tipo === 'application/pdf' ? 'FileText' : 'Image') %>Ver la original</a><% } %></div><div class="cuerpo">
+  <dl>
+    <% if (c.tipo === 'gasto') { %>
+      <dt>Dónde</dt><dd><%= c.lugar %></dd><dt>Tipo de gasto</dt><dd><%= CATEGORIAS[c.categoria] || c.categoria || '—' %></dd>
+    <% } else { %>
+      <dt>Proveedor</dt><dd><%= c.proveedor || '—' %></dd>
+      <% if (c.rnc) { %><dt>RNC</dt><dd><%= c.rnc %></dd><% } %>
+      <% if (c.ncf) { %><dt>NCF</dt><dd><%= c.ncf %></dd><% } %>
+      <dt>Factura nº</dt><dd><%= c.numero || '—' %></dd>
+    <% } %>
+    <dt>Fecha</dt><dd><%= fch(c.fecha) %></dd>
+    <% if (c.subtotal) { %><dt>Subtotal</dt><dd><%= dinero(c.subtotal) %></dd><% } %>
+    <% if (c.itbis) { %><dt>ITBIS</dt><dd><%= dinero(c.itbis) %></dd><% } %>
+    <dt>Total</dt><dd><strong><%= dinero(c.total) %></strong></dd>
+    <% if (c.nota) { %><dt>Nota</dt><dd><%= c.nota %></dd><% } %>
+    <dt>Registrado</dt><dd><%= fch(c.creada) %><%= c.quien ? ' · ' + c.quien : '' %></dd>
+  </dl>
+</div></div>
+<% if (eqs.length || mats.length) { %><div class="tarjeta"><div class="cab"><%- icono('Package') %><h2>Lo que entró al inventario</h2></div><div class="cuerpo">
+  <% eqs.forEach(e => { %><div style="font-size:13px;padding:3px 0"><strong><%= TIPOS[e.tipo] %> <%= e.modelo || '' %></strong> <small style="font-family:ui-monospace,monospace"><%= e.serie || e.mac %></small> · <%= dinero(e.costo) %></div><% }) %>
+  <% mats.forEach(m => { %><div style="font-size:13px;padding:3px 0"><strong><%= m.cantidad %> <%= m.unidad %></strong> de <%= m.nombre %> · <%= dinero(m.costo) %> c/u</div><% }) %>
+</div></div><% } %>
+</div><div>
+<% if (lineas.length) { %><div class="tarjeta"><div class="cab"><%- icono('List') %><h2>Artículos de la factura</h2></div><div class="cuerpo sin tabla-scroll">
+  <table><thead><tr><th>Cant.</th><th>Descripción</th><th>Precio</th><th>Importe</th></tr></thead><tbody>
+  <% lineas.forEach(l => { %><tr><td><%= l.cantidad ?? '' %></td><td><%= l.descripcion %></td><td><%= dinero(l.precio) %></td><td><%= dinero(l.importe) %></td></tr><% }) %></tbody></table>
+</div></div><% } %>
+<% if (c.texto) { %><div class="tarjeta"><div class="cab"><%- icono('ScanText') %><h2>Texto leído</h2></div><div class="cuerpo">
+  <details><summary class="ayuda" style="cursor:pointer">Ver todo el texto que se sacó de la factura</summary><pre style="white-space:pre-wrap;font-size:12px;margin-top:8px"><%= c.texto %></pre></details>
+</div></div><% } %>
+<% if (c.tipo === 'gasto' && puede('inventario.gestionar')) { %><div class="tarjeta"><div class="cuerpo">
+  <span id="bg1"><button type="button" class="btn peq rojo" onclick="this.parentNode.hidden=true;document.getElementById('bg2').hidden=false"><%- icono('Trash2') %>Borrar este gasto</button></span>
+  <form id="bg2" hidden method="post" action="/inventario/compras/<%= c.id %>/borrar" style="display:flex;gap:6px;align-items:center"><small>¿Borrar el gasto?</small><button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('bg1').hidden=false">No</button><button class="btn peq rojo">Sí, borrar</button></form>
+</div></div><% } %>
+</div></div>
+<%- include('partials/bottom') %>
