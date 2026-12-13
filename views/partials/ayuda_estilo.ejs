@@ -1,0 +1,26 @@
+<style>
+  .ay-wrap { max-width: 1060px; }
+  .ay-busca { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+  .ay-busca input { flex: 1; min-width: 220px; font-size: 16px; padding: 12px 14px; }
+  .ay-grupo { margin: 22px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--suave); }
+  .ay-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .ay-card { display: block; padding: 14px 16px; border: 1px solid var(--borde); border-radius: 12px; background: var(--tarjeta, #fff); color: inherit; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
+  .ay-card:hover { border-color: var(--primario, #1f6feb); box-shadow: 0 4px 14px #0000000f; }
+  .ay-card b { display: block; margin-bottom: 4px; }
+  .ay-card p { margin: 0; font-size: 13px; color: var(--suave); }
+  .ay-tags { margin-top: 8px; display: flex; gap: 4px; flex-wrap: wrap; }
+  .ay-tag { font-size: 11px; padding: 1px 7px; border-radius: 99px; background: #eef2ff; color: #3730a3; }
+  .ay-tag.rec { background: #ecfdf5; color: #047857; } .ay-tag.vid { background: #fff7ed; color: #c2410c; }
+  .ay-art { font-size: 15px; line-height: 1.65; }
+  .ay-art h1 { font-size: 26px; margin: 0 0 6px; } .ay-art h2 { font-size: 19px; margin: 26px 0 8px; } .ay-art h3 { font-size: 16px; margin: 18px 0 6px; }
+  .ay-art img { max-width: 100%; border: 1px solid var(--borde); border-radius: 10px; margin: 8px 0; box-shadow: 0 4px 14px #0000000d; }
+  .ay-art ol, .ay-art ul { padding-left: 22px; } .ay-art li { margin: 4px 0; }
+  .ay-art blockquote { margin: 12px 0; padding: 10px 14px; background: #fffbeb; border-left: 4px solid #f59e0b; border-radius: 6px; }
+  .ay-art blockquote p { margin: 0; }
+  .ay-art code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .ay-art table { border-collapse: collapse; margin: 10px 0; } .ay-art td, .ay-art th { border: 1px solid var(--borde); padding: 6px 10px; text-align: left; }
+  .ay-lado a { display: block; padding: 6px 10px; border-radius: 8px; color: inherit; text-decoration: none; font-size: 14px; }
+  .ay-lado a.sel { background: #eff6ff; color: #1d4ed8; font-weight: 600; }
+  .ay-dos { display: grid; grid-template-columns: 1fr 240px; gap: 24px; align-items: start; }
+  @media (max-width: 900px) { .ay-dos { grid-template-columns: 1fr; } }
+</style>

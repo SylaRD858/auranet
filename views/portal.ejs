@@ -21,6 +21,7 @@
       <% if (plan) { %><dt>Velocidad</dt><dd><%= plan.bajada %> / <%= plan.subida %></dd><dt>Mensualidad</dt><dd><%= dinero(plan.precio) %></dd><% } %>
       <dt>Código</dt><dd><%= c.codigo %></dd>
     </dl></div></div>
+    <a class="btn" href="/ayuda/portal-cliente" style="margin-bottom:12px"><%- icono('CircleHelp') %>Ayuda</a>
     <div class="tarjeta"><div class="cab"><%- icono('KeyRound') %><h2>Cambiar mi contraseña</h2></div><div class="cuerpo">
       <form method="post" action="/mi-cuenta/clave"><div class="campos" style="grid-template-columns:1fr">
         <div class="campo"><label>Contraseña actual</label><input type="password" name="actual" required></div>

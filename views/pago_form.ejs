@@ -1,7 +1,7 @@
 <%- include('partials/top', { titulo: 'Registrar pago' }) %>
 <% if (!c) { %>
 <div class="tarjeta"><div class="cab"><%- icono('Search') %><h2>Buscar cliente</h2></div><div class="cuerpo">
-  <form method="get" style="display:flex;gap:8px"><input name="q" value="<%= q %>" placeholder="Nombre, cédula, código, PPPoE…" autofocus><button class="btn prim">Buscar</button></form>
+  <form method="get" style="display:flex;gap:8px"><input name="q" id="buscar-pago" value="<%= q %>" placeholder="Nombre, cédula, código, PPPoE…" autofocus><button class="btn prim">Buscar</button></form>
 </div>
 <% if (q) { %><div class="cuerpo sin"><% if (!resultados.length) { %><div class="vacio">Sin resultados</div><% } else { %>
   <table><tbody><% resultados.forEach(r => { %>

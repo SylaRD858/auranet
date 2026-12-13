@@ -1,0 +1,51 @@
+{
+  "crear-cliente": { "titulo": "Registrar un cliente", "pasos": [
+    { "ruta": "/clientes", "ir": "/clientes", "sel": "a[href=\"/clientes/nuevo\"]", "texto": "Para registrar un cliente nuevo, toca <b>Nuevo cliente</b>.", "espera": "click" },
+    { "ruta": "/clientes/nuevo", "ir": "/clientes/nuevo", "sel": "[name=nombre]", "texto": "Escribe el <b>nombre completo</b> del cliente, como sale en su cédula." },
+    { "ruta": "/clientes/nuevo", "sel": "[name=telefono]", "texto": "Su <b>teléfono o WhatsApp</b>. Con él se le puede escribir directo desde AuraNet." },
+    { "ruta": "/clientes/nuevo", "sel": "[name=zona_id]", "texto": "La <b>zona</b> donde vive. La zona decide qué día se le factura y cuándo se le corta." },
+    { "ruta": "/clientes/nuevo", "sel": "[name=sector]", "texto": "El <b>sector o barrio</b> y la dirección ayudan al técnico y al cobrador a llegar." },
+    { "ruta": "/clientes/nuevo", "sel": "[name=plan_id]", "texto": "El <b>plan</b> de internet que contrató. De aquí sale lo que paga cada mes." },
+    { "ruta": "/clientes/nuevo", "sel": "[name=router_id]", "texto": "El <b>router MikroTik</b> por donde se conecta." },
+    { "ruta": "/clientes/nuevo", "sel": "[name=conexion]", "texto": "<b>Cómo se conecta</b>: por PPPoE (usuario y clave) o por IP fija. Según lo que elijas, salen los campos que hacen falta." },
+    { "ruta": "/clientes/nuevo", "sel": "form .pie-form .btn.prim", "texto": "Cuando termines, toca <b>Guardar</b>. AuraNet lo crea también en el router y le genera su WiFi si lo tienes activado." }
+  ]},
+  "cobrar": { "titulo": "Cobrar en la oficina", "pasos": [
+    { "ruta": "/pagos/nuevo", "ir": "/pagos/nuevo", "sel": "#buscar-pago", "texto": "Escribe el <b>nombre, cédula, código o usuario PPPoE</b> del cliente y toca <b>Buscar</b>." },
+    { "ruta": "/pagos/nuevo", "sel": "a[href^=\"/pagos/nuevo?cliente=\"]", "texto": "Toca <b>Cobrar</b> en el cliente correcto. (Si no sale ninguno, busca primero.)", "espera": "click" },
+    { "ruta": "/pagos/nuevo", "sel": "#monto", "texto": "El <b>monto</b> ya viene con lo que debe. Puedes cambiarlo si paga una parte o paga de más (lo de más queda como saldo a favor)." },
+    { "ruta": "/pagos/nuevo", "sel": "select[name=metodo]", "texto": "<b>Cómo pagó</b>: efectivo, transferencia, depósito o tarjeta." },
+    { "ruta": "/pagos/nuevo", "sel": "input[name=referencia]", "texto": "Si fue transferencia o depósito, pon el <b>número de referencia</b>." },
+    { "ruta": "/pagos/nuevo", "sel": "form[action=\"/pagos\"] .btn.prim", "texto": "Toca <b>Registrar pago</b>. Si estaba cortado y queda al día, se reconecta solo. Después te pregunta qué quieres imprimir." }
+  ]},
+  "cobros-calle": { "titulo": "Cobrar en la calle", "pasos": [
+    { "ruta": "/cobros", "ir": "/cobros", "sel": ".cob-filtro", "texto": "Aquí están los clientes que deben. Filtra por <b>zona</b> o busca por nombre para armar tu ruta." },
+    { "ruta": "/cobros", "sel": ".cob-cli .cob-deuda", "texto": "Cada cliente muestra <b>cuánto debe</b> y cuántas facturas." },
+    { "ruta": "/cobros", "sel": ".cob-cli .cob-acc", "texto": "Desde aquí lo <b>llamas</b>, le escribes por <b>WhatsApp</b>, abres el mapa para <b>ir</b>, lo <b>cobras</b> o anotas una <b>promesa de pago</b>." },
+    { "ruta": "/cobros", "sel": ".cob-cli .cob-acc .btn.prim", "texto": "Toca <b>Cobrar</b>.", "espera": "click" },
+    { "ruta": "/cobros", "sel": "form.cob-form[data-f=pagar]:not([hidden]) [name=monto]", "texto": "Revisa el <b>monto</b> y cómo pagó." },
+    { "ruta": "/cobros", "sel": "form.cob-form[data-f=pagar]:not([hidden]) .btn.prim", "texto": "Toca <b>Guardar cobro</b>. El dinero queda en <b>tu caja</b> hasta que hagas el cuadre." }
+  ]},
+  "cuadre-caja": { "titulo": "Hacer el cuadre de caja", "pasos": [
+    { "ruta": "/cobros/caja", "ir": "/cobros/caja", "sel": ".tarjeta", "texto": "En <b>Mi caja</b> está todo lo que cobraste desde tu último cuadre, y los gastos que pagaste con ese dinero." },
+    { "ruta": "/cobros/caja", "sel": "[name=contado]", "texto": "Cuenta el efectivo y escribe <b>cuánto entregas</b>. Si no cuadra, AuraNet anota la diferencia." },
+    { "ruta": "/cobros/caja", "sel": "form[action=\"/cobros/caja/cerrar\"] [name=nota]", "texto": "Si falta o sobra, explica por qué en la <b>nota</b>." },
+    { "ruta": "/cobros/caja", "sel": "form[action=\"/cobros/caja/cerrar\"] .btn.prim", "texto": "Toca <b>Cerrar y entregar</b>. Quien recibe el dinero lo marca como <b>Recibido</b> en su pantalla." }
+  ]},
+  "ticket-nuevo": { "titulo": "Crear un ticket de avería", "pasos": [
+    { "ruta": "/tickets", "ir": "/tickets", "sel": "a[href=\"/tickets/nuevo\"]", "texto": "Toca <b>Nuevo ticket</b>.", "espera": "click" },
+    { "ruta": "/tickets/nuevo", "ir": "/tickets/nuevo", "sel": "#buscar-cli", "texto": "Busca el <b>cliente</b> que reporta. Si la avería es de toda una zona o torre, cambia a <b>avería general</b>." },
+    { "ruta": "/tickets/nuevo", "sel": ".cat-grid", "texto": "Toca <b>qué pasa</b>: sin internet, lento, WiFi…" },
+    { "ruta": "/tickets/nuevo", "sel": "[name=descripcion]", "texto": "Explica <b>qué pasa</b> con las palabras del cliente." },
+    { "ruta": "/tickets/nuevo", "sel": "[name=prioridad]", "texto": "La <b>prioridad</b>: urgente si no tiene servicio." },
+    { "ruta": "/tickets/nuevo", "sel": "[name=asignado_id]", "texto": "<b>Asígnalo</b> a un técnico. Le llega un aviso al celular." },
+    { "ruta": "/tickets/nuevo", "sel": "form .pie-form .btn.prim", "texto": "Toca <b>Crear ticket</b>." }
+  ]},
+  "gasto-rapido": { "titulo": "Registrar un gasto", "pasos": [
+    { "ruta": "/panel", "ir": "/panel", "sel": "button[onclick*=\"m-gasto\"]", "texto": "Desde el <b>Inicio</b>, toca <b>Registrar gasto</b>.", "espera": "click" },
+    { "ruta": "/panel", "sel": "#m-gasto [name=monto]", "texto": "<b>Cuánto</b> se gastó." },
+    { "ruta": "/panel", "sel": "#m-gasto [name=lugar]", "texto": "<b>Dónde</b>: el colmado, el comedor, la bomba…" },
+    { "ruta": "/panel", "sel": "#m-gasto [name=categoria]", "texto": "<b>De qué</b> fue: comida, combustible, materiales…" },
+    { "ruta": "/panel", "sel": "#m-gasto .btn.prim", "texto": "Toca <b>Guardar gasto</b>. Sale en <b>Finanzas</b> como salida del mes." }
+  ]}
+}

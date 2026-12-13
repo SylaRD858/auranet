@@ -1,0 +1,24 @@
+---
+titulo: Cobrar en la oficina
+resumen: Buscar al cliente, cobrar e imprimir.
+grupo: Cobros y dinero
+para: oficina, admin
+rutas: /pagos/nuevo, /pagos
+orden: 1
+recorrido: cobrar
+video: cobrar
+---
+Ve a **Pagos → Registrar pago**, o toca **Cobrar** en la ficha del cliente.
+
+![Cobrar en la oficina](/static/ayuda/img/cobrar.jpg)
+
+1. **Busca** al cliente y toca **Cobrar**.
+2. El **monto** viene con lo que debe. Si paga una parte, se aplica a la factura más vieja. Si paga de más, queda como **saldo a favor**.
+3. Elige **cómo pagó** y, si es transferencia, la **referencia**.
+4. Toca **Registrar pago**.
+
+Después te pregunta **qué imprimir**. → [Qué imprimir al cobrar](/ayuda/que-imprimir)
+
+> Si estaba **cortado** y con el pago queda al día, se **reconecta solo**.
+
+Para anular un pago mal hecho: en **Pagos**, ábrelo → **Anular**. Hace falta el permiso *Anular pagos*.

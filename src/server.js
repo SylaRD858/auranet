@@ -385,6 +385,29 @@ app.get('/login', (req, res) => res.render('login', { error: null, usuarioIngres
 // ---------- Registro web de empresas (WISP/ISP que quieren probar el sistema) ----------
 const registroAbierto = () => (dbPrincipal.prepare("SELECT valor FROM config WHERE clave = 'saas_registro'").get() || {}).valor === '1';
 const registrosIp = new Map();
+// ---------- Manual y tutoriales ----------
+const ayuda = require('./ayuda');
+const quienAyuda = (req) => (req.usuario ? { permisos: req.permisos } : req.cliente ? { cliente: true } : null);
+const videoDe = (a) => (a && a.video && fs.existsSync(path.join(__dirname, '..', 'public', 'ayuda', 'videos', a.video + '.mp4')) ? `/static/ayuda/videos/${a.video}.mp4` : null);
+app.get('/ayuda', (req, res) => {
+  const q = quienAyuda(req); if (!q) return res.redirect('/login');
+  const busca = String(req.query.q || '').slice(0, 80), para = ayuda.PARA[req.query.para] ? req.query.para : '';
+  let arts = ayuda.buscar(q, busca); if (para) arts = arts.filter((a) => a.para.includes(para));
+  res.render('ayuda', { titulo: 'Ayuda', arts, busca, para, PARA: ayuda.PARA, GRUPOS: ayuda.GRUPOS, esCliente: !!q.cliente, recorridos: ayuda.recorridos(), conVideo: Object.fromEntries(arts.map((a) => [a.slug, !!videoDe(a)])) });
+});
+app.get('/ayuda/pantalla', (req, res) => {
+  const q = quienAyuda(req); if (!q) return res.status(401).json({});
+  const a = ayuda.deRuta(q, String(req.query.ruta || '/'));
+  res.json(a ? { slug: a.slug, titulo: a.titulo, html: a.html, recorrido: a.recorrido && ayuda.recorridos()[a.recorrido] ? a.recorrido : null, video: videoDe(a) } : { ninguno: true });
+});
+app.get('/ayuda/recorridos.json', (req, res) => { if (!quienAyuda(req)) return res.status(401).json({}); res.json(ayuda.recorridos()); });
+app.get('/ayuda/:slug', (req, res) => {
+  const q = quienAyuda(req); if (!q) return res.redirect('/login');
+  const a = ayuda.articulo(q, req.params.slug); if (!a) return res.redirect('/ayuda');
+  const vecinos = ayuda.visibles(q).filter((x) => x.grupo === a.grupo);
+  res.render('ayuda_articulo', { titulo: 'Ayuda · ' + a.titulo, a, vecinos, esCliente: !!q.cliente, video: videoDe(a), recorrido: a.recorrido && ayuda.recorridos()[a.recorrido] ? a.recorrido : null, PARA: ayuda.PARA });
+});
+
 app.get('/registro', (req, res) => {
   if (!registroAbierto()) return res.status(404).render('registro', { cerrado: true, error: null, v: {}, listo: null, cfgP: {} });
   res.render('registro', { cerrado: false, error: null, v: {}, listo: null, nuevas: sus.ajustesNuevas() });

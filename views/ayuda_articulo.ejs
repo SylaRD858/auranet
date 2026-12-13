@@ -1,0 +1,18 @@
+<% if (esCliente) { %><!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title><%= a.titulo %></title><link rel="stylesheet" href="/static/app.css"></head><body style="padding:16px;max-width:820px;margin:auto"><a href="/ayuda">← Ayuda</a><% } else { %><%- include('partials/top', { titulo: 'Ayuda' }) %><% } %>
+<%- include('partials/ayuda_estilo') %>
+<div class="ay-dos ay-wrap">
+  <div class="tarjeta"><div class="cuerpo ay-art">
+    <div class="ayuda" style="margin-bottom:6px"><a href="/ayuda">Ayuda</a> › <%= a.grupo %></div>
+    <h1><%= a.titulo %></h1>
+    <div class="ay-tags" style="margin-bottom:14px"><% a.para.forEach(x => { %><span class="ay-tag"><%= PARA[x] %></span><% }) %></div>
+    <% if (recorrido || video) { %><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+      <% if (recorrido && !esCliente) { %><button type="button" class="btn prim" data-recorrido="<%= recorrido %>"><%- icono('MousePointerClick') %>Hazlo conmigo, paso a paso</button><% } %>
+      <% if (video) { %><a class="btn" href="#video"><%- icono('PlayCircle') %>Ver el video</a><% } %></div><% } %>
+    <% if (video) { %><video id="video" src="<%= video %>" controls preload="metadata" playsinline style="width:100%;border-radius:10px;border:1px solid var(--borde);margin-bottom:10px;background:#000"></video><% } %>
+    <%- a.html %>
+  </div></div>
+  <aside class="tarjeta ay-lado"><div class="cuerpo"><div class="ayuda" style="margin-bottom:6px"><%= a.grupo %></div>
+    <% vecinos.forEach(v => { %><a href="/ayuda/<%= v.slug %>" class="<%= v.slug === a.slug ? 'sel' : '' %>"><%= v.titulo %></a><% }) %>
+    <a href="/ayuda" style="margin-top:8px">← Todo el manual</a></div></aside>
+</div>
+<% if (esCliente) { %></body></html><% } else { %><%- include('partials/bottom') %><% } %>

@@ -1,0 +1,19 @@
+<% if (esCliente) { %><!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ayuda</title><link rel="stylesheet" href="/static/app.css"></head><body style="padding:16px"><a href="/mi-cuenta">← Mi cuenta</a><% } else { %><%- include('partials/top', { titulo: 'Ayuda' }) %><% } %>
+<%- include('partials/ayuda_estilo') %>
+<div class="ay-wrap">
+  <h1 style="margin:0 0 4px">Manual de AuraNet</h1>
+  <p class="ayuda" style="margin:0 0 14px">Busca lo que quieres hacer. Los que dicen <b>Hazlo conmigo</b> te llevan paso a paso sobre la pantalla real.</p>
+  <form class="ay-busca" method="get"><input name="q" value="<%= busca %>" placeholder="Ej.: cobrar, cortar a un cliente, subir ONU, cuadre de caja…" autofocus>
+    <% if (para) { %><input type="hidden" name="para" value="<%= para %>"><% } %><button class="btn prim"><%- icono('Search') %>Buscar</button></form>
+  <% if (!esCliente) { %><div class="seg" style="margin-bottom:6px;flex-wrap:wrap"><a href="/ayuda<%= busca ? '?q=' + encodeURIComponent(busca) : '' %>" class="<%= para ? '' : 'sel' %>">Todo</a>
+    <% Object.entries(PARA).forEach(([k, t]) => { %><a href="/ayuda?para=<%= k %><%= busca ? '&q=' + encodeURIComponent(busca) : '' %>" class="<%= para === k ? 'sel' : '' %>"><%= t %></a><% }) %></div><% } %>
+  <% if (!arts.length) { %><div class="vacio" style="margin-top:20px">No encontré nada con "<%= busca %>". Prueba con otra palabra.</div><% } %>
+  <% GRUPOS.forEach(g => { const l = arts.filter(a => a.grupo === g); if (!l.length) return; %>
+    <div class="ay-grupo"><%= g %></div>
+    <div class="ay-lista"><% l.forEach(a => { %>
+      <a class="ay-card" href="/ayuda/<%= a.slug %>"><b><%= a.titulo %></b><p><%= a.resumen %></p>
+        <div class="ay-tags"><% a.para.forEach(x => { %><span class="ay-tag"><%= PARA[x] %></span><% }) %><% if (a.recorrido && recorridos[a.recorrido]) { %><span class="ay-tag rec">Hazlo conmigo</span><% } %><% if (conVideo[a.slug]) { %><span class="ay-tag vid">Video</span><% } %></div></a>
+    <% }) %></div>
+  <% }) %>
+</div>
+<% if (esCliente) { %></body></html><% } else { %><%- include('partials/bottom') %><% } %>
