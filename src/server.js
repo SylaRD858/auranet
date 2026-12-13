@@ -438,7 +438,8 @@ app.get('/panel', permiso('dashboard.ver'), (req, res) => {
     d.trafico = tr.serieTiempo('red:%', '24h');
     d.conectados = tr.conectadosAhora();
   }
-  res.render('panel', { d, TK: tk });
+  const lugaresGasto = tiene(req, 'inventario.gestionar') ? db.prepare("SELECT lugar FROM inv_compras WHERE tipo = 'gasto' AND lugar IS NOT NULL GROUP BY lugar ORDER BY MAX(id) DESC LIMIT 30").all().map((x) => x.lugar) : [];
+  res.render('panel', { d, TK: tk, categoriasGasto: inv.CATEGORIAS, lugaresGasto });
 });
 
 // ---------- clientes ----------
@@ -2405,7 +2406,7 @@ app.post('/inventario/gastos', permiso('inventario.gestionar'), (req, res) => {
     registrar('Gasto sin factura', { usuario_id: req.usuario.id, detalle: `RD$ ${req.body.monto} · ${req.body.lugar}` });
     flash(req, 'ok', `Gasto de RD$ ${Number(String(req.body.monto).replace(/,/g, '')).toLocaleString('es-DO')} en ${req.body.lugar} guardado.`);
   } catch (e) { flash(req, 'error', e.message); }
-  res.redirect('/inventario?v=compras');
+  res.redirect(req.body.volver === '/panel' ? '/panel' : '/inventario?v=compras');
 });
 app.post('/inventario/compras/:id/borrar', permiso('inventario.gestionar'), (req, res) => {
   const c = inv.compra(req.params.id);

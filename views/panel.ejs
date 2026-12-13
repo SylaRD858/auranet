@@ -1,4 +1,21 @@
 <%- include('partials/top', { titulo: 'Inicio' }) %>
+<% if (puede('inventario.gestionar')) { %>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+  <button type="button" class="btn prim" onclick="document.getElementById('m-gasto').hidden=false;document.querySelector('#m-gasto [name=monto]').focus()"><%- icono('Wallet') %>Registrar gasto</button>
+  <a class="btn" href="/inventario/entrada"><%- icono('ScanText') %>Registrar factura</a>
+</div>
+<div class="modal-fondo" id="m-gasto" hidden onclick="if (event.target === this) this.hidden = true"><div class="modal-caja">
+  <h3 style="margin:0 0 10px">Gasto sin factura</h3>
+  <form method="post" action="/inventario/gastos"><input type="hidden" name="volver" value="/panel"><div class="campos">
+    <div class="campo"><label>Cuánto (RD$)</label><input name="monto" inputmode="decimal" required></div>
+    <div class="campo"><label>Dónde</label><input name="lugar" required maxlength="80" placeholder="Ej.: Colmado La Esquina, comedor" list="l-lugares"></div>
+    <div class="campo"><label>De qué</label><select name="categoria"><% Object.entries(categoriasGasto).forEach(([k, t]) => { %><option value="<%= k %>"><%= t %></option><% }) %></select></div>
+    <div class="campo"><label>Fecha</label><input type="date" name="fecha" value="<%= new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' }) %>"></div>
+    <div class="campo" style="grid-column:1/-1"><label>Nota</label><input name="nota" maxlength="200" placeholder="Ej.: almuerzo de la brigada"></div></div>
+    <datalist id="l-lugares"><% (lugaresGasto || []).forEach(l => { %><option value="<%= l %>"><% }) %></datalist>
+    <div class="pie-form"><button type="button" class="btn" onclick="document.getElementById('m-gasto').hidden=true">Cancelar</button><button class="btn prim"><%- icono('Save') %>Guardar gasto</button></div></form>
+</div></div>
+<% } %>
 <div class="stats">
   <% if (d.clientes) { %>
   <a class="stat" href="/clientes?filtro=activos"><span class="bola b-verde"><%- icono('Wifi') %></span><div><div class="num"><%= d.clientes.activos || 0 %></div><div class="lbl">Clientes activos</div></div></a>
