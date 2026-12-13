@@ -7,7 +7,56 @@
   .imp-barra { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--borde); border-radius: 10px; margin-bottom: 10px; }
   .imp-barra .campo { margin: 0; }
 </style>
-<div class="tarjeta"><div class="cab"><%- icono('Download') %><h2>Importar clientes de <%= r.nombre %></h2><a class="btn peq" href="/routers/<%= r.id %>/ver" style="margin-left:auto">Volver al router</a></div><div class="cuerpo">
+<% if (puede('planes.gestionar')) { %>
+<div class="tarjeta" id="planes-r"><div class="cab"><%- icono('Gauge') %><h2>1. Planes de <%= r.nombre %></h2><span class="ayuda">Hazlo primero: así los clientes salen con su plan</span></div><div class="cuerpo">
+  <p class="ayuda" style="margin-top:0">Lee los <b>perfiles PPPoE</b> (con su velocidad) y las <b>velocidades de las colas simples</b>. Cada velocidad de cola sale una sola vez aunque la usen muchos clientes. Los que ya tienen plan en AuraNet salen marcados como <b>ya existe</b>. En el router no se cambia nada.</p>
+  <div id="pl-estado"><button type="button" class="btn prim" id="pl-leer"><%- icono('Search') %>Leer planes del router</button></div>
+  <div id="pl-zona" hidden>
+    <div style="overflow-x:auto"><table class="imp-tabla" style="min-width:720px"><thead><tr><th style="width:30px"><input type="checkbox" id="pl-todos" checked></th><th>En el router</th><th>Nombre del plan</th><th>Bajada / subida</th><th>Lo usan</th><th>Precio al mes</th></tr></thead><tbody id="pl-l"></tbody></table></div>
+    <div id="pl-msg" class="aviso" hidden style="margin-top:10px"></div>
+    <div class="pie-form"><button type="button" class="btn prim" id="pl-ok"><%- icono('Plus') %>Crear los planes marcados</button></div>
+  </div>
+</div></div>
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s), esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  let L = [];
+  const leer = async () => {
+    $('#pl-estado').innerHTML = '<span class="ayuda">Leyendo el router…</span>';
+    const d = await fetch(location.pathname + '/planes').then((r) => r.json()).catch(() => ({ error: 'No se pudo conectar' }));
+    if (d.error) { $('#pl-estado').innerHTML = '<div class="aviso error">' + esc(d.error) + '</div>'; return; }
+    L = d.lista; const nuevos = L.filter((x) => !x.ya).length;
+    $('#pl-estado').innerHTML = '<div class="aviso" style="margin-bottom:10px">' + L.length + ' en el router: <b>' + nuevos + ' sin plan</b> en AuraNet' + (L.length - nuevos ? ', ' + (L.length - nuevos) + ' ya existen' : '') + '.</div>';
+    $('#pl-l').innerHTML = L.map((x, i) => '<tr data-i="' + i + '"' + (x.ya ? ' class="ya"' : '') + '><td><input type="checkbox" class="pl-ck"' + (x.ya ? ' disabled' : x.bajada ? ' checked' : '') + '></td>'
+      + '<td><b>' + esc(x.tipo === 'pppoe' ? x.perfil : 'Cola simple') + '</b><div class="ayuda">' + (x.tipo === 'pppoe' ? 'Perfil PPPoE' : 'Velocidad de cola') + (x.ya ? ' · ya existe: ' + esc(x.ya) : '') + '</div></td>'
+      + '<td><input type="text" data-k="nombre" value="' + esc(x.nombre) + '" maxlength="60"' + (x.ya ? ' disabled' : '') + '></td>'
+      + '<td>' + (x.bajada ? esc(x.bajada) + ' / ' + esc(x.subida) : '<span class="ayuda">sin velocidad en el router</span>') + '</td>'
+      + '<td>' + x.usan + ' cliente' + (x.usan === 1 ? '' : 's') + '</td>'
+      + '<td><input type="text" data-k="precio" inputmode="decimal" placeholder="RD$" style="min-width:90px"' + (x.ya ? ' disabled' : '') + '></td></tr>').join('');
+    $('#pl-zona').hidden = !nuevos;
+  };
+  $('#pl-leer').onclick = leer;
+  $('#pl-todos').onchange = (e) => document.querySelectorAll('.pl-ck:not(:disabled)').forEach((c) => (c.checked = e.target.checked));
+  $('#pl-ok').onclick = () => {
+    const sel = [...document.querySelectorAll('#pl-l tr')].filter((tr) => tr.querySelector('.pl-ck').checked), m = $('#pl-msg'); m.hidden = false; m.className = 'aviso';
+    if (!sel.length) { m.textContent = 'Marca los planes que vas a crear.'; return; }
+    const sinPrecio = sel.filter((tr) => !(Number(tr.querySelector('[data-k=precio]').value.replace(/,/g, '')) > 0)).length;
+    m.innerHTML = '¿Crear <b>' + sel.length + '</b> plan' + (sel.length === 1 ? '' : 'es') + '?' + (sinPrecio ? ' <b>' + sinPrecio + '</b> no tienen precio: quedarán en RD$ 0 hasta que se lo pongas en Planes.' : '') + ' <button type="button" class="btn peq" id="pl-no">No</button> <button type="button" class="btn peq prim" id="pl-si">Sí, crear</button>';
+    $('#pl-no').onclick = () => (m.hidden = true);
+    $('#pl-si').onclick = async () => {
+      m.textContent = 'Creando…';
+      const r = await fetch(location.pathname + '/planes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ planes: sel.map((tr) => ({ clave: L[tr.dataset.i].clave, nombre: tr.querySelector('[data-k=nombre]').value, precio: tr.querySelector('[data-k=precio]').value })) }) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo conectar' }));
+      if (r.error) { m.className = 'aviso error'; m.textContent = r.error; return; }
+      await leer();
+      const m2 = $('#pl-msg'); m2.hidden = false; m2.className = 'aviso ok';
+      m2.innerHTML = '<b>' + r.creados.length + ' plan' + (r.creados.length === 1 ? '' : 'es') + ' creado' + (r.creados.length === 1 ? '' : 's') + ':</b> ' + r.creados.map(esc).join(', ') + (r.saltados.length ? '<br>No se crearon: ' + r.saltados.map(esc).join('; ') : '') + '<br>Ahora lee los clientes abajo: ya salen con su plan.';
+      $('#pl-zona').hidden = false;
+    };
+  };
+})();
+</script>
+<% } %>
+<div class="tarjeta"><div class="cab"><%- icono('Download') %><h2>2. Clientes de <%= r.nombre %></h2><a class="btn peq" href="/routers/<%= r.id %>/ver" style="margin-left:auto">Volver al router</a></div><div class="cuerpo">
   <p class="ayuda" style="margin-top:0">Lee los <b>usuarios PPPoE</b> y las <b>colas simples</b> del router que todavía no son de ningún cliente en AuraNet. Marcas los que quieres, revisas el nombre, el plan y la zona, y se crean todos de una vez. <b>En el router no se cambia nada</b>: se quedan con su usuario, su clave y su IP.</p>
   <div id="imp-estado"><button type="button" class="btn prim" id="imp-leer"><%- icono('Search') %>Leer el router</button></div>
   <div id="imp-zona" hidden>

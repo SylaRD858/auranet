@@ -8,6 +8,15 @@ orden: 2
 ---
 Si ya tienes clientes funcionando en tu MikroTik, no hace falta registrarlos uno por uno.
 
+## 1. Primero los planes
+En la misma página, **Leer planes del router** trae:
+- los **perfiles PPPoE** con su velocidad (el *rate-limit* del perfil),
+- las **velocidades de las colas simples**, cada una **una sola vez** aunque la usen muchos clientes.
+
+Los que ya tienen plan en AuraNet salen como **ya existe**. Ponle nombre y precio a los nuevos y toca **Crear los planes marcados**. Así, al importar los clientes, cada uno sale con su plan.
+
+## 2. Después los clientes
+
 1. Ve a **Clientes → Importar del router** (o, en la página del router, **Importar clientes**).
 2. Toca **Leer el router**. AuraNet trae los **usuarios PPPoE** y las **colas simples** que todavía no son de ningún cliente.
 3. Revisa cada fila:

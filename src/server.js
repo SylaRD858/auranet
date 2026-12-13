@@ -2004,7 +2004,7 @@ function candidatosImportar(r, ppp, colas) {
   }
   for (const q of colas) if (q.ip && !ips.has(q.ip) && !/^AuraNet/i.test(q.nombre)) {
     const pl = porVel(q.bajada, q.subida);
-    l.push({ clave: 'c:' + q.ip, tipo: 'cola', usuario: '', ip: q.ip, perfil: `${q.bajada || '?'}/${q.subida || '?'}`, plan_id: pl ? pl.id : null, nombre: nombreDe(q.comentario || q.nombre, q.nombre || q.ip), comentario: q.comentario, conectado: null, deshabilitado: q.deshabilitado });
+    l.push({ clave: 'c:' + q.ip, tipo: 'cola', usuario: '', ip: q.ip, perfil: `${velTxt(q.bajada) || '?'}/${velTxt(q.subida) || '?'}`, plan_id: pl ? pl.id : null, nombre: nombreDe(q.comentario || q.nombre, q.nombre || q.ip), comentario: q.comentario, conectado: null, deshabilitado: q.deshabilitado });
   }
   return { lista: l, planes: planes.map((p) => ({ id: p.id, nombre: p.nombre, tipo: p.tipo })) };
 }
@@ -2012,6 +2012,51 @@ async function leerParaImportar(r) {
   const [ppp, colas] = await Promise.all([conTimeout(mk.usuariosPppoe(r, { conClave: true }), 20000).catch(() => []), conTimeout(mk.colasSimples(r), 20000).catch(() => [])]);
   return { ppp, colas };
 }
+// ---------- Importar planes del router ----------
+// Perfiles PPPoE que ningún plan usa, y las velocidades de las colas simples que ningún plan de cola tiene (cada velocidad una sola vez)
+const velTxt = (v) => { const n = velNum(v); if (!n) return ''; return n % 1e9 === 0 ? n / 1e9 + 'G' : n % 1e6 === 0 ? n / 1e6 + 'M' : n % 1e3 === 0 ? n / 1e3 + 'K' : String(n); };
+async function planesParaImportar(r) {
+  const [perfiles, colas] = await Promise.all([conTimeout(mk.perfilesPppoe(r), 20000), conTimeout(mk.colasSimples(r), 20000).catch(() => [])]);
+  const planes = db.prepare('SELECT id, nombre, bajada, subida, perfil_pppoe, tipo FROM planes').all();
+  const porPerfil = new Map(planes.filter((p) => p.perfil_pppoe).map((p) => [p.perfil_pppoe, p]));
+  const pppoe = perfiles.filter((p) => p.nombre && !/^default(-encryption)?$/i.test(p.nombre) && p.nombre !== (r.perfil_corte || 'CORTE') && !/corte|suspend|moros/i.test(p.nombre))
+    .map((p) => ({ clave: 'p:' + p.nombre, tipo: 'pppoe', perfil: p.nombre, nombre: p.nombre, bajada: velTxt(p.bajada), subida: velTxt(p.subida), usan: p.usuarios, ya: porPerfil.get(p.nombre) ? porPerfil.get(p.nombre).nombre : null }));
+  const grupos = new Map();
+  for (const q of colas) {
+    if (!q.ip || /^AuraNet/i.test(q.nombre) || !velNum(q.bajada) || !velNum(q.subida)) continue;
+    const k = velNum(q.bajada) + '/' + velNum(q.subida), g = grupos.get(k) || { bajada: velTxt(q.bajada), subida: velTxt(q.subida), usan: 0 };
+    g.usan++; grupos.set(k, g);
+  }
+  const cola = [...grupos.values()].map((g) => {
+    const ya = planes.find((p) => p.tipo === 'cola_simple' && velNum(p.bajada) === velNum(g.bajada) && velNum(p.subida) === velNum(g.subida));
+    return { clave: `c:${g.bajada}/${g.subida}`, tipo: 'cola_simple', perfil: '', nombre: `Cola ${g.bajada}/${g.subida}`, bajada: g.bajada, subida: g.subida, usan: g.usan, ya: ya ? ya.nombre : null };
+  }).sort((a, b) => velNum(a.bajada) - velNum(b.bajada));
+  return [...pppoe.sort((a, b) => velNum(a.bajada) - velNum(b.bajada)), ...cola];
+}
+app.get('/routers/:id/importar/planes', permiso('planes.gestionar'), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !routerOk(req, r.id) || r.simulacion) return res.json({ error: 'Router no disponible' });
+  try { res.json({ lista: await planesParaImportar(r) }); } catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
+});
+app.post('/routers/:id/importar/planes', permiso('planes.gestionar'), express.json(), async (req, res) => {
+  const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
+  if (!r || !routerOk(req, r.id) || r.simulacion) return res.json({ error: 'Router no disponible' });
+  try {
+    const disp = new Map((await planesParaImportar(r)).filter((x) => !x.ya).map((x) => [x.clave, x]));
+    const creados = [], saltados = [];
+    const ins = db.prepare('INSERT INTO planes (nombre, bajada, subida, precio, perfil_pppoe, activo, tipo) VALUES (?, ?, ?, ?, ?, 1, ?)');
+    for (const f of (Array.isArray(req.body.planes) ? req.body.planes : []).slice(0, 300)) {
+      const x = disp.get(String(f.clave || ''));
+      if (!x) { saltados.push(`${String(f.clave || '').slice(2)}: ya hay un plan con eso`); continue; }
+      const nombre = String(f.nombre || '').trim().slice(0, 60) || x.nombre, precio = Number(String(f.precio || '').replace(/,/g, '')) || 0;
+      if (!x.bajada || !x.subida) { saltados.push(`${nombre}: el perfil no tiene velocidad en el router (rate-limit); créalo a mano`); continue; }
+      ins.run(nombre, x.bajada, x.subida, precio, x.tipo === 'pppoe' ? x.perfil : '', x.tipo);
+      disp.delete(x.clave); creados.push(nombre);
+    }
+    if (creados.length) registrar('Planes importados del router', { usuario_id: req.usuario.id, detalle: `${r.nombre}: ${creados.join(', ')}` });
+    res.json({ ok: true, creados, saltados });
+  } catch (e) { res.json({ error: e.message || 'No se pudo leer el router' }); }
+});
 app.get('/routers/:id/importar', permiso('clientes.crear'), (req, res) => {
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
   if (!r || !routerOk(req, r.id)) return res.redirect('/routers');

@@ -553,6 +553,18 @@ async function usuariosPppoe(router, { conClave = false, usuario = null } = {}) 
   }
 }
 
+// Perfiles PPPoE con su velocidad (rate-limit "rx/tx": rx es lo que sube el cliente, tx lo que baja) y cuántos usuarios los usan
+async function perfilesPppoe(router) {
+  const api = await conectar(router);
+  try {
+    const [perfiles, secrets] = await Promise.all([consultar(api, '/ppp/profile/print').catch(() => []), consultar(api, '/ppp/secret/print').catch(() => [])]);
+    return perfiles.map((p) => {
+      const [rx, tx] = String(p['rate-limit'] || '').trim().split(/\s+/)[0].split('/');
+      return { nombre: p.name || '', subida: rx || '', bajada: tx || rx || '', usuarios: secrets.filter((x) => x.profile === p.name).length, defecto: p.default === 'true' };
+    });
+  } finally { api.close().catch(() => {}); }
+}
+
 // Colas simples fijas (no las dinámicas del PPPoE): para importar clientes por IP
 async function colasSimples(router) {
   const api = await conectar(router);
@@ -888,4 +900,4 @@ async function claveSecrets(router, usuarios, clave) {
   }
 }
 
-module.exports = { colasSimples, claveSecrets, diagnostico, conectar, consultar, segundos, equiposEnRouter, sesionesRouter, usuariosPppoe, borrarEquipos, colaGuardar, colaAccion, colaAccionVarias, arreglarBindings, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
+module.exports = { perfilesPppoe, colasSimples, claveSecrets, diagnostico, conectar, consultar, segundos, equiposEnRouter, sesionesRouter, usuariosPppoe, borrarEquipos, colaGuardar, colaAccion, colaAccionVarias, arreglarBindings, macPorIp, amarreEn, AMARRES, amarreLimpio, amarreTexto, reglasCorte, scriptCorte, revisarCorte, instalarCorte, quitarCorte, velocidadCola, esColaC, amarreDe, sincronizarCola, vivoRouter, reiniciar, natAcceso, quitarNat, natAntena, quitarNatAntena, leerPools, limites, aplicarPerfil, aplicarCola, cambiarVelocidad, tocarPuerto, leerTodo, velocidadAhora, probar, sincronizarSecret, suspender, activar, estadoEnRouter };
