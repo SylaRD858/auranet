@@ -1388,20 +1388,33 @@ app.get('/mi-pago', staff, (req, res) => {
   res.render('mi_pago', { titulo: 'Mi pago', e, calc: e && e.activo ? nom.calcular(req.usuario.id, mes) : null, mes, nombreMes: nom.nombreMes, historial: nom.historial(req.usuario.id), adelantos: nom.adelantos(req.usuario.id, { pendientes: true }), pagado: nom.pagoDe(req.usuario.id, mes) });
 });
 
-// ---------- reportes ----------
-app.get('/reportes', permiso('finanzas.reportes'), (req, res) => {
-  const meses = db.prepare(`SELECT strftime('%Y-%m', fecha) mes, SUM(monto) total, COUNT(*) n FROM pagos
-    WHERE anulado = 0 AND fecha >= date('now','localtime','start of month','-11 months') GROUP BY mes ORDER BY mes`).all();
-  const metodos = db.prepare(`SELECT metodo, SUM(monto) total, COUNT(*) n FROM pagos WHERE anulado = 0
-    AND strftime('%Y-%m', fecha) = strftime('%Y-%m','now','localtime') GROUP BY metodo ORDER BY total DESC`).all();
-  const cobradores = db.prepare(`SELECT COALESCE(u.nombre,'—') nombre, SUM(pg.monto) total, COUNT(*) n FROM pagos pg
-    LEFT JOIN usuarios u ON u.id = pg.usuario_id WHERE pg.anulado = 0
-    AND strftime('%Y-%m', pg.fecha) = strftime('%Y-%m','now','localtime') GROUP BY u.id ORDER BY total DESC`).all();
-  const esperado = db.prepare(`SELECT COALESCE(SUM(${PRECIO()}),0) t FROM clientes c JOIN planes p ON p.id = c.plan_id
-    WHERE c.estado != 'retirado'`).get().t;
-  res.render('reportes', { meses, metodos, cobradores, esperado });
+// ---------- finanzas ----------
+const fin = require('./finanzas');
+app.get('/finanzas', permiso('finanzas.reportes'), (req, res) => {
+  const r = fin.resumen(req.query.mes);
+  res.render('finanzas', { titulo: 'Finanzas', categoriasGasto: inv.CATEGORIAS, r, serie: fin.serie(r.mes), cobrar: fin.porCobrar(), fijos: fin.fijos(r.mes), metodos: db.prepare("SELECT DISTINCT metodo FROM pagos WHERE COALESCE(metodo, '') != '' ORDER BY metodo").all().map((m) => m.metodo) });
 });
-
+app.get('/finanzas.csv', permiso('finanzas.reportes'), (req, res) => {
+  const mes = fin.mesValido(req.query.mes);
+  res.set('Content-Type', 'text/csv; charset=utf-8'); res.set('Content-Disposition', `attachment; filename="finanzas-${mes}.csv"`); res.send(fin.csv(mes));
+});
+const volverFin = (req) => '/finanzas?mes=' + fin.mesValido(req.body.mes || req.query.mes);
+app.post('/finanzas/ingresos', permiso('finanzas.gestionar'), (req, res) => {
+  try { fin.nuevoIngreso(req.body, req.usuario.nombre); registrar('Otro ingreso', { usuario_id: req.usuario.id, detalle: `${req.body.concepto} · RD$ ${req.body.monto}` }); flash(req, 'ok', 'Ingreso guardado.'); } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(volverFin(req) + '#otros');
+});
+app.post('/finanzas/ingresos/:id/borrar', permiso('finanzas.gestionar'), (req, res) => { fin.borrarIngreso(req.params.id); flash(req, 'ok', 'Ingreso borrado.'); res.redirect(volverFin(req) + '#otros'); });
+app.post('/finanzas/fijos', permiso('finanzas.gestionar'), (req, res) => {
+  try { fin.guardarFijo(req.body.id, req.body); flash(req, 'ok', 'Gasto fijo guardado.'); } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(volverFin(req) + '#fijos');
+});
+app.post('/finanzas/fijos/:id/borrar', permiso('finanzas.gestionar'), (req, res) => { fin.borrarFijo(req.params.id); flash(req, 'ok', 'Gasto fijo borrado (lo ya pagado sigue en los gastos).'); res.redirect(volverFin(req) + '#fijos'); });
+app.post('/finanzas/fijos/:id/pagar', permiso('finanzas.gestionar'), (req, res) => {
+  try { const r = fin.pagarFijo(req.params.id, req.body.mes, req.body, req.usuario.nombre); flash(req, 'ok', `${r.nombre}: pagado (RD$ ${r.monto.toLocaleString('es-DO')}).`); } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(volverFin(req) + '#fijos');
+});
+app.post('/finanzas/fijos/:id/deshacer', permiso('finanzas.gestionar'), (req, res) => { fin.deshacerFijo(req.params.id, req.body.mes); flash(req, 'ok', 'Pago deshecho.'); res.redirect(volverFin(req) + '#fijos'); });
+app.get('/reportes', (req, res) => res.redirect('/finanzas'));
 // ---------- planes ----------
 app.get('/planes', permiso('planes.ver'), (req, res) => {
   const planes = db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM clientes c WHERE c.plan_id = p.id AND c.estado != 'retirado') clientes,
@@ -2709,7 +2722,7 @@ app.post('/inventario/gastos', permiso('inventario.gestionar'), (req, res) => {
     registrar('Gasto sin factura', { usuario_id: req.usuario.id, detalle: `RD$ ${req.body.monto} · ${req.body.lugar}` });
     flash(req, 'ok', `Gasto de RD$ ${Number(String(req.body.monto).replace(/,/g, '')).toLocaleString('es-DO')} en ${req.body.lugar} guardado.`);
   } catch (e) { flash(req, 'error', e.message); }
-  res.redirect(req.body.volver === '/panel' ? '/panel' : '/inventario?v=compras');
+  res.redirect(req.body.volver === '/panel' ? '/panel' : /^\/finanzas\?mes=\d{4}-\d{2}$/.test(req.body.volver || '') ? req.body.volver : '/inventario?v=compras');
 });
 app.post('/inventario/compras/:id/borrar', permiso('inventario.gestionar'), (req, res) => {
   const c = inv.compra(req.params.id);

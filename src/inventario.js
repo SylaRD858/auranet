@@ -28,7 +28,7 @@ CREATE INDEX IF NOT EXISTS inv_mov_material ON inv_movimientos(material_id);
 for (const [col, def] of [['tipo', "TEXT NOT NULL DEFAULT 'compra'"], ['categoria', 'TEXT'], ['lugar', 'TEXT'], ['rnc', 'TEXT'], ['ncf', 'TEXT'], ['itbis', 'REAL'], ['subtotal', 'REAL'],
   ['archivo_tipo', 'TEXT'], ['texto', 'TEXT'], ['lineas', 'TEXT']]) if (!db.prepare('PRAGMA table_info(inv_compras)').all().some((c) => c.name === col)) db.exec(`ALTER TABLE inv_compras ADD COLUMN ${col} ${def}`);
 if (!db.prepare('PRAGMA table_info(inv_proveedores)').all().some((c) => c.name === 'rnc')) db.exec('ALTER TABLE inv_proveedores ADD COLUMN rnc TEXT');
-const CATEGORIAS = { comida: 'Comida', combustible: 'Combustible', transporte: 'Transporte', materiales: 'Materiales', herramientas: 'Herramientas', pago: 'Pago a alguien', otro: 'Otro' };
+const CATEGORIAS = { comida: 'Comida', combustible: 'Combustible', transporte: 'Transporte', materiales: 'Materiales', herramientas: 'Herramientas', pago: 'Pago a alguien', fijo: 'Gasto fijo', otro: 'Otro' };
 
 const TIPOS = { onu: 'ONU', router: 'Router', antena: 'Antena', switch: 'Switch', otro: 'Otro' };
 const ESTADOS = { disponible: 'En almacén', tecnico: 'Con técnico', instalado: 'Instalado', revision: 'En revisión', baja: 'Dado de baja' };

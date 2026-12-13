@@ -25,8 +25,8 @@
   <a class="stat" href="/clientes"><span class="bola b-azul"><%- icono('Users') %></span><div><div class="num"><%= d.clientes.total || 0 %></div><div class="lbl">Clientes totales</div></div></a>
   <% } %>
   <% if (d.ingresos) { %>
-  <a class="stat" href="/reportes"><span class="bola b-verde"><%- icono('Banknote') %></span><div><div class="num"><%= dinero(d.ingresos.hoy) %></div><div class="lbl">Cobrado hoy</div></div></a>
-  <a class="stat" href="/reportes"><span class="bola b-azul"><%- icono('CalendarDays') %></span><div><div class="num"><%= dinero(d.ingresos.mes) %></div><div class="lbl">Cobrado este mes</div></div></a>
+  <a class="stat" href="/finanzas"><span class="bola b-verde"><%- icono('Banknote') %></span><div><div class="num"><%= dinero(d.ingresos.hoy) %></div><div class="lbl">Cobrado hoy</div></div></a>
+  <a class="stat" href="/finanzas"><span class="bola b-azul"><%- icono('CalendarDays') %></span><div><div class="num"><%= dinero(d.ingresos.mes) %></div><div class="lbl">Cobrado este mes</div></div></a>
   <a class="stat" href="/clientes?filtro=morosos"><span class="bola b-ambar"><%- icono('Receipt') %></span><div><div class="num"><%= dinero(d.porCobrar) %></div><div class="lbl">Pendiente por cobrar</div></div></a>
   <% } %>
   <% if (d.trafico) { %>

@@ -1,0 +1,208 @@
+<%- include('partials/top', { titulo: 'Finanzas' }) %>
+<% const ges = puede('finanzas.gestionar'), gasta = puede('inventario.gestionar');
+   const rd = (n) => 'RD$ ' + Number(n || 0).toLocaleString('es-DO', { maximumFractionDigits: 0 });
+   const pct = (a, b) => (b ? Math.round((a - b) / Math.abs(b) * 100) : null);
+   const fch = (f) => f ? String(f).slice(0, 10).split('-').reverse().slice(0, 2).join('/') : '—';
+   const MES3 = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+   const delta = (a, b, alReves) => { const p = pct(a, b); if (p == null) return '<span class="ayuda">sin datos del mes anterior</span>'; const bueno = alReves ? p <= 0 : p >= 0; return '<span style="color:' + (bueno ? '#15803d' : '#b91c1c') + '">' + (p >= 0 ? '▲' : '▼') + ' ' + Math.abs(p) + '%</span> <span class="ayuda">vs ' + r.antes.nombre.split(' ')[0] + '</span>'; }; %>
+<style>
+  .fin { --s1: #257de0; --s2: #f47230; --bien: #15803d; --mal: #b91c1c; }
+  .fin-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  .fin-nav h2 { margin: 0 6px; font-size: 20px; text-transform: capitalize; min-width: 170px; text-align: center; }
+  .fin-kpi .num.neg { color: var(--mal); } .fin-kpi .num.pos { color: var(--bien); }
+  .fin-kpi .lbl2 { font-size: 12px; margin-top: 2px; }
+  .barra-h { display: grid; grid-template-columns: minmax(110px, 1.2fr) 2fr auto; gap: 8px; align-items: center; padding: 5px 0; font-size: 14px; }
+  .barra-h i { display: block; height: 10px; border-radius: 0 4px 4px 0; min-width: 2px; }
+  .fin-graf { position: relative; }
+  .fin-graf { overflow-x: auto; }
+  .fin-graf svg { width: 100%; min-width: 620px; height: auto; display: block; }
+  .fin-graf .tip { position: absolute; pointer-events: none; background: #0f172a; color: #fff; padding: 6px 9px; border-radius: 6px; font-size: 12px; white-space: nowrap; transform: translate(-50%, -110%); display: none; }
+  .ley { display: flex; gap: 14px; font-size: 13px; color: var(--suave); margin-bottom: 6px; flex-wrap: wrap; }
+  .ley span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; background: var(--c); vertical-align: -1px; }
+  .tramos { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+  .tramos div { border: 1px solid var(--borde); border-radius: 8px; padding: 8px 10px; }
+  .tramos b { display: block; font-size: 17px; }
+  .fin .dos { margin-bottom: 20px; }
+  @media (max-width: 800px) { .fin .dos { grid-template-columns: 1fr; } }
+</style>
+<div class="fin">
+<div class="fin-nav">
+  <a class="btn peq" href="/finanzas?mes=<%= r.anterior %>" title="Mes anterior"><%- icono('ChevronLeft') %></a>
+  <h2><%= r.nombre %></h2>
+  <a class="btn peq" href="/finanzas?mes=<%= r.siguiente %>" title="Mes siguiente"><%- icono('ChevronRight') %></a>
+  <% if (!r.esActual) { %><a class="btn peq" href="/finanzas">Este mes</a><% } %>
+  <span style="flex:1"></span>
+  <% if (gasta) { %><button type="button" class="btn peq" onclick="document.getElementById('m-gasto').hidden=false"><%- icono('Wallet') %>Registrar gasto</button><% } %>
+  <% if (ges) { %><button type="button" class="btn peq" onclick="document.getElementById('m-ingreso').hidden=false"><%- icono('PlusCircle') %>Otro ingreso</button><% } %>
+  <a class="btn peq" href="/finanzas.csv?mes=<%= r.mes %>"><%- icono('Download') %>Bajar el mes (Excel)</a>
+</div>
+
+<div class="stats fin-kpi">
+  <div class="stat"><span class="bola b-verde"><%- icono('ArrowDownCircle') %></span><div><div class="num"><%= rd(r.entra) %></div><div class="lbl">Entró</div><div class="lbl2"><%- delta(r.entra, r.antes.entra) %></div></div></div>
+  <div class="stat"><span class="bola b-rojo"><%- icono('ArrowUpCircle') %></span><div><div class="num"><%= rd(r.sale) %></div><div class="lbl">Salió</div><div class="lbl2"><%- delta(r.sale, r.antes.sale, true) %></div></div></div>
+  <div class="stat"><span class="bola b-azul"><%- icono('PiggyBank') %></span><div><div class="num <%= r.ganancia < 0 ? 'neg' : 'pos' %>"><%= r.ganancia < 0 ? '−' : '' %><%= rd(Math.abs(r.ganancia)) %></div><div class="lbl"><%= r.ganancia < 0 ? 'Pérdida' : 'Ganancia' %><%= r.margen != null && r.ganancia >= 0 ? ' · ' + Math.round(r.margen * 100) + '% de lo que entró' : '' %></div><div class="lbl2"><span class="ayuda"><%= r.antes.nombre.split(' ')[0] %>: <%= r.antes.ganancia < 0 ? '−' : '' %><%= rd(Math.abs(r.antes.ganancia)) %></span></div></div></div>
+  <a class="stat" href="/morosos"><span class="bola b-ambar"><%- icono('Hourglass') %></span><div><div class="num"><%= rd(cobrar.total) %></div><div class="lbl">Por cobrar (<%= cobrar.n %> facturas)</div><div class="lbl2"><span class="ayuda">Del mes se ha cobrado <%= r.facturado.total ? Math.round(r.facturado.cobrado / r.facturado.total * 100) : 0 %>% de lo facturado</span></div></div></a>
+</div>
+
+<% const crudo = Math.max(1, ...serie.map(m => Math.max(m.entra, m.sale))), W = 760, H = 230, pl = 56, pb = 42, pt = 10, ancho = (W - pl - 10) / serie.length;
+   const paso = (() => { const b = crudo / 4, e = Math.pow(10, Math.floor(Math.log10(b))); return [1, 2, 2.5, 5, 10].map(k => k * e).find(k => k >= b); })(), mx = Math.ceil(crudo / paso) * paso;
+   const y = (v) => pt + (H - pt - pb) * (1 - v / mx); %>
+<div class="tarjeta"><div class="cab"><%- icono('BarChart3') %><h2>Entradas y salidas · últimos 12 meses</h2></div><div class="cuerpo">
+  <div class="ley"><span style="--c:var(--s1)">Entró</span><span style="--c:var(--s2)">Salió</span><span style="--c:transparent">Debajo: ganancia del mes</span></div>
+  <div class="fin-graf" id="g12">
+    <svg viewBox="0 0 <%= W %> <%= H %>" role="img" aria-label="Entradas y salidas por mes">
+      <% for (let v = 0; v <= mx; v += paso) { %><line x1="<%= pl %>" x2="<%= W - 10 %>" y1="<%= y(v) %>" y2="<%= y(v) %>" stroke="#e5e7eb" stroke-width="1"/><text x="<%= pl - 6 %>" y="<%= y(v) + 4 %>" text-anchor="end" font-size="11" fill="#6b7280"><%= v >= 1000 ? (v / 1000).toLocaleString('es-DO') + 'k' : v %></text><% } %>
+      <% serie.forEach((m, i) => { const x0 = pl + i * ancho, bw = Math.min(16, (ancho - 10) / 2), cx = x0 + ancho / 2, sel = m.mes === r.mes; %>
+        <% if (sel) { %><rect x="<%= x0 + 1 %>" y="<%= pt %>" width="<%= ancho - 2 %>" height="<%= H - pt - pb %>" fill="#eff6ff" rx="4"/><% } %>
+        <path d="M<%= cx - bw - 1 %>,<%= y(0) %>V<%= y(m.entra) + Math.min(4, (y(0) - y(m.entra)) / 2) %>q0,-4 4,-4h<%= bw - 8 > 0 ? bw - 8 : 0 %>q4,0 4,4V<%= y(0) %>Z" fill="var(--s1)"/>
+        <path d="M<%= cx + 1 %>,<%= y(0) %>V<%= y(m.sale) + Math.min(4, (y(0) - y(m.sale)) / 2) %>q0,-4 4,-4h<%= bw - 8 > 0 ? bw - 8 : 0 %>q4,0 4,4V<%= y(0) %>Z" fill="var(--s2)"/>
+        <text x="<%= cx %>" y="<%= H - pb + 15 %>" text-anchor="middle" font-size="11" fill="<%= sel ? '#111827' : '#6b7280' %>" font-weight="<%= sel ? 700 : 400 %>"><%= MES3[Number(m.mes.slice(5)) - 1] %></text>
+        <text x="<%= cx %>" y="<%= H - pb + 31 %>" text-anchor="middle" font-size="10" fill="<%= m.ganancia < 0 ? '#b91c1c' : '#15803d' %>"><%= m.ganancia < 0 ? '−' : '' %><%= Math.abs(m.ganancia) >= 1000 ? (Math.abs(m.ganancia) / 1000).toFixed(1) + 'k' : Math.round(Math.abs(m.ganancia)) %></text>
+        <rect x="<%= x0 %>" y="0" width="<%= ancho %>" height="<%= H %>" fill="transparent" data-tip="<%= MES3[Number(m.mes.slice(5)) - 1] %> <%= m.mes.slice(0, 4) %>|Entró <%= rd(m.entra) %>|Salió <%= rd(m.sale) %>|<%= m.ganancia < 0 ? 'Pérdida' : 'Ganancia' %> <%= rd(Math.abs(m.ganancia)) %>" data-ir="/finanzas?mes=<%= m.mes %>" style="cursor:pointer"/>
+      <% }) %>
+      <line x1="<%= pl %>" x2="<%= W - 10 %>" y1="<%= y(0) %>" y2="<%= y(0) %>" stroke="#9ca3af"/>
+    </svg><div class="tip"></div>
+  </div>
+  <details style="margin-top:6px"><summary class="ayuda" style="cursor:pointer">Ver como tabla</summary><table style="margin-top:6px"><thead><tr><th>Mes</th><th class="num">Entró</th><th class="num">Salió</th><th class="num">Ganancia</th></tr></thead><tbody>
+    <% serie.slice().reverse().forEach(m => { %><tr><td><a href="/finanzas?mes=<%= m.mes %>"><%= MES3[Number(m.mes.slice(5)) - 1] %> <%= m.mes.slice(0, 4) %></a></td><td class="num"><%= rd(m.entra) %></td><td class="num"><%= rd(m.sale) %></td><td class="num" style="color:<%= m.ganancia < 0 ? '#b91c1c' : '#15803d' %>"><%= m.ganancia < 0 ? '−' : '' %><%= rd(Math.abs(m.ganancia)) %></td></tr><% }) %>
+  </tbody></table></details>
+</div></div>
+
+<div class="dos">
+  <div class="tarjeta"><div class="cab"><%- icono('ArrowDownCircle') %><h2>De dónde entró</h2></div><div class="cuerpo">
+    <% const grupos = [['fuente', 'Fuente', r.porFuente], ['metodo', 'Método', r.porMetodo], ['zona', 'Zona', r.porZona], ['cobrador', 'Quién cobró', r.porCobrador]]; %>
+    <div class="seg" style="margin-bottom:10px;flex-wrap:wrap"><% grupos.forEach(([k, t], i) => { %><a href="#" data-ent="<%= k %>" class="<%= i ? '' : 'sel' %>"><%= t %></a><% }) %></div>
+    <% grupos.forEach(([k, t, l], i) => { const m = Math.max(1, ...l.map(x => x.total)); %><div data-entl="<%= k %>" <%= i ? 'hidden' : '' %>>
+      <% if (!l.length) { %><div class="vacio">Nada este mes</div><% } %>
+      <% l.forEach(x => { %><div class="barra-h"><span><%= x.nombre %> <small class="ayuda">· <%= x.n %></small></span><i style="width:<%= (x.total / m * 100).toFixed(1) %>%;background:var(--s1)"></i><b><%= rd(x.total) %></b></div><% }) %>
+    </div><% }) %>
+  </div></div>
+  <div class="tarjeta"><div class="cab"><%- icono('ArrowUpCircle') %><h2>En qué se gastó</h2></div><div class="cuerpo">
+    <% const mg = Math.max(1, ...r.porGrupo.map(x => x.total)); if (!r.porGrupo.length) { %><div class="vacio">Sin gastos este mes</div><% } %>
+    <% r.porGrupo.forEach(x => { %><div class="barra-h"><span><%= x.nombre %> <small class="ayuda">· <%= x.n %></small></span><i style="width:<%= (x.total / mg * 100).toFixed(1) %>%;background:var(--s2)"></i><b><%= rd(x.total) %></b></div><% }) %>
+    <% if (r.mayoresGastos.length) { %><div class="ayuda" style="margin:12px 0 4px">Los más grandes</div>
+    <% r.mayoresGastos.forEach(g => { %><div style="display:flex;gap:8px;font-size:13px;padding:3px 0;border-top:1px solid var(--borde)"><span class="ayuda" style="width:42px"><%= fch(g.fecha) %></span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><%= g.detalle %> <small class="ayuda">· <%= g.grupo %></small></span><b><%= rd(g.monto) %></b></div><% }) %>
+    <a class="ayuda" href="/inventario?v=compras&mes=<%= r.mes %>">Ver todas las compras y gastos →</a><% } %>
+  </div></div>
+</div>
+
+<% const conMov = r.dias.filter(d => d.entra || d.sale), dmax = Math.max(1, ...r.dias.map(d => Math.abs(d.saldo))), dmin = Math.min(0, ...r.dias.map(d => d.saldo)), dtop = Math.max(0, ...r.dias.map(d => d.saldo));
+   const FW = 760, FH = 160, fpl = 56, fpb = 22, hoyStr = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' });
+   const visibles = r.dias.filter(d => d.fecha <= hoyStr), fx = (i) => fpl + i * (FW - fpl - 10) / Math.max(1, r.dias.length - 1), rngF = (dtop - dmin) || 1, fy = (v) => 8 + (FH - 8 - fpb) * (dtop - v) / rngF; %>
+<div class="tarjeta"><div class="cab"><%- icono('Activity') %><h2>Flujo de caja del mes</h2></div><div class="cuerpo">
+  <% if (!conMov.length) { %><div class="vacio">Sin movimientos este mes</div><% } else { %>
+  <div class="ayuda" style="margin-bottom:4px">Cómo fue quedando el dinero día por día: lo que entró menos lo que salió, sumado desde el día 1.</div>
+  <div class="fin-graf" id="gflujo"><svg viewBox="0 0 <%= FW %> <%= FH %>" role="img" aria-label="Saldo acumulado del mes">
+    <line x1="<%= fpl %>" x2="<%= FW - 10 %>" y1="<%= fy(0) %>" y2="<%= fy(0) %>" stroke="#9ca3af"/><text x="<%= fpl - 6 %>" y="<%= fy(0) + 4 %>" text-anchor="end" font-size="11" fill="#6b7280">0</text>
+    <% if (dtop > 0) { %><text x="<%= fpl - 6 %>" y="<%= fy(dtop) + 4 %>" text-anchor="end" font-size="11" fill="#6b7280"><%= (dtop / 1000).toFixed(1) %>k</text><% } %>
+    <% if (dmin < 0) { %><text x="<%= fpl - 6 %>" y="<%= fy(dmin) + 4 %>" text-anchor="end" font-size="11" fill="#6b7280">−<%= (Math.abs(dmin) / 1000).toFixed(1) %>k</text><% } %>
+    <% [1, 8, 15, 22, r.dias.length].forEach(d => { %><text x="<%= fx(d - 1) %>" y="<%= FH - 6 %>" text-anchor="middle" font-size="11" fill="#6b7280"><%= d %></text><% }) %>
+    <% if (visibles.length) { %><polyline fill="none" stroke="var(--s1)" stroke-width="2" points="<%= visibles.map((d, i) => fx(i) + ',' + fy(d.saldo)).join(' ') %>"/>
+    <% visibles.forEach((d, i) => { if (d.entra || d.sale) { %><circle cx="<%= fx(i) %>" cy="<%= fy(d.saldo) %>" r="4" fill="var(--s1)" stroke="#fff" stroke-width="2"/><% } %>
+      <rect x="<%= fx(i) - 8 %>" y="0" width="16" height="<%= FH %>" fill="transparent" data-tip="<%= fch(d.fecha) %>|Entró <%= rd(d.entra) %>|Salió <%= rd(d.sale) %>|Va en <%= d.saldo < 0 ? '−' : '' %><%= rd(Math.abs(d.saldo)) %>"/><% }) %><% } %>
+  </svg><div class="tip"></div></div>
+  <details style="margin-top:6px"><summary class="ayuda" style="cursor:pointer">Días con movimiento (<%= conMov.length %>)</summary><table style="margin-top:6px"><thead><tr><th>Día</th><th class="num">Entró</th><th class="num">Salió</th><th class="num">Va en</th></tr></thead><tbody>
+    <% conMov.forEach(d => { %><tr><td><%= fch(d.fecha) %></td><td class="num"><%= d.entra ? rd(d.entra) : '' %></td><td class="num"><%= d.sale ? rd(d.sale) : '' %></td><td class="num" style="color:<%= d.saldo < 0 ? '#b91c1c' : 'inherit' %>"><%= d.saldo < 0 ? '−' : '' %><%= rd(Math.abs(d.saldo)) %></td></tr><% }) %>
+  </tbody></table></details><% } %>
+</div></div>
+
+<div class="dos">
+  <div class="tarjeta" id="fijos"><div class="cab"><%- icono('CalendarClock') %><h2>Gastos fijos</h2></div><div class="cuerpo">
+    <div class="ayuda" style="margin-bottom:8px">Lo que se paga todos los meses: el internet que compras, la luz, el alquiler… Al marcarlo pagado queda como gasto del mes.</div>
+    <% if (!fijos.length) { %><div class="vacio">Todavía no hay gastos fijos</div><% } %>
+    <% let faltan = 0; fijos.forEach(f => { if (f.activo && !f.pago_id) faltan += f.monto; %>
+    <div style="display:flex;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--borde);<%= f.activo ? '' : 'opacity:.55' %>">
+      <div style="flex:1;min-width:0"><b><%= f.nombre %></b> <small class="ayuda">· día <%= f.dia %><%= f.activo ? '' : ' · pausado' %></small><div class="ayuda"><%= f.pago_id ? 'Pagado ' + fch(f.pagado_fecha) + (f.pagado_quien ? ' por ' + f.pagado_quien : '') : rd(f.monto) %></div></div>
+      <% if (f.pago_id) { %><span class="chip activo"><%= rd(f.pagado) %></span>
+        <% if (ges) { %><form method="post" action="/finanzas/fijos/<%= f.id %>/deshacer" class="enlinea"><input type="hidden" name="mes" value="<%= r.mes %>"><button class="btn peq" title="Deshacer el pago">↺</button></form><% } %>
+      <% } else if (f.activo && ges && !r.futuro) { %>
+        <span id="fp-<%= f.id %>"><button type="button" class="btn peq prim" onclick="this.parentNode.hidden=true;document.getElementById('fq-<%= f.id %>').hidden=false">Pagar</button></span>
+        <form id="fq-<%= f.id %>" hidden method="post" action="/finanzas/fijos/<%= f.id %>/pagar" class="enlinea"><input type="hidden" name="mes" value="<%= r.mes %>"><input name="monto" value="<%= f.monto %>" inputmode="decimal" style="width:90px" title="Monto de este mes">
+          <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('fp-<%= f.id %>').hidden=false">No</button><button class="btn peq prim">Sí, pagado</button></form>
+      <% } %>
+      <% if (ges) { %><button type="button" class="btn peq" onclick='editarFijo(<%- JSON.stringify(f).replace(/</g, "\\u003c").replace(/'/g, "\\u0027") %>)'>Editar</button><% } %>
+    </div><% }) %>
+    <% if (faltan) { %><div class="aviso" style="margin-top:8px">Falta por pagar este mes: <b><%= rd(faltan) %></b></div><% } %>
+    <% if (ges) { %><button type="button" class="btn peq" style="margin-top:10px" onclick="editarFijo({ dia: 1, activo: 1 })">＋ Gasto fijo</button><% } %>
+  </div></div>
+  <div class="tarjeta"><div class="cab"><%- icono('Hourglass') %><h2>Lo que falta por cobrar</h2></div><div class="cuerpo">
+    <div class="tramos"><% cobrar.tramos.forEach((t, i) => { %><div style="<%= i >= 3 && t.total ? 'border-color:#fca5a5;background:#fef2f2' : '' %>"><span class="ayuda"><%= t.nombre %></span><b><%= rd(t.total) %></b><small class="ayuda"><%= t.n %> factura<%= t.n === 1 ? '' : 's' %></small></div><% }) %></div>
+    <div style="margin-top:12px;font-size:14px">Facturado en <%= r.nombre.split(' ')[0] %>: <b><%= rd(r.facturado.total) %></b> (<%= r.facturado.n %>) · cobrado de eso: <b><%= rd(r.facturado.cobrado) %></b></div>
+    <a class="btn peq" style="margin-top:10px" href="/morosos">Ver morosos</a> <a class="btn peq" style="margin-top:10px" href="/cobros">Cobros en la calle</a>
+  </div></div>
+</div>
+
+<div class="tarjeta" id="otros"><div class="cab"><%- icono('PlusCircle') %><h2>Otros ingresos de <%= r.nombre.split(' ')[0] %></h2></div><div class="cuerpo">
+  <div class="ayuda" style="margin-bottom:8px">Lo que entra y no es pago de una factura: venta de un router, una instalación cobrada aparte, un préstamo…</div>
+  <% if (!r.otros.length) { %><div class="vacio">Ninguno este mes</div><% } %>
+  <% r.otros.forEach(o => { %><div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--borde)"><span class="ayuda" style="width:42px"><%= fch(o.fecha) %></span><span style="flex:1"><%= o.concepto %><%= o.metodo ? ' · ' + o.metodo : '' %> <small class="ayuda"><%= o.nota || '' %></small></span><b><%= rd(o.monto) %></b>
+    <% if (ges) { %><span id="ob-<%= o.id %>"><button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('oq-<%= o.id %>').hidden=false">✕</button></span>
+    <form id="oq-<%= o.id %>" hidden method="post" action="/finanzas/ingresos/<%= o.id %>/borrar" class="enlinea"><input type="hidden" name="mes" value="<%= r.mes %>"><small>¿Borrar?</small><button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('ob-<%= o.id %>').hidden=false">No</button><button class="btn peq rojo">Sí</button></form><% } %></div><% }) %>
+</div></div>
+</div>
+
+<% if (ges) { %>
+<div class="modal-fondo" id="m-ingreso" hidden onclick="if (event.target === this) this.hidden = true"><div class="modal-caja">
+  <h3 style="margin:0 0 10px">Otro ingreso</h3>
+  <form method="post" action="/finanzas/ingresos"><input type="hidden" name="mes" value="<%= r.mes %>"><div class="campos">
+    <div class="campo"><label>Cuánto (RD$)</label><input name="monto" inputmode="decimal" required></div>
+    <div class="campo"><label>De qué</label><input name="concepto" required maxlength="100" placeholder="Ej.: venta de un router"></div>
+    <div class="campo"><label>Cómo entró</label><input name="metodo" list="l-metodos" maxlength="40" placeholder="Efectivo, transferencia…"><datalist id="l-metodos"><% metodos.forEach(m => { %><option value="<%= m %>"><% }) %></datalist></div>
+    <div class="campo"><label>Fecha</label><input type="date" name="fecha" value="<%= r.esActual ? hoyStr : r.mes + '-01' %>"></div>
+    <div class="campo" style="grid-column:1/-1"><label>Nota</label><input name="nota" maxlength="200"></div></div>
+    <div class="pie-form"><button type="button" class="btn" onclick="document.getElementById('m-ingreso').hidden=true">Cancelar</button><button class="btn prim"><%- icono('Save') %>Guardar</button></div></form>
+</div></div>
+<div class="modal-fondo" id="m-fijo" hidden onclick="if (event.target === this) this.hidden = true"><div class="modal-caja">
+  <h3 style="margin:0 0 10px" id="mf-t">Gasto fijo</h3>
+  <form method="post" action="/finanzas/fijos" id="mf"><input type="hidden" name="mes" value="<%= r.mes %>"><input type="hidden" name="id"><div class="campos">
+    <div class="campo"><label>Nombre</label><input name="nombre" required maxlength="80" placeholder="Ej.: Internet del proveedor, luz, alquiler"></div>
+    <div class="campo"><label>Cuánto al mes (RD$)</label><input name="monto" inputmode="decimal" required></div>
+    <div class="campo"><label>Día que se paga</label><input name="dia" type="number" min="1" max="31"></div>
+    <div class="campo"><label>Estado</label><select name="activo"><option value="1">Activo</option><option value="0">Pausado</option></select></div>
+    <div class="campo" style="grid-column:1/-1"><label>Nota</label><input name="nota" maxlength="200"></div></div>
+    <div class="pie-form"><span id="mf-b" style="margin-right:auto"></span><button type="button" class="btn" onclick="document.getElementById('m-fijo').hidden=true">Cancelar</button><button class="btn prim"><%- icono('Save') %>Guardar</button></div></form>
+</div></div>
+<% } %>
+<% if (gasta) { %>
+<div class="modal-fondo" id="m-gasto" hidden onclick="if (event.target === this) this.hidden = true"><div class="modal-caja">
+  <h3 style="margin:0 0 10px">Gasto sin factura</h3>
+  <form method="post" action="/inventario/gastos"><input type="hidden" name="volver" value="/finanzas?mes=<%= r.mes %>"><div class="campos">
+    <div class="campo"><label>Cuánto (RD$)</label><input name="monto" inputmode="decimal" required></div>
+    <div class="campo"><label>Dónde</label><input name="lugar" required maxlength="80" placeholder="Ej.: Colmado La Esquina"></div>
+    <div class="campo"><label>De qué</label><select name="categoria"><% Object.entries(categoriasGasto).forEach(([k, t]) => { %><option value="<%= k %>"><%= t %></option><% }) %></select></div>
+    <div class="campo"><label>Fecha</label><input type="date" name="fecha" value="<%= r.esActual ? hoyStr : r.mes + '-01' %>"></div>
+    <div class="campo" style="grid-column:1/-1"><label>Nota</label><input name="nota" maxlength="200"></div></div>
+    <div class="pie-form"><button type="button" class="btn" onclick="document.getElementById('m-gasto').hidden=true">Cancelar</button><button class="btn prim"><%- icono('Save') %>Guardar gasto</button></div></form>
+</div></div>
+<% } %>
+<script>
+(function () {
+  // Tooltips de los gráficos
+  document.querySelectorAll('.fin-graf').forEach((g) => {
+    const tip = g.querySelector('.tip');
+    g.querySelectorAll('[data-tip]').forEach((r) => {
+      const mostrar = () => { const [t, ...l] = r.dataset.tip.split('|'); tip.innerHTML = '<b>' + t + '</b><br>' + l.join('<br>'); const a = r.getBoundingClientRect(), b = g.getBoundingClientRect(); tip.style.left = (a.left - b.left + a.width / 2) + 'px'; tip.style.top = Math.max(60, a.top - b.top + 40) + 'px'; tip.style.display = 'block'; };
+      r.addEventListener('mouseenter', mostrar); r.addEventListener('touchstart', mostrar, { passive: true }); r.addEventListener('mouseleave', () => (tip.style.display = 'none'));
+      if (r.dataset.ir) r.addEventListener('click', () => (location.href = r.dataset.ir));
+    });
+  });
+  // Pestañas de "De dónde entró"
+  document.querySelectorAll('[data-ent]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault();
+    document.querySelectorAll('[data-ent]').forEach((x) => x.classList.toggle('sel', x === a));
+    document.querySelectorAll('[data-entl]').forEach((x) => (x.hidden = x.dataset.entl !== a.dataset.ent)); }));
+})();
+function editarFijo(f) {
+  const m = document.getElementById('m-fijo'), fo = document.getElementById('mf');
+  ['id', 'nombre', 'monto', 'dia', 'nota'].forEach((k) => (fo[k].value = f[k] ?? ''));
+  fo.activo.value = f.activo === 0 ? '0' : '1';
+  document.getElementById('mf-t').textContent = f.id ? 'Editar gasto fijo' : 'Gasto fijo nuevo';
+  const zona = document.getElementById('mf-b'); zona.innerHTML = '';
+  if (f.id) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn peq rojo'; b.textContent = 'Borrar';
+    b.onclick = () => { zona.innerHTML = '<small>¿Borrar?</small> <button type="button" class="btn peq" id="mf-no">No</button> <button type="submit" class="btn peq rojo" formnovalidate formaction="/finanzas/fijos/' + f.id + '/borrar">Sí</button>'; document.getElementById('mf-no').onclick = () => editarFijo(f); };
+    zona.append(b);
+  }
+  m.hidden = false; fo.nombre.focus();
+}
+</script>
+<%- include('partials/bottom') %>
