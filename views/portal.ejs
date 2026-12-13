@@ -21,6 +21,20 @@
       <% if (plan) { %><dt>Velocidad</dt><dd><%= plan.bajada %> / <%= plan.subida %></dd><dt>Mensualidad</dt><dd><%= dinero(plan.precio) %></dd><% } %>
       <dt>Código</dt><dd><%= c.codigo %></dd>
     </dl></div></div>
+    <% if (miWifi && miWifi.w24) { const pe = miWifi.pend || {}; %>
+    <div class="tarjeta" id="wifi"><div class="cab"><%- icono('Wifi') %><h2>Mi WiFi</h2><span class="ayuda" style="margin-left:auto"><%= miWifi.conectados %> equipos conectados</span></div><div class="cuerpo">
+      <% if (miWifi.espera) { %><div class="aviso info" style="margin:0 0 8px"><%- icono('Clock') %><div>Tu cambio se está aplicando (en un minuto).</div></div><% } %>
+      <form method="post" action="/mi-cuenta/wifi">
+        <div class="campo"><label>Nombre del WiFi</label><input name="nombre" maxlength="32" required value="<%= (pe.b24 && pe.b24.ssid) || miWifi.w24.ssid %>"></div>
+        <% if (miWifi.w5) { %><div class="campo"><label>Nombre del WiFi 5G <small class="ayuda">(más rápido, alcanza menos)</small></label><input name="nombre5" maxlength="32" value="<%= (pe.b5 && pe.b5.ssid) || miWifi.w5.ssid %>"></div><% } %>
+        <div class="campo"><label>Clave nueva <small class="ayuda">(déjala vacía para no cambiarla)</small></label><input name="clave" type="password" minlength="8" maxlength="63" autocomplete="new-password"></div>
+        <div class="campo"><label>Repite la clave nueva</label><input name="clave2" type="password" minlength="8" maxlength="63" autocomplete="new-password"></div>
+        <% if (c.wifi_clave) { %><details class="ayuda" style="margin:4px 0"><summary>Ver mi clave actual</summary><code><%= c.wifi_clave %></code></details><% } %>
+        <div class="ayuda">Al cambiarlo, tus equipos se desconectan y tienes que volver a conectarlos.</div>
+        <div class="pie-form"><button class="btn prim"><%- icono('Save') %>Cambiar mi WiFi</button></div>
+      </form>
+    </div></div>
+    <% } %>
     <div class="tarjeta"><div class="cab"><%- icono('KeyRound') %><h2>Cambiar mi contraseña</h2></div><div class="cuerpo">
       <form method="post" action="/mi-cuenta/clave"><div class="campos" style="grid-template-columns:1fr">
         <div class="campo"><label>Contraseña actual</label><input type="password" name="actual" required></div>

@@ -381,7 +381,31 @@ app.get('/mi-cuenta', (req, res) => {
   const d = new Date();
   const consumoMes = tr.totales(`c:${c.id}`, Math.floor(new Date(d.getFullYear(), d.getMonth(), 1).getTime() / 1000));
   const facturas = db.prepare("SELECT * FROM facturas WHERE cliente_id = ? AND estado != 'anulada' ORDER BY periodo DESC LIMIT 12").all(c.id);
-  res.render('portal', { c, plan, pagos, consumoMes, facturas, deuda: fac.deuda(c.id), hoy: sv.hoy() });
+  // Su WiFi, si su ONU se reporta a AuraNet: lo puede cambiar él mismo
+  const eq = acs.equipoDeCliente((empresaActual() || {}).id || null, c.id);
+  let miWifi = null;
+  if (eq) {
+    const r = acs.resumen(eq), pe = acs.pendienteWifi(eq);
+    miWifi = { w24: r.wifi24, w5: r.wifi5, conectados: r.hosts.filter((h) => h.activo).length, espera: !!pe, pend: pe };
+  }
+  res.render('portal', { c, plan, pagos, consumoMes, facturas, deuda: fac.deuda(c.id), hoy: sv.hoy(), miWifi });
+});
+
+app.post('/mi-cuenta/wifi', async (req, res) => {
+  if (!req.cliente) return res.redirect('/login');
+  const c = req.cliente;
+  try {
+    const e = acs.equipoDeCliente((empresaActual() || {}).id || null, c.id);
+    if (!e) throw new Error('Tu equipo todavía no se puede administrar desde aquí. Comunícate con soporte.');
+    const nombre = String(req.body.nombre || '').trim(), nombre5 = String(req.body.nombre5 || '').trim(), clave = String(req.body.clave || '').trim();
+    if (!nombre) throw new Error('Escribe el nombre de tu WiFi');
+    if (clave && clave !== String(req.body.clave2 || '').trim()) throw new Error('Las dos claves no son iguales');
+    acs.tareaWifi(e, { b24: { ssid: nombre, clave }, b5: { ssid: nombre5 || `${nombre} 5G`.slice(0, 32), clave } }, `${c.nombre} (portal)`);
+    registrar('WiFi cambiado por el cliente (portal)', { cliente_id: c.id, detalle: `Nombre: ${nombre}${clave ? ' · clave nueva' : ''}` });
+    await acs.pedirConexion(e);
+    flash(req, 'ok', 'Listo. Tu WiFi cambia en un minuto. Tus equipos se van a desconectar: vuelve a conectarlos' + (clave ? ' con la clave nueva.' : '.'));
+  } catch (er) { flash(req, 'error', er.message); }
+  res.redirect('/mi-cuenta#wifi');
 });
 
 app.post('/mi-cuenta/clave', (req, res) => {
