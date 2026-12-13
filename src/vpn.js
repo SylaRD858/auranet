@@ -90,8 +90,9 @@ function script(r) {
   return [
     '# AuraNet: conexion con el servidor',
     '/interface ovpn-client remove [find comment="AuraNet"]',
-    // RouterOS 7 llama al cifrado "aes256-cbc"; RouterOS 6 (y algunos 7 viejos) "aes256"
-    `:local c "aes256-cbc"; :if ([:pick [/system resource get version] 0 1] = "6") do={:set c "aes256"}; :do {/interface ovpn-client add name=auranet-vpn connect-to=${SERVIDOR()} port=${PUERTO()} mode=ip user="${q(r.vpn_usuario)}" password="${q(r.vpn_clave)}" cipher=$c auth=sha1 add-default-route=no comment="AuraNet"} on-error={/interface ovpn-client add name=auranet-vpn connect-to=${SERVIDOR()} port=${PUERTO()} mode=ip user="${q(r.vpn_usuario)}" password="${q(r.vpn_clave)}" cipher=aes256 auth=sha1 add-default-route=no comment="AuraNet"}`,
+    // RouterOS 7 llama al cifrado "aes256-cbc"; RouterOS 6 (y algunos 7 viejos) "aes256". Va en variable:
+    // escrito directo, un nombre que esa versión no conoce da "syntax error" y no se ejecuta nada de la línea.
+    `:local c "aes256-cbc"; :if ([:pick [/system resource get version] 0 1] = "6") do={:set c "aes256"}; :do {/interface ovpn-client add name=auranet-vpn connect-to=${SERVIDOR()} port=${PUERTO()} mode=ip user="${q(r.vpn_usuario)}" password="${q(r.vpn_clave)}" cipher=$c auth=sha1 add-default-route=no comment="AuraNet"} on-error={:set c "aes256"; /interface ovpn-client add name=auranet-vpn connect-to=${SERVIDOR()} port=${PUERTO()} mode=ip user="${q(r.vpn_usuario)}" password="${q(r.vpn_clave)}" cipher=$c auth=sha1 add-default-route=no comment="AuraNet"}`,
     '/user remove [find comment="AuraNet"]',
     '/user group remove [find name="auranet"]',
     '/user group add name=auranet policy=read,write,api,test',
