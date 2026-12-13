@@ -1,6 +1,7 @@
 <%- include('partials/top', { titulo: 'Cobros en la calle' }) %>
 <% const wa = (t) => { const d = String(t || '').replace(/\D/g, ''); return d ? (d.length === 10 ? '1' + d : d) : ''; }; const fch = (f) => f ? String(f).slice(0, 10).split('-').reverse().join('/') : '—'; %>
 <% if (ultimo) { const w = wa(ultimo.telefono); %><div class="aviso ok" style="margin-bottom:12px"><%- icono('CheckCircle2') %><div>Cobro de <strong><%= dinero(ultimo.monto) %></strong> a <%= ultimo.nombre %>.
+  <a class="btn peq prim" href="/pagos/<%= ultimo.id %>/ticket?volver=cobros" id="ir-ticket"><%- icono('Printer') %>Ticket</a>
   <a class="btn peq" href="/pagos/<%= ultimo.id %>/recibo"><%- icono('Receipt') %>Recibo</a>
   <% if (w) { %><a class="btn peq" target="_blank" rel="noopener" href="https://wa.me/<%= w %>?text=<%= encodeURIComponent('Hola ' + ultimo.nombre.split(' ')[0] + ', recibimos tu pago de ' + dinero(ultimo.monto) + '. ¡Gracias! — ' + cfg.nombre_empresa) %>"><%- icono('MessageCircle') %>Enviar por WhatsApp</a><% } %></div></div><% } %>
 
@@ -96,4 +97,15 @@
   .cob-form { margin-top: 10px; border-top: 1px solid var(--borde); padding-top: 10px; }
   .cob-form[hidden] { display: none; }
 </style>
+<div class="tarjeta" id="ticket" style="margin-top:14px"><div class="cab"><%- icono('Printer') %><h2>Impresora de tickets</h2></div><div class="cuerpo">
+  <label class="check"><input type="checkbox" id="ticket-auto"> En este celular, abrir el ticket solo después de cada cobro</label>
+  <p class="ayuda">Funciona con impresoras térmicas Bluetooth de 58 u 80 mm. En Android: Chrome imprime directo por Bluetooth, o con la app gratis RawBT. En iPhone: usa el navegador Bluefy (gratis) para Bluetooth, o "Imprimir (sistema)" si tu impresora es compatible.</p>
+  <% if (puede('config.gestionar')) { %><form method="post" action="/cobros/ticket" class="campos" style="grid-template-columns:1fr 2fr;margin-top:8px">
+    <div class="campo"><label>Papel</label><select name="ancho"><option value="58" <%= cfg.ticket_ancho !== '80' ? 'selected' : '' %>>58 mm (32 letras)</option><option value="80" <%= cfg.ticket_ancho === '80' ? 'selected' : '' %>>80 mm (48 letras)</option></select></div>
+    <div class="campo"><label>Mensaje al final</label><input name="pie" maxlength="200" value="<%= cfg.ticket_pie || '' %>" placeholder="Gracias por su pago"></div>
+    <div class="pie-form" style="grid-column:1/-1"><button class="btn">Guardar</button></div></form><% } %>
+</div></div>
+<script>(() => { const c = document.getElementById('ticket-auto'); try { c.checked = localStorage.getItem('ticketAuto') === '1'; } catch {}
+  c.onchange = () => { try { localStorage.setItem('ticketAuto', c.checked ? '1' : '0'); } catch {} };
+  const t = document.getElementById('ir-ticket'); if (t && c.checked) location.href = t.href; })();</script>
 <%- include('partials/bottom') %>

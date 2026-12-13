@@ -1173,6 +1173,58 @@ app.get('/pagos/:id/recibo', permiso('pagos.ver'), (req, res) => {
   res.render('recibo', { p, aplicadas, deuda: fac.deuda(p.cliente_id) });
 });
 
+// Ticket para impresora térmica (58 u 80 mm): texto de ancho fijo que sirve para imprimir directo por Bluetooth (ESC/POS) o desde el navegador
+function ticketDe(pagoId) {
+  const p = db.prepare(`SELECT pg.*, c.nombre, c.codigo, c.cedula, c.telefono, c.pagado_hasta, pl.nombre plan, u.nombre cobrador FROM pagos pg
+    JOIN clientes c ON c.id = pg.cliente_id LEFT JOIN planes pl ON pl.id = c.plan_id LEFT JOIN usuarios u ON u.id = pg.usuario_id WHERE pg.id = ?`).get(pagoId);
+  if (!p) return null;
+  const cfg = config(), ancho = cfg.ticket_ancho === '80' ? 48 : 32;
+  const aplicadas = db.prepare('SELECT f.numero, f.descripcion, f.periodo, pf.monto FROM pago_factura pf JOIN facturas f ON f.id = pf.factura_id WHERE pf.pago_id = ?').all(p.id);
+  const d = fac.deuda(p.cliente_id), m = (n) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const corta = (t, n) => (String(t).length > n ? String(t).slice(0, n) : String(t));
+  const fila = (a, b) => { b = String(b); a = corta(a, Math.max(4, ancho - b.length - 1)); return a + ' '.repeat(Math.max(1, ancho - a.length - b.length)) + b; };
+  const partir = (t) => { const out = []; let l = ''; for (const w of String(t).split(/\s+/)) { if ((l + ' ' + w).trim().length > ancho) { if (l) out.push(l); l = w; } else l = (l + ' ' + w).trim(); } if (l) out.push(l); return out; };
+  const raya = '-'.repeat(ancho);
+  // Cada línea: [texto, estilo] — c: centrado, g: grande, n: negrita
+  const L = [];
+  L.push([cfg.fac_razon_social || cfg.nombre_empresa || 'AuraNet', 'cg']);
+  if (cfg.fac_rnc) L.push([`RNC ${cfg.fac_rnc}`, 'c']);
+  if (cfg.fac_telefono) L.push([`Tel. ${cfg.fac_telefono}`, 'c']);
+  if (cfg.fac_direccion) for (const x of partir(cfg.fac_direccion)) L.push([x, 'c']);
+  L.push([raya, '']);
+  L.push([`RECIBO DE PAGO #${p.id}`, 'cn']);
+  L.push([new Date(p.fecha.replace(' ', 'T')).toLocaleString('es-DO', { dateStyle: 'short', timeStyle: 'short' }), 'c']);
+  L.push([raya, '']);
+  for (const x of partir(`Cliente: ${p.nombre}`)) L.push([x, '']);
+  L.push([fila('Codigo', p.codigo), '']);
+  if (p.plan) L.push([fila('Plan', p.plan), '']);
+  L.push([raya, '']);
+  for (const a of aplicadas) L.push([fila(String(a.descripcion || a.numero).replace(/^Internet /, ''), m(a.monto)), '']);
+  const resto = p.monto - aplicadas.reduce((t, a) => t + a.monto, 0);
+  if (resto > 0.009 && !p.anulado) L.push([fila('Saldo a favor', m(resto)), '']);
+  L.push([fila('Metodo', p.metodo), '']);
+  if (p.referencia) L.push([fila('Ref.', p.referencia), '']);
+  L.push([raya, '']);
+  L.push([fila('TOTAL', 'RD$ ' + m(p.monto)), 'n']);
+  L.push([raya, '']);
+  L.push([fila('Balance pendiente', d.n ? 'RD$ ' + m(d.t) : 'Al dia'), '']);
+  if (p.cobrador) L.push([fila('Cobrado por', p.cobrador), '']);
+  if (p.anulado) L.push(['*** ANULADO ***', 'cn']);
+  L.push(['', '']);
+  for (const x of partir(cfg.ticket_pie || 'Gracias por su pago')) L.push([x, 'c']);
+  return { p, lineas: L, ancho, mm: ancho === 48 ? 80 : 58 };
+}
+app.get('/pagos/:id/ticket', permiso('pagos.ver'), (req, res) => {
+  const t = ticketDe(Number(req.params.id));
+  if (!t) return res.redirect('/pagos');
+  res.render('ticket', { ...t, volver: req.query.volver === 'cobros' ? '/cobros' : `/pagos/${t.p.id}/recibo` });
+});
+app.post('/cobros/ticket', permiso('config.gestionar'), (req, res) => {
+  const set = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)');
+  set.run('ticket_ancho', req.body.ancho === '80' ? '80' : '58');
+  set.run('ticket_pie', String(req.body.pie || '').trim().slice(0, 200));
+  flash(req, 'ok', 'Ticket guardado.'); res.redirect('/cobros?v=promesas#ticket');
+});
 app.post('/pagos/:id/anular', permiso('pagos.anular'), (req, res) => {
   try { sv.anularPago(Number(req.params.id), req.usuario.id); flash(req, 'ok', 'Pago anulado'); }
   catch (e) { flash(req, 'error', e.message); }
