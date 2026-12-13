@@ -219,9 +219,10 @@ function actualizarPagadoHasta(clienteId) {
 }
 
 // Aplica un pago a las facturas pendientes (la más vieja primero). Lo que sobra queda como saldo a favor.
-function aplicarPago(pagoId, clienteId, monto) {
+function aplicarPago(pagoId, clienteId, monto, primeroId = null) {
   let resta = Number(monto);
   const pend = db.prepare("SELECT * FROM facturas WHERE cliente_id = ? AND estado = 'pendiente' ORDER BY vence, id").all(clienteId);
+  if (primeroId) pend.sort((a, b) => (b.id === Number(primeroId)) - (a.id === Number(primeroId))); // la factura elegida primero
   const aplicadas = [];
   for (const f of pend) {
     if (resta <= 0.001) break;

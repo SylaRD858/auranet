@@ -59,7 +59,7 @@ async function sincronizarCliente(id, usuario_id) {
 }
 
 // Registra un pago y lo aplica a las facturas pendientes (la más vieja primero).
-async function registrarPago(cliente_id, { monto, metodo, referencia, nota }, usuario_id) {
+async function registrarPago(cliente_id, { monto, metodo, referencia, nota, factura_id }, usuario_id) {
   datosCliente(cliente_id);
   monto = Math.round(Number(monto) * 100) / 100;
   if (!(monto > 0)) throw new Error('Monto inválido');
@@ -68,7 +68,7 @@ async function registrarPago(cliente_id, { monto, metodo, referencia, nota }, us
     try {
       const info = db.prepare('INSERT INTO pagos (cliente_id, monto, meses, metodo, referencia, nota, usuario_id) VALUES (?,?,?,?,?,?,?)')
         .run(cliente_id, monto, 0, metodo || 'efectivo', referencia || null, nota || null, usuario_id);
-      const r = fac.aplicarPago(info.lastInsertRowid, cliente_id, monto);
+      const r = fac.aplicarPago(info.lastInsertRowid, cliente_id, monto, factura_id);
       db.exec('COMMIT');
       return { pago_id: info.lastInsertRowid, res: r };
     } catch (e) { db.exec('ROLLBACK'); throw e; }

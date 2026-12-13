@@ -1424,7 +1424,7 @@ app.get('/mi-pago', staff, (req, res) => {
 const fin = require('./finanzas');
 app.get('/finanzas', permiso('finanzas.reportes'), (req, res) => {
   const r = fin.resumen(req.query.mes);
-  res.render('finanzas', { titulo: 'Finanzas', categoriasGasto: inv.CATEGORIAS, r, serie: fin.serie(r.mes), cobrar: fin.porCobrar(), fijos: fin.fijos(r.mes), metodos: db.prepare("SELECT DISTINCT metodo FROM pagos WHERE COALESCE(metodo, '') != '' ORDER BY metodo").all().map((m) => m.metodo) });
+  res.render('finanzas', { titulo: 'Finanzas', facturasMes: fin.facturasDelMes(r.mes), categoriasGasto: inv.CATEGORIAS, r, serie: fin.serie(r.mes), cobrar: fin.porCobrar(), fijos: fin.fijos(r.mes), metodos: db.prepare("SELECT DISTINCT metodo FROM pagos WHERE COALESCE(metodo, '') != '' ORDER BY metodo").all().map((m) => m.metodo) });
 });
 app.get('/finanzas.csv', permiso('finanzas.reportes'), (req, res) => {
   const mes = fin.mesValido(req.query.mes);
@@ -1446,6 +1446,38 @@ app.post('/finanzas/fijos/:id/pagar', permiso('finanzas.gestionar'), (req, res) 
   res.redirect(volverFin(req) + '#fijos');
 });
 app.post('/finanzas/fijos/:id/deshacer', permiso('finanzas.gestionar'), (req, res) => { fin.deshacerFijo(req.params.id, req.body.mes); flash(req, 'ok', 'Pago deshecho.'); res.redirect(volverFin(req) + '#fijos'); });
+// Cambiar el estado de una factura desde Finanzas
+app.post('/finanzas/facturas/:id/estado', permiso('finanzas.reportes'), async (req, res) => {
+  const f = db.prepare('SELECT * FROM facturas WHERE id = ?').get(Number(req.params.id)), acc = req.body.accion;
+  try {
+    if (!f) throw new Error('Factura no encontrada');
+    if (!zonaOk(req, f.cliente_id)) throw new Error('Ese cliente no es de tus zonas');
+    if (acc === 'pagar') {
+      if (!tiene(req, 'pagos.registrar')) throw new Error('No tienes permiso para registrar pagos');
+      if (f.estado !== 'pendiente') throw new Error('Esa factura no está pendiente');
+      const monto = Number(String(req.body.monto || f.monto - f.pagado).replace(/,/g, ''));
+      const r = await sv.registrarPago(f.cliente_id, { monto, metodo: req.body.metodo || 'efectivo', referencia: req.body.referencia, factura_id: f.id }, req.usuario.id);
+      flash(req, 'ok', `Pago #${r.pago_id} registrado a ${f.numero}.${r.reconexion && !r.reconexion.error ? ' Servicio reconectado.' : ''}`);
+    } else if (acc === 'pendiente') {
+      if (!tiene(req, 'pagos.anular')) throw new Error('No tienes permiso para anular pagos');
+      const ps = db.prepare('SELECT DISTINCT pg.id FROM pago_factura pf JOIN pagos pg ON pg.id = pf.pago_id WHERE pf.factura_id = ? AND pg.anulado = 0').all(f.id);
+      if (!ps.length) throw new Error('Esa factura no tiene pagos que deshacer');
+      for (const p of ps) sv.anularPago(p.id, req.usuario.id);
+      flash(req, 'ok', `${f.numero} volvió a pendiente (${ps.length === 1 ? 'se anuló el pago #' + ps[0].id : 'se anularon ' + ps.length + ' pagos'}).`);
+    } else if (acc === 'anular') {
+      if (!tiene(req, 'facturas.anular')) throw new Error('No tienes permiso para anular facturas');
+      fac.anularFactura(f.id);
+      registrar('Factura anulada', { cliente_id: f.cliente_id, usuario_id: req.usuario.id, detalle: `${f.numero} (desde Finanzas)${f.pagado ? ' · lo pagado pasó a saldo a favor' : ''}` });
+      flash(req, 'ok', `${f.numero} anulada.${f.pagado ? ' Lo que había pagado quedó como saldo a favor.' : ''}`);
+    } else if (acc === 'reactivar') {
+      if (!tiene(req, 'facturas.anular')) throw new Error('No tienes permiso para cambiar facturas anuladas');
+      fin.reactivarFactura(f.id);
+      registrar('Factura reactivada', { cliente_id: f.cliente_id, usuario_id: req.usuario.id, detalle: f.numero });
+      flash(req, 'ok', `${f.numero} volvió a pendiente.`);
+    } else throw new Error('Acción no válida');
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/finanzas?mes=' + fin.mesValido(req.body.mes) + (req.body.est ? '&est=' + encodeURIComponent(req.body.est) : '') + '#facturas');
+});
 app.get('/reportes', (req, res) => res.redirect('/finanzas'));
 // ---------- planes ----------
 app.get('/planes', permiso('planes.ver'), (req, res) => {

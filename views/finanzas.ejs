@@ -44,6 +44,36 @@
   <a class="stat" href="/morosos"><span class="bola b-ambar"><%- icono('Hourglass') %></span><div><div class="num"><%= rd(cobrar.total) %></div><div class="lbl">Por cobrar (<%= cobrar.n %> facturas)</div><div class="lbl2"><span class="ayuda">Del mes se ha cobrado <%= r.facturado.total ? Math.round(r.facturado.cobrado / r.facturado.total * 100) : 0 %>% de lo facturado</span></div></div></a>
 </div>
 
+<% const EST = { pagada: ['activo', 'Pagada'], pendiente: ['atraso', 'Pendiente'], anulada: ['retirado', 'Anulada'], financiada: ['sim', 'Financiada'] };
+   const cobradores = [...new Set(facturasMes.flatMap(f => f.pagos.map(p => p.cobrador)))].sort();
+   const puedeP = puede('pagos.registrar'), puedeAP = puede('pagos.anular'), puedeAF = puede('facturas.anular'); %>
+<div class="tarjeta" id="facturas"><div class="cab"><%- icono('ReceiptText') %><h2>Facturas y pagos de <%= r.nombre.split(' ')[0] %></h2><span class="ayuda">Quién pagó, cuándo, cómo y quién le cobró</span></div><div class="cuerpo">
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+    <div class="seg" id="fx-est"><% [['todas', 'Todas'], ['pagada', 'Pagadas'], ['pendiente', 'Pendientes'], ['anulada', 'Anuladas']].forEach(([k, t], i) => { %><a href="#" data-est="<%= k %>" class="<%= i ? '' : 'sel' %>"><%= t %> <small class="ayuda"><%= k === 'todas' ? facturasMes.length : facturasMes.filter(f => f.estado === k).length %></small></a><% }) %></div>
+    <select id="fx-cob" style="max-width:200px"><option value="">Cualquiera cobró</option><% cobradores.forEach(c => { %><option><%= c %></option><% }) %></select>
+    <input id="fx-q" placeholder="Buscar cliente o factura" style="max-width:240px">
+    <span class="ayuda" id="fx-tot" style="margin-left:auto"></span>
+  </div>
+  <% if (!facturasMes.length) { %><div class="vacio">No hay facturas ni pagos este mes</div><% } else { %>
+  <div style="overflow-x:auto"><table class="fx-tabla" style="min-width:760px">
+    <thead><tr><th>Factura</th><th>Cliente</th><th class="num">Monto</th><th>Estado</th><th>Pagó</th><th>Le cobró</th></tr></thead>
+    <tbody>
+    <% facturasMes.forEach(f => { const e = EST[f.estado] || ['', f.estado]; %>
+      <tr data-est="<%= f.estado %>" data-cob="<%= f.pagos.map(p => p.cobrador).join('|') %>" data-txt="<%= (f.numero + ' ' + f.codigo + ' ' + f.nombre + ' ' + f.descripcion).toLowerCase() %>" data-monto="<%= f.monto %>">
+        <td><a href="/facturas/<%= f.id %>/ver" target="_blank"><%= f.numero %></a><div class="ayuda" style="max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><%= String(f.descripcion).replace(/^Internet /, '') %></div></td>
+        <td><a href="/clientes/<%= f.cid %>"><%= f.nombre %></a><div class="ayuda"><%= f.codigo %></div></td>
+        <td class="num"><%= dinero(f.monto) %><% if (f.estado === 'pendiente' && f.pagado > 0) { %><div class="ayuda">abonó <%= dinero(f.pagado) %></div><% } %></td>
+        <td><button type="button" class="chip <%= e[0] %>" style="cursor:pointer;border:0" title="Cambiar el estado" data-fx='<%- JSON.stringify({ id: f.id, numero: f.numero, estado: f.estado, nombre: f.nombre, falta: Math.round((f.monto - f.pagado) * 100) / 100, pagado: f.pagado, pagos: f.pagos.map(p => ({ id: p.pago_id, total: p.pago_total, cubre: p.cubre })) }).replace(/'/g, "&#39;").replace(/</g, "\u003c") %>'><%= e[1] %> ▾</button></td>
+        <td><% if (f.pagos.length) { f.pagos.forEach(p => { %><div><%= fch(p.fecha) %> · <%= p.metodo %><%= p.pagos > 1 ? '' : '' %> <small class="ayuda"><%= dinero(p.monto) %><%= p.referencia ? ' · ref ' + p.referencia : '' %></small></div><% }) } else { %><span class="ayuda">—</span><% } %></td>
+        <td><% if (f.pagos.length) { [...new Set(f.pagos.map(p => p.cobrador))].forEach(c => { %><div><%= c %></div><% }) } else { %><span class="ayuda">—</span><% } %></td>
+      </tr>
+    <% }) %>
+    </tbody></table></div><% } %>
+</div></div>
+<div class="modal-fondo" id="m-fx" hidden onclick="if (event.target === this) this.hidden = true"><div class="modal-caja" style="max-width:420px">
+  <h3 style="margin:0 0 4px" id="fx-t"></h3><p class="ayuda" style="margin:0 0 12px" id="fx-s"></p>
+  <form method="post" id="fx-f"><input type="hidden" name="mes" value="<%= r.mes %>"><input type="hidden" name="accion"><div id="fx-op" style="display:grid;gap:8px"></div></form>
+</div></div>
 <% const crudo = Math.max(1, ...serie.map(m => Math.max(m.entra, m.sale))), W = 760, H = 230, pl = 56, pb = 42, pt = 10, ancho = (W - pl - 10) / serie.length;
    const paso = (() => { const b = crudo / 4, e = Math.pow(10, Math.floor(Math.log10(b))); return [1, 2, 2.5, 5, 10].map(k => k * e).find(k => k >= b); })(), mx = Math.ceil(crudo / paso) * paso;
    const y = (v) => pt + (H - pt - pb) * (1 - v / mx); %>
@@ -190,6 +220,35 @@
   document.querySelectorAll('[data-ent]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault();
     document.querySelectorAll('[data-ent]').forEach((x) => x.classList.toggle('sel', x === a));
     document.querySelectorAll('[data-entl]').forEach((x) => (x.hidden = x.dataset.entl !== a.dataset.ent)); }));
+})();
+(function () {
+  const filas = [...document.querySelectorAll('.fx-tabla tbody tr')], tot = document.getElementById('fx-tot'); if (!filas.length) return;
+  let est = 'todas';
+  const filtrar = () => { const q = document.getElementById('fx-q').value.trim().toLowerCase(), cob = document.getElementById('fx-cob').value; let n = 0, m = 0;
+    filas.forEach((tr) => { const ok = (est === 'todas' || tr.dataset.est === est) && (!cob || tr.dataset.cob.split('|').includes(cob)) && (!q || tr.dataset.txt.includes(q)); tr.hidden = !ok; if (ok) { n++; m += Number(tr.dataset.monto); } });
+    tot.textContent = n + ' factura' + (n === 1 ? '' : 's') + ' · RD$ ' + m.toLocaleString('es-DO', { maximumFractionDigits: 2 }); };
+  document.querySelectorAll('#fx-est [data-est]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); est = a.dataset.est; document.querySelectorAll('#fx-est a').forEach((x) => x.classList.toggle('sel', x === a)); filtrar(); }));
+  document.getElementById('fx-q').addEventListener('input', filtrar); document.getElementById('fx-cob').addEventListener('change', filtrar); filtrar();
+  const P = { pagar: <%= puedeP %>, pend: <%= puedeAP %>, anular: <%= puedeAF %> }, rd = (n) => 'RD$ ' + Number(n).toLocaleString('es-DO', { maximumFractionDigits: 2 });
+  const m = document.getElementById('m-fx'), fo = document.getElementById('fx-f'), op = document.getElementById('fx-op');
+  const confirmar = (accion, texto, extra) => { op.innerHTML = '<p style="margin:0">' + texto + '</p>' + (extra || '') + '<div class="pie-form"><button type="button" class="btn" id="fx-no">No</button><button class="btn prim">Sí</button></div>'; fo.accion.value = accion; document.getElementById('fx-no').onclick = () => abrir(actual); };
+  let actual = null;
+  function abrir(f) {
+    actual = f; fo.action = '/finanzas/facturas/' + f.id + '/estado';
+    document.getElementById('fx-t').textContent = f.numero + ' · ' + f.nombre;
+    document.getElementById('fx-s').textContent = 'Ahora está ' + ({ pagada: 'pagada', pendiente: 'pendiente', anulada: 'anulada', financiada: 'financiada' }[f.estado] || f.estado) + (f.estado === 'pendiente' ? ' · falta ' + rd(f.falta) : '');
+    op.innerHTML = ''; const btn = (t, fn, cls) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ' + (cls || ''); b.style.justifyContent = 'flex-start'; b.textContent = t; b.onclick = fn; op.append(b); };
+    if (f.estado === 'pendiente' && P.pagar) btn('Marcar pagada (registrar el pago)', () => confirmar('pagar', '¿Registrar el pago de ' + f.numero + '?',
+      '<div class="campos" style="grid-template-columns:1fr 1fr;margin-top:8px"><div class="campo"><label>Monto</label><input name="monto" inputmode="decimal" value="' + f.falta + '"></div><div class="campo"><label>Método</label><select name="metodo"><option>efectivo</option><option>transferencia</option><option>tarjeta</option><option>depósito</option></select></div><div class="campo" style="grid-column:1/-1"><label>Referencia</label><input name="referencia"></div></div><p class="ayuda">Queda como cobrado por ti.</p>'), 'prim');
+    if (f.pagos.length && P.pend) { const otras = f.pagos.filter((p) => p.cubre > 1);
+      btn('Volver a pendiente (anular su pago)', () => confirmar('pendiente', '¿Anular ' + (f.pagos.length === 1 ? 'el pago #' + f.pagos[0].id + ' de ' + rd(f.pagos[0].total) : 'sus ' + f.pagos.length + ' pagos') + '? ' + (otras.length ? 'Ese pago también cubría otras facturas: esas vuelven a pendiente también.' : 'La factura vuelve a pendiente.'))); }
+    if (f.estado !== 'anulada' && P.anular) btn('Anular la factura', () => confirmar('anular', '¿Anular ' + f.numero + '?' + (f.pagado > 0 ? ' Lo que pagó (' + rd(f.pagado) + ') queda como saldo a favor del cliente.' : '')), 'rojo');
+    if (f.estado === 'anulada' && P.anular) btn('Volver a pendiente', () => confirmar('reactivar', '¿Volver a poner ' + f.numero + ' como pendiente?'));
+    const ver = document.createElement('a'); ver.className = 'btn'; ver.style.justifyContent = 'flex-start'; ver.href = '/facturas/' + f.id + '/ver'; ver.target = '_blank'; ver.textContent = 'Ver la factura'; op.append(ver);
+    if (!op.querySelector('button')) op.insertAdjacentHTML('afterbegin', '<p class="ayuda" style="margin:0">No tienes permiso para cambiar esta factura.</p>');
+    m.hidden = false;
+  }
+  document.querySelectorAll('[data-fx]').forEach((b) => b.addEventListener('click', () => abrir(JSON.parse(b.dataset.fx))));
 })();
 function editarFijo(f) {
   const m = document.getElementById('m-fijo'), fo = document.getElementById('mf');

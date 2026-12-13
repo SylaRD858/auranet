@@ -140,4 +140,29 @@ function csv(mesPedido) {
   return '﻿' + [['Fecha', 'Tipo', 'Categoría', 'Detalle', 'Método / nota', 'Monto'], ...filas].map((r) => r.map(q).join(',')).join('\r\n');
 }
 
-module.exports = { resumen, serie, porCobrar, fijos, guardarFijo, borrarFijo, pagarFijo, deshacerFijo, nuevoIngreso, borrarIngreso, csv, nombreMes, mesValido, hoy };
+// ---------- facturas del mes: quién pagó y quién le cobró ----------
+function facturasDelMes(mesPedido) {
+  const mes = mesValido(mesPedido), [d, h] = rango(mes);
+  const l = db.prepare(`SELECT f.id, f.numero, f.descripcion, f.monto, f.pagado, f.estado, f.emision, f.vence, f.periodo, c.id cid, c.codigo, c.nombre
+    FROM facturas f JOIN clientes c ON c.id = f.cliente_id
+    WHERE date(f.emision) BETWEEN ?1 AND ?2 OR f.id IN (SELECT pf.factura_id FROM pago_factura pf JOIN pagos pg ON pg.id = pf.pago_id WHERE pg.anulado = 0 AND date(pg.fecha) BETWEEN ?1 AND ?2)
+    ORDER BY f.emision DESC, f.id DESC LIMIT 800`).all(d, h);
+  if (!l.length) return l;
+  const pagos = db.prepare(`SELECT pf.factura_id, pf.monto, pg.id pago_id, pg.monto pago_total, date(pg.fecha) fecha, pg.metodo, pg.referencia, COALESCE(u.nombre, '—') cobrador,
+      (SELECT COUNT(*) FROM pago_factura x WHERE x.pago_id = pg.id) cubre
+    FROM pago_factura pf JOIN pagos pg ON pg.id = pf.pago_id LEFT JOIN usuarios u ON u.id = pg.usuario_id
+    WHERE pg.anulado = 0 AND pf.factura_id IN (${l.map(() => '?').join(',')}) ORDER BY pg.fecha`).all(...l.map((f) => f.id));
+  for (const f of l) f.pagos = pagos.filter((p) => p.factura_id === f.id);
+  return l;
+}
+// Volver a pendiente una factura anulada (si no choca con otra del mismo período)
+function reactivarFactura(id) {
+  const f = db.prepare('SELECT * FROM facturas WHERE id = ?').get(Number(id));
+  if (!f || f.estado !== 'anulada') throw new Error('Esa factura no está anulada');
+  if (db.prepare("SELECT 1 FROM facturas WHERE cliente_id = ? AND periodo = ? AND estado != 'anulada' AND id != ?").get(f.cliente_id, f.periodo, f.id)) throw new Error('El cliente ya tiene otra factura de ese mismo período');
+  db.prepare("UPDATE facturas SET estado = 'pendiente', pagado = 0 WHERE id = ?").run(f.id);
+  require('./facturacion').actualizarPagadoHasta(f.cliente_id);
+  return f;
+}
+
+module.exports = { facturasDelMes, reactivarFactura, resumen, serie, porCobrar, fijos, guardarFijo, borrarFijo, pagarFijo, deshacerFijo, nuevoIngreso, borrarIngreso, csv, nombreMes, mesValido, hoy };
