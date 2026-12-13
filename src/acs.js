@@ -583,4 +583,4 @@ function ponerWifiCliente(empresaId, clienteId, conexionId = null) {
   return ordenWifi(equipo(e.id), w, `WiFi del cliente (${w.ssid24}) tras subir su archivo`);
 }
 
-module.exports = { deshacerCambio, ponerWifiCliente, modelosAprendidos, olvidarModelo, modeloDe, pendienteWifi, tareaEncender, leerParams, iniciar, credenciales, resumen, equipo, equipoDeCliente, clienteDe, enlazar, buscarClientePorPppoe, encolar, tareaWifi, tareaPppoe, tareas, pedirConexion, manejar };
+module.exports = { wifiConocido, deshacerCambio, ponerWifiCliente, modelosAprendidos, olvidarModelo, modeloDe, pendienteWifi, tareaEncender, leerParams, iniciar, credenciales, resumen, equipo, equipoDeCliente, clienteDe, enlazar, buscarClientePorPppoe, encolar, tareaWifi, tareaPppoe, tareas, pedirConexion, manejar };

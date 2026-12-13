@@ -633,16 +633,47 @@ app.get('/clientes/mac-del-equipo', permiso('clientes.crear', 'clientes.editar_s
   try { res.json((await conTimeout(mk.macPorIp(r, String(req.query.ip || '').trim()), 8000)) || {}); } catch { res.json({}); }
 });
 // WiFi que se le arma a un cliente nuevo: "AuraNet Home" + iniciales + fecha (ej. AuraNet Home EA121226)
-function wifiNuevo(nombre) {
+function wifiNuevo(nombre, fecha) {
   const cfg = config();
   const pal = String(nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().split(/\s+/).filter((x) => /^[A-Z]/.test(x));
   const ini = (pal[0] || 'X')[0] + (pal[1] ? pal[1][0] : '');
-  const h = new Date(), f = `${String(h.getDate()).padStart(2, '0')}${String(h.getMonth() + 1).padStart(2, '0')}${String(h.getFullYear()).slice(2)}`;
+  const h = fecha ? new Date(String(fecha).slice(0, 10) + 'T12:00:00') : new Date(), f = `${String(h.getDate()).padStart(2, '0')}${String(h.getMonth() + 1).padStart(2, '0')}${String(h.getFullYear()).slice(2)}`;
   let base = `${(cfg.wifi_prefijo || 'AuraNet Home').trim()} ${ini}${f}`.slice(0, 32), n = base, i = 1;
-  while (db.prepare('SELECT 1 FROM clientes WHERE wifi_nombre = ?').get(n)) n = `${base.slice(0, 30)}-${++i}`; // si se repite el mismo día
+  while (db.prepare('SELECT 1 FROM clientes WHERE wifi_nombre = ? UNION SELECT 1 FROM cliente_conexiones WHERE wifi_nombre = ?').get(n, n)) n = `${base.slice(0, 30)}-${++i}`; // si se repite el mismo día
   const clave = (cfg.wifi_clave_defecto || '').trim() || Array.from(crypto.randomBytes(10), (b) => b % 10).join('');
   return { wifi_nombre: n, wifi_clave: clave };
 }
+// Arma el WiFi (nombre y clave con el formato de Configuración) a los servicios que no lo tienen.
+// Si su ONU ya se reporta a AuraNet, se toma el WiFi que tiene la ONU, para no cambiarle la red al cliente;
+// si de la ONU no se sabe la clave, se deja quieto.
+function sinWifi() {
+  const cl = db.prepare("SELECT id, NULL AS cx, nombre, creado, wifi_nombre, wifi_clave FROM clientes WHERE (COALESCE(wifi_nombre, '') = '' OR COALESCE(wifi_clave, '') = '') AND COALESCE(estado, '') != 'retirado'").all();
+  let cx = []; try { cx = db.prepare("SELECT x.id AS cx, x.cliente_id AS id, c.nombre, x.creado, x.wifi_nombre, x.wifi_clave FROM cliente_conexiones x JOIN clientes c ON c.id = x.cliente_id WHERE (COALESCE(x.wifi_nombre, '') = '' OR COALESCE(x.wifi_clave, '') = '') AND COALESCE(c.estado, '') != 'retirado'").all(); } catch { /* sin servicios extra */ }
+  return cl.concat(cx);
+}
+function rellenarWifi() {
+  const emp = empresaIdActual(); let armados = 0, deOnu = 0, quietos = 0;
+  for (const s of sinWifi()) {
+    let w = null;
+    const e = acs.equipoDeCliente(emp, s.id, s.cx);
+    if (e) {
+      const k = acs.wifiConocido(e), nom = s.wifi_nombre || k.ssid24 || k.ssid5, cla = s.wifi_clave || k.clave24 || k.clave5;
+      if (!nom || !cla) { quietos++; continue; }
+      w = { wifi_nombre: nom, wifi_clave: cla }; deOnu++;
+    } else {
+      const n = wifiNuevo(s.nombre, s.creado);
+      w = { wifi_nombre: s.wifi_nombre || n.wifi_nombre, wifi_clave: s.wifi_clave || n.wifi_clave }; armados++;
+    }
+    db.prepare(`UPDATE ${s.cx ? 'cliente_conexiones' : 'clientes'} SET wifi_nombre = ?, wifi_clave = ? WHERE id = ?`).run(w.wifi_nombre, w.wifi_clave, s.cx || s.id);
+  }
+  return { armados, deOnu, quietos };
+}
+app.post('/configuracion/wifi-rellenar', permiso('config.gestionar'), (req, res) => {
+  const r = rellenarWifi();
+  registrar('WiFi armado a los clientes que no tenían', { usuario_id: req.usuario.id, detalle: `${r.armados} nuevos, ${r.deOnu} tomados de su ONU, ${r.quietos} sin tocar` });
+  flash(req, 'ok', `Listo: ${r.armados} con WiFi nuevo` + (r.deOnu ? `, ${r.deOnu} con el WiFi que ya tiene su ONU` : '') + (r.quietos ? `. ${r.quietos} no se tocaron: su ONU está en AuraNet pero no deja leer la clave` : '') + '.');
+  res.redirect('/configuracion#wifi');
+});
 app.get('/clientes/nuevo', permiso('clientes.crear'), async (req, res) => {
   const q = req.query, pre = {};
   if (q.router) pre.router_id = Number(q.router) || null;
@@ -2487,7 +2518,16 @@ app.post('/onus-remotas/plantillas/:id/eliminar', permiso('olt.gestionar'), (req
 });
 app.get('/clientes/:id/onu-archivo', permiso('clientes.editar_servicio'), (req, res) => {
   const cl = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
-  const x = cl && Number(req.query.cx) ? db.prepare('SELECT * FROM cliente_conexiones WHERE id = ? AND cliente_id = ?').get(Number(req.query.cx), cl.id) : null;
+  let x = cl && Number(req.query.cx) ? db.prepare('SELECT * FROM cliente_conexiones WHERE id = ? AND cliente_id = ?').get(Number(req.query.cx), cl.id) : null;
+  const falta = (o) => o && (!o.wifi_nombre || !o.wifi_clave);
+  const eqYa = falta(x || cl) ? acs.equipoDeCliente(empresaIdActual(), cl.id, x && x.id) : null;
+  if (falta(x || cl)) { // le falta el WiFi: el que tiene su ONU si está en AuraNet; si no, uno con el formato de siempre
+    const o = x || cl, k = eqYa ? acs.wifiConocido(eqYa) : null, n = k ? { wifi_nombre: k.ssid24 || k.ssid5, wifi_clave: k.clave24 || k.clave5 } : wifiNuevo(cl.nombre, o.creado);
+    if (!(o.wifi_nombre || n.wifi_nombre) || !(o.wifi_clave || n.wifi_clave)) { flash(req, 'error', 'Su ONU está en AuraNet pero no deja leer la clave del WiFi. Ponle el WiFi en Editar y vuelve a bajarlo.'); return res.redirect(`/clientes/${cl.id}${x ? '?srv=' + x.id : ''}#wifi`); }
+    db.prepare(`UPDATE ${x ? 'cliente_conexiones' : 'clientes'} SET wifi_nombre = ?, wifi_clave = ? WHERE id = ?`).run(o.wifi_nombre || n.wifi_nombre, o.wifi_clave || n.wifi_clave, o.id);
+    o.wifi_nombre = o.wifi_nombre || n.wifi_nombre; o.wifi_clave = o.wifi_clave || n.wifi_clave;
+    registrar('WiFi armado al bajar el archivo de la ONU', { usuario_id: req.usuario.id, cliente_id: cl.id, detalle: o.wifi_nombre });
+  }
   const c = x ? { ...cl, codigo: `${cl.codigo}-${x.numero}`, pppoe_usuario: x.pppoe_usuario, pppoe_password: x.pppoe_password, wifi_nombre: x.wifi_nombre, wifi_clave: x.wifi_clave } : cl;
   try {
     if (!c) throw new Error('Cliente no encontrado');
@@ -3057,7 +3097,7 @@ app.get('/historial', permiso('historial.ver'), (req, res) => {
 });
 
 app.get('/configuracion', permiso('config.gestionar'), (req, res) => {
-  res.render('configuracion', { morosos: sv.morososParaCorte(), copias: respaldos.estado(), codigoScript: respaldos.codigoScript() });
+  res.render('configuracion', { sinWifi: sinWifi().length, morosos: sv.morososParaCorte(), copias: respaldos.estado(), codigoScript: respaldos.codigoScript() });
 });
 // ---------- copias de seguridad ----------
 // Las copias de seguridad son de todo el sistema (todas las empresas): solo se manejan desde la empresa principal

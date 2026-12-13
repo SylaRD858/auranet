@@ -486,8 +486,8 @@
     <form method="get" action="/clientes/<%= c.id %>/onu-archivo" style="display:flex;align-items:center;margin-top:10px;border-top:1px solid var(--borde);padding-top:10px;flex-wrap:wrap;gap:6px"><% if (srv) { %><input type="hidden" name="cx" value="<%= srv.id %>"><% } %>
       <span class="ayuda" style="width:100%">Archivo para su ONU (si se resetea o es nueva): súbelo en la ONU en <em>Update Configuration File</em> o <em>Restore</em>.</span>
       <% if (archivosOnu.length > 1) { %><select name="p"><% archivosOnu.forEach(a => { %><option value="<%= a.id %>"><%= a.nombre %></option><% }) %></select><% } else { %><input type="hidden" name="p" value="<%= archivosOnu[0].id %>"><% } %>
-      <% if (cs.wifi_nombre && cs.wifi_clave) { %><button class="btn peq"><%- icono('Download') %>Descargar archivo<%= archivosOnu.length === 1 ? ' (' + archivosOnu[0].nombre + ')' : '' %></button>
-      <% } else { %><span class="ayuda" style="color:#b45309">Para bajarlo, pon primero el nombre y la clave de su WiFi en <a href="<%= srv ? '/conexiones/' + srv.id + '/editar' : '/clientes/' + c.id + '/editar' %>">Editar</a> (los que tiene ahora o unos nuevos).</span><% } %>
+      <button class="btn peq"><%- icono('Download') %>Descargar archivo<%= archivosOnu.length === 1 ? ' (' + archivosOnu[0].nombre + ')' : '' %></button>
+      <% if (!(cs.wifi_nombre && cs.wifi_clave)) { %><span class="ayuda">No tiene WiFi en su ficha: al bajarlo se le arma con el formato de Configuración.</span><% } %>
     </form><% } %>
     <% if (remoto.tareas.length) { const NOM = { spv: 'Cambio', reboot: 'Reinicio', leer: 'Lectura' }, EST = { pendiente: ['atraso', 'Esperando a la ONU'], enviada: ['atraso', 'Enviado'], hecha: ['activo', 'Hecho'], error: ['suspendido', 'Error'], reemplazada: ['retirado', 'Reemplazada'] }; %>
     <div class="ayuda" style="margin-top:10px">Últimas órdenes</div>
@@ -503,8 +503,8 @@
     <form method="get" action="/clientes/<%= c.id %>/onu-archivo" style="display:flex;align-items:center;margin-top:10px;border-top:1px solid var(--borde);padding-top:10px;flex-wrap:wrap;gap:6px"><% if (srv) { %><input type="hidden" name="cx" value="<%= srv.id %>"><% } %>
       <span class="ayuda" style="width:100%">Archivo para su ONU (si se resetea o es nueva): súbelo en la ONU en <em>Update Configuration File</em> o <em>Restore</em>.</span>
       <% if (archivosOnu.length > 1) { %><select name="p"><% archivosOnu.forEach(a => { %><option value="<%= a.id %>"><%= a.nombre %></option><% }) %></select><% } else { %><input type="hidden" name="p" value="<%= archivosOnu[0].id %>"><% } %>
-      <% if (cs.wifi_nombre && cs.wifi_clave) { %><button class="btn peq"><%- icono('Download') %>Descargar archivo<%= archivosOnu.length === 1 ? ' (' + archivosOnu[0].nombre + ')' : '' %></button>
-      <% } else { %><span class="ayuda" style="color:#b45309">Para bajarlo, pon primero el nombre y la clave de su WiFi en <a href="<%= srv ? '/conexiones/' + srv.id + '/editar' : '/clientes/' + c.id + '/editar' %>">Editar</a> (los que tiene ahora o unos nuevos).</span><% } %>
+      <button class="btn peq"><%- icono('Download') %>Descargar archivo<%= archivosOnu.length === 1 ? ' (' + archivosOnu[0].nombre + ')' : '' %></button>
+      <% if (!(cs.wifi_nombre && cs.wifi_clave)) { %><span class="ayuda">No tiene WiFi en su ficha: al bajarlo se le arma con el formato de Configuración.</span><% } %>
     </form><% } else if (archivosOnu.length) { %>
     <p class="ayuda" style="margin-top:10px;color:#b45309">Para bajar el archivo de su ONU, este cliente necesita su <strong>usuario PPPoE</strong>. Pónselo en <a href="<%= srv ? '/conexiones/' + srv.id + '/editar' : '/clientes/' + c.id + '/editar' %>">Editar</a>.</p>
     <% } %>
