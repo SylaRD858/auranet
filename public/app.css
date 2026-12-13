@@ -231,7 +231,7 @@ legend { font-weight: 600; padding: 0 6px; }
 .burbuja-txt strong { color: #fff; }
 .burbuja:hover .burbuja-txt, .burbuja:focus .burbuja-txt { display: block; }
 .marca-logo { display: block; margin: 14px 14px 6px; padding: 4px 6px; text-align: center; }
-.marca-logo img { display: block; width: 100%; max-width: 150px; height: auto; margin: 0 auto; }
+.marca-logo img { display: block; width: auto; max-width: 150px; max-height: 90px; height: auto; margin: 0 auto; }
 .marca-texto { display: block; color: #fff; font-size: 22px; font-weight: 800; line-height: 1.15; letter-spacing: .01em; padding: 10px 4px; word-break: break-word; }
 .marca-logo:hover { text-decoration: none; opacity: .95; }
 .opciones-tipo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

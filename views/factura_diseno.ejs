@@ -2,7 +2,19 @@
 <%- include('partials/tabs_facturacion', { activa: 'diseno' }) %>
 <div style="display:grid;grid-template-columns:minmax(340px,1fr) 1.25fr;gap:20px;align-items:start" class="diseno">
 <form method="post" action="/facturacion/diseno">
-  <div class="tarjeta"><div class="cab"><%- icono('Building2') %><h2>Tu empresa</h2></div><div class="cuerpo"><div class="campos" style="grid-template-columns:1fr 1fr">
+  <div class="tarjeta"><div class="cab"><%- icono('Building2') %><h2>Tu empresa</h2></div><div class="cuerpo">
+    <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--borde)">
+      <div style="width:150px;height:84px;display:grid;place-items:center;border:1px dashed var(--borde);border-radius:10px;background:repeating-conic-gradient(#f1f5f9 0% 25%, #fff 0% 50%) 50% / 16px 16px">
+        <% if (logoPropio || esPrincipal) { %><img id="logo-actual" src="/marca/logo.png?t=<%= Date.now() %>" alt="Logo" style="max-width:140px;max-height:76px"><% } else { %><span class="ayuda" style="text-align:center;padding:6px">Sin logo: se escribe el nombre</span><% } %></div>
+      <div style="flex:1;min-width:200px">
+        <label class="btn peq prim" style="cursor:pointer"><%- icono('Upload') %>Subir logo<input type="file" id="logo-archivo" accept="image/png,image/jpeg,image/webp" hidden></label>
+        <% if (logoPropio) { %><span id="lq1"><button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('lq2').hidden=false">Quitar</button></span>
+        <span id="lq2" hidden><small>¿Quitar el logo?</small> <button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('lq1').hidden=false">No</button> <button type="button" class="btn peq rojo" id="logo-quitar">Sí</button></span><% } %>
+        <div class="ayuda" id="logo-estado" style="margin-top:4px">Mejor en PNG <b>sin fondo</b>: se queda transparente en la factura y en el menú.</div>
+        <div class="campo" style="margin-top:8px"><label>Tamaño del logo en la factura: <b id="tam-v"><%= cfg.fac_logo_tam || 200 %></b> px</label><input type="range" name="fac_logo_tam" id="logo-tam" min="60" max="360" step="10" value="<%= cfg.fac_logo_tam || 200 %>"></div>
+      </div>
+    </div>
+    <div class="campos" style="grid-template-columns:1fr 1fr">
     <div class="campo ancho"><label>Nombre legal</label><input name="fac_razon_social" value="<%= cfg.fac_razon_social %>" placeholder="Ej.: AuraNet Solutions SRL"></div>
     <div class="campo ancho"><label>Servicios / lema</label><input name="fac_lema" value="<%= cfg.fac_lema %>" placeholder="Ej.: Soporte, Redes, Seguridad Electrónica…"></div>
     <div class="campo"><label>RNC</label><input name="fac_rnc" value="<%= cfg.fac_rnc %>"></div>
@@ -75,4 +87,17 @@
 })();
 </script><% } %>
 <style>@media (max-width: 1100px) { .diseno { grid-template-columns: 1fr !important; } } @media (max-width: 700px) { .diseno-t { grid-template-columns: 1fr !important; } .diseno-t iframe { width: 100% !important; } }</style>
+<script src="/static/logo-subir.js"></script>
+<script>
+(() => {
+  const est = document.getElementById('logo-estado'), arch = document.getElementById('logo-archivo'), tam = document.getElementById('logo-tam');
+  const subir = (cuerpo) => fetch('/facturacion/logo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo subir' }));
+  arch.addEventListener('change', async () => { const f = arch.files[0]; if (!f) return; est.textContent = 'Subiendo…';
+    try { const r = await subir(await prepararLogo(f)); if (r.error) est.textContent = r.error; else location.reload(); } catch (e) { est.textContent = e.message; } });
+  const q = document.getElementById('logo-quitar'); if (q) q.onclick = async () => { const r = await subir({ quitar: 1 }); if (r.error) est.textContent = r.error; else location.reload(); };
+  // El tamaño se ve al momento en la vista previa (se guarda con Guardar)
+  tam.addEventListener('input', () => { document.getElementById('tam-v').textContent = tam.value;
+    document.querySelectorAll('iframe').forEach((fr) => { try { fr.contentDocument.querySelectorAll('.logo img').forEach((i) => (i.style.width = tam.value + 'px')); } catch {} }); });
+})();
+</script>
 <%- include('partials/bottom') %>

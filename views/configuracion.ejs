@@ -12,8 +12,8 @@
     <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><span>Monto:</span><input name="reconexion_monto" inputmode="decimal" value="<%= cfg.reconexion_monto || '' %>" placeholder="Ej.: 300" style="max-width:140px">
       <small class="ayuda">Se le suma a lo que debe al cortarlo; para volver paga todo. Cada zona puede tener su propio monto (en Zonas). En la ficha del cliente se puede exonerar.</small></div></div>
   <div class="campo ancho" id="wifi" style="border-top:1px solid var(--borde);padding-top:10px"><label class="check"><input type="checkbox" name="wifi_auto" value="1" <%= cfg.wifi_auto === '1' ? 'checked' : '' %>> A cada cliente nuevo se le arma su WiFi</label>
-    <div class="ayuda">Nombre: <strong><%= (cfg.wifi_prefijo || 'AuraNet Home') %> + iniciales + fecha</strong> (ej. <%= (cfg.wifi_prefijo || 'AuraNet Home') %> EA121226). Queda en su ficha y, cuando su ONU se reporte a AuraNet, se le pone solo.</div></div>
-  <div class="campo"><label>Inicio del nombre del WiFi</label><input name="wifi_prefijo" maxlength="20" value="<%= cfg.wifi_prefijo || 'AuraNet Home' %>"></div>
+    <div class="ayuda">Nombre: <strong><%= (cfg.wifi_prefijo || cfg.nombre_empresa) %> + iniciales + fecha</strong> (ej. <%= (cfg.wifi_prefijo || cfg.nombre_empresa) %> EA121226). Queda en su ficha y, cuando su ONU se reporte a AuraNet, se le pone solo.</div></div>
+  <div class="campo"><label>Inicio del nombre del WiFi</label><input name="wifi_prefijo" maxlength="20" value="<%= cfg.wifi_prefijo || cfg.nombre_empresa %>"></div>
   <div class="campo"><label>Clave del WiFi de clientes nuevos</label><input name="wifi_clave_defecto" minlength="8" maxlength="63" value="<%= cfg.wifi_clave_defecto || '' %>" autocomplete="off" placeholder="Vacía = una al azar por cliente"></div>
   <% if (sinWifi) { %><div class="campo ancho" style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px">
     <div><strong><%= sinWifi %> servicio<%= sinWifi > 1 ? 's' : '' %> sin WiFi</strong> (nombre o clave). <span class="ayuda">Guarda primero si cambiaste el inicio del nombre o la clave.</span></div>

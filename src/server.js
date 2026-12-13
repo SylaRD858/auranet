@@ -661,7 +661,7 @@ function wifiNuevo(nombre, fecha) {
   const pal = String(nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().split(/\s+/).filter((x) => /^[A-Z]/.test(x));
   const ini = (pal[0] || 'X')[0] + (pal[1] ? pal[1][0] : '');
   const h = fecha ? new Date(String(fecha).slice(0, 10) + 'T12:00:00') : new Date(), f = `${String(h.getDate()).padStart(2, '0')}${String(h.getMonth() + 1).padStart(2, '0')}${String(h.getFullYear()).slice(2)}`;
-  let base = `${(cfg.wifi_prefijo || 'AuraNet Home').trim()} ${ini}${f}`.slice(0, 32), n = base, i = 1;
+  let base = `${(cfg.wifi_prefijo || cfg.nombre_empresa || 'Mi WiFi').trim()} ${ini}${f}`.slice(0, 32), n = base, i = 1;
   while (db.prepare('SELECT 1 FROM clientes WHERE wifi_nombre = ? UNION SELECT 1 FROM cliente_conexiones WHERE wifi_nombre = ?').get(n, n)) n = `${base.slice(0, 30)}-${++i}`; // si se repite el mismo día
   const clave = (cfg.wifi_clave_defecto || '').trim() || Array.from(crypto.randomBytes(10), (b) => b % 10).join('');
   return { wifi_nombre: n, wifi_clave: clave };
@@ -1307,6 +1307,10 @@ function ticketDe(pagoId, prueba) {
 }
 // ¿La empresa tiene logo propio? (la principal usa el de AuraNet)
 const res_marcaLogo = () => { const e = empresaActual(); return !e || fs.existsSync(emp.archivoLogo(e.id, 'logo')); };
+// Cada empresa sube su logo desde su Plantilla de factura (la principal también)
+app.post('/facturacion/logo', permiso('facturacion.gestionar'), express.json({ limit: '6mb' }), (req, res) => {
+  try { const e = empresaActual(); if (req.body.quitar) emp.quitarLogo(e ? e.id : 0); else emp.guardarLogo(e ? e.id : 0, req.body.imagen, req.body.menu); registrar(req.body.quitar ? 'Logo quitado' : 'Logo cambiado', { usuario_id: req.usuario.id }); res.json({ ok: true }); } catch (er) { res.json({ error: er.message }); }
+});
 app.get('/pagos/:id/ticket', permiso('pagos.ver'), (req, res) => {
   let prueba = null; if (req.query.vista && req.query.prueba && tiene(req, 'config.gestionar')) { try { prueba = JSON.parse(req.query.prueba); } catch { /* nada */ } }
   const t = ticketDe(Number(req.params.id), prueba);
@@ -2401,7 +2405,7 @@ app.post('/push/probar', (req, res) => {
 });
 app.get('/sw.js', (req, res) => { res.set('Service-Worker-Allowed', '/'); res.type('application/javascript').sendFile(path.join(__dirname, '..', 'public', 'sw.js')); });
 app.get('/manifest.webmanifest', (req, res) => res.type('application/manifest+json').json({
-  name: config().nombre_empresa || 'AuraNet', short_name: 'AuraNet', start_url: '/panel', display: 'standalone', background_color: '#0f1b3d', theme_color: '#0f1b3d',
+  name: config().nombre_empresa || 'AuraNet', short_name: String(config().nombre_empresa || 'AuraNet').slice(0, 12), start_url: '/panel', display: 'standalone', background_color: '#0f1b3d', theme_color: '#0f1b3d',
   icons: [{ src: '/static/icono-192.png', sizes: '192x192', type: 'image/png' }, { src: '/static/icono-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }],
 }));
 
@@ -3261,7 +3265,7 @@ app.post('/configuracion', permiso('config.gestionar'), (req, res) => {
     up.run('reconexion_monto', String(Math.max(0, Number(String(b.reconexion_monto || '').replace(/,/g, '')) || 0))); }
   if ('wifi_prefijo' in b) {
     const up = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)');
-    up.run('wifi_auto', b.wifi_auto ? '1' : '0'); up.run('wifi_prefijo', String(b.wifi_prefijo || '').trim().slice(0, 20) || 'AuraNet Home');
+    up.run('wifi_auto', b.wifi_auto ? '1' : '0'); up.run('wifi_prefijo', String(b.wifi_prefijo || '').trim().slice(0, 20) || String(config().nombre_empresa || 'Mi WiFi').slice(0, 20));
     const cl = String(b.wifi_clave_defecto || '').trim();
     if (cl && (cl.length < 8 || cl.length > 63)) { flash(req, 'error', 'La clave del WiFi debe tener de 8 a 63 caracteres'); return res.redirect('/configuracion'); }
     up.run('wifi_clave_defecto', cl);
@@ -3545,7 +3549,8 @@ const CAMPOS_FACTURA = ['fac_razon_social', 'fac_lema', 'fac_rnc', 'fac_telefono
 app.get('/facturacion/diseno', permiso('facturacion.gestionar'), (req, res) => {
   const muestra = db.prepare("SELECT id FROM facturas WHERE estado != 'anulada' ORDER BY id DESC LIMIT 1").get();
   const pagoMuestra = db.prepare('SELECT id FROM pagos WHERE anulado = 0 ORDER BY id DESC LIMIT 1').get();
-  res.render('factura_diseno', { muestra, pagoMuestra, ticket: ajustesTicket(), TICKET_VER, tieneLogo: res_marcaLogo() });
+  const e = empresaActual();
+  res.render('factura_diseno', { logoPropio: fs.existsSync(emp.archivoLogo(e ? e.id : 0, 'logo')), esPrincipal: !e, muestra, pagoMuestra, ticket: ajustesTicket(), TICKET_VER, tieneLogo: res_marcaLogo() });
 });
 app.post('/facturacion/diseno', permiso('facturacion.gestionar'), (req, res) => {
   const set = db.prepare('INSERT INTO config (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor');
@@ -3553,6 +3558,7 @@ app.post('/facturacion/diseno', permiso('facturacion.gestionar'), (req, res) => 
   if (!/^#[0-9a-fA-F]{6}$/.test(req.body.fac_color || '')) set.run('fac_color', '#1f6feb');
   set.run('fac_mostrar_impuestos', req.body.fac_mostrar_impuestos ? '1' : '0');
   set.run('fac_mostrar_atendido', req.body.fac_mostrar_atendido ? '1' : '0');
+  set.run('fac_logo_tam', String(Math.max(60, Math.min(360, Math.round(Number(req.body.fac_logo_tam) || 200)))));
   registrar('Diseño de factura cambiado', { usuario_id: req.usuario.id });
   flash(req, 'ok', 'Factura guardada');
   res.redirect('/facturacion/diseno');
@@ -3914,8 +3920,8 @@ app.post('/empresas/instrucciones', soloPrincipal, (req, res) => {
 // Logo de la empresa actual (si no tiene propio, el de siempre)
 app.get('/marca/:archivo', (req, res) => {
   const e = empresaActual() || empresas().find((x) => x.id === Number(req.query.e)) || null, tipo = req.params.archivo === 'logo-menu.png' ? 'menu' : 'logo';
-  const f = e && emp.archivoLogo(e.id, tipo);
-  if (f && fs.existsSync(f)) return res.sendFile(f);
+  const f = emp.archivoLogo(e ? e.id : 0, tipo);
+  if (fs.existsSync(f)) return res.sendFile(f);
   res.sendFile(path.join(__dirname, '..', 'public', tipo === 'menu' ? 'logo-menu.png' : 'logo.png'));
 });
 
@@ -3937,6 +3943,7 @@ if (require.main === module) {
   respaldos.iniciar();
   setTimeout(() => vpn.resincronizar().catch((e) => console.error('VPN:', e.message)), 15000);
   setTimeout(() => { try { require('./empresas').revisarZonas(); } catch (e) { console.error('Zonas:', e.message); } }, 5000);
+  setTimeout(() => { try { require('./empresas').revisarPropios(); } catch (e) { console.error('Datos propios:', e.message); } }, 6000);
   setTimeout(() => { try { sus.revisar(); } catch (e) { console.error('Mensualidad:', e.message); } }, 20000);
   setTimeout(() => { try { require('./empresas').aplicarLogosGuardados(); } catch (e) { console.error('Logos:', e.message); } }, 3000);
   // Una vez: los IP Binding creados como "regular" se pasan a "bypassed" (si no, al cliente le sale el hotspot)

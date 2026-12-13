@@ -39,6 +39,7 @@ function crear({ nombre, dueno, telefono, correo, ubicacion, clientes_aprox, ori
     for (const t of COPIAR) copiarFilas(dst, t);
     for (const k of dst.prepare('SELECT clave FROM config').all().map((x) => x.clave)) if (CONFIG_NO.test(k)) dst.prepare('DELETE FROM config WHERE clave = ?').run(k);
     dst.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('nombre_empresa', ?)").run(nombre);
+    datosPropios(dst, nombre); dst.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('migr_propios_1', '1')").run();
     for (const k of ['fac_razon_social', 'fac_rnc', 'fac_telefono', 'fac_email', 'fac_web', 'fac_oficina']) dst.prepare("UPDATE config SET valor = '' WHERE clave = ?").run(k);
     dst.prepare("UPDATE config SET valor = ? WHERE clave = 'fac_razon_social'").run(nombre);
     // Empresa nueva: no necesita la limpieza única de zonas y planes de las primeras empresas
@@ -329,8 +330,38 @@ function revisarZonas() {
   try { limpiarZonasPrincipal(); } catch (er) { console.error('Zonas principal', er.message); }
 }
 
+// ---------- Lo que es tuyo no pasa a las empresas ----------
+// Claves de tus equipos, tus cuentas de banco, tu WhatsApp… Cada empresa arranca con lo suyo: clave PPPoE al azar,
+// WiFi con su nombre, y lo demás vacío para que lo llene.
+const PRIVADOS = ['cpe_usuario', 'cpe_clave_m', 'cpe_clave_ac', 'fac_formas_pago', 'fac_cobertura', 'fac_oficina', 'fac_lema', 'fac_notas',
+  'sus_whatsapp', 'sus_consulta', 'sus_titulo', 'sus_mensaje', 'ticket_encabezado', 'wifi_clave_defecto'];
+const SOLO_PRINCIPAL = /^(saas_|vapid_)/;
+const claveAzar = () => String(100000 + require('crypto').randomInt(900000));
+const prefijoWifi = (nombre) => String(nombre || 'Mi WiFi').replace(/\s+(SRL|S\.R\.L\.?|EIRL|SAS|Solutions?|Comunicaciones|Networks?)$/i, '').trim().slice(0, 20) || 'Mi WiFi';
+function datosPropios(dst, nombre, soloSiIgual = null) {
+  const get = (b, k) => { const r = b.prepare('SELECT valor FROM config WHERE clave = ?').get(k); return r ? r.valor : null; };
+  const set = (k, v) => dst.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)').run(k, v);
+  const igual = (k) => !soloSiIgual || (get(dst, k) || '') === (get(soloSiIgual, k) || '');
+  for (const k of PRIVADOS) if (igual(k)) dst.prepare('DELETE FROM config WHERE clave = ?').run(k);
+  for (const k of dst.prepare('SELECT clave FROM config').all().map((x) => x.clave)) if (SOLO_PRINCIPAL.test(k)) dst.prepare('DELETE FROM config WHERE clave = ?').run(k);
+  if (igual('pppoe_clave_defecto') && get(dst, 'pppoe_clave_defecto')) set('pppoe_clave_defecto', claveAzar());
+  if (!soloSiIgual || igual('wifi_prefijo') || ['', 'AuraNet Home'].includes(get(dst, 'wifi_prefijo') || '')) set('wifi_prefijo', prefijoWifi(nombre));
+}
+// Empresas ya creadas: lo que todavía es igual a lo tuyo se cambia por lo suyo (una sola vez)
+function revisarPropios() {
+  for (const e of empresas()) {
+    try {
+      const b = baseDe(e.id);
+      if ((b.prepare("SELECT valor FROM config WHERE clave = 'migr_propios_1'").get() || {}).valor === '1') continue;
+      datosPropios(b, e.nombre, dbPrincipal);
+      b.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('migr_propios_1', '1')").run();
+    } catch (er) { console.error('Datos propios', e.nombre, er.message); }
+  }
+}
+
 // Logo propio de cada empresa (si no tiene, se usa el de la principal)
-const archivoLogo = (empresaId, tipo) => path.join(DATA_DIR, `logo-empresa${empresaId}-${tipo}.png`);
+const archivoLogo = (empresaId, tipo) => path.join(DATA_DIR, empresaId ? `logo-empresa${empresaId}-${tipo}.png` : `logo-principal-${tipo}.png`);
+function quitarLogo(empresaId) { for (const t of ['logo', 'menu']) { const f = archivoLogo(empresaId, t); if (fs.existsSync(f)) fs.unlinkSync(f); } }
 function guardarLogo(empresaId, dataUrl, dataUrlMenu) {
   const leer = (d) => {
     const m = String(d || '').match(/^data:image\/(png|jpeg|webp);base64,(.+)$/);
@@ -402,4 +433,4 @@ function aplicarLogosGuardados() {
   }
 }
 
-module.exports = { registrarEmpresa, usuarioExiste, actividad, eliminar, DIAS_INACTIVA, aplicarLogosGuardados, limpiarPlanesEmpresa, revisarZonas, limpiarZonasEmpresa, moverUsuarios, crear, espejo, vistaPrevia, moverRouter, archivoLogo, guardarLogo };
+module.exports = { quitarLogo, datosPropios, revisarPropios, registrarEmpresa, usuarioExiste, actividad, eliminar, DIAS_INACTIVA, aplicarLogosGuardados, limpiarPlanesEmpresa, revisarZonas, limpiarZonasEmpresa, moverUsuarios, crear, espejo, vistaPrevia, moverRouter, archivoLogo, guardarLogo };
