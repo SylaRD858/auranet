@@ -1210,11 +1210,27 @@ app.get('/pagos/:id/recibo', permiso('pagos.ver'), (req, res) => {
 });
 
 // Ticket para impresora térmica (58 u 80 mm): texto de ancho fijo que sirve para imprimir directo por Bluetooth (ESC/POS) o desde el navegador
-function ticketDe(pagoId) {
+// Lo que sale en el recibo térmico (se elige en Plantilla de factura)
+const TICKET_VER = { rnc: ['RNC de la empresa', 1], telefono: ['Teléfono de la empresa', 1], direccion: ['Dirección de la empresa', 1], fecha: ['Fecha y hora', 1],
+  cedula: ['Cédula del cliente', 0], tel_cliente: ['Teléfono del cliente', 0], plan: ['Plan', 1], detalle: ['Qué se pagó (facturas)', 1], metodo: ['Método de pago', 1],
+  referencia: ['Referencia', 1], balance: ['Balance pendiente', 1], proximo: ['Próximo pago', 0], cobrador: ['Cobrado por', 1] };
+function ajustesTicket(prueba) {
+  const cfg = config(); let ver = {}; try { ver = JSON.parse(cfg.ticket_ver || '{}'); } catch { /* nada */ }
+  const a = { ancho: cfg.ticket_ancho === '80' ? '80' : '58', titulo: cfg.ticket_titulo || 'RECIBO DE PAGO', encabezado: cfg.ticket_encabezado || '', pie: cfg.ticket_pie || 'Gracias por su pago', logo: cfg.ticket_logo === '1',
+    ver: Object.fromEntries(Object.entries(TICKET_VER).map(([k, [, def]]) => [k, k in ver ? !!ver[k] : !!def])) };
+  if (prueba) { // vista previa mientras se edita, sin guardar
+    if (prueba.ancho) a.ancho = prueba.ancho === '80' ? '80' : '58';
+    for (const k of ['titulo', 'encabezado', 'pie']) if (k in prueba) a[k] = String(prueba[k] || '').slice(0, 200);
+    if ('logo' in prueba) a.logo = !!prueba.logo;
+    if (prueba.ver) for (const k of Object.keys(TICKET_VER)) a.ver[k] = !!prueba.ver[k];
+  }
+  return a;
+}
+function ticketDe(pagoId, prueba) {
   const p = db.prepare(`SELECT pg.*, c.nombre, c.codigo, c.cedula, c.telefono, c.pagado_hasta, pl.nombre plan, u.nombre cobrador FROM pagos pg
     JOIN clientes c ON c.id = pg.cliente_id LEFT JOIN planes pl ON pl.id = c.plan_id LEFT JOIN usuarios u ON u.id = pg.usuario_id WHERE pg.id = ?`).get(pagoId);
   if (!p) return null;
-  const cfg = config(), ancho = cfg.ticket_ancho === '80' ? 48 : 32;
+  const cfg = config(), T = ajustesTicket(prueba), V = T.ver, ancho = T.ancho === '80' ? 48 : 32;
   const aplicadas = db.prepare('SELECT f.numero, f.descripcion, f.periodo, pf.monto FROM pago_factura pf JOIN facturas f ON f.id = pf.factura_id WHERE pf.pago_id = ?').all(p.id);
   const d = fac.deuda(p.cliente_id), m = (n) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const corta = (t, n) => (String(t).length > n ? String(t).slice(0, n) : String(t));
@@ -1224,34 +1240,42 @@ function ticketDe(pagoId) {
   // Cada línea: [texto, estilo] — c: centrado, g: grande, n: negrita
   const L = [];
   L.push([cfg.fac_razon_social || cfg.nombre_empresa || 'AuraNet', 'cg']);
-  if (cfg.fac_rnc) L.push([`RNC ${cfg.fac_rnc}`, 'c']);
-  if (cfg.fac_telefono) L.push([`Tel. ${cfg.fac_telefono}`, 'c']);
-  if (cfg.fac_direccion) for (const x of partir(cfg.fac_direccion)) L.push([x, 'c']);
+  if (V.rnc && cfg.fac_rnc) L.push([`RNC ${cfg.fac_rnc}`, 'c']);
+  if (V.telefono && cfg.fac_telefono) L.push([`Tel. ${cfg.fac_telefono}`, 'c']);
+  if (V.direccion && cfg.fac_direccion) for (const x of partir(cfg.fac_direccion)) L.push([x, 'c']);
+  for (const lin of String(T.encabezado || '').split(/\r?\n/).filter((x) => x.trim())) for (const x of partir(lin)) L.push([x, 'c']);
   L.push([raya, '']);
-  L.push([`RECIBO DE PAGO #${p.id}`, 'cn']);
-  L.push([new Date(p.fecha.replace(' ', 'T')).toLocaleString('es-DO', { dateStyle: 'short', timeStyle: 'short' }), 'c']);
+  L.push([`${(T.titulo || 'RECIBO DE PAGO').toUpperCase()} #${p.id}`, 'cn']);
+  if (V.fecha) L.push([new Date(p.fecha.replace(' ', 'T')).toLocaleString('es-DO', { dateStyle: 'short', timeStyle: 'short' }), 'c']);
   L.push([raya, '']);
   for (const x of partir(`Cliente: ${p.nombre}`)) L.push([x, '']);
   L.push([fila('Codigo', p.codigo), '']);
-  if (p.plan) L.push([fila('Plan', p.plan), '']);
+  if (V.cedula && p.cedula) L.push([fila('Cedula', p.cedula), '']);
+  if (V.tel_cliente && p.telefono) L.push([fila('Tel.', p.telefono), '']);
+  if (V.plan && p.plan) L.push([fila('Plan', p.plan), '']);
   L.push([raya, '']);
-  for (const a of aplicadas) L.push([fila(String(a.descripcion || a.numero).replace(/^Internet /, ''), m(a.monto)), '']);
+  if (V.detalle) for (const a of aplicadas) L.push([fila(String(a.descripcion || a.numero).replace(/^Internet /, ''), m(a.monto)), '']);
   const resto = p.monto - aplicadas.reduce((t, a) => t + a.monto, 0);
-  if (resto > 0.009 && !p.anulado) L.push([fila('Saldo a favor', m(resto)), '']);
-  L.push([fila('Metodo', p.metodo), '']);
-  if (p.referencia) L.push([fila('Ref.', p.referencia), '']);
-  L.push([raya, '']);
+  if (V.detalle && resto > 0.009 && !p.anulado) L.push([fila('Saldo a favor', m(resto)), '']);
+  if (V.metodo) L.push([fila('Metodo', p.metodo), '']);
+  if (V.referencia && p.referencia) L.push([fila('Ref.', p.referencia), '']);
+  if (V.detalle || V.metodo || (V.referencia && p.referencia)) L.push([raya, '']);
   L.push([fila('TOTAL', 'RD$ ' + m(p.monto)), 'n']);
   L.push([raya, '']);
-  L.push([fila('Balance pendiente', d.n ? 'RD$ ' + m(d.t) : 'Al dia'), '']);
-  if (p.cobrador) L.push([fila('Cobrado por', p.cobrador), '']);
+  if (V.balance) L.push([fila('Balance pendiente', d.n ? 'RD$ ' + m(d.t) : 'Al dia'), '']);
+  if (V.proximo && p.pagado_hasta) L.push([fila('Proximo pago', p.pagado_hasta.split('-').reverse().join('/')), '']);
+  if (V.cobrador && p.cobrador) L.push([fila('Cobrado por', p.cobrador), '']);
   if (p.anulado) L.push(['*** ANULADO ***', 'cn']);
   L.push(['', '']);
-  for (const x of partir(cfg.ticket_pie || 'Gracias por su pago')) L.push([x, 'c']);
-  return { p, lineas: L, ancho, mm: ancho === 48 ? 80 : 58 };
+  for (const lin of String(T.pie || '').split(/\r?\n/).filter((x) => x.trim())) for (const x of partir(lin)) L.push([x, 'c']);
+  const logo = T.logo && res_marcaLogo();
+  return { p, lineas: L, ancho, mm: ancho === 48 ? 80 : 58, logo };
 }
+// ¿La empresa tiene logo propio? (la principal usa el de AuraNet)
+const res_marcaLogo = () => { const e = empresaActual(); return !e || fs.existsSync(emp.archivoLogo(e.id, 'logo')); };
 app.get('/pagos/:id/ticket', permiso('pagos.ver'), (req, res) => {
-  const t = ticketDe(Number(req.params.id));
+  let prueba = null; if (req.query.vista && req.query.prueba && tiene(req, 'config.gestionar')) { try { prueba = JSON.parse(req.query.prueba); } catch { /* nada */ } }
+  const t = ticketDe(Number(req.params.id), prueba);
   if (!t) return res.redirect('/pagos');
   res.render('ticket', { ...t, vista: !!req.query.vista, volver: req.query.volver === 'cobros' ? '/cobros' : `/pagos/${t.p.id}/recibo` });
 });
@@ -1259,6 +1283,12 @@ app.post('/cobros/ticket', permiso('config.gestionar'), (req, res) => {
   const set = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)');
   set.run('ticket_ancho', req.body.ancho === '80' ? '80' : '58');
   set.run('ticket_pie', String(req.body.pie || '').trim().slice(0, 200));
+  if ('titulo' in req.body) {
+    set.run('ticket_titulo', String(req.body.titulo || '').trim().slice(0, 30) || 'RECIBO DE PAGO');
+    set.run('ticket_encabezado', String(req.body.encabezado || '').trim().slice(0, 200));
+    set.run('ticket_logo', req.body.logo ? '1' : '0');
+    set.run('ticket_ver', JSON.stringify(Object.fromEntries(Object.keys(TICKET_VER).map((k) => [k, req.body['ver_' + k] ? 1 : 0]))));
+  }
   flash(req, 'ok', 'Recibo térmico guardado.'); res.redirect(req.body.volver === 'diseno' ? '/facturacion/diseno#ticket' : '/cobros?v=promesas#ticket');
 });
 app.post('/pagos/:id/anular', permiso('pagos.anular'), (req, res) => {
@@ -3447,7 +3477,7 @@ const CAMPOS_FACTURA = ['fac_razon_social', 'fac_lema', 'fac_rnc', 'fac_telefono
 app.get('/facturacion/diseno', permiso('facturacion.gestionar'), (req, res) => {
   const muestra = db.prepare("SELECT id FROM facturas WHERE estado != 'anulada' ORDER BY id DESC LIMIT 1").get();
   const pagoMuestra = db.prepare('SELECT id FROM pagos WHERE anulado = 0 ORDER BY id DESC LIMIT 1').get();
-  res.render('factura_diseno', { muestra, pagoMuestra });
+  res.render('factura_diseno', { muestra, pagoMuestra, ticket: ajustesTicket(), TICKET_VER, tieneLogo: res_marcaLogo() });
 });
 app.post('/facturacion/diseno', permiso('facturacion.gestionar'), (req, res) => {
   const set = db.prepare('INSERT INTO config (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor');

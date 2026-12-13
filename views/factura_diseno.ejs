@@ -37,22 +37,42 @@
     <iframe src="<%= muestra ? '/facturas/' + muestra.id + '/ver?vista=1' : '/facturacion/diseno/muestra' %>" style="width:100%;height:78vh;border:0;display:block" title="Vista previa de la factura"></iframe>
   </div></div>
 </div>
-<div class="tarjeta" id="ticket" style="margin-top:20px"><div class="cab"><%- icono('Printer') %><h2>Recibo de impresora térmica (58 / 80 mm)</h2></div><div class="cuerpo">
+<div class="tarjeta" id="ticket" style="margin-top:20px"><div class="cab"><%- icono('Printer') %><h2>Recibo de impresora térmica (58 / 80 mm)</h2><span class="ayuda">Solo el ticket de las impresoras de recibos; la factura queda igual</span></div><div class="cuerpo">
   <div style="display:grid;grid-template-columns:minmax(280px,1fr) auto;gap:20px;align-items:start" class="diseno-t">
-    <form method="post" action="/cobros/ticket"><input type="hidden" name="volver" value="diseno">
-      <p class="ayuda" style="margin-top:0">Es el recibo que sale en la impresora de tickets Bluetooth al cobrar (en la calle o en la oficina). El nombre, el RNC, el teléfono y la dirección se toman de <b>Tu empresa</b>, arriba.</p>
-      <div class="campos" style="grid-template-columns:1fr">
-        <div class="campo"><label>Papel</label><select name="ancho"><option value="58" <%= cfg.ticket_ancho !== '80' ? 'selected' : '' %>>58 mm (32 letras por línea)</option><option value="80" <%= cfg.ticket_ancho === '80' ? 'selected' : '' %>>80 mm (48 letras por línea)</option></select></div>
-        <div class="campo"><label>Mensaje al final</label><input name="pie" maxlength="200" value="<%= cfg.ticket_pie || '' %>" placeholder="Gracias por su pago"></div>
+    <form method="post" action="/cobros/ticket" id="ft"><input type="hidden" name="volver" value="diseno">
+      <p class="ayuda" style="margin-top:0">El nombre, el RNC, el teléfono y la dirección se toman de <b>Tu empresa</b>, arriba. Lo que cambies aquí se ve a la derecha al momento; se guarda con el botón.</p>
+      <div class="campos" style="grid-template-columns:1fr 1fr">
+        <div class="campo"><label>Papel</label><select name="ancho"><option value="58" <%= ticket.ancho !== '80' ? 'selected' : '' %>>58 mm (32 letras)</option><option value="80" <%= ticket.ancho === '80' ? 'selected' : '' %>>80 mm (48 letras)</option></select></div>
+        <div class="campo"><label>Título</label><input name="titulo" maxlength="30" value="<%= ticket.titulo %>" placeholder="RECIBO DE PAGO"></div>
+        <div class="campo" style="grid-column:1/-1"><label class="check"><input type="checkbox" name="logo" value="1" <%= ticket.logo ? 'checked' : '' %> <%= tieneLogo ? '' : 'disabled' %>> Imprimir el logo arriba</label>
+          <div class="ayuda"><%= tieneLogo ? 'Sale en blanco y negro. Un logo con fondo blanco y trazos oscuros se ve mejor.' : 'Sube primero el logo de la empresa para poder imprimirlo.' %></div></div>
+        <div class="campo" style="grid-column:1/-1"><label>Texto de arriba (debajo de los datos de la empresa)</label><textarea name="encabezado" rows="2" maxlength="200" placeholder="Ej.: Internet por fibra · WhatsApp 809-000-0000"><%= ticket.encabezado %></textarea></div>
+        <div class="campo" style="grid-column:1/-1"><label>Mensaje al final</label><textarea name="pie" rows="2" maxlength="200" placeholder="Gracias por su pago"><%= ticket.pie %></textarea></div>
       </div>
+      <div class="ayuda" style="margin:12px 0 6px;font-weight:600">Qué datos salen</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 12px">
+        <% Object.entries(TICKET_VER).forEach(([k, [t]]) => { %><label class="check"><input type="checkbox" name="ver_<%= k %>" value="1" <%= ticket.ver[k] ? 'checked' : '' %>> <%= t %></label><% }) %>
+      </div>
+      <div class="ayuda" style="margin-top:6px">El nombre del cliente, su código y el total siempre salen.</div>
       <div class="pie-form"><button class="btn prim"><%- icono('Save') %>Guardar recibo</button></div>
     </form>
-    <div style="background:#e5e7eb;border-radius:8px;padding:10px">
-      <% if (pagoMuestra) { %><iframe src="/pagos/<%= pagoMuestra.id %>/ticket?vista=1" style="width:<%= cfg.ticket_ancho === '80' ? 380 : 290 %>px;height:560px;border:0;display:block;background:#fff" title="Vista previa del recibo"></iframe>
+    <div style="background:#e5e7eb;border-radius:8px;padding:10px;position:sticky;top:76px">
+      <% if (pagoMuestra) { %><iframe id="ft-vista" src="/pagos/<%= pagoMuestra.id %>/ticket?vista=1" style="width:<%= ticket.ancho === '80' ? 380 : 300 %>px;height:620px;border:0;display:block;background:#e9edf3" title="Vista previa del recibo"></iframe>
       <div class="ayuda" style="margin-top:6px;text-align:center">Con el último pago registrado</div>
       <% } else { %><div class="ayuda" style="width:260px;padding:20px;text-align:center">La vista previa aparece cuando haya un pago registrado.</div><% } %>
     </div>
   </div>
 </div></div>
+<% if (pagoMuestra) { %><script>
+(() => {
+  const f = document.getElementById('ft'), v = document.getElementById('ft-vista'), base = '/pagos/<%= pagoMuestra.id %>/ticket?vista=1&prueba=';
+  let t = null;
+  const prueba = () => ({ ancho: f.ancho.value, titulo: f.titulo.value, encabezado: f.encabezado.value, pie: f.pie.value, logo: f.logo.checked,
+    ver: Object.fromEntries([...f.querySelectorAll('[name^="ver_"]')].map((c) => [c.name.slice(4), c.checked])) });
+  const pintar = () => { const p = prueba(); v.style.width = (p.ancho === '80' ? 380 : 300) + 'px'; v.src = base + encodeURIComponent(JSON.stringify(p)); };
+  f.addEventListener('input', () => { clearTimeout(t); t = setTimeout(pintar, 350); });
+  f.addEventListener('change', () => { clearTimeout(t); t = setTimeout(pintar, 100); });
+})();
+</script><% } %>
 <style>@media (max-width: 1100px) { .diseno { grid-template-columns: 1fr !important; } } @media (max-width: 700px) { .diseno-t { grid-template-columns: 1fr !important; } .diseno-t iframe { width: 100% !important; } }</style>
 <%- include('partials/bottom') %>

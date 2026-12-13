@@ -29,15 +29,17 @@
   <button type="button" onclick="print()">Imprimir (sistema)</button>
 </div>
 <div id="estado"></div>
-<div class="papel"><% lineas.forEach(([t, e]) => { %><pre class="<%= e.split('').join(' ') %>"><%= t || ' ' %></pre><% }) %></div>
+<div class="papel"><% if (logo) { %><div style="text-align:center;margin-bottom:2mm"><img id="logo" src="/marca/logo.png" alt="" style="max-width:70%;max-height:22mm;filter:grayscale(1) contrast(1.4)"></div><% } %><% lineas.forEach(([t, e]) => { %><pre class="<%= e.split('').join(' ') %>"><%= t || ' ' %></pre><% }) %></div>
 <script>
 (() => {
-  const LINEAS = <%- JSON.stringify(lineas).replace(/</g, '\\u003c') %>, ANCHO = <%= ancho %>;
+  const LINEAS = <%- JSON.stringify(lineas).replace(/</g, '\\u003c') %>, ANCHO = <%= ancho %>, PUNTOS = <%= mm === 80 ? 576 : 384 %>;
+  let LOGO = []; // el logo en puntos blanco y negro para la impresora (GS v 0)
   const $ = (id) => document.getElementById(id), msg = (t) => ($('estado').textContent = t);
   // Muchas impresoras baratas no traen bien los acentos: se quitan para que salga limpio
   const limpio = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ñ/g, 'n').replace(/Ñ/g, 'N').replace(/[^\x20-\x7e]/g, '');
   function escpos() {
     const b = [0x1b, 0x40, 0x1b, 0x74, 0x00];
+    if (LOGO.length) b.push(0x1b, 0x61, 1, ...LOGO, 0x0a);
     for (const [t, e] of LINEAS) {
       b.push(0x1b, 0x61, e.includes('c') ? 1 : 0);          // alinear
       b.push(0x1b, 0x45, e.includes('n') || e.includes('g') ? 1 : 0); // negrita
@@ -50,8 +52,23 @@
     return new Uint8Array(b);
   }
   // RawBT (app gratis de Android que imprime en impresoras térmicas)
-  const b64 = btoa(String.fromCharCode(...escpos()));
-  $('rawbt').href = 'intent:base64,' + b64 + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;';
+  const enlaceRawbt = () => { const d = escpos(); let t = ''; for (let i = 0; i < d.length; i += 8192) t += String.fromCharCode(...d.subarray(i, i + 8192)); $('rawbt').href = 'intent:base64,' + btoa(t) + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;'; };
+  enlaceRawbt();
+  // Logo: se pasa a puntos negros del ancho de la impresora
+  const img = $('logo');
+  if (img) {
+    const rasterizar = () => {
+      try {
+        const w = Math.min(PUNTOS, Math.floor(PUNTOS * 0.7 / 8) * 8), h = Math.min(200, Math.round(img.naturalHeight * w / img.naturalWidth));
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const cx = cv.getContext('2d');
+        cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h); cx.drawImage(img, 0, 0, w, h);
+        const px = cx.getImageData(0, 0, w, h).data, fila = w / 8, out = [0x1d, 0x76, 0x30, 0x00, fila & 255, fila >> 8, h & 255, h >> 8];
+        for (let y = 0; y < h; y++) for (let xb = 0; xb < fila; xb++) { let byte = 0; for (let bit = 0; bit < 8; bit++) { const i = (y * w + xb * 8 + bit) * 4, lum = px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11; if (lum < 150) byte |= 0x80 >> bit; } out.push(byte); }
+        LOGO = out; enlaceRawbt();
+      } catch { LOGO = []; }
+    };
+    if (img.complete && img.naturalWidth) rasterizar(); else img.addEventListener('load', rasterizar);
+  }
   if (!/Android/i.test(navigator.userAgent)) $('rawbt').hidden = true;
   // Bluetooth directo (Chrome en Android, o el navegador Bluefy en iPhone)
   const SERVICIOS = ['000018f0-0000-1000-8000-00805f9b34fb', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '49535343-fe7d-4ae5-8fa9-9fafd205e455', '0000ff00-0000-1000-8000-00805f9b34fb', '0000fee7-0000-1000-8000-00805f9b34fb'];
