@@ -6,7 +6,7 @@
 <link rel="icon" href="/static/favicon.png">
 <% const e = c.empresa, mon = (n) => `${cfg.moneda || 'RD$'} ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
    const fch = (s) => s ? new Date(s + 'T12:00:00').toLocaleDateString('es-DO', { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
-   const sub = f.clientes * f.precio, minimo = f.monto > sub + 0.005;
+   const sub = f.clientes * f.precio, base = f.base != null ? f.base : f.monto, minimo = base > sub + 0.005;
    const SELLO = { pagada: ['PAGADA', '#15803d'], pendiente: ['PENDIENTE', '#b45309'], vencida: ['VENCIDA', '#b91c1c'], anulada: ['ANULADA', '#64748b'] }[f.estado] || ['', '#000'];
    const mes = f.nombre.charAt(0).toUpperCase() + f.nombre.slice(1); %>
 <style>
@@ -70,9 +70,10 @@
     <table>
       <thead><tr><th>Descripción</th><th class="num">Cant.</th><th class="num">Precio</th><th class="num">Importe</th></tr></thead>
       <tbody>
-        <tr><td><strong>Sistema AuraNet · <%= mes %></strong><small>Gestión de clientes, facturación, MikroTik, OLT, ONU, inventario y soporte, por cliente activo</small></td>
+        <tr><td><strong>Sistema AuraNet<%= f.plan_nombre ? ' · Plan ' + f.plan_nombre : '' %> · <%= mes %></strong><small>Gestión de clientes, facturación, MikroTik, OLT, ONU, inventario y soporte, por cliente activo</small></td>
           <td class="num"><%= f.clientes %></td><td class="num"><%= mon(f.precio) %></td><td class="num"><%= mon(sub) %></td></tr>
-        <% if (minimo) { %><tr><td><strong>Ajuste al mínimo mensual</strong><small>El plan tiene un mínimo de <%= mon(f.monto) %> al mes</small></td><td class="num">1</td><td class="num"><%= mon(f.monto - sub) %></td><td class="num"><%= mon(f.monto - sub) %></td></tr><% } %>
+        <% if (minimo) { %><tr><td><strong>Ajuste al mínimo mensual</strong><small>El plan tiene un mínimo de <%= mon(base) %> al mes</small></td><td class="num">1</td><td class="num"><%= mon(base - sub) %></td><td class="num"><%= mon(base - sub) %></td></tr><% } %>
+        <% if (f.descuento > 0) { %><tr><td><strong style="color:#6d28d9">Descuento</strong><small><%= f.descuento_nota || '' %></small></td><td class="num">1</td><td class="num">−<%= mon(f.descuento) %></td><td class="num" style="color:#6d28d9">−<%= mon(f.descuento) %></td></tr><% } %>
         <% if (f.nota) { %><tr><td colspan="4"><small><%= f.nota %></small></td></tr><% } %>
       </tbody>
     </table>

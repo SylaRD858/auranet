@@ -7,6 +7,7 @@
     <span class="chip <%= ESTADOS[c.estado][0] %>" style="margin-left:auto"><%= ESTADOS[c.estado][1] %></span></div>
     <div class="cuerpo">
       <dl>
+        <dt>Plan</dt><dd><%= c.plan ? c.plan.nombre : (e.cobro_activo ? 'Precio a la medida' : '—') %><% if (c.modo === 'gratis') { %> <span class="chip activo">Gratis</span><% } else if (c.modo === 'prueba') { %> <span class="chip activo">Prueba hasta <%= fecha(e.cobro_gratis_hasta) %></span><% } %><% if (c.descuento) { %> <span class="chip sim"><%= c.descuento.texto %></span><% } %></dd>
         <dt>Debe</dt><dd><strong style="font-size:18px"><%= dinero(c.debe) %></strong><% if (c.saldoAFavor > 0) { %> <small class="ayuda">(tiene <%= dinero(c.saldoAFavor) %> a favor)</small><% } %></dd>
         <% if (c.vieja) { %>
         <dt>Más vieja sin pagar</dt><dd><%= c.vieja.nombre %> · vence <%= fecha(c.vieja.vence) %></dd>
@@ -69,6 +70,13 @@
 
   <div class="tarjeta"><div class="cab"><%- icono('Settings') %><h2>Cómo se le cobra</h2></div><div class="cuerpo">
     <form method="post" action="/empresas/<%= e.id %>/mensualidad">
+      <div class="campo" style="margin-bottom:12px"><label>Plan</label>
+        <select name="plan_id" id="plan-sel">
+          <option value="">— Sin plan —</option>
+          <% planesSaas.filter(p => p.activo || p.id === e.plan_id).forEach(p => { %><option value="<%= p.id %>" data-precio="<%= p.precio %>" data-minimo="<%= p.minimo %>" <%= e.plan_id === p.id ? 'selected' : '' %>><%= p.nombre %> · <%= dinero(p.precio) %> por cliente<%= p.minimo > 0 ? ' · mín. ' + dinero(p.minimo) : '' %></option><% }) %>
+          <option value="medida" <%= !e.plan_id && e.cobro_activo ? 'selected' : '' %>>Precio a la medida</option>
+        </select>
+        <small class="ayuda">Aunque sea gratis, elige su plan: así ve cuál tiene. Los planes se crean en <a href="/empresas#planes">Empresas → Planes del sistema</a>.</small></div>
       <div class="opciones-tipo" id="modo-cobro">
         <label class="op-tipo"><input type="radio" name="modo" value="gratis" <%= c.modo === 'gratis' ? 'checked' : '' %>><span><strong>Gratis</strong><small>Usa el sistema sin pagar. No se le factura, no le sale aviso y nunca se bloquea.</small></span></label>
         <label class="op-tipo"><input type="radio" name="modo" value="prueba" <%= c.modo === 'prueba' ? 'checked' : '' %>><span><strong>Gratis hasta una fecha</strong><small>Prueba o meses de regalo. Al pasar la fecha se le empieza a facturar solo.</small></span></label>
@@ -76,8 +84,8 @@
       </div>
       <div class="campo" data-modo="prueba" style="margin-top:10px"><label>Gratis hasta</label><input type="date" name="cobro_gratis_hasta" value="<%= e.cobro_gratis_hasta || '' %>"></div>
       <div class="campos" data-modo="pago" style="grid-template-columns:1fr 1fr;margin-top:10px">
-        <div class="campo"><label>Precio por cliente activo</label><input name="cobro_precio" inputmode="decimal" value="<%= e.cobro_precio || '' %>" placeholder="25.00"></div>
-        <div class="campo"><label>Mínimo al mes <small class="ayuda">(opcional)</small></label><input name="cobro_minimo" inputmode="decimal" value="<%= e.cobro_minimo || '' %>" placeholder="0"></div>
+        <div class="campo" data-medida><label>Precio por cliente activo</label><input name="cobro_precio" inputmode="decimal" value="<%= e.cobro_precio || '' %>" placeholder="25.00"></div>
+        <div class="campo" data-medida><label>Mínimo al mes <small class="ayuda">(opcional)</small></label><input name="cobro_minimo" inputmode="decimal" value="<%= e.cobro_minimo || '' %>" placeholder="0"></div>
         <div class="campo"><label>Día del mes que se factura</label><input type="number" name="cobro_dia" min="1" max="28" value="<%= e.cobro_dia || 1 %>"></div>
         <div class="campo"><label>Días para pagar</label><input type="number" name="cobro_plazo" min="0" max="60" value="<%= e.cobro_plazo ?? 5 %>"></div>
         <div class="campo"><label>Días de gracia antes de bloquear</label><input type="number" name="cobro_gracia" min="0" max="60" value="<%= e.cobro_gracia ?? 5 %>"></div>
@@ -85,9 +93,23 @@
       </div>
       <div class="ayuda" data-modo="pago">Ejemplo: se factura el día <%= e.cobro_dia || 1 %>, tiene <%= e.cobro_plazo ?? 5 %> días para pagar, y si no paga, <%= e.cobro_gracia ?? 5 %> días después del vencimiento su equipo ya no puede entrar. Desde que tiene una factura sin pagar le sale el aviso dentro de su sistema.
         Los clientes activos se cuentan el día que se hace la factura.</div>
+      <div data-modo="pago" style="margin-top:14px;border-top:1px solid var(--borde);padding-top:12px">
+        <strong style="display:block;margin-bottom:6px">Descuento u oferta</strong>
+        <div class="campos" style="grid-template-columns:1fr 1fr">
+          <div class="campo"><label>Tipo</label><select name="desc_tipo" id="desc-tipo"><option value="">Sin descuento</option><option value="porciento" <%= e.desc_tipo === 'porciento' ? 'selected' : '' %>>Porciento (%)</option><option value="monto" <%= e.desc_tipo === 'monto' ? 'selected' : '' %>>Monto fijo (RD$) al mes</option></select></div>
+          <div class="campo" data-desc><label>Cuánto</label><input name="desc_valor" inputmode="decimal" value="<%= e.desc_valor || '' %>" placeholder="Ej.: 20"></div>
+          <div class="campo" data-desc><label>Hasta <small class="ayuda">(vacío = siempre)</small></label><input type="date" name="desc_hasta" value="<%= e.desc_hasta || '' %>"></div>
+          <div class="campo" data-desc><label>Nombre de la oferta <small class="ayuda">(sale en su factura)</small></label><input name="desc_nota" maxlength="80" value="<%= e.desc_nota || '' %>" placeholder="Ej.: Oferta de lanzamiento"></div>
+        </div>
+        <% if (c.descuento) { %><div class="ayuda">Ahora: <%= c.descuento.texto %><%= c.descuento.hasta ? ' hasta el ' + fecha(c.descuento.hasta) : '' %>. Con sus <%= c.activosAhora %> clientes activos de hoy pagaría <strong><%= dinero(c.montoEstimado) %></strong> en vez de <%= dinero(c.montoSinDescuento) %>.</div><% } %>
+      </div>
       <div class="pie-form"><button class="btn prim">Guardar</button></div>
     </form>
     <script>
+      (() => { const sel = document.getElementById('plan-sel'), dt = document.getElementById('desc-tipo');
+        const verPlan = () => { const m = sel.value === 'medida'; document.querySelectorAll('[data-medida]').forEach(x => x.hidden = !m); };
+        const verDesc = () => document.querySelectorAll('[data-desc]').forEach(x => x.hidden = !dt.value);
+        sel.addEventListener('change', verPlan); dt.addEventListener('change', verDesc); verPlan(); verDesc(); })();
       (() => { const f = document.getElementById('modo-cobro').closest('form');
         const ver = () => { const m = (f.querySelector('[name=modo]:checked') || {}).value;
           f.querySelectorAll('[data-modo=prueba]').forEach(x => x.hidden = m !== 'prueba');

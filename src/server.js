@@ -3366,7 +3366,7 @@ app.get('/empresas', soloPrincipal, (req, res) => {
   const previa = req.query.mover ? (() => { try { return { ...emp.vistaPrevia(Number(req.query.mover)), router_id: Number(req.query.mover), empresa_id: Number(req.query.a) || null }; } catch (er) { return { error: er.message }; } })() : null;
   const clientesPrincipal = db.prepare("SELECT id, codigo, nombre FROM clientes WHERE estado != 'retirado' ORDER BY nombre").all();
   const equipoPrincipal = db.prepare('SELECT u.id, u.nombre, u.usuario, r.nombre rol, r.sistema FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1 AND u.espejo_de IS NULL AND u.id != ? ORDER BY u.nombre').all(req.usuario.id);
-  res.render('empresas', { titulo: 'Empresas', lista, routers, previa, clientesPrincipal, equipoPrincipal, instruccionesCobro: sus.instrucciones() });
+  res.render('empresas', { titulo: 'Empresas', lista, routers, previa, clientesPrincipal, equipoPrincipal, instruccionesCobro: sus.instrucciones(), planesSaas: sus.planes() });
 });
 app.post('/empresas', soloPrincipal, (req, res) => {
   try { const id = emp.crear({ nombre: req.body.nombre }); flash(req, 'ok', `Empresa creada con tus planes, zonas, roles y diseño de factura. Entra a ella para ajustar sus datos y crear el usuario de su dueño.`); return res.redirect(`/empresas#e${id}`); }
@@ -3419,7 +3419,7 @@ app.post('/empresas/salir', (req, res) => {
 const empresaOk = (req, res, next) => { if (!dbPrincipal.prepare('SELECT 1 FROM empresas WHERE id = ?').get(Number(req.params.id))) { flash(req, 'error', 'Esa empresa no existe'); return res.redirect('/empresas'); } next(); };
 const aMensualidad = (req, res) => res.redirect(`/empresas/${req.params.id}/mensualidad`);
 app.get('/empresas/:id/mensualidad', soloPrincipal, empresaOk, (req, res) => {
-  res.render('empresa_mensualidad', { titulo: 'Mensualidad', c: sus.cuenta(Number(req.params.id)), hoy: sus.hoy() });
+  res.render('empresa_mensualidad', { titulo: 'Mensualidad', c: sus.cuenta(Number(req.params.id)), hoy: sus.hoy(), planesSaas: sus.planes() });
 });
 app.post('/empresas/:id/mensualidad', soloPrincipal, empresaOk, (req, res) => {
   try { sus.guardarAjustes(Number(req.params.id), req.body); flash(req, 'ok', { gratis: 'Guardado: usa el sistema gratis. No se le factura ni le sale aviso.', prueba: `Guardado: gratis hasta el ${fmtFecha(req.body.cobro_gratis_hasta)}; después se le factura sola cada mes.` }[req.body.modo] || 'Guardado. Se le factura sola cada mes.'); } catch (e) { flash(req, 'error', e.message); }
@@ -3446,6 +3446,18 @@ app.post('/empresas/:id/mensualidad/facturas/:fid/anular', soloPrincipal, empres
 app.post('/empresas/:id/mensualidad/prorroga', soloPrincipal, empresaOk, (req, res) => {
   const f = sus.prorroga(req.params.id, req.body.fecha);
   flash(req, 'ok', f ? `No se bloquea hasta el ${fmtFecha(f)}.` : 'Prórroga quitada.'); aMensualidad(req, res);
+});
+app.post('/empresas/planes', soloPrincipal, (req, res) => {
+  try { sus.guardarPlan(null, req.body); flash(req, 'ok', `Plan ${req.body.nombre} creado. Asígnalo en la Mensualidad de cada empresa.`); } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/empresas#planes');
+});
+app.post('/empresas/planes/:pid', soloPrincipal, (req, res) => {
+  try { sus.guardarPlan(Number(req.params.pid), req.body); flash(req, 'ok', `Plan ${req.body.nombre} guardado. Las empresas con este plan pasan al precio nuevo desde su próxima factura.`); } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/empresas#planes');
+});
+app.post('/empresas/planes/:pid/borrar', soloPrincipal, (req, res) => {
+  try { sus.borrarPlan(Number(req.params.pid)); flash(req, 'ok', 'Plan borrado.'); } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/empresas#planes');
 });
 app.post('/empresas/instrucciones', soloPrincipal, (req, res) => {
   sus.guardarInstrucciones(req.body.instrucciones); flash(req, 'ok', 'Guardado: así les sale en el aviso de pago.'); res.redirect('/empresas#cobro');

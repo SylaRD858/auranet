@@ -13,10 +13,10 @@
     </div>
     <div class="sus-cifras">
       <% if (c.modo === 'gratis') { %>
-        <div><span>Tu plan</span><strong>Gratis</strong><small>Sin costo mientras siga así</small></div>
+        <div><span>Tu plan</span><strong><%= c.plan ? c.plan.nombre : 'AuraNet' %></strong><small>Gratis · sin costo mientras siga así</small></div>
       <% } else { %>
         <div><span><%= c.debe > 0 ? 'Debes' : 'Balance' %></span><strong><%= mon(c.debe) %></strong><small><%= c.debe > 0 && c.vieja ? 'La más vieja vence el ' + fecha(c.vieja.vence) : c.saldoAFavor > 0 ? 'Tienes ' + mon(c.saldoAFavor) + ' a favor' : 'Nada pendiente' %></small></div>
-        <div><span>Próxima factura (estimada)</span><strong><%= mon(c.montoEstimado) %></strong><small><%= c.activosAhora %> cliente<%= c.activosAhora === 1 ? '' : 's' %> activo<%= c.activosAhora === 1 ? '' : 's' %> hoy · día <%= e.cobro_dia %> del mes</small></div>
+        <div><span>Próxima factura (estimada)</span><strong><%= mon(c.montoEstimado) %></strong><small><%= c.activosAhora %> cliente<%= c.activosAhora === 1 ? '' : 's' %> activo<%= c.activosAhora === 1 ? '' : 's' %> hoy · día <%= e.cobro_dia %> del mes<%= c.descuento ? ' · con tu descuento' : '' %></small></div>
       <% } %>
     </div>
     <% if (c.modo === 'prueba' && e.cobro_gratis_hasta >= hoy) { %><div class="sus-nota"><%- icono('Gift') %><span>Período de prueba gratis hasta el <strong><%= fecha(e.cobro_gratis_hasta) %></strong>. Después se empieza a facturar.</span></div><% } %>
@@ -42,18 +42,24 @@
     </div></div>
   </div>
   <div>
-    <div class="tarjeta"><div class="cab"><%- icono('BadgeCheck') %><h2>Tu plan</h2></div><div class="cuerpo">
-      <% if (c.modo === 'gratis') { %><p style="margin:0">Usas AuraNet <strong>sin costo</strong>. Si eso cambia, aquí verás el precio y tus facturas.</p><% } else { %>
+    <div class="tarjeta"><div class="cab"><%- icono('BadgeCheck') %><h2>Tu plan</h2>
+      <% if (c.modo === 'gratis') { %><span class="chip activo" style="margin-left:auto">Gratis</span><% } else if (c.modo === 'prueba' && e.cobro_gratis_hasta >= hoy) { %><span class="chip activo" style="margin-left:auto">Prueba gratis</span><% } %></div><div class="cuerpo">
       <div class="sus-plan">
-        <div class="sus-precio"><strong><%= mon(e.cobro_precio) %></strong><span>por cliente activo al mes</span></div>
+        <% if (c.plan) { %><div class="sus-plan-nom"><%= c.plan.nombre %></div><% } %>
+        <% if (c.plan || e.cobro_precio > 0) { %>
+        <div class="sus-precio"><strong class="<%= c.modo === 'gratis' ? 'tachado' : '' %>"><%= mon(e.cobro_precio) %></strong><span>por cliente activo al mes</span><% if (c.modo === 'gratis') { %><span class="chip activo">Te sale gratis</span><% } %></div>
+        <% } else { %><p style="margin:0 0 10px">Usas AuraNet <strong>sin costo</strong>.</p><% } %>
+        <% if (c.descuento && c.modo !== 'gratis') { %><div class="sus-oferta"><%- icono('Tag') %><span><strong><%= c.descuento.nota || 'Descuento' %>:</strong> <%= c.descuento.tipo === 'porciento' ? c.descuento.valor + '% menos' : mon(c.descuento.valor) + ' menos al mes' %><%= c.descuento.hasta ? ' hasta el ' + fecha(c.descuento.hasta) : '' %></span></div><% } %>
+        <% if (c.plan && c.plan.descripcion) { %><div class="sus-incluye"><% c.plan.descripcion.split('\n').filter(x => x.trim()).forEach(x => { %><div><%- icono('Check') %><span><%= x.replace(/^[-•*]\s*/, '') %></span></div><% }) %></div><% } %>
+        <% if (c.modo !== 'gratis') { %>
         <ul>
           <% if (e.cobro_minimo > 0) { %><li><%- icono('ArrowDownToLine') %><span>Mínimo al mes: <strong><%= mon(e.cobro_minimo) %></strong></span></li><% } %>
           <li><%- icono('CalendarDays') %><span>Se factura el día <strong><%= e.cobro_dia %></strong> de cada mes</span></li>
           <li><%- icono('Timer') %><span>Tienes <strong><%= e.cobro_plazo %> días</strong> para pagar cada factura</span></li>
           <li><%- icono('ShieldCheck') %><span>Y <strong><%= e.cobro_gracia %> días</strong> de gracia después del vencimiento</span></li>
           <li><%- icono('Users') %><span>Solo cuentan los clientes <strong>activos</strong> el día de la factura (no los suspendidos ni retirados)</span></li>
-        </ul>
-      </div><% } %>
+        </ul><% } %>
+      </div>
     </div></div>
 
     <% if (instrucciones) { %><div class="tarjeta"><div class="cab"><%- icono('Landmark') %><h2>Cómo pagar</h2></div><div class="cuerpo">
@@ -82,6 +88,12 @@
   .sus-nota svg { width: 18px; height: 18px; flex: none; }
   .sus-plan .sus-precio { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
   .sus-plan .sus-precio strong { font-size: 28px; color: var(--azul, #1f6feb); }
+  .sus-plan-nom { font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--suave); }
+  .sus-plan .tachado { text-decoration: line-through; color: var(--suave) !important; }
+  .sus-oferta { display: flex; gap: 8px; align-items: center; background: #ede9fe; color: #5b21b6; border-radius: 10px; padding: 8px 12px; margin-bottom: 10px; font-size: 14px; }
+  .sus-oferta svg { width: 18px; height: 18px; flex: none; }
+  .sus-incluye { display: grid; gap: 4px; margin-bottom: 12px; font-size: 14px; }
+  .sus-incluye div { display: flex; gap: 6px; align-items: flex-start; } .sus-incluye svg { width: 16px; height: 16px; color: #15803d; flex: none; margin-top: 3px; }
   .sus-plan ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
   .sus-plan li { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
   .sus-plan li svg { width: 18px; height: 18px; color: var(--suave); flex: none; margin-top: 2px; }

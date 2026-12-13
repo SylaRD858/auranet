@@ -16,6 +16,8 @@
         <dt>Usuarios</dt><dd><%= e.usuarios.length ? e.usuarios.map(u => u.nombre + ' (' + u.usuario + ')').join(', ') : 'Ninguno todavía: entra y créalo en Equipo' %></dd>
         <dt>Caídas ahora</dt><dd><%= e.caidos ? e.caidos : 'Ninguna' %></dd>
         <dt>Creada</dt><dd><%= fecha(e.creada) %></dd>
+        <% const _pl = planesSaas.find(p => p.id === e.plan_id); %>
+        <dt>Plan</dt><dd><%= _pl ? _pl.nombre : (e.cobro_activo ? 'Precio a la medida' : '—') %><% if (!e.cobro_activo && _pl) { %> <span class="chip activo">Gratis</span><% } %><% if (e.desc_tipo && e.desc_valor > 0 && (!e.desc_hasta || e.desc_hasta >= new Date().toISOString().slice(0, 10))) { %> <span class="chip sim"><%= e.desc_tipo === 'porciento' ? e.desc_valor + '%' : dinero(e.desc_valor) %> off<%= e.desc_hasta ? ' hasta ' + fecha(e.desc_hasta) : '' %></span><% } %></dd>
         <dt>Mensualidad</dt><dd><% if (!e.cobro_activo) { %><span class="chip activo">Gratis</span><% } else if (e.cuenta) { const k = e.cuenta; %>
           <span class="chip <%= { gratis: 'activo', al_dia: 'activo', pendiente: 'atraso', vencida: 'suspendido', suspendida: 'suspendido' }[k.estado] %>"><%= { gratis: 'Gratis hasta el ' + fecha(e.cobro_gratis_hasta), al_dia: 'Al día', pendiente: 'Debe', vencida: 'Vencida', suspendida: 'Suspendida' }[k.estado] %></span>
           <% if (k.debe > 0 && !k.gratis) { %> <strong><%= dinero(k.debe) %></strong><% } %> <small class="ayuda"><%= dinero(e.cobro_precio) %> × cliente activo</small><% } %>
@@ -42,6 +44,50 @@
         </div></div>
     </div></div>
   <% }) %>
+
+  <div class="tarjeta" id="planes"><div class="cab"><%- icono('BadgeCheck') %><h2>Planes del sistema</h2><span class="ayuda">lo que les cobras a las empresas</span></div><div class="cuerpo">
+    <% if (!planesSaas.length) { %><div class="vacio">Todavía no hay planes. Crea uno abajo (ej.: Básico, Pro) y luego asígnalo en la Mensualidad de cada empresa.</div><% } %>
+    <div class="planes-saas">
+    <% planesSaas.forEach(p => { %>
+      <div class="plan-saas <%= p.activo ? '' : 'inactivo' %>">
+        <div class="plan-saas-cab"><strong><%= p.nombre %></strong><% if (!p.activo) { %><span class="chip retirado">No se ofrece</span><% } %></div>
+        <div class="plan-saas-precio"><%= dinero(p.precio) %><small> por cliente activo</small></div>
+        <% if (p.minimo > 0) { %><div class="ayuda">Mínimo <%= dinero(p.minimo) %> al mes</div><% } %>
+        <% if (p.descripcion) { %><ul><% p.descripcion.split('\n').filter(x => x.trim()).forEach(x => { %><li><%= x.replace(/^[-•*]\s*/, '') %></li><% }) %></ul><% } %>
+        <div class="ayuda"><%= p.empresas %> empresa<%= p.empresas === 1 ? '' : 's' %></div>
+        <details><summary class="btn peq" style="margin-top:8px">Editar</summary>
+          <form method="post" action="/empresas/planes/<%= p.id %>" style="margin-top:8px"><div class="campos" style="grid-template-columns:1fr 1fr">
+            <div class="campo" style="grid-column:1/-1"><label>Nombre</label><input name="nombre" value="<%= p.nombre %>" required></div>
+            <div class="campo"><label>Precio por cliente activo</label><input name="precio" inputmode="decimal" value="<%= p.precio %>"></div>
+            <div class="campo"><label>Mínimo al mes</label><input name="minimo" inputmode="decimal" value="<%= p.minimo || '' %>"></div>
+            <div class="campo" style="grid-column:1/-1"><label>Qué incluye <small class="ayuda">(una cosa por línea)</small></label><textarea name="descripcion" rows="3"><%= p.descripcion || '' %></textarea></div>
+            <div class="campo" style="grid-column:1/-1"><label class="check"><input type="checkbox" name="activo" value="0" <%= p.activo ? '' : 'checked' %>> Ya no se ofrece (las empresas que lo tienen lo conservan)</label></div></div>
+            <div class="pie-form"><% if (!p.empresas) { %><span id="bp1-<%= p.id %>" style="margin-right:auto"><button type="button" class="btn peq rojo" onclick="this.parentNode.hidden=true;document.getElementById('bp2-<%= p.id %>').hidden=false">Borrar</button></span>
+              <span id="bp2-<%= p.id %>" hidden style="margin-right:auto"><small>¿Borrar el plan?</small> <button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('bp1-<%= p.id %>').hidden=false">No</button> <button class="btn peq rojo" formaction="/empresas/planes/<%= p.id %>/borrar">Sí</button></span><% } %>
+              <button class="btn prim peq">Guardar</button></div>
+            <p class="ayuda" style="margin:6px 0 0">Si cambias el precio, las empresas con este plan lo pagan desde su próxima factura.</p>
+          </form></details>
+      </div>
+    <% }) %>
+    </div>
+    <details <%= planesSaas.length ? '' : 'open' %> style="margin-top:12px"><summary class="btn"><%- icono('Plus') %>Plan nuevo</summary>
+      <form method="post" action="/empresas/planes" style="margin-top:10px"><div class="campos">
+        <div class="campo"><label>Nombre</label><input name="nombre" required placeholder="Ej.: Básico, Pro, Empresarial"></div>
+        <div class="campo"><label>Precio por cliente activo</label><input name="precio" inputmode="decimal" placeholder="25.00"></div>
+        <div class="campo"><label>Mínimo al mes <small class="ayuda">(opcional)</small></label><input name="minimo" inputmode="decimal" placeholder="1,500"></div>
+        <div class="campo" style="grid-column:1/-1"><label>Qué incluye <small class="ayuda">(una cosa por línea; les sale en su suscripción)</small></label><textarea name="descripcion" rows="3" placeholder="Clientes, facturación y MikroTik&#10;ONU remotas e inventario&#10;Soporte por WhatsApp"></textarea></div></div>
+        <div class="pie-form"><button class="btn prim">Crear plan</button></div></form></details>
+  </div></div>
+  <style>
+    .planes-saas { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+    .plan-saas { border: 1px solid var(--borde); border-radius: 14px; padding: 14px; }
+    .plan-saas.inactivo { opacity: .6; }
+    .plan-saas-cab { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 16px; }
+    .plan-saas-precio { font-size: 22px; font-weight: 700; color: var(--azul, #1f6feb); margin: 4px 0; }
+    .plan-saas-precio small { font-size: 12px; font-weight: 400; color: var(--suave); }
+    .plan-saas ul { margin: 6px 0; padding-left: 18px; font-size: 13px; }
+    .plan-saas details > summary { list-style: none; } .plan-saas details > summary::-webkit-details-marker { display: none; }
+  </style>
 
   <% if (lista.length) { %>
   <div class="tarjeta" id="cobro"><div class="cab"><%- icono('Wallet') %><h2>Cómo te pagan las empresas</h2></div><div class="cuerpo">
