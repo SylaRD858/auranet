@@ -123,6 +123,12 @@ app.use((req, res, next) => {
   res.locals.bytes = (n) => { let i = 0; n = Number(n) || 0; const u = ['B', 'KB', 'MB', 'GB', 'TB']; while (n >= 1000 && i < 4) { n /= 1000; i++; } return `${n.toFixed(i ? (n < 10 ? 2 : 1) : 0)} ${u[i]}`; };
   res.locals.bps = (n) => { let i = 0; n = Number(n) || 0; const u = ['bps', 'Kbps', 'Mbps', 'Gbps']; while (n >= 1000 && i < 3) { n /= 1000; i++; } return `${n.toFixed(i ? (n < 10 ? 2 : 1) : 0)} ${u[i]}`; };
   res.locals.json = (x) => JSON.stringify(x).replace(/</g, '\\u003c');
+  // Logo: una empresa sin logo propio muestra su nombre (no el logo de la principal)
+  res.locals.marca = (empresaId) => {
+    const e = empresaId ? empresas().find((x) => x.id === Number(empresaId)) : empresaActual();
+    if (!e) return { logo: true };
+    return { logo: fs.existsSync(emp.archivoLogo(e.id, 'logo')), nombre: e.nombre };
+  };
   res.locals.flash = req.session.flash || null;
   delete req.session.flash;
   res.locals.usuario = null;
@@ -3422,7 +3428,11 @@ app.get('/empresas/:id/mensualidad', soloPrincipal, empresaOk, (req, res) => {
   res.render('empresa_mensualidad', { titulo: 'Mensualidad', c: sus.cuenta(Number(req.params.id)), hoy: sus.hoy(), planesSaas: sus.planes() });
 });
 app.post('/empresas/:id/mensualidad', soloPrincipal, empresaOk, (req, res) => {
-  try { sus.guardarAjustes(Number(req.params.id), req.body); flash(req, 'ok', { gratis: 'Guardado: usa el sistema gratis. No se le factura ni le sale aviso.', prueba: `Guardado: gratis hasta el ${fmtFecha(req.body.cobro_gratis_hasta)}; después se le factura sola cada mes.` }[req.body.modo] || 'Guardado. Se le factura sola cada mes.'); } catch (e) { flash(req, 'error', e.message); }
+  try {
+    sus.guardarAjustes(Number(req.params.id), req.body);
+    const ce = sus.cuenta(Number(req.params.id));
+    flash(req, 'ok', { gratis: `Guardado: usa el sistema gratis${ce.plan ? ' con el plan ' + ce.plan.nombre : ''}. No se le factura ni le sale aviso.${ce.limite ? ` Si pasa de ${ce.limite} clientes activos te aviso para cambiarle el plan.` : ''}`, prueba: `Guardado: gratis hasta el ${fmtFecha(req.body.cobro_gratis_hasta)}; después se le factura sola cada mes.` }[ce.modo] || 'Guardado. Se le factura sola cada mes.');
+  } catch (e) { flash(req, 'error', e.message); }
   aMensualidad(req, res);
 });
 app.post('/empresas/:id/mensualidad/facturar', soloPrincipal, empresaOk, (req, res) => {

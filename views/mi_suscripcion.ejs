@@ -13,10 +13,11 @@
     </div>
     <div class="sus-cifras">
       <% if (c.modo === 'gratis') { %>
-        <div><span>Tu plan</span><strong><%= c.plan ? c.plan.nombre : 'AuraNet' %></strong><small>Gratis · sin costo mientras siga así</small></div>
+        <div><span>Tu plan</span><strong><%= c.plan ? c.plan.nombre : 'AuraNet' %></strong><small>Gratis · sin costo<%= c.limite ? ' hasta ' + c.limite + ' clientes activos' : ' mientras siga así' %></small></div>
+        <% if (c.limite) { %><div><span>Clientes activos</span><strong><%= c.activosAhora %> / <%= c.limite %></strong><small><%= c.excede ? 'Pasaste del límite del plan gratis' : 'Te quedan ' + (c.limite - c.activosAhora) + ' en el plan gratis' %></small></div><% } %>
       <% } else { %>
         <div><span><%= c.debe > 0 ? 'Debes' : 'Balance' %></span><strong><%= mon(c.debe) %></strong><small><%= c.debe > 0 && c.vieja ? 'La más vieja vence el ' + fecha(c.vieja.vence) : c.saldoAFavor > 0 ? 'Tienes ' + mon(c.saldoAFavor) + ' a favor' : 'Nada pendiente' %></small></div>
-        <div><span>Próxima factura (estimada)</span><strong><%= mon(c.montoEstimado) %></strong><small><%= c.activosAhora %> cliente<%= c.activosAhora === 1 ? '' : 's' %> activo<%= c.activosAhora === 1 ? '' : 's' %> hoy · día <%= e.cobro_dia %> del mes<%= c.descuento ? ' · con tu descuento' : '' %></small></div>
+        <div><span>Próxima factura (estimada)</span><strong><%= mon(c.montoEstimado) %></strong><small><%= c.tipo === 'fijo' ? 'Monto cerrado de tu plan' : c.activosAhora + ' cliente' + (c.activosAhora === 1 ? '' : 's') + ' activo' + (c.activosAhora === 1 ? '' : 's') + ' hoy' %> · día <%= e.cobro_dia %> del mes<%= c.descuento ? ' · con tu descuento' : '' %></small></div>
       <% } %>
     </div>
     <% if (c.modo === 'prueba' && e.cobro_gratis_hasta >= hoy) { %><div class="sus-nota"><%- icono('Gift') %><span>Período de prueba gratis hasta el <strong><%= fecha(e.cobro_gratis_hasta) %></strong>. Después se empieza a facturar.</span></div><% } %>
@@ -47,7 +48,9 @@
       <div class="sus-plan">
         <% if (c.plan) { %><div class="sus-plan-nom"><%= c.plan.nombre %></div><% } %>
         <% if (c.plan || e.cobro_precio > 0) { %>
-        <div class="sus-precio"><strong class="<%= c.modo === 'gratis' ? 'tachado' : '' %>"><%= mon(e.cobro_precio) %></strong><span>por cliente activo al mes</span><% if (c.modo === 'gratis') { %><span class="chip activo">Te sale gratis</span><% } %></div>
+        <div class="sus-precio"><% if (c.tipo === 'fijo' && !(e.cobro_precio > 0)) { %><strong>Gratis</strong><% } else { %><strong class="<%= c.modo === 'gratis' ? 'tachado' : '' %>"><%= mon(e.cobro_precio) %></strong><span><%= c.tipo === 'fijo' ? 'al mes, monto cerrado' : 'por cliente activo al mes' %></span><% } %><% if (c.modo === 'gratis' && e.cobro_precio > 0) { %><span class="chip activo">Te sale gratis</span><% } %></div>
+        <% if (c.limite) { %><div class="sus-limite <%= c.excede ? 'excede' : '' %>"><div><span>Clientes activos</span><strong><%= c.activosAhora %> de <%= c.limite %></strong></div><div class="barra"><i style="width:<%= Math.min(100, Math.round(c.activosAhora / c.limite * 100)) %>%"></i></div>
+          <% if (c.excede) { %><small>Pasaste del límite de tu plan. Te vamos a contactar para pasarte al plan que te toca.</small><% } else if (c.activosAhora / c.limite >= 0.85) { %><small>Te estás acercando al límite de tu plan.</small><% } %></div><% } %>
         <% } else { %><p style="margin:0 0 10px">Usas AuraNet <strong>sin costo</strong>.</p><% } %>
         <% if (c.descuento && c.modo !== 'gratis') { %><div class="sus-oferta"><%- icono('Tag') %><span><strong><%= c.descuento.nota || 'Descuento' %>:</strong> <%= c.descuento.tipo === 'porciento' ? c.descuento.valor + '% menos' : mon(c.descuento.valor) + ' menos al mes' %><%= c.descuento.hasta ? ' hasta el ' + fecha(c.descuento.hasta) : '' %></span></div><% } %>
         <% if (c.plan && c.plan.descripcion) { %><div class="sus-incluye"><% c.plan.descripcion.split('\n').filter(x => x.trim()).forEach(x => { %><div><%- icono('Check') %><span><%= x.replace(/^[-•*]\s*/, '') %></span></div><% }) %></div><% } %>
@@ -57,7 +60,8 @@
           <li><%- icono('CalendarDays') %><span>Se factura el día <strong><%= e.cobro_dia %></strong> de cada mes</span></li>
           <li><%- icono('Timer') %><span>Tienes <strong><%= e.cobro_plazo %> días</strong> para pagar cada factura</span></li>
           <li><%- icono('ShieldCheck') %><span>Y <strong><%= e.cobro_gracia %> días</strong> de gracia después del vencimiento</span></li>
-          <li><%- icono('Users') %><span>Solo cuentan los clientes <strong>activos</strong> el día de la factura (no los suspendidos ni retirados)</span></li>
+          <% if (c.tipo === 'fijo') { %><li><%- icono('Users') %><span>Pagas lo mismo cada mes, tengas los clientes que tengas<%= c.limite ? ' (hasta ' + c.limite + ' activos)' : '' %></span></li>
+          <% } else { %><li><%- icono('Users') %><span>Solo cuentan los clientes <strong>activos</strong> el día de la factura (no los suspendidos ni retirados)</span></li><% } %>
         </ul><% } %>
       </div>
     </div></div>
@@ -94,6 +98,12 @@
   .sus-oferta svg { width: 18px; height: 18px; flex: none; }
   .sus-incluye { display: grid; gap: 4px; margin-bottom: 12px; font-size: 14px; }
   .sus-incluye div { display: flex; gap: 6px; align-items: flex-start; } .sus-incluye svg { width: 16px; height: 16px; color: #15803d; flex: none; margin-top: 3px; }
+  .sus-limite { background: #f6f8fc; border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
+  .sus-limite > div:first-child { display: flex; justify-content: space-between; font-size: 14px; }
+  .sus-limite .barra { height: 8px; background: #e3e7ef; border-radius: 99px; overflow: hidden; margin: 6px 0 2px; }
+  .sus-limite .barra i { display: block; height: 100%; background: #1f6feb; border-radius: 99px; }
+  .sus-limite.excede { background: #fff3f3; } .sus-limite.excede .barra i { background: #d33a3a; }
+  .sus-limite small { color: var(--suave); font-size: 12px; }
   .sus-plan ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
   .sus-plan li { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
   .sus-plan li svg { width: 18px; height: 18px; color: var(--suave); flex: none; margin-top: 2px; }

@@ -8,7 +8,7 @@
 <body>
 <div class="login">
   <div class="caja" style="max-width:460px">
-    <div class="logo-grande"><img src="/marca/logo.png" alt="<%= c.empresa.nombre %>"></div>
+    <div class="logo-grande"><% if (marca().logo) { %><img src="/marca/logo.png" alt="<%= c.empresa.nombre %>"><% } else { %><div style="font:800 28px system-ui;text-align:center"><%= c.empresa.nombre %></div><% } %></div>
     <div class="aviso error"><%- icono('Lock') %><div><strong>El sistema de <%= c.empresa.nombre %> está suspendido por falta de pago.</strong></div></div>
     <p>Se debe <strong style="font-size:18px"><%= dinero(c.debe) %></strong> de la mensualidad<%= c.facturas.filter(f => f.estado === 'vencida' || f.estado === 'pendiente').length > 1 ? 'es' : '' %>
       (<%= c.facturas.filter(f => f.estado === 'vencida' || f.estado === 'pendiente').map(f => f.nombre).reverse().join(', ') %>).</p>

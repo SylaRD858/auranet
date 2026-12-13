@@ -18,9 +18,10 @@
         <dt>Creada</dt><dd><%= fecha(e.creada) %></dd>
         <% const _pl = planesSaas.find(p => p.id === e.plan_id); %>
         <dt>Plan</dt><dd><%= _pl ? _pl.nombre : (e.cobro_activo ? 'Precio a la medida' : '—') %><% if (!e.cobro_activo && _pl) { %> <span class="chip activo">Gratis</span><% } %><% if (e.desc_tipo && e.desc_valor > 0 && (!e.desc_hasta || e.desc_hasta >= new Date().toISOString().slice(0, 10))) { %> <span class="chip sim"><%= e.desc_tipo === 'porciento' ? e.desc_valor + '%' : dinero(e.desc_valor) %> off<%= e.desc_hasta ? ' hasta ' + fecha(e.desc_hasta) : '' %></span><% } %></dd>
+        <% if (e.cobro_limite && e.activos > e.cobro_limite) { %><dt>Límite</dt><dd><span class="chip suspendido"><%= e.activos %> de <%= e.cobro_limite %> clientes</span> <small class="ayuda">pasó del límite de su plan</small></dd><% } %>
         <dt>Mensualidad</dt><dd><% if (!e.cobro_activo) { %><span class="chip activo">Gratis</span><% } else if (e.cuenta) { const k = e.cuenta; %>
           <span class="chip <%= { gratis: 'activo', al_dia: 'activo', pendiente: 'atraso', vencida: 'suspendido', suspendida: 'suspendido' }[k.estado] %>"><%= { gratis: 'Gratis hasta el ' + fecha(e.cobro_gratis_hasta), al_dia: 'Al día', pendiente: 'Debe', vencida: 'Vencida', suspendida: 'Suspendida' }[k.estado] %></span>
-          <% if (k.debe > 0 && !k.gratis) { %> <strong><%= dinero(k.debe) %></strong><% } %> <small class="ayuda"><%= dinero(e.cobro_precio) %> × cliente activo</small><% } %>
+          <% if (k.debe > 0 && !k.gratis) { %> <strong><%= dinero(k.debe) %></strong><% } %> <small class="ayuda"><%= e.cobro_tipo === 'fijo' ? dinero(e.cobro_precio) + ' al mes' : dinero(e.cobro_precio) + ' × cliente activo' %></small><% } %>
           <a class="btn peq" href="/empresas/<%= e.id %>/mensualidad" style="margin-left:6px"><%- icono('Wallet') %>Mensualidad</a></dd>
       </dl>
       <% } %>
@@ -47,15 +48,19 @@
     <% planesSaas.forEach(p => { %>
       <div class="plan-saas <%= p.activo ? '' : 'inactivo' %>">
         <div class="plan-saas-cab"><strong><%= p.nombre %></strong><% if (!p.activo) { %><span class="chip retirado">No se ofrece</span><% } %></div>
-        <div class="plan-saas-precio"><%= dinero(p.precio) %><small> por cliente activo</small></div>
-        <% if (p.minimo > 0) { %><div class="ayuda">Mínimo <%= dinero(p.minimo) %> al mes</div><% } %>
+        <% if (p.tipo === 'fijo') { %><div class="plan-saas-precio"><%= p.precio > 0 ? dinero(p.precio) : 'Gratis' %><small><%= p.precio > 0 ? ' al mes, cerrado' : '' %></small></div>
+        <% } else { %><div class="plan-saas-precio"><%= dinero(p.precio) %><small> por cliente activo</small></div>
+        <% if (p.minimo > 0) { %><div class="ayuda">Mínimo <%= dinero(p.minimo) %> al mes</div><% } %><% } %>
+        <div class="ayuda"><%= p.limite ? 'Hasta ' + p.limite + ' clientes activos' : 'Sin límite de clientes' %></div>
         <% if (p.descripcion) { %><ul><% p.descripcion.split('\n').filter(x => x.trim()).forEach(x => { %><li><%= x.replace(/^[-•*]\s*/, '') %></li><% }) %></ul><% } %>
         <div class="ayuda"><%= p.empresas %> empresa<%= p.empresas === 1 ? '' : 's' %></div>
         <details><summary class="btn peq" style="margin-top:8px">Editar</summary>
           <form method="post" action="/empresas/planes/<%= p.id %>" style="margin-top:8px"><div class="campos" style="grid-template-columns:1fr 1fr">
             <div class="campo" style="grid-column:1/-1"><label>Nombre</label><input name="nombre" value="<%= p.nombre %>" required></div>
-            <div class="campo"><label>Precio por cliente activo</label><input name="precio" inputmode="decimal" value="<%= p.precio %>"></div>
-            <div class="campo"><label>Mínimo al mes</label><input name="minimo" inputmode="decimal" value="<%= p.minimo || '' %>"></div>
+            <div class="campo" style="grid-column:1/-1"><label>Cómo se cobra</label><select name="tipo" class="plan-tipo"><option value="fijo" <%= p.tipo === 'fijo' ? 'selected' : '' %>>Monto fijo al mes (cerrado)</option><option value="cliente" <%= p.tipo !== 'fijo' ? 'selected' : '' %>>Por cliente activo</option></select></div>
+            <div class="campo"><label class="lbl-precio"><%= p.tipo === 'fijo' ? 'Precio al mes (0 = gratis)' : 'Precio por cliente activo' %></label><input name="precio" inputmode="decimal" value="<%= p.precio %>"></div>
+            <div class="campo"><label>Hasta cuántos clientes activos</label><input name="limite" inputmode="numeric" value="<%= p.limite || '' %>" placeholder="Sin límite"></div>
+            <div class="campo solo-cliente"><label>Mínimo al mes</label><input name="minimo" inputmode="decimal" value="<%= p.minimo || '' %>"></div>
             <div class="campo" style="grid-column:1/-1"><label>Qué incluye <small class="ayuda">(una cosa por línea)</small></label><textarea name="descripcion" rows="3"><%= p.descripcion || '' %></textarea></div>
             <div class="campo" style="grid-column:1/-1"><label class="check"><input type="checkbox" name="activo" value="0" <%= p.activo ? '' : 'checked' %>> Ya no se ofrece (las empresas que lo tienen lo conservan)</label></div></div>
             <div class="pie-form"><% if (!p.empresas) { %><span id="bp1-<%= p.id %>" style="margin-right:auto"><button type="button" class="btn peq rojo" onclick="this.parentNode.hidden=true;document.getElementById('bp2-<%= p.id %>').hidden=false">Borrar</button></span>
@@ -69,11 +74,18 @@
     <details <%= planesSaas.length ? '' : 'open' %> style="margin-top:12px"><summary class="btn"><%- icono('Plus') %>Plan nuevo</summary>
       <form method="post" action="/empresas/planes" style="margin-top:10px"><div class="campos">
         <div class="campo"><label>Nombre</label><input name="nombre" required placeholder="Ej.: Básico, Pro, Empresarial"></div>
-        <div class="campo"><label>Precio por cliente activo</label><input name="precio" inputmode="decimal" placeholder="25.00"></div>
-        <div class="campo"><label>Mínimo al mes <small class="ayuda">(opcional)</small></label><input name="minimo" inputmode="decimal" placeholder="1,500"></div>
+        <div class="campo"><label>Cómo se cobra</label><select name="tipo" class="plan-tipo"><option value="fijo">Monto fijo al mes (cerrado)</option><option value="cliente">Por cliente activo</option></select></div>
+        <div class="campo"><label class="lbl-precio">Precio al mes (0 = gratis)</label><input name="precio" inputmode="decimal" placeholder="1,000"></div>
+        <div class="campo"><label>Hasta cuántos clientes activos</label><input name="limite" inputmode="numeric" placeholder="Ej.: 200 (vacío = sin límite)"></div>
+        <div class="campo solo-cliente"><label>Mínimo al mes <small class="ayuda">(opcional)</small></label><input name="minimo" inputmode="decimal" placeholder="1,500"></div>
         <div class="campo" style="grid-column:1/-1"><label>Qué incluye <small class="ayuda">(una cosa por línea; les sale en su suscripción)</small></label><textarea name="descripcion" rows="3" placeholder="Clientes, facturación y MikroTik&#10;ONU remotas e inventario&#10;Soporte por WhatsApp"></textarea></div></div>
         <div class="pie-form"><button class="btn prim">Crear plan</button></div></form></details>
   </div></div>
+  <script>
+    document.querySelectorAll('.plan-tipo').forEach((sel) => { const f = sel.form, ver = () => { const fijo = sel.value === 'fijo';
+      f.querySelectorAll('.solo-cliente').forEach((x) => (x.hidden = fijo)); f.querySelector('.lbl-precio').textContent = fijo ? 'Precio al mes (0 = gratis)' : 'Precio por cliente activo'; };
+      sel.addEventListener('change', ver); ver(); });
+  </script>
   <style>
     .planes-saas { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
     .plan-saas { border: 1px solid var(--borde); border-radius: 14px; padding: 14px; }

@@ -8,6 +8,7 @@
     <div class="cuerpo">
       <dl>
         <dt>Plan</dt><dd><%= c.plan ? c.plan.nombre : (e.cobro_activo ? 'Precio a la medida' : '—') %><% if (c.modo === 'gratis') { %> <span class="chip activo">Gratis</span><% } else if (c.modo === 'prueba') { %> <span class="chip activo">Prueba hasta <%= fecha(e.cobro_gratis_hasta) %></span><% } %><% if (c.descuento) { %> <span class="chip sim"><%= c.descuento.texto %></span><% } %></dd>
+        <% if (c.limite) { %><dt>Límite del plan</dt><dd><%= c.activosAhora %> de <%= c.limite %> clientes activos<% if (c.excede) { %> <span class="chip suspendido">Pasó del límite</span> <small class="ayuda">cámbiale el plan abajo</small><% } %></dd><% } %>
         <dt>Debe</dt><dd><strong style="font-size:18px"><%= dinero(c.debe) %></strong><% if (c.saldoAFavor > 0) { %> <small class="ayuda">(tiene <%= dinero(c.saldoAFavor) %> a favor)</small><% } %></dd>
         <% if (c.vieja) { %>
         <dt>Más vieja sin pagar</dt><dd><%= c.vieja.nombre %> · vence <%= fecha(c.vieja.vence) %></dd>
@@ -73,7 +74,7 @@
       <div class="campo" style="margin-bottom:12px"><label>Plan</label>
         <select name="plan_id" id="plan-sel">
           <option value="">— Sin plan —</option>
-          <% planesSaas.filter(p => p.activo || p.id === e.plan_id).forEach(p => { %><option value="<%= p.id %>" data-precio="<%= p.precio %>" data-minimo="<%= p.minimo %>" <%= e.plan_id === p.id ? 'selected' : '' %>><%= p.nombre %> · <%= dinero(p.precio) %> por cliente<%= p.minimo > 0 ? ' · mín. ' + dinero(p.minimo) : '' %></option><% }) %>
+          <% planesSaas.filter(p => p.activo || p.id === e.plan_id).forEach(p => { %><option value="<%= p.id %>" data-precio="<%= p.precio %>" data-minimo="<%= p.minimo %>" <%= e.plan_id === p.id ? 'selected' : '' %>><%= p.nombre %> · <%= p.tipo === 'fijo' ? (p.precio > 0 ? dinero(p.precio) + ' al mes' : 'gratis') : dinero(p.precio) + ' por cliente' + (p.minimo > 0 ? ' · mín. ' + dinero(p.minimo) : '') %><%= p.limite ? ' · hasta ' + p.limite + ' clientes' : '' %></option><% }) %>
           <option value="medida" <%= !e.plan_id && e.cobro_activo ? 'selected' : '' %>>Precio a la medida</option>
         </select>
         <small class="ayuda">Aunque sea gratis, elige su plan: así ve cuál tiene. Los planes se crean en <a href="/empresas#planes">Empresas → Planes del sistema</a>.</small></div>
