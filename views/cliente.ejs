@@ -482,7 +482,7 @@
       <span class="chip <%= EST[t.estado][0] %>"><%= EST[t.estado][1] %></span> <%= d.que || NOM[t.tipo] || t.tipo %> <small class="ayuda">· <%= haceR(t.creada) %><%= t.quien ? ' · ' + t.quien : '' %><%= t.resultado && t.estado === 'error' ? ' · ' + t.resultado : '' %></small></div><% }) %>
     <% } %>
   </div></div>
-  <% } else if (puede('olt.ver') && (onus.length || (c.conexion ? c.conexion === 'pppoe' : !!c.pppoe_usuario))) { %>
+  <% } else if (puede('olt.ver') && (archivosOnu.length || onus.length || (c.conexion ? c.conexion === 'pppoe' : !!c.pppoe_usuario))) { %>
   <div class="tarjeta" id="wifi"><div class="cab"><%- icono('Wifi') %><h2>WiFi y ONU</h2></div><div class="cuerpo">
     <p class="ayuda" style="margin:0">Su ONU todavía no se reporta a AuraNet. Ponle los datos de <a href="/onus-remotas">ONU remotas</a> y podrás cambiarle el WiFi, reiniciarla y, si se resetea, devolverle su configuración desde aquí.</p>
     <% if (archivosOnu.length && c.pppoe_usuario) { %>
@@ -491,8 +491,9 @@
       <% if (archivosOnu.length > 1) { %><select name="p"><% archivosOnu.forEach(a => { %><option value="<%= a.id %>"><%= a.nombre %></option><% }) %></select><% } else { %><input type="hidden" name="p" value="<%= archivosOnu[0].id %>"><% } %>
       <% if (c.wifi_nombre && c.wifi_clave) { %><button class="btn peq"><%- icono('Download') %>Descargar archivo<%= archivosOnu.length === 1 ? ' (' + archivosOnu[0].nombre + ')' : '' %></button>
       <% } else { %><span class="ayuda" style="color:#b45309">Para bajarlo, pon primero el nombre y la clave de su WiFi en <a href="/clientes/<%= c.id %>/editar">Editar</a> (los que tiene ahora o unos nuevos).</span><% } %>
-    </form><% } %>
-
+    </form><% } else if (archivosOnu.length) { %>
+    <p class="ayuda" style="margin-top:10px;color:#b45309">Para bajar el archivo de su ONU, este cliente necesita su <strong>usuario PPPoE</strong>. Pónselo en <a href="/clientes/<%= c.id %>/editar">Editar</a>.</p>
+    <% } %>
   </div></div>
   <% } %>
   <% if (puede('planes.probar') || prueba) { %>
