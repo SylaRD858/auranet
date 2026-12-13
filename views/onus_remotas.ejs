@@ -18,16 +18,16 @@
   <div class="tarjeta" id="archivos"><div class="cab"><%- icono('FileCog') %><h2>Archivos de configuración</h2></div><div class="cuerpo">
     <p class="ayuda" style="margin-top:0">Para cuando una ONU se resetea o se instala una nueva: en la ficha del cliente se baja su archivo (con su usuario PPPoE, el nombre de su WiFi y la dirección de AuraNet) y se sube en la ONU en <strong>Maintenance Diagnosis → Configuration File → Update Configuration File</strong>. Al llamar a AuraNet recibe la clave de su WiFi.</p>
     <% if (archivos.length) { %><table style="width:100%"><tbody>
-      <% archivos.forEach(a => { const k = 'ar' + a.id; %><tr><td><strong><%= a.nombre %></strong><br><small class="ayuda">Subido <%= fecha(a.creada) %><%= a.quien ? ' · ' + a.quien : '' %> · PPPoE <%= a.servicio || '?' %></small></td>
+      <% archivos.forEach(a => { const k = 'ar' + a.id; %><tr><td><strong><%= a.nombre %></strong><br><small class="ayuda"><%= a.formato === 'rtk' ? 'Realtek' : 'Tipo Huawei' %> · subido <%= fecha(a.creada) %><%= a.quien ? ' · ' + a.quien : '' %> · PPPoE <%= a.servicio || '?' %></small></td>
         <td class="num"><% if (puede('olt.gestionar')) { %><span id="<%= k %>-1"><button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('<%= k %>-2').hidden=false">Eliminar</button></span>
           <form id="<%= k %>-2" hidden method="post" action="/onus-remotas/plantillas/<%= a.id %>/eliminar" class="enlinea"><small>¿Eliminar?</small> <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('<%= k %>-1').hidden=false">No</button><button class="btn peq rojo">Sí</button></form><% } %></td></tr>
       <% }) %></tbody></table><% } else { %><div class="vacio">Todavía no hay archivo modelo.</div><% } %>
     <% if (puede('olt.gestionar')) { %>
     <form id="f-plantilla" style="margin-top:10px;border-top:1px solid var(--borde);padding-top:10px">
-      <div class="ayuda" style="margin-bottom:6px"><strong>Subir archivo modelo:</strong> configura una ONU con la dirección de AuraNet (TR-069), su PPPoE con <strong>TR069_INTERNET</strong> y la clave PPPoE de siempre; en la ONU toca <em>Download Configuration File</em> y súbelo aquí. Uno por cada modelo de ONU.</div>
+      <div class="ayuda" style="margin-bottom:6px"><strong>Subir archivo modelo</strong> (uno por cada modelo de ONU): en la ONU toca <em>Download Configuration File</em> o <em>Backup</em> y súbelo aquí. Que tenga su PPPoE funcionando con el servicio <strong>TR069_INTERNET</strong>. Si es tipo Huawei, que tenga además TR-069 con los datos de AuraNet y la clave PPPoE de siempre (sus claves van cifradas y se copian tal cual); si es Realtek, AuraNet escribe todo.</div>
       <div class="campos" style="grid-template-columns:1fr 1fr">
         <div class="campo"><label>Modelo</label><input name="nombre" placeholder="Ej. Baralaktech BT8145V5XG" required></div>
-        <div class="campo"><label>Archivo</label><input type="file" name="archivo" accept=".xml,.cfg,text/xml" required></div>
+        <div class="campo"><label>Archivo</label><input type="file" name="archivo" required></div>
       </div>
       <div class="pie-form"><span class="ayuda" id="pl-msg"></span><button class="btn prim"><%- icono('Upload') %>Subir</button></div>
     </form>
@@ -36,7 +36,7 @@
         ev.preventDefault(); const f = ev.target, msg = document.getElementById('pl-msg'), file = f.archivo.files[0];
         if (!file) return; msg.textContent = 'Subiendo…';
         try {
-          const r = await (await fetch('/onus-remotas/plantillas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre: f.nombre.value, xml: await file.text() }) })).json();
+          const r = await (await fetch('/onus-remotas/plantillas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre: f.nombre.value, b64: await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(file); }) }) })).json();
           if (!r.ok) { msg.textContent = r.error; msg.style.color = 'var(--rojo)'; return; }
           if (r.avisos.length) alertaEnPagina(r.avisos.join(' ')); location.reload();
         } catch (e) { msg.textContent = 'No se pudo subir: ' + e.message; }

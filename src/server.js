@@ -2201,9 +2201,10 @@ app.get('/onus-remotas', permiso('olt.ver'), (req, res) => {
 // Archivos de configuración de ONU: el modelo se sube una vez; cada cliente baja el suyo
 app.post('/onus-remotas/plantillas', permiso('olt.gestionar'), express.json({ limit: '8mb' }), (req, res) => {
   try {
-    const r = plantillas.guardar(req.body.nombre, String(req.body.xml || ''), req.usuario.nombre);
+    const buf = req.body.b64 ? Buffer.from(String(req.body.b64), 'base64') : Buffer.from(String(req.body.xml || ''), 'latin1');
+    const r = plantillas.guardar(req.body.nombre, buf, req.usuario.nombre);
     const avisos = [];
-    if (!r.acsUrl.includes(req.hostname)) avisos.push(`La ONU modelo no tenía la dirección de AuraNet (tenía "${r.acsUrl || 'vacía'}"). En los archivos de los clientes se pone la correcta, pero la clave del ACS debe ser la de AuraNet.`);
+    if (r.tipo === 'huawei' && !r.acsUrl.includes(req.hostname)) avisos.push(`La ONU modelo no tenía la dirección de AuraNet (tenía "${r.acsUrl || 'vacía'}"). En los archivos de los clientes se pone la correcta, pero la clave del ACS debe ser la de AuraNet.`);
     if (!/TR069/i.test(r.servicio)) avisos.push(`La conexión PPPoE del modelo tiene servicio "${r.servicio || '?'}". Debe ser TR069_INTERNET para que la ONU llame a AuraNet.`);
     registrar('Archivo modelo de ONU subido', { usuario_id: req.usuario.id, detalle: String(req.body.nombre || '') });
     res.json({ ok: true, avisos });
@@ -2217,12 +2218,12 @@ app.get('/clientes/:id/onu-archivo', permiso('clientes.editar_servicio'), (req, 
   try {
     if (!c) throw new Error('Cliente no encontrado');
     const cr = acs.credenciales();
-    const { xml } = plantillas.paraCliente(req.query.p, c, { acsUrl: `http://${req.hostname}:${process.env.ACS_PORT || 7547}/`, acsUsuario: cr.usuario });
+    const { datos } = plantillas.paraCliente(req.query.p, c, { acsUrl: `http://${req.hostname}:${process.env.ACS_PORT || 7547}/`, acsUsuario: cr.usuario, acsClave: cr.clave, crUsuario: cr.crUsuario, crClave: cr.crClave });
     acs.ponerWifiCliente(empresaIdActual(), c.id); // si su ONU ya está en AuraNet, la clave del WiFi queda esperando
     registrar('Archivo de ONU descargado', { usuario_id: req.usuario.id, cliente_id: c.id, detalle: `PPPoE ${c.pppoe_usuario}${c.wifi_nombre ? ' · WiFi ' + c.wifi_nombre : ''}` });
-    res.set('Content-Type', 'application/xml');
-    res.set('Content-Disposition', `attachment; filename="hw_ctree-${c.codigo}.xml"`);
-    res.send(xml);
+    res.set('Content-Type', 'application/octet-stream');
+    res.set('Content-Disposition', `attachment; filename="config-${c.codigo}.xml"`);
+    res.send(datos);
   } catch (e) { flash(req, 'error', e.message); res.redirect(`/clientes/${req.params.id}#wifi`); }
 });
 app.post('/onus-remotas/olvidar', permiso('olt.gestionar'), (req, res) => {
