@@ -8,6 +8,7 @@ const { db, dbPrincipal, config, permisosDeRol, registrar, hayUsuarios, PRECIO, 
 const sus = require('./suscripcion');
 const crypto = require('crypto');
 const acs = require('./acs');
+const plantillas = require('./plantillas');
 const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
 const sv = require('./servicios');
@@ -861,7 +862,8 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   // Su ONU por TR-069 (si ya se reporta a AuraNet)
   const eqRemoto = tiene(req, 'olt.ver') ? acs.equipoDeCliente((empresaActual() || {}).id || null, c.id) : null;
   const remoto = eqRemoto ? { e: eqRemoto, r: acs.resumen(eqRemoto), pend: acs.pendienteWifi(eqRemoto), tareas: acs.tareas(eqRemoto.id, 5), deseado: (() => { try { return JSON.parse(eqRemoto.wifi_deseado || '{}'); } catch { return {}; } })() } : null;
-  res.render('cliente', { remoto, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
+  const archivosOnu = tiene(req, 'clientes.editar_servicio') ? plantillas.lista() : [];
+  res.render('cliente', { remoto, archivosOnu, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
     contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_estado rec_estado, rk.puede_consultar rec_consultar
       FROM contactos_cliente k LEFT JOIN clientes r ON r.id = k.cliente_ref LEFT JOIN contactos_cliente rk ON rk.cliente_id = k.cliente_ref AND rk.cliente_ref = k.cliente_id
       WHERE k.cliente_id = ? ORDER BY k.nombre`).all(c.id),
@@ -2194,7 +2196,34 @@ app.get('/onus-remotas', permiso('olt.ver'), (req, res) => {
     .filter((e) => (e.cliente_id ? (e.empresa_id || null) === emp : !emp)) // cada empresa ve las suyas; las sin cliente, la principal
     .map((e) => ({ ...e, r: acs.resumen(e), cli: clienteDeEquipo(e) }));
   const cr = acs.credenciales();
-  res.render('onus_remotas', { titulo: 'ONU remotas', lista, cr, modelos: acs.modelosAprendidos(), url: `http://${req.hostname}:${process.env.ACS_PORT || 7547}/` });
+  res.render('onus_remotas', { titulo: 'ONU remotas', lista, cr, modelos: acs.modelosAprendidos(), archivos: plantillas.lista(), url: `http://${req.hostname}:${process.env.ACS_PORT || 7547}/` });
+});
+// Archivos de configuración de ONU: el modelo se sube una vez; cada cliente baja el suyo
+app.post('/onus-remotas/plantillas', permiso('olt.gestionar'), express.json({ limit: '8mb' }), (req, res) => {
+  try {
+    const r = plantillas.guardar(req.body.nombre, String(req.body.xml || ''), req.usuario.nombre);
+    const avisos = [];
+    if (!r.acsUrl.includes(req.hostname)) avisos.push(`La ONU modelo no tenía la dirección de AuraNet (tenía "${r.acsUrl || 'vacía'}"). En los archivos de los clientes se pone la correcta, pero la clave del ACS debe ser la de AuraNet.`);
+    if (!/TR069/i.test(r.servicio)) avisos.push(`La conexión PPPoE del modelo tiene servicio "${r.servicio || '?'}". Debe ser TR069_INTERNET para que la ONU llame a AuraNet.`);
+    registrar('Archivo modelo de ONU subido', { usuario_id: req.usuario.id, detalle: String(req.body.nombre || '') });
+    res.json({ ok: true, avisos });
+  } catch (e) { res.json({ ok: false, error: e.message }); }
+});
+app.post('/onus-remotas/plantillas/:id/eliminar', permiso('olt.gestionar'), (req, res) => {
+  flash(req, plantillas.borrar(req.params.id) ? 'ok' : 'error', 'Archivo modelo eliminado.'); res.redirect('/onus-remotas#archivos');
+});
+app.get('/clientes/:id/onu-archivo', permiso('clientes.editar_servicio'), (req, res) => {
+  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
+  try {
+    if (!c) throw new Error('Cliente no encontrado');
+    const cr = acs.credenciales();
+    const { xml } = plantillas.paraCliente(req.query.p, c, { acsUrl: `http://${req.hostname}:${process.env.ACS_PORT || 7547}/`, acsUsuario: cr.usuario });
+    acs.ponerWifiCliente(empresaIdActual(), c.id); // si su ONU ya está en AuraNet, la clave del WiFi queda esperando
+    registrar('Archivo de ONU descargado', { usuario_id: req.usuario.id, cliente_id: c.id, detalle: `PPPoE ${c.pppoe_usuario}${c.wifi_nombre ? ' · WiFi ' + c.wifi_nombre : ''}` });
+    res.set('Content-Type', 'application/xml');
+    res.set('Content-Disposition', `attachment; filename="hw_ctree-${c.codigo}.xml"`);
+    res.send(xml);
+  } catch (e) { flash(req, 'error', e.message); res.redirect(`/clientes/${req.params.id}#wifi`); }
 });
 app.post('/onus-remotas/olvidar', permiso('olt.gestionar'), (req, res) => {
   const n = acs.olvidarModelo(String(req.body.modelo || ''));

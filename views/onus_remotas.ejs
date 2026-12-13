@@ -15,6 +15,38 @@
       <td><span class="chip <%= viva ? 'activo' : 'retirado' %>"><%= hace(e.ultimo) %></span></td></tr>
     <% }) %></tbody></table><% } %>
   </div></div>
+  <div class="tarjeta" id="archivos"><div class="cab"><%- icono('FileCog') %><h2>Archivos de configuración</h2></div><div class="cuerpo">
+    <p class="ayuda" style="margin-top:0">Para cuando una ONU se resetea o se instala una nueva: en la ficha del cliente se baja su archivo (con su usuario PPPoE, el nombre de su WiFi y la dirección de AuraNet) y se sube en la ONU en <strong>Maintenance Diagnosis → Configuration File → Update Configuration File</strong>. Al llamar a AuraNet recibe la clave de su WiFi.</p>
+    <% if (archivos.length) { %><table style="width:100%"><tbody>
+      <% archivos.forEach(a => { const k = 'ar' + a.id; %><tr><td><strong><%= a.nombre %></strong><br><small class="ayuda">Subido <%= fecha(a.creada) %><%= a.quien ? ' · ' + a.quien : '' %> · PPPoE <%= a.servicio || '?' %></small></td>
+        <td class="num"><% if (puede('olt.gestionar')) { %><span id="<%= k %>-1"><button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('<%= k %>-2').hidden=false">Eliminar</button></span>
+          <form id="<%= k %>-2" hidden method="post" action="/onus-remotas/plantillas/<%= a.id %>/eliminar" class="enlinea"><small>¿Eliminar?</small> <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('<%= k %>-1').hidden=false">No</button><button class="btn peq rojo">Sí</button></form><% } %></td></tr>
+      <% }) %></tbody></table><% } else { %><div class="vacio">Todavía no hay archivo modelo.</div><% } %>
+    <% if (puede('olt.gestionar')) { %>
+    <form id="f-plantilla" style="margin-top:10px;border-top:1px solid var(--borde);padding-top:10px">
+      <div class="ayuda" style="margin-bottom:6px"><strong>Subir archivo modelo:</strong> configura una ONU con la dirección de AuraNet (TR-069), su PPPoE con <strong>TR069_INTERNET</strong> y la clave PPPoE de siempre; en la ONU toca <em>Download Configuration File</em> y súbelo aquí. Uno por cada modelo de ONU.</div>
+      <div class="campos" style="grid-template-columns:1fr 1fr">
+        <div class="campo"><label>Modelo</label><input name="nombre" placeholder="Ej. Baralaktech BT8145V5XG" required></div>
+        <div class="campo"><label>Archivo</label><input type="file" name="archivo" accept=".xml,.cfg,text/xml" required></div>
+      </div>
+      <div class="pie-form"><span class="ayuda" id="pl-msg"></span><button class="btn prim"><%- icono('Upload') %>Subir</button></div>
+    </form>
+    <script>
+      document.getElementById('f-plantilla').addEventListener('submit', async (ev) => {
+        ev.preventDefault(); const f = ev.target, msg = document.getElementById('pl-msg'), file = f.archivo.files[0];
+        if (!file) return; msg.textContent = 'Subiendo…';
+        try {
+          const r = await (await fetch('/onus-remotas/plantillas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre: f.nombre.value, xml: await file.text() }) })).json();
+          if (!r.ok) { msg.textContent = r.error; msg.style.color = 'var(--rojo)'; return; }
+          if (r.avisos.length) alertaEnPagina(r.avisos.join(' ')); location.reload();
+        } catch (e) { msg.textContent = 'No se pudo subir: ' + e.message; }
+      });
+      function alertaEnPagina(t) { sessionStorage.setItem('aviso-plantilla', t); }
+      (() => { const t = sessionStorage.getItem('aviso-plantilla'); if (t) { sessionStorage.removeItem('aviso-plantilla'); const d = document.createElement('div'); d.className = 'aviso error'; d.innerHTML = '<div></div>'; d.firstChild.textContent = t; document.getElementById('archivos').querySelector('.cuerpo').prepend(d); } })();
+    </script>
+    <% } %>
+  </div></div>
+
   <div class="tarjeta" id="aprendido"><div class="cab"><%- icono('GraduationCap') %><h2>Lo aprendido por modelo</h2></div><div class="cuerpo">
     <% if (!modelos.length) { %><div class="vacio">Todavía nada. AuraNet aprende solo con las órdenes que se mandan a cada modelo.</div><% } else { %>
     <% modelos.forEach(m => { const n = lista.filter(e => `${e.fabricante || '?'} ${e.modelo || e.clase || '?'}`.trim() === m.modelo).length; %>

@@ -532,4 +532,14 @@ function iniciar(puerto = Number(process.env.ACS_PORT) || 7547) {
   return servidor;
 }
 
-module.exports = { modelosAprendidos, olvidarModelo, modeloDe, pendienteWifi, tareaEncender, leerParams, iniciar, credenciales, resumen, equipo, equipoDeCliente, clienteDe, enlazar, buscarClientePorPppoe, encolar, tareaWifi, tareaPppoe, tareas, pedirConexion, manejar };
+// Deja en espera el WiFi de la ficha del cliente para su ONU (se usa al bajar su archivo de configuración)
+function ponerWifiCliente(empresaId, clienteId) {
+  const e = equipoDeCliente(empresaId, clienteId);
+  if (!e) return null;
+  const w = wifiDeCliente(clienteDe(e));
+  if (!w) return null;
+  dbPrincipal.prepare('UPDATE acs_equipos SET wifi_deseado = ? WHERE id = ?').run(JSON.stringify(w), e.id);
+  return ordenWifi(equipo(e.id), w, `WiFi del cliente (${w.ssid24}) tras subir su archivo`);
+}
+
+module.exports = { ponerWifiCliente, modelosAprendidos, olvidarModelo, modeloDe, pendienteWifi, tareaEncender, leerParams, iniciar, credenciales, resumen, equipo, equipoDeCliente, clienteDe, enlazar, buscarClientePorPppoe, encolar, tareaWifi, tareaPppoe, tareas, pedirConexion, manejar };

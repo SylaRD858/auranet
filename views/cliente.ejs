@@ -469,6 +469,12 @@
         <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('rb-1').hidden=false">No</button><button class="btn peq rojo">Sí, reiniciar</button></form>
     </div>
     <% } %>
+    <% if (archivosOnu.length && c.pppoe_usuario) { %>
+    <form method="get" action="/clientes/<%= c.id %>/onu-archivo" class="enlinea" style="margin-top:10px;border-top:1px solid var(--borde);padding-top:10px;flex-wrap:wrap;gap:6px">
+      <span class="ayuda" style="width:100%">Archivo para su ONU (si se resetea o es nueva): súbelo en la ONU en <em>Configuration File → Update Configuration File</em>.</span>
+      <% if (archivosOnu.length > 1) { %><select name="p"><% archivosOnu.forEach(a => { %><option value="<%= a.id %>"><%= a.nombre %></option><% }) %></select><% } else { %><input type="hidden" name="p" value="<%= archivosOnu[0].id %>"><% } %>
+      <button class="btn peq"><%- icono('Download') %>Descargar archivo<%= archivosOnu.length === 1 ? ' (' + archivosOnu[0].nombre + ')' : '' %></button>
+    </form><% } %>
     <% if (remoto.tareas.length) { const NOM = { spv: 'Cambio', reboot: 'Reinicio', leer: 'Lectura' }, EST = { pendiente: ['atraso', 'Esperando a la ONU'], enviada: ['atraso', 'Enviado'], hecha: ['activo', 'Hecho'], error: ['suspendido', 'Error'], reemplazada: ['retirado', 'Reemplazada'] }; %>
     <div class="ayuda" style="margin-top:10px">Últimas órdenes</div>
     <% remoto.tareas.forEach(t => { const d = JSON.parse(t.datos || '{}'); %><div style="font-size:13px;padding:2px 0">
@@ -478,6 +484,13 @@
   <% } else if (puede('olt.ver') && (onus.length || (c.conexion ? c.conexion === 'pppoe' : !!c.pppoe_usuario))) { %>
   <div class="tarjeta" id="wifi"><div class="cab"><%- icono('Wifi') %><h2>WiFi y ONU</h2></div><div class="cuerpo">
     <p class="ayuda" style="margin:0">Su ONU todavía no se reporta a AuraNet. Ponle los datos de <a href="/onus-remotas">ONU remotas</a> y podrás cambiarle el WiFi, reiniciarla y, si se resetea, devolverle su configuración desde aquí.</p>
+    <% if (archivosOnu.length && c.pppoe_usuario) { %>
+    <form method="get" action="/clientes/<%= c.id %>/onu-archivo" class="enlinea" style="margin-top:10px;border-top:1px solid var(--borde);padding-top:10px;flex-wrap:wrap;gap:6px">
+      <span class="ayuda" style="width:100%">Archivo para su ONU (si se resetea o es nueva): súbelo en la ONU en <em>Configuration File → Update Configuration File</em>.</span>
+      <% if (archivosOnu.length > 1) { %><select name="p"><% archivosOnu.forEach(a => { %><option value="<%= a.id %>"><%= a.nombre %></option><% }) %></select><% } else { %><input type="hidden" name="p" value="<%= archivosOnu[0].id %>"><% } %>
+      <button class="btn peq"><%- icono('Download') %>Descargar archivo<%= archivosOnu.length === 1 ? ' (' + archivosOnu[0].nombre + ')' : '' %></button>
+    </form><% } %>
+
   </div></div>
   <% } %>
   <% if (puede('planes.probar') || prueba) { %>
