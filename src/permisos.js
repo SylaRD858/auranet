@@ -87,6 +87,7 @@ const MODULOS = [
       { clave: 'roles.gestionar', nombre: 'Gestionar roles y permisos' },
       { clave: 'historial.ver', nombre: 'Ver historial de acciones' },
       { clave: 'config.gestionar', nombre: 'Configuración del sistema' },
+      { clave: 'nomina.gestionar', nombre: 'Sueldos, comisiones, adelantos y pagos al equipo' },
     ],
   },
 ];
@@ -111,6 +112,7 @@ const MENU = [
     items: [
       { texto: 'Pagos', url: '/pagos', icono: 'Wallet', permiso: 'pagos.ver' },
       { texto: 'Cobros en la calle', url: '/cobros', icono: 'Route', permiso: 'pagos.registrar' },
+      { texto: 'Sueldos y comisiones', url: '/nomina', icono: 'Coins', permiso: 'nomina.gestionar' },
       { texto: 'Cuadre de caja', url: '/cobros/caja', icono: 'Calculator', permiso: ['pagos.registrar', 'cobros.recibir'] },
       { texto: 'Facturas', url: '/facturas', icono: 'FileText', permiso: 'facturas.ver' },
       { texto: 'Reportes', url: '/reportes', icono: 'BarChart3', permiso: 'finanzas.reportes' },

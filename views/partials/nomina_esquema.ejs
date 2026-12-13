@@ -1,0 +1,12 @@
+<form method="post" action="/nomina/esquema/<%= u.id %>" style="margin-top:8px"><input type="hidden" name="mes" value="<%= mes %>">
+  <div class="campos" style="grid-template-columns:1fr 1fr">
+    <div class="campo"><label>Sueldo al mes</label><input name="sueldo" inputmode="decimal" value="<%= e ? e.sueldo || '' : '' %>" placeholder="0"></div>
+    <div class="campo"><label>% de lo que cobra</label><input name="com_cobro_pct" inputmode="decimal" value="<%= e ? e.com_cobro_pct || '' : '' %>" placeholder="Ej.: 5"></div>
+    <div class="campo"><label>Por cada instalación</label><input name="com_instalacion" inputmode="decimal" value="<%= e ? e.com_instalacion || '' : '' %>" placeholder="RD$"></div>
+    <div class="campo"><label>Por cada venta</label><input name="com_venta" inputmode="decimal" value="<%= e ? e.com_venta || '' : '' %>" placeholder="RD$"></div>
+    <div class="campo"><label>Por cada avería resuelta</label><input name="com_ticket" inputmode="decimal" value="<%= e ? e.com_ticket || '' : '' %>" placeholder="RD$"></div>
+    <div class="campo"><label>Nota</label><input name="nota" maxlength="200" value="<%= e ? e.nota || '' : '' %>"></div>
+    <div class="campo" style="grid-column:1/-1"><label class="check"><input type="checkbox" name="activo" value="0" <%= e && !e.activo ? 'checked' : '' %>> Ya no se le paga por aquí</label></div>
+  </div>
+  <div class="pie-form"><button class="btn peq prim">Guardar</button></div>
+</form>

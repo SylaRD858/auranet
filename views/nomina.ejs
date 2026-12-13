@@ -1,0 +1,66 @@
+<%- include('partials/top', { titulo: 'Sueldos y comisiones' }) %>
+<% const con = lista.filter(u => u.esquema && u.esquema.activo), sin = lista.filter(u => !u.esquema || !u.esquema.activo);
+   const porPagar = con.filter(u => !u.pago).reduce((s, u) => s + (u.calc ? u.calc.total : 0), 0), pagado = con.filter(u => u.pago).reduce((s, u) => s + u.pago.total, 0);
+   const mesAnt = (() => { const [a, m] = mes.split('-').map(Number); const d = new Date(a, m - 2, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); })(); %>
+<div class="nom-top">
+  <form method="get" action="/nomina" style="display:flex;gap:6px;align-items:center"><input type="month" name="mes" value="<%= mes %>" onchange="this.form.submit()"><a class="btn peq" href="/nomina?mes=<%= mesAnt %>">Mes anterior</a></form>
+  <div class="nom-res"><div><span>Por pagar</span><strong><%= dinero(porPagar) %></strong></div><div><span>Pagado</span><strong><%= dinero(pagado) %></strong></div></div>
+</div>
+<p class="ayuda">Pago de <strong><%= nombreMes(mes) %></strong>. Las comisiones se cuentan solas: lo que cobró cada quien, los clientes que vendió o instaló (se marcan en la ficha del cliente: "Vendido por" e "Instalado por") y las averías que resolvió. Los adelantos y préstamos se descuentan en sus cuotas.</p>
+
+<div class="nom-lista">
+<% con.forEach(u => { const c = u.calc, e = u.esquema; %>
+  <div class="tarjeta nom-u" id="u<%= u.id %>"><div class="cab"><%- icono('User') %><h2><%= u.nombre %></h2><small class="ayuda"><%= u.rol || '' %></small>
+    <span style="margin-left:auto"><% if (u.pago) { %><span class="chip activo">Pagado <%= dinero(u.pago.total) %></span><% } else { %><strong style="font-size:18px"><%= dinero(c ? c.total : 0) %></strong><% } %></span></div><div class="cuerpo">
+    <% if (u.pago) { const d = u.detalle || {}; %>
+      <% (d.lineas || []).forEach(l => { %><div class="nom-l"><span><%= l.texto %></span><span><%= dinero(l.monto) %></span></div><% }) %>
+      <% (d.descuentos || []).forEach(l => { %><div class="nom-l desc"><span><%= l.texto %></span><span>− <%= dinero(l.monto) %></span></div><% }) %>
+      <div class="nom-l tot"><span>Pagado el <%= fecha(u.pago.fecha) %><%= u.pago.quien ? ' · ' + u.pago.quien : '' %></span><span><%= dinero(u.pago.total) %></span></div>
+      <div class="cx-acc" style="margin-top:8px"><a class="btn peq" href="/nomina/volante/<%= u.pago.id %>"><%- icono('Printer') %>Volante</a>
+        <span id="an1-<%= u.pago.id %>"><button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('an2-<%= u.pago.id %>').hidden=false">Anular</button></span>
+        <form id="an2-<%= u.pago.id %>" hidden method="post" action="/nomina/pagos/<%= u.pago.id %>/anular" style="display:flex;gap:6px;align-items:center"><small>¿Anular el pago?</small><button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('an1-<%= u.pago.id %>').hidden=false">No</button><button class="btn peq rojo">Sí</button></form></div>
+    <% } else if (c) { %>
+      <% if (!c.lineas.length) { %><div class="ayuda">Nada este mes todavía.</div><% } %>
+      <% c.lineas.forEach(l => { %><div class="nom-l"><span><%= l.texto %><% if (l.items && l.items.length) { %> <small class="ayuda" title="<%= l.items.join(', ') %>">(<%= l.items.slice(0, 3).join(', ') %><%= l.items.length > 3 ? '…' : '' %>)</small><% } %></span><span><%= dinero(l.monto) %></span></div><% }) %>
+      <% c.descuentos.forEach(l => { %><div class="nom-l desc"><span><%= l.texto %> <small class="ayuda">· le quedan <%= dinero(l.saldoDespues) %></small></span><span>− <%= dinero(l.monto) %></span></div><% }) %>
+      <div class="nom-l tot"><span>A pagar</span><span><%= dinero(c.total) %></span></div>
+      <% if (c.total > 0 || c.bruto > 0) { %><div style="margin-top:8px"><span id="pg1-<%= u.id %>"><button type="button" class="btn prim peq" onclick="this.parentNode.hidden=true;document.getElementById('pg2-<%= u.id %>').hidden=false"><%- icono('Banknote') %>Pagar <%= nombreMes(mes) %></button></span>
+        <form id="pg2-<%= u.id %>" hidden method="post" action="/nomina/pagar/<%= u.id %>" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input type="hidden" name="mes" value="<%= mes %>">
+          <select name="metodo"><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option></select><small>¿Pagarle <%= dinero(c.total) %>?</small>
+          <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('pg1-<%= u.id %>').hidden=false">No</button><button class="btn peq prim">Sí, pagar</button></form></div><% } %>
+    <% } %>
+    <details style="margin-top:10px"><summary class="ayuda" style="cursor:pointer">Cómo se le paga</summary><%- include('partials/nomina_esquema', { u, e, mes }) %></details>
+  </div></div>
+<% }) %>
+</div>
+
+<% if (sin.length) { %><div class="tarjeta"><div class="cab"><%- icono('UserPlus') %><h2>Sin sueldo ni comisión</h2></div><div class="cuerpo">
+  <p class="ayuda" style="margin-top:0">Ponle cómo se le paga a cada uno para que salga arriba.</p>
+  <% sin.forEach(u => { %><details style="padding:6px 0;border-bottom:1px solid var(--borde)"><summary style="cursor:pointer"><strong><%= u.nombre %></strong> <small class="ayuda"><%= u.rol || '' %></small></summary><%- include('partials/nomina_esquema', { u, e: u.esquema, mes }) %></details><% }) %>
+</div></div><% } %>
+
+<div class="tarjeta" id="adelantos"><div class="cab"><%- icono('HandCoins') %><h2>Adelantos y préstamos</h2></div><div class="cuerpo">
+  <form method="post" action="/nomina/adelantos"><div class="campos">
+    <div class="campo"><label>A quién</label><select name="usuario_id" required><option value="">— elige —</option><% equipo.forEach(u => { %><option value="<%= u.id %>"><%= u.nombre %></option><% }) %></select></div>
+    <div class="campo"><label>Qué es</label><select name="tipo"><option value="adelanto">Adelanto</option><option value="prestamo">Préstamo</option></select></div>
+    <div class="campo"><label>Monto</label><input name="monto" inputmode="decimal" required></div>
+    <div class="campo"><label>En cuántos pagos se descuenta</label><input type="number" name="cuotas" min="1" max="24" value="1"></div>
+    <div class="campo" style="grid-column:1/-1"><label>Nota</label><input name="nota" maxlength="200"></div></div>
+    <div class="pie-form"><button class="btn prim"><%- icono('Plus') %>Guardar</button></div></form>
+  <% const pend = adelantos.filter(a => a.saldo > 0.005), hechos = adelantos.filter(a => a.saldo <= 0.005); %>
+  <% if (pend.length) { %><table class="movil" style="width:100%;margin-top:10px"><thead><tr><th>Quién</th><th>Fecha</th><th>Monto</th><th>Le queda</th><th></th></tr></thead><tbody>
+    <% pend.forEach(a => { %><tr><td><strong><%= a.nombre %></strong><br><small class="ayuda"><%= a.tipo === 'prestamo' ? 'Préstamo' : 'Adelanto' %><%= a.cuotas > 1 ? ' · ' + a.cuotas + ' cuotas de ' + dinero(a.cuota) : '' %><%= a.nota ? ' · ' + a.nota : '' %></small></td>
+      <td><%= fecha(a.fecha) %></td><td><%= dinero(a.monto) %></td><td><strong><%= dinero(a.saldo) %></strong></td>
+      <td><% if (!a.pagado) { %><form method="post" action="/nomina/adelantos/<%= a.id %>/anular" class="enlinea"><button class="btn peq">Anular</button></form><% } %></td></tr><% }) %></tbody></table><% } %>
+  <% if (hechos.length) { %><p class="ayuda"><%= hechos.length %> ya saldado<%= hechos.length > 1 ? 's' : '' %>.</p><% } %>
+</div></div>
+<style>
+  .nom-top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  .nom-res { display: flex; gap: 8px; } .nom-res div { background: #fff; border: 1px solid var(--borde); border-radius: 12px; padding: 6px 12px; }
+  .nom-res span { display: block; font-size: 12px; color: var(--suave); } .nom-res strong { font-size: 17px; }
+  .nom-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
+  .nom-lista .tarjeta { margin: 0; }
+  .nom-l { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px dashed var(--borde); font-size: 14px; }
+  .nom-l.desc span:last-child { color: #b91c1c; } .nom-l.tot { border-bottom: 0; border-top: 2px solid var(--tinta, #14213d); font-weight: 700; margin-top: 4px; }
+</style>
+<%- include('partials/bottom') %>

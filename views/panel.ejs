@@ -1,4 +1,5 @@
 <%- include('partials/top', { titulo: 'Inicio' }) %>
+<% if (miPago !== null) { %><a class="btn" href="/mi-pago" style="margin:0 8px 12px 0;float:right"><%- icono('Coins') %>Mi pago: <%= dinero(miPago) %></a><% } %>
 <% if (puede('inventario.gestionar')) { %>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
   <button type="button" class="btn prim" onclick="document.getElementById('m-gasto').hidden=false;document.querySelector('#m-gasto [name=monto]').focus()"><%- icono('Wallet') %>Registrar gasto</button>

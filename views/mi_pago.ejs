@@ -1,0 +1,25 @@
+<%- include('partials/top', { titulo: 'Mi pago' }) %>
+<% if (!e || !e.activo) { %><div class="tarjeta"><div class="cuerpo"><div class="vacio">Todavía no tienes sueldo ni comisiones configurados aquí.</div></div></div>
+<% } else { %>
+<div class="dos"><div>
+  <div class="tarjeta"><div class="cab"><%- icono('Coins') %><h2><%= pagado ? 'Pagado' : 'Llevo ganado' %> en <%= nombreMes(mes) %></h2><strong style="margin-left:auto;font-size:20px"><%= dinero(pagado ? pagado.total : calc.total) %></strong></div><div class="cuerpo">
+    <% if (pagado) { %><p style="margin:0">Ya se te pagó este mes. <a href="/nomina/volante/<%= pagado.id %>">Ver volante</a></p><% } else { %>
+    <% calc.lineas.forEach(l => { %><div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--borde)"><span><%= l.texto %></span><span><%= dinero(l.monto) %></span></div><% }) %>
+    <% calc.descuentos.forEach(l => { %><div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--borde);color:#b91c1c"><span><%= l.texto %></span><span>− <%= dinero(l.monto) %></span></div><% }) %>
+    <p class="ayuda">Va subiendo con lo que cobras, instalas, vendes y resuelves en el mes. Se cierra cuando te pagan.</p><% } %>
+  </div></div>
+  <div class="tarjeta"><div class="cab"><%- icono('BadgeCheck') %><h2>Cómo se me paga</h2></div><div class="cuerpo">
+    <% [['Sueldo al mes', e.sueldo, 'dinero'], ['De lo que cobro', e.com_cobro_pct, '%'], ['Por instalación', e.com_instalacion, 'dinero'], ['Por venta', e.com_venta, 'dinero'], ['Por avería resuelta', e.com_ticket, 'dinero']].filter(x => x[1]).forEach(([t, v, k]) => { %>
+      <div style="display:flex;justify-content:space-between;padding:4px 0"><span><%= t %></span><strong><%= k === '%' ? v + '%' : dinero(v) %></strong></div><% }) %>
+  </div></div>
+</div><div>
+  <% if (adelantos.length) { %><div class="tarjeta"><div class="cab"><%- icono('HandCoins') %><h2>Lo que debo</h2></div><div class="cuerpo">
+    <% adelantos.forEach(a => { %><div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--borde)"><span><%= a.tipo === 'prestamo' ? 'Préstamo' : 'Adelanto' %> del <%= fecha(a.fecha) %><br><small class="ayuda"><%= a.cuotas > 1 ? 'cuotas de ' + dinero(a.cuota) : 'se descuenta completo' %></small></span><strong><%= dinero(a.saldo) %></strong></div><% }) %>
+  </div></div><% } %>
+  <div class="tarjeta"><div class="cab"><%- icono('History') %><h2>Mis pagos</h2></div><div class="cuerpo">
+    <% if (!historial.length) { %><div class="vacio">Todavía no hay pagos.</div><% } %>
+    <% historial.forEach(p => { %><div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--borde)"><span><%= nombreMes(p.mes) %></span><span><strong><%= dinero(p.total) %></strong> <a class="btn peq" href="/nomina/volante/<%= p.id %>">Volante</a></span></div><% }) %>
+  </div></div>
+</div></div>
+<% } %>
+<%- include('partials/bottom') %>

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Volante de pago · <%= p.nombre %> · <%= nombreMes(p.mes) %></title><link rel="icon" href="/static/favicon.png">
+<style>
+  body { margin: 0; background: #eef1f6; font: 14px/1.5 system-ui, sans-serif; color: #14213d; }
+  .barra { max-width: 640px; margin: 0 auto; padding: max(12px, env(safe-area-inset-top)) 14px 0; display: flex; justify-content: space-between; }
+  .barra a, .barra button { padding: 9px 14px; border-radius: 10px; border: 1px solid #e3e7ef; background: #fff; color: #14213d; font: 600 14px system-ui; text-decoration: none; cursor: pointer; }
+  .barra button { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+  .hoja { max-width: 640px; margin: 12px auto 30px; background: #fff; border-radius: 16px; padding: 24px; box-shadow: 0 10px 30px rgba(15,27,61,.1); }
+  h1 { margin: 0; font-size: 20px; } .sub { color: #5b6478; margin-bottom: 16px; }
+  .fila { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px dashed #e3e7ef; }
+  .desc span:last-child { color: #b91c1c; } .tot { font-size: 18px; font-weight: 800; border-bottom: 0; border-top: 2px solid #14213d; margin-top: 6px; padding-top: 10px; }
+  small { color: #5b6478; } .firmas { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: 50px; text-align: center; color: #5b6478; } .firmas div { border-top: 1px solid #14213d; padding-top: 6px; }
+  @media print { body { background: #fff; } .barra { display: none; } .hoja { box-shadow: none; margin: 0; } }
+</style></head><body>
+<div class="barra"><a href="<%= volver %>">← Volver</a><button onclick="print()">Imprimir</button></div>
+<div class="hoja">
+  <h1><%= cfg.fac_razon_social || cfg.nombre_empresa %></h1>
+  <div class="sub">Volante de pago · <strong><%= p.nombre %></strong><%= p.rol ? ' (' + p.rol + ')' : '' %> · <%= nombreMes(p.mes) %></div>
+  <% (d.lineas || []).forEach(l => { %><div class="fila"><span><%= l.texto %><% if (l.items && l.items.length) { %><br><small><%= l.items.join(', ') %></small><% } %></span><span><%= dinero(l.monto) %></span></div><% }) %>
+  <% (d.descuentos || []).forEach(l => { %><div class="fila desc"><span><%= l.texto %></span><span>− <%= dinero(l.monto) %></span></div><% }) %>
+  <div class="fila tot"><span>Total pagado</span><span><%= dinero(p.total) %></span></div>
+  <p><small>Pagado el <%= fecha(p.fecha) %> en <%= p.metodo || 'efectivo' %><%= p.quien ? ' por ' + p.quien : '' %>.</small></p>
+  <div class="firmas"><div>Entregado por</div><div>Recibido por <%= p.nombre %></div></div>
+</div></body></html>

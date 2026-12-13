@@ -11,6 +11,7 @@ const acs = require('./acs');
 const plantillas = require('./plantillas');
 const inv = require('./inventario');
 const cob = require('./cobros');
+const nom = require('./nomina');
 const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
 const sv = require('./servicios');
@@ -500,7 +501,8 @@ app.get('/panel', permiso('dashboard.ver'), (req, res) => {
     d.conectados = tr.conectadosAhora();
   }
   const lugaresGasto = tiene(req, 'inventario.gestionar') ? db.prepare("SELECT lugar FROM inv_compras WHERE tipo = 'gasto' AND lugar IS NOT NULL GROUP BY lugar ORDER BY MAX(id) DESC LIMIT 30").all().map((x) => x.lugar) : [];
-  res.render('panel', { d, TK: tk, categoriasGasto: inv.CATEGORIAS, lugaresGasto });
+  const miEsq = nom.esquema(req.usuario.id), miPago = miEsq && miEsq.activo ? nom.calcular(req.usuario.id).total : null;
+  res.render('panel', { d, TK: tk, categoriasGasto: inv.CATEGORIAS, lugaresGasto, miPago });
 });
 
 // ---------- clientes ----------
@@ -544,6 +546,7 @@ function opcionesForm() {
     planes: ordenPlanes(db.prepare('SELECT * FROM planes WHERE activo = 1').all())
       .map((p) => ({ ...p, precios: Object.fromEntries(db.prepare('SELECT zona_id, precio FROM plan_precios WHERE plan_id = ?').all(p.id).map((x) => [x.zona_id, x.precio])) })),
     routers: db.prepare('SELECT * FROM routers ORDER BY nombre').all(),
+    equipoNomina: db.prepare('SELECT id, nombre FROM usuarios WHERE activo = 1 AND espejo_de IS NULL ORDER BY nombre').all(),
     zonas: db.prepare(`SELECT z.*, r.nombre router, m.nombre metodo FROM zonas z LEFT JOIN routers r ON r.id = z.router_id
       LEFT JOIN metodos_facturacion m ON m.id = z.metodo_id ORDER BY z.nombre`).all(),
     metodos: db.prepare('SELECT * FROM metodos_facturacion WHERE activo = 1 ORDER BY id').all(),
@@ -698,6 +701,7 @@ function leerCliente(b) {
     pppoe_password: (b.pppoe_password || '').trim() || (b.pppoe_usuario ? config().pppoe_clave_defecto || null : null),
     wifi_nombre: String(b.wifi_nombre || '').trim().slice(0, 32) || null,
     wifi_clave: String(b.wifi_clave || '').trim().slice(0, 63) || null,
+    vendedor_id: Number(b.vendedor_id) || null, instalador_id: Number(b.instalador_id) || null,
     ip: (b.ip || '').trim() || null,
     pagado_hasta: (b.pagado_hasta || '').trim() || null,
     notas: (b.notas || '').trim() || null,
@@ -774,9 +778,9 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
   if (config().wifi_auto === '1') { const w = wifiNuevo(d.nombre); d.wifi_nombre = d.wifi_nombre || w.wifi_nombre; d.wifi_clave = d.wifi_clave || w.wifi_clave; } // su WiFi desde el principio
   try {
     const info = db.prepare(`INSERT INTO clientes (codigo, nombre, cedula, telefono, telefono2, email, referencia, sector, gratis, equipo_tipo, equipo_nombre, direccion, zona_id, zona, metodo_id, plan_id, router_id,
-      pppoe_usuario, pppoe_password, ip, pagado_hasta, notas, portal_password_hash, conexion, mac, amarre, lat, lng, wifi_nombre, wifi_clave)
+      pppoe_usuario, pppoe_password, ip, pagado_hasta, notas, portal_password_hash, conexion, mac, amarre, lat, lng, wifi_nombre, wifi_clave, vendedor_id, instalador_id)
       VALUES (@codigo, @nombre, @cedula, @telefono, @telefono2, @email, @referencia, @sector, @gratis, @equipo_tipo, @equipo_nombre, @direccion, @zona_id, (SELECT nombre FROM zonas WHERE id = @zona_id), @metodo_id, @plan_id, @router_id,
-      @pppoe_usuario, @pppoe_password, @ip, @pagado_hasta, @notas, @portal_password_hash, @conexion, @mac, @amarre, @lat, @lng, @wifi_nombre, @wifi_clave)`).run(d);
+      @pppoe_usuario, @pppoe_password, @ip, @pagado_hasta, @notas, @portal_password_hash, @conexion, @mac, @amarre, @lat, @lng, @wifi_nombre, @wifi_clave, @vendedor_id, @instalador_id)`).run(d);
     const id = info.lastInsertRowid;
     registrar('Cliente creado', { cliente_id: id, usuario_id: req.usuario.id });
     if (onuElegida) vincularOnu(onuElegida, Number(id), req.usuario.id);
@@ -1052,7 +1056,7 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
   if (!antes) return res.redirect('/clientes');
   // Cada parte del cliente solo la cambia quien tiene su permiso; lo que no vino en el formulario se conserva.
   const PERSONALES = ['nombre', 'cedula', 'telefono', 'telefono2', 'email', 'referencia', 'sector', 'direccion'];
-  const SERVICIO = ['equipo_tipo', 'equipo_nombre', 'gratis', 'zona_id', 'metodo_id', 'plan_id', 'router_id', 'pppoe_usuario', 'pppoe_password', 'ip', 'pagado_hasta', 'notas', 'conexion', 'mac', 'amarre', 'lat', 'lng', 'wifi_nombre', 'wifi_clave'];
+  const SERVICIO = ['equipo_tipo', 'equipo_nombre', 'gratis', 'zona_id', 'metodo_id', 'plan_id', 'router_id', 'pppoe_usuario', 'pppoe_password', 'ip', 'pagado_hasta', 'notas', 'conexion', 'mac', 'amarre', 'lat', 'lng', 'wifi_nombre', 'wifi_clave', 'vendedor_id', 'instalador_id'];
   for (const k of PERSONALES) if (!tiene(req, 'clientes.editar') || !(k in req.body)) d[k] = antes[k];
   for (const k of SERVICIO) if (!tiene(req, 'clientes.editar_servicio') || (!(k in req.body) && !(['gratis', 'equipo_tipo', 'equipo_nombre'].includes(k) && 'plan_id' in req.body))) d[k] = antes[k];
   if (!tiene(req, 'clientes.editar_servicio')) { delete req.body.crear_en_router; delete req.body.estacion_campo; }
@@ -1066,7 +1070,7 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
     db.prepare(`UPDATE clientes SET nombre=@nombre, cedula=@cedula, telefono=@telefono, telefono2=@telefono2, email=@email, referencia=@referencia, sector=@sector, gratis=@gratis, equipo_tipo=@equipo_tipo, equipo_nombre=@equipo_nombre, direccion=@direccion,
       zona_id=@zona_id, zona=(SELECT nombre FROM zonas WHERE id = @zona_id), metodo_id=@metodo_id,
       plan_id=@plan_id, router_id=@router_id, pppoe_usuario=@pppoe_usuario, pppoe_password=@pppoe_password, ip=@ip,
-      pagado_hasta=COALESCE(@pagado_hasta, pagado_hasta), notas=@notas, conexion=@conexion, mac=@mac, amarre=@amarre, lat=@lat, lng=@lng, wifi_nombre=@wifi_nombre, wifi_clave=@wifi_clave WHERE id=@id`).run({ ...d, id });
+      pagado_hasta=COALESCE(@pagado_hasta, pagado_hasta), notas=@notas, conexion=@conexion, mac=@mac, amarre=@amarre, lat=@lat, lng=@lng, wifi_nombre=@wifi_nombre, wifi_clave=@wifi_clave, vendedor_id=@vendedor_id, instalador_id=@instalador_id WHERE id=@id`).run({ ...d, id });
   } catch (e) {
     const msg = /UNIQUE.*pppoe/.test(e.message) ? 'Ese usuario PPPoE ya está asignado a otro cliente' : e.message;
     return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: msg });
@@ -1296,6 +1300,45 @@ app.post('/cobros/caja/cerrar', permiso('pagos.registrar'), (req, res) => {
 app.post('/cobros/cuadres/:id/recibir', permiso('cobros.recibir'), (req, res) => {
   try { cob.recibirCuadre(Number(req.params.id), req.usuario.id, req.body.nota); flash(req, 'ok', 'Cuadre recibido.'); } catch (e) { flash(req, 'error', e.message); }
   res.redirect('/cobros/caja');
+});
+
+// ---------- sueldos y comisiones ----------
+app.get('/nomina', permiso('nomina.gestionar'), (req, res) => {
+  const mes = /^\d{4}-\d{2}$/.test(req.query.mes || '') ? req.query.mes : nom.mesActual();
+  res.render('nomina', { titulo: 'Sueldos y comisiones', mes, nombreMes: nom.nombreMes, lista: nom.delMes(mes), adelantos: nom.adelantos(null),
+    equipo: db.prepare('SELECT id, nombre FROM usuarios WHERE activo = 1 AND espejo_de IS NULL ORDER BY nombre').all() });
+});
+app.post('/nomina/esquema/:uid', permiso('nomina.gestionar'), (req, res) => {
+  nom.guardarEsquema(Number(req.params.uid), req.body); flash(req, 'ok', 'Pago guardado.');
+  res.redirect(`/nomina?mes=${encodeURIComponent(req.body.mes || '')}#u${req.params.uid}`);
+});
+app.post('/nomina/pagar/:uid', permiso('nomina.gestionar'), (req, res) => {
+  try { const r = nom.pagar(Number(req.params.uid), String(req.body.mes), req.body, req.usuario.nombre); flash(req, 'ok', `Pagado a ${r.nombre}: ${res.locals.dinero(r.total)}.`); return res.redirect(`/nomina/volante/${r.id}`); }
+  catch (e) { flash(req, 'error', e.message); }
+  res.redirect(`/nomina?mes=${encodeURIComponent(req.body.mes || '')}`);
+});
+app.post('/nomina/pagos/:id/anular', permiso('nomina.gestionar'), (req, res) => {
+  try { const p = nom.anularPago(Number(req.params.id)); flash(req, 'ok', `Pago de ${p.nombre} anulado: vuelve a salir para pagar.`); return res.redirect(`/nomina?mes=${p.mes}`); } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/nomina');
+});
+app.post('/nomina/adelantos', permiso('nomina.gestionar'), (req, res) => {
+  try { const r = nom.nuevoAdelanto(req.body, req.usuario.nombre); flash(req, 'ok', `${req.body.tipo === 'prestamo' ? 'Préstamo' : 'Adelanto'} de ${res.locals.dinero(r.monto)} a ${r.nombre}${r.cuotas > 1 ? ` en ${r.cuotas} cuotas` : ''}. Se descuenta solo de sus pagos.`); } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/nomina#adelantos');
+});
+app.post('/nomina/adelantos/:id/anular', permiso('nomina.gestionar'), (req, res) => {
+  const a = nom.adelantos(null).find((x) => x.id === Number(req.params.id));
+  if (!a || a.pagado > 0) flash(req, 'error', 'Solo se puede anular si todavía no se le ha descontado nada');
+  else { db.prepare('UPDATE nomina_adelantos SET anulado = 1 WHERE id = ?').run(a.id); flash(req, 'ok', 'Anulado.'); }
+  res.redirect('/nomina#adelantos');
+});
+app.get('/nomina/volante/:id', staff, (req, res) => {
+  const p = nom.pago(req.params.id);
+  if (!p || (!tiene(req, 'nomina.gestionar') && p.usuario_id !== req.usuario.id)) return res.status(404).render('403', { mensaje: 'No encontrado' });
+  res.render('volante', { p, d: JSON.parse(p.detalle || '{}'), nombreMes: nom.nombreMes, volver: tiene(req, 'nomina.gestionar') ? `/nomina?mes=${p.mes}` : '/mi-pago' });
+});
+app.get('/mi-pago', staff, (req, res) => {
+  const e = nom.esquema(req.usuario.id), mes = nom.mesActual();
+  res.render('mi_pago', { titulo: 'Mi pago', e, calc: e && e.activo ? nom.calcular(req.usuario.id, mes) : null, mes, nombreMes: nom.nombreMes, historial: nom.historial(req.usuario.id), adelantos: nom.adelantos(req.usuario.id, { pendientes: true }), pagado: nom.pagoDe(req.usuario.id, mes) });
 });
 
 // ---------- reportes ----------
