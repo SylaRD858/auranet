@@ -2310,6 +2310,14 @@ app.post('/clientes/:id/onu/pppoe', permiso('clientes.editar_servicio'), async (
   } catch (er) { flash(req, 'error', er.message); }
   res.redirect(volverWifi(req));
 });
+app.post('/clientes/:id/onu/deshacer-cambio', permiso('clientes.editar_servicio'), (req, res) => {
+  try {
+    const e = remotoDe(req), v = acs.deshacerCambio(e);
+    registrar('Cambio de ONU deshecho', { usuario_id: req.usuario.id, cliente_id: Number(req.params.id), detalle: `Vuelve ${v.modelo || v.clase} ${v.serie}; ${e.modelo || e.clase} ${e.serie} queda sin cliente` });
+    flash(req, 'ok', `Listo: el cliente vuelve a tener ${v.modelo || v.clase} ${v.serie}. La otra ONU quedó sin cliente en ONU remotas y no se le vuelve a asignar sola.`);
+  } catch (er) { flash(req, 'error', er.message); }
+  res.redirect(volverWifi(req));
+});
 app.post('/clientes/:id/onu/leer', permiso('olt.ver'), async (req, res) => {
   try { const e = remotoDe(req); acs.encolar(e.id, 'leer', {}, req.usuario.nombre); await avisarCambio(req, e, 'Lectura pedida.'); }
   catch (er) { flash(req, 'error', er.message); }

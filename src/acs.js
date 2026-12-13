@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS acs_tareas (
   resultado TEXT, quien TEXT, creada INTEGER NOT NULL, hecha INTEGER);
 `);
 if (!dbPrincipal.prepare('PRAGMA table_info(acs_equipos)').all().some((c) => c.name === 'conexion_id')) dbPrincipal.exec('ALTER TABLE acs_equipos ADD COLUMN conexion_id INTEGER'); // conexión adicional del cliente (otra casa)
+for (const [col, tipo] of [['reemplazo_de', 'INTEGER'], ['reemplazo_fecha', 'INTEGER'], ['no_enlazar', 'INTEGER NOT NULL DEFAULT 0']]) if (!dbPrincipal.prepare('PRAGMA table_info(acs_equipos)').all().some((c) => c.name === col)) dbPrincipal.exec(`ALTER TABLE acs_equipos ADD COLUMN ${col} ${tipo}`); // cambio de ONU: cuál reemplazó y si se deshizo
 if (!dbPrincipal.prepare('PRAGMA table_info(acs_equipos)').all().some((c) => c.name === 'ultima_lectura')) dbPrincipal.exec('ALTER TABLE acs_equipos ADD COLUMN ultima_lectura INTEGER');
 // Lo aprendido de cada modelo: si acepta los cambios juntos o hay que mandarlos uno por uno, y qué datos rechaza
 dbPrincipal.exec(`CREATE TABLE IF NOT EXISTS acs_modelos (modelo TEXT PRIMARY KEY, separado INTEGER NOT NULL DEFAULT 0, rechazos TEXT, actualizado INTEGER)`);
@@ -145,7 +146,7 @@ function clienteDe(e) {
   } catch { return null; }
 }
 function enlazar(equipoId, empresaId, clienteId, conexionId = null) {
-  dbPrincipal.prepare('UPDATE acs_equipos SET empresa_id = ?, cliente_id = ?, conexion_id = ? WHERE id = ?').run(empresaId || null, clienteId || null, clienteId ? conexionId || null : null, equipoId);
+  dbPrincipal.prepare('UPDATE acs_equipos SET empresa_id = ?, cliente_id = ?, conexion_id = ?, no_enlazar = 0 WHERE id = ?').run(empresaId || null, clienteId || null, clienteId ? conexionId || null : null, equipoId);
 }
 const equipoDeCliente = (empresaId, clienteId, conexionId = null) => dbPrincipal.prepare('SELECT * FROM acs_equipos WHERE COALESCE(empresa_id, 0) = ? AND cliente_id = ? AND COALESCE(conexion_id, 0) = ? ORDER BY ultimo DESC LIMIT 1').get(empresaId || 0, clienteId, conexionId || 0) || null;
 const equipo = (id) => dbPrincipal.prepare('SELECT * FROM acs_equipos WHERE id = ?').get(Number(id)) || null;
@@ -373,7 +374,7 @@ function ordenWifi(e, w, que) {
 function fase2(s, reset) {
   let e = equipo(s.equipoId);
   const r = resumen(e);
-  if (!e.cliente_id && r.pppoe && r.pppoe.usuario) {
+  if (!e.cliente_id && !e.no_enlazar && r.pppoe && r.pppoe.usuario) {
     const c = buscarClientePorPppoe(r.pppoe.usuario);
     if (c) {
       // ¿El cliente ya tenía otra ONU? Entonces esta la reemplaza: recibe su WiFi y la vieja se retira del cliente
@@ -384,7 +385,9 @@ function fase2(s, reset) {
         const w = wifiDeCliente(cli, wifiConocido(vieja)) || wifiConocido(vieja);
         dbPrincipal.prepare('UPDATE acs_equipos SET wifi_deseado = ? WHERE id = ?').run(JSON.stringify(w), e.id); e = equipo(e.id);
         enlazar(vieja.id, null, null);
+        dbPrincipal.prepare('UPDATE acs_equipos SET reemplazo_de = ?, reemplazo_fecha = ? WHERE id = ?').run(vieja.id, Math.floor(Date.now() / 1000), e.id);
         const t = ordenWifi(e, w, `WiFi de la ONU anterior (${w.ssid24 || w.ssid5 || 'sin nombre'})`);
+        try { conEmpresa(c.empresa_id, () => avisarCambioOnu(cli, vieja, e)); } catch { /* sin aviso */ }
         try { conEmpresa(c.empresa_id, () => registrar('ONU reemplazada', { cliente_id: c.cliente_id,
           detalle: `${vieja.modelo || vieja.clase} ${vieja.serie} → ${e.modelo || e.clase} ${e.serie}. ${t ? 'Se le pasa el WiFi ' + (w.ssid24 || w.ssid5) + (w.clave24 || w.clave5 ? ' con su clave' : ' (la clave de la anterior no se conocía)') : 'No había WiFi que pasar'}` })); } catch { /* sin historial */ }
       } else if (!e.wifi_deseado && cli && cli.wifi_nombre) {
@@ -542,6 +545,30 @@ function iniciar(puerto = Number(process.env.ACS_PORT) || 7547) {
   return servidor;
 }
 
+// Aviso en la campanita a quienes manejan las ONU: un cliente se conectó desde otra ONU y se le asignó sola
+function avisarCambioOnu(cli, vieja, nueva) {
+  const { db, permisosDeRol } = require('./db');
+  const quien = db.prepare('SELECT u.*, r.permisos rol_permisos, r.sistema FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1').all().filter((u) => {
+    if (u.sistema) return true;
+    let p = permisosDeRol({ permisos: u.rol_permisos, sistema: u.sistema });
+    if (u.permisos_propios) { try { p = JSON.parse(u.permisos_propios); } catch { /* rol */ } }
+    return p.includes('olt.gestionar') || p.includes('clientes.editar_servicio');
+  }).map((u) => u.id);
+  const n = (x) => `${x.modelo || x.clase || 'ONU'} ${x.serie || ''}`.trim();
+  require('./tickets').avisar(quien, { titulo: `🔁 ${cli.nombre}${cli.servicio_nombre ? ' (' + cli.servicio_nombre + ')' : ''} cambió de ONU`,
+    texto: `Se conectó desde ${n(nueva)} (antes ${n(vieja)}). Se le asignó y se le pasa su WiFi. Si no fue un cambio tuyo, ábrelo y toca Deshacer.`,
+    url: `/clientes/${cli.id}${cli.conexion_id ? '?srv=' + cli.conexion_id : ''}#wifi` });
+}
+// Deshace un cambio de ONU: vuelve la anterior al cliente y la nueva queda sin cliente (y no se vuelve a asignar sola)
+function deshacerCambio(e) {
+  const vieja = e.reemplazo_de ? equipo(e.reemplazo_de) : null;
+  if (!vieja) throw new Error('No hay un cambio de ONU que deshacer');
+  if (vieja.cliente_id) throw new Error('La ONU anterior ya está con otro cliente');
+  enlazar(vieja.id, e.empresa_id, e.cliente_id, e.conexion_id);
+  dbPrincipal.prepare('UPDATE acs_equipos SET cliente_id = NULL, conexion_id = NULL, no_enlazar = 1, reemplazo_de = NULL, reemplazo_fecha = NULL WHERE id = ?').run(e.id);
+  dbPrincipal.prepare("UPDATE acs_tareas SET estado = 'reemplazada' WHERE equipo_id = ? AND estado = 'pendiente'").run(e.id);
+  return vieja;
+}
 // Deja en espera el WiFi de la ficha del cliente para su ONU (se usa al bajar su archivo de configuración)
 function ponerWifiCliente(empresaId, clienteId, conexionId = null) {
   const e = equipoDeCliente(empresaId, clienteId, conexionId);
@@ -552,4 +579,4 @@ function ponerWifiCliente(empresaId, clienteId, conexionId = null) {
   return ordenWifi(equipo(e.id), w, `WiFi del cliente (${w.ssid24}) tras subir su archivo`);
 }
 
-module.exports = { ponerWifiCliente, modelosAprendidos, olvidarModelo, modeloDe, pendienteWifi, tareaEncender, leerParams, iniciar, credenciales, resumen, equipo, equipoDeCliente, clienteDe, enlazar, buscarClientePorPppoe, encolar, tareaWifi, tareaPppoe, tareas, pedirConexion, manejar };
+module.exports = { deshacerCambio, ponerWifiCliente, modelosAprendidos, olvidarModelo, modeloDe, pendienteWifi, tareaEncender, leerParams, iniciar, credenciales, resumen, equipo, equipoDeCliente, clienteDe, enlazar, buscarClientePorPppoe, encolar, tareaWifi, tareaPppoe, tareas, pedirConexion, manejar };
