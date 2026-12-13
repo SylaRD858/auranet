@@ -24,10 +24,6 @@
           <a class="btn peq" href="/empresas/<%= e.id %>/mensualidad" style="margin-left:6px"><%- icono('Wallet') %>Mensualidad</a></dd>
       </dl>
       <% } %>
-      <form method="post" action="/empresas/<%= e.id %>/cliente" class="rejilla-form" style="margin-top:10px">
-        <div class="campo"><label>Es tu cliente mayorista <small class="ayuda">(el cliente de tu empresa que le da servicio)</small></label>
-          <select name="cliente_id"><option value="">— Ninguno —</option><% clientesPrincipal.forEach(c => { %><option value="<%= c.id %>" <%= e.cliente_id === c.id ? 'selected' : '' %>><%= c.nombre %> (<%= c.codigo %>)</option><% }) %></select></div>
-        <div class="pie-form"><button class="btn peq">Guardar</button></div></form>
       <% if (equipoPrincipal.length) { %>
       <form method="post" action="/empresas/<%= e.id %>/usuarios" style="margin-top:10px">
         <div class="campo"><label>Pasar miembros de tu equipo a <%= e.nombre %></label>
