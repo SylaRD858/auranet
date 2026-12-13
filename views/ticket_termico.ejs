@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ticket #<%= p.id %></title>
+<link rel="icon" href="/static/favicon.png">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9edf3; font: 14px system-ui, -apple-system, sans-serif; color: #14213d; }
+  .barra { position: sticky; top: 0; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; padding: max(10px, env(safe-area-inset-top)) 10px 10px; background: #e9edf3; }
+  .barra a, .barra button { display: inline-flex; align-items: center; gap: 6px; padding: 10px 14px; border-radius: 10px; border: 1px solid #d5dbe5; background: #fff; color: #14213d; font: 600 14px system-ui; text-decoration: none; cursor: pointer; }
+  .barra .prim { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+  #estado { text-align: center; font-size: 13px; color: #5b6478; min-height: 18px; padding: 0 12px; }
+  .papel { width: <%= mm === 80 ? '80mm' : '58mm' %>; margin: 10px auto 30px; background: #fff; padding: 4mm 2mm 8mm; box-shadow: 0 4px 18px rgba(0,0,0,.12); }
+  .papel pre { margin: 0; font: <%= mm === 80 ? '10.3px' : '11.2px' %>/1.35 ui-monospace, "Courier New", monospace; white-space: pre; overflow: hidden; }
+  .papel .c { text-align: center; } .papel .g { font-size: 1.35em; font-weight: 800; } .papel .n { font-weight: 800; }
+  @media print {
+    @page { size: <%= mm === 80 ? '80mm' : '58mm' %> auto; margin: 0; }
+    body { background: #fff; } .barra, #estado { display: none; }
+    .papel { box-shadow: none; margin: 0; padding: 0 1mm; width: auto; }
+  }
+</style>
+</head>
+<body>
+<div class="barra"<%- vista ? ' style="display:none"' : '' %>>
+  <a href="<%= volver %>">← Volver</a>
+  <button class="prim" id="bt" type="button">🖨️ Imprimir por Bluetooth</button>
+  <a id="rawbt" href="#">RawBT</a>
+  <button type="button" onclick="print()">Imprimir (sistema)</button>
+</div>
+<div id="estado"></div>
+<div class="papel"><% if (logo) { %><div style="text-align:center;margin-bottom:2mm"><img id="logo" src="/marca/logo.png" alt="" style="max-width:70%;max-height:22mm;filter:grayscale(1) contrast(1.4)"></div><% } %><% lineas.forEach(([t, e]) => { %><pre class="<%= e.split('').join(' ') %>"><%= t || ' ' %></pre><% }) %></div>
+<script>
+(() => {
+  const LINEAS = <%- JSON.stringify(lineas).replace(/</g, '\\u003c') %>, ANCHO = <%= ancho %>, PUNTOS = <%= mm === 80 ? 576 : 384 %>;
+  let LOGO = []; // el logo en puntos blanco y negro para la impresora (GS v 0)
+  const $ = (id) => document.getElementById(id), msg = (t) => ($('estado').textContent = t);
+  // Muchas impresoras baratas no traen bien los acentos: se quitan para que salga limpio
+  const limpio = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ñ/g, 'n').replace(/Ñ/g, 'N').replace(/[^\x20-\x7e]/g, '');
+  function escpos() {
+    const b = [0x1b, 0x40, 0x1b, 0x74, 0x00];
+    if (LOGO.length) b.push(0x1b, 0x61, 1, ...LOGO, 0x0a);
+    for (const [t, e] of LINEAS) {
+      b.push(0x1b, 0x61, e.includes('c') ? 1 : 0);          // alinear
+      b.push(0x1b, 0x45, e.includes('n') || e.includes('g') ? 1 : 0); // negrita
+      b.push(0x1d, 0x21, e.includes('g') ? 0x11 : 0x00);     // doble tamaño
+      const txt = limpio(e.includes('g') ? t.slice(0, Math.floor(ANCHO / 2)) : t);
+      for (const ch of txt) b.push(ch.charCodeAt(0));
+      b.push(0x0a);
+    }
+    b.push(0x1b, 0x61, 0, 0x1d, 0x21, 0, 0x1b, 0x45, 0, 0x0a, 0x0a, 0x0a, 0x1d, 0x56, 0x42, 0x00); // avanzar y cortar
+    return new Uint8Array(b);
+  }
+  // RawBT (app gratis de Android que imprime en impresoras térmicas)
+  const enlaceRawbt = () => { const d = escpos(); let t = ''; for (let i = 0; i < d.length; i += 8192) t += String.fromCharCode(...d.subarray(i, i + 8192)); $('rawbt').href = 'intent:base64,' + btoa(t) + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;'; };
+  enlaceRawbt();
+  // Logo: se pasa a puntos negros del ancho de la impresora
+  const img = $('logo');
+  if (img) {
+    const rasterizar = () => {
+      try {
+        const w = Math.min(PUNTOS, Math.floor(PUNTOS * 0.7 / 8) * 8), h = Math.min(200, Math.round(img.naturalHeight * w / img.naturalWidth));
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const cx = cv.getContext('2d');
+        cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h); cx.drawImage(img, 0, 0, w, h);
+        const px = cx.getImageData(0, 0, w, h).data, fila = w / 8, out = [0x1d, 0x76, 0x30, 0x00, fila & 255, fila >> 8, h & 255, h >> 8];
+        for (let y = 0; y < h; y++) for (let xb = 0; xb < fila; xb++) { let byte = 0; for (let bit = 0; bit < 8; bit++) { const i = (y * w + xb * 8 + bit) * 4, lum = px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11; if (lum < 150) byte |= 0x80 >> bit; } out.push(byte); }
+        LOGO = out; enlaceRawbt();
+      } catch { LOGO = []; }
+    };
+    if (img.complete && img.naturalWidth) rasterizar(); else img.addEventListener('load', rasterizar);
+  }
+  if (!/Android/i.test(navigator.userAgent)) $('rawbt').hidden = true;
+  // Bluetooth directo (Chrome en Android, o el navegador Bluefy en iPhone)
+  const SERVICIOS = ['000018f0-0000-1000-8000-00805f9b34fb', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '49535343-fe7d-4ae5-8fa9-9fafd205e455', '0000ff00-0000-1000-8000-00805f9b34fb', '0000fee7-0000-1000-8000-00805f9b34fb'];
+  async function caracteristica(dev) {
+    const srv = await dev.gatt.connect();
+    for (const s of await srv.getPrimaryServices()) {
+      for (const c of await s.getCharacteristics()) if (c.properties.write || c.properties.writeWithoutResponse) return c;
+    }
+    throw new Error('La impresora no tiene por dónde recibir el ticket');
+  }
+  async function enviar(c, datos) {
+    for (let i = 0; i < datos.length; i += 100) {
+      const trozo = datos.slice(i, i + 100);
+      if (c.properties.writeWithoutResponse) await c.writeValueWithoutResponse(trozo); else await c.writeValue(trozo);
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+  $('bt').onclick = async () => {
+    if (!navigator.bluetooth) { msg(/iPhone|iPad/i.test(navigator.userAgent) ? 'En iPhone, abre esta página con el navegador Bluefy (gratis) para imprimir por Bluetooth, o usa "Imprimir (sistema)".' : 'Este navegador no tiene Bluetooth. Usa Chrome, o RawBT.'); return; }
+    try {
+      let dev = null;
+      const nombre = localStorage.getItem('impresora');
+      if (navigator.bluetooth.getDevices && nombre) dev = (await navigator.bluetooth.getDevices()).find((d) => d.name === nombre) || null;
+      if (!dev) dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICIOS });
+      msg('Conectando con ' + (dev.name || 'la impresora') + '…');
+      const c = await caracteristica(dev);
+      msg('Imprimiendo…');
+      await enviar(c, escpos());
+      try { localStorage.setItem('impresora', dev.name || ''); } catch {}
+      msg('Listo ✓ (' + (dev.name || 'impresora') + ')');
+      setTimeout(() => { try { dev.gatt.disconnect(); } catch {} }, 1500);
+    } catch (e) { msg(e && e.name === 'NotFoundError' ? 'No elegiste impresora.' : 'No se pudo imprimir: ' + (e && e.message || e)); }
+  };
+  // La vista previa se ajusta para que quepan las letras de una línea en el ancho del papel
+  (() => { const pap = document.querySelector('.papel'), t = document.createElement('pre'); t.style.cssText = 'position:absolute;visibility:hidden;margin:0'; t.textContent = 'M'.repeat(ANCHO); pap.append(t);
+    const disp = pap.clientWidth - parseFloat(getComputedStyle(pap).paddingLeft) - parseFloat(getComputedStyle(pap).paddingRight), fs = parseFloat(getComputedStyle(t).fontSize);
+    const k = disp / t.getBoundingClientRect().width; t.remove(); if (k < 1) pap.querySelectorAll('pre').forEach((x) => (x.style.fontSize = (fs * k * 0.98 * (x.classList.contains('g') ? 1.35 : 1)) + 'px')); })();
+  if (new URLSearchParams(location.search).get('auto') === '1') setTimeout(() => $('bt').click(), 300);
+})();
+</script>
+</body>
+</html>

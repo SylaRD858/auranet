@@ -1288,7 +1288,7 @@ app.get('/pagos/:id/ticket', permiso('pagos.ver'), (req, res) => {
   let prueba = null; if (req.query.vista && req.query.prueba && tiene(req, 'config.gestionar')) { try { prueba = JSON.parse(req.query.prueba); } catch { /* nada */ } }
   const t = ticketDe(Number(req.params.id), prueba);
   if (!t) return res.redirect('/pagos');
-  res.render('ticket', { ...t, vista: !!req.query.vista, volver: req.query.volver === 'cobros' ? '/cobros' : `/pagos/${t.p.id}/recibo` });
+  res.render('ticket_termico', { ...t, vista: !!req.query.vista, volver: req.query.volver === 'cobros' ? '/cobros' : `/pagos/${t.p.id}/recibo` });
 });
 app.post('/cobros/ticket', permiso('config.gestionar'), (req, res) => {
   const set = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)');
