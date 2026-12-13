@@ -178,11 +178,29 @@ app.use((req, res, next) => {
   if (!c || !c.vieja || c.gratis) return next(); // gratis: ni aviso ni bloqueo
   c.instrucciones = sus.instrucciones();
   res.locals.cuentaEmpresa = c;
-  if (c.suspendida && !req.session.principalId && !/^\/(salir|marca\/|static\/)/.test(req.path)) return res.status(402).render('suspendido', { c });
+  if (c.suspendida && !req.session.principalId && !/^\/(salir|marca\/|static\/|mi-suscripcion)/.test(req.path)) return res.status(402).render('suspendido', { c });
   next();
 });
 
 const flash = (req, tipo, texto) => { req.session.flash = { tipo, texto }; };
+
+// ---------- Mi suscripción: lo que la empresa (revendedor WISP/ISP) le paga a AuraNet por usar el sistema ----------
+// Va aparte de la facturación de los clientes de internet.
+const puedeSuscripcion = (req) => !!(empresaActual() && req.usuario && (req.usuario.sistema || tiene(req, 'config.gestionar') || req.session.principalId));
+const vendedor = () => { const c = Object.fromEntries(dbPrincipal.prepare('SELECT clave, valor FROM config').all().map((r) => [r.clave, r.valor]));
+  return { nombre: c.fac_razon_social || c.nombre_empresa || 'AuraNet', rnc: c.fac_rnc || '', telefono: c.fac_telefono || '', correo: c.fac_correo || '', web: c.fac_web || '', direccion: c.fac_direccion || '' }; };
+const numFactura = (f) => `AN-${String(f.empresa_id).padStart(3, '0')}-${String(f.id).padStart(5, '0')}`;
+app.get('/mi-suscripcion', (req, res) => {
+  if (!puedeSuscripcion(req)) return res.status(403).render('403');
+  const c = sus.cuenta(empresaActual().id);
+  res.render('mi_suscripcion', { titulo: 'Mi suscripción', c, v: vendedor(), instrucciones: sus.instrucciones(), numFactura, nombreMes: sus.nombreMes, hoy: sus.hoy() });
+});
+app.get('/mi-suscripcion/factura/:id', (req, res) => {
+  if (!puedeSuscripcion(req)) return res.status(403).render('403');
+  const c = sus.cuenta(empresaActual().id), f = c && c.facturas.find((x) => x.id === Number(req.params.id));
+  if (!f) return res.status(404).render('403', { mensaje: 'Factura no encontrada' });
+  res.render('mi_suscripcion_factura', { c, f, v: vendedor(), instrucciones: sus.instrucciones(), numFactura, cfg: config() });
+});
 const volver = (req, res, def = '/') => res.redirect(req.get('Referer') || def);
 
 function staff(req, res, next) {

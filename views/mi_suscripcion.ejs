@@ -1,0 +1,100 @@
+<%- include('partials/top', { titulo: 'Mi suscripción' }) %>
+<% const e = c.empresa, mon = (n) => dinero(n);
+   const EST = { gratis: ['Gratis', 'ok', 'Gift'], al_dia: ['Al día', 'ok', 'CheckCircle2'], pendiente: ['Pago pendiente', 'pend', 'Clock'], vencida: ['Vencida', 'venc', 'AlertTriangle'], suspendida: ['Suspendida', 'venc', 'Lock'] };
+   const st = EST[c.estado] || EST.al_dia;
+   const FE = { pagada: ['Pagada', 'activo'], pendiente: ['Pendiente', 'atraso'], vencida: ['Vencida', 'suspendido'], anulada: ['Anulada', 'retirado'] };
+   const pagos = c.pagos.filter(p => !p.anulado); %>
+<div class="sus">
+  <section class="sus-hero <%= st[1] %>">
+    <div class="sus-hero-top">
+      <div><div class="sus-eti">Suscripción de <%= e.nombre %> a <%= v.nombre %></div>
+        <div class="sus-estado"><%- icono(st[2]) %><%= st[0] %></div></div>
+      <img src="/static/logo-menu.png" alt="<%= v.nombre %>" class="sus-logo">
+    </div>
+    <div class="sus-cifras">
+      <% if (c.modo === 'gratis') { %>
+        <div><span>Tu plan</span><strong>Gratis</strong><small>Sin costo mientras siga así</small></div>
+      <% } else { %>
+        <div><span><%= c.debe > 0 ? 'Debes' : 'Balance' %></span><strong><%= mon(c.debe) %></strong><small><%= c.debe > 0 && c.vieja ? 'La más vieja vence el ' + fecha(c.vieja.vence) : c.saldoAFavor > 0 ? 'Tienes ' + mon(c.saldoAFavor) + ' a favor' : 'Nada pendiente' %></small></div>
+        <div><span>Próxima factura (estimada)</span><strong><%= mon(c.montoEstimado) %></strong><small><%= c.activosAhora %> cliente<%= c.activosAhora === 1 ? '' : 's' %> activo<%= c.activosAhora === 1 ? '' : 's' %> hoy · día <%= e.cobro_dia %> del mes</small></div>
+      <% } %>
+    </div>
+    <% if (c.modo === 'prueba' && e.cobro_gratis_hasta >= hoy) { %><div class="sus-nota"><%- icono('Gift') %><span>Período de prueba gratis hasta el <strong><%= fecha(e.cobro_gratis_hasta) %></strong>. Después se empieza a facturar.</span></div><% } %>
+    <% if (c.estado === 'vencida' && c.bloqueaEl) { %><div class="sus-nota"><%- icono('AlertTriangle') %><span>Si no se paga, el acceso al sistema se detiene el <strong><%= fecha(c.bloqueaEl) %></strong>. Tus clientes no se afectan.</span></div><% } %>
+    <% if (c.prorroga) { %><div class="sus-nota"><%- icono('CalendarClock') %><span>Tienes prórroga hasta el <strong><%= fecha(c.prorroga) %></strong>.</span></div><% } %>
+  </section>
+
+  <div class="dos">
+  <div>
+    <div class="tarjeta"><div class="cab"><%- icono('FileText') %><h2>Tus facturas</h2><span class="ayuda"><%= c.facturas.length %></span></div><div class="cuerpo">
+      <% if (!c.facturas.length) { %><div class="vacio"><%= c.modo === 'gratis' ? 'No hay facturas: tu plan es gratis.' : 'La primera factura sale el día ' + e.cobro_dia + ' del mes.' %></div><% } %>
+      <% c.facturas.forEach(f => { const s = FE[f.estado] || ['', '']; %>
+      <a class="sus-fac <%= f.estado %>" href="/mi-suscripcion/factura/<%= f.id %>">
+        <div class="sus-fac-mes"><strong><%= f.nombre.charAt(0).toUpperCase() + f.nombre.slice(1) %></strong><small><%= numFactura(f) %> · <%= f.clientes %> clientes</small></div>
+        <div class="sus-fac-der"><strong><%= mon(f.monto) %></strong><span class="chip <%= s[1] %>"><%= s[0] %></span>
+          <small><%= f.estado === 'pagada' ? 'el ' + fecha(f.emitida) : f.estado === 'anulada' ? '' : (f.resta < f.monto ? 'Resta ' + mon(f.resta) + ' · ' : '') + 'vence ' + fecha(f.vence) %></small></div>
+        <%- icono('ChevronRight') %>
+      </a><% }) %>
+    </div></div>
+    <div class="tarjeta"><div class="cab"><%- icono('Banknote') %><h2>Pagos recibidos</h2></div><div class="cuerpo">
+      <% if (!pagos.length) { %><div class="vacio">Todavía no hay pagos registrados.</div><% } %>
+      <% pagos.forEach(p => { %><div class="sus-pago"><div><strong><%= mon(p.monto) %></strong><small><%= [p.metodo, p.referencia].filter(Boolean).join(' · ') %></small></div><span class="ayuda"><%= fecha(p.fecha) %></span></div><% }) %>
+    </div></div>
+  </div>
+  <div>
+    <div class="tarjeta"><div class="cab"><%- icono('BadgeCheck') %><h2>Tu plan</h2></div><div class="cuerpo">
+      <% if (c.modo === 'gratis') { %><p style="margin:0">Usas AuraNet <strong>sin costo</strong>. Si eso cambia, aquí verás el precio y tus facturas.</p><% } else { %>
+      <div class="sus-plan">
+        <div class="sus-precio"><strong><%= mon(e.cobro_precio) %></strong><span>por cliente activo al mes</span></div>
+        <ul>
+          <% if (e.cobro_minimo > 0) { %><li><%- icono('ArrowDownToLine') %><span>Mínimo al mes: <strong><%= mon(e.cobro_minimo) %></strong></span></li><% } %>
+          <li><%- icono('CalendarDays') %><span>Se factura el día <strong><%= e.cobro_dia %></strong> de cada mes</span></li>
+          <li><%- icono('Timer') %><span>Tienes <strong><%= e.cobro_plazo %> días</strong> para pagar cada factura</span></li>
+          <li><%- icono('ShieldCheck') %><span>Y <strong><%= e.cobro_gracia %> días</strong> de gracia después del vencimiento</span></li>
+          <li><%- icono('Users') %><span>Solo cuentan los clientes <strong>activos</strong> el día de la factura (no los suspendidos ni retirados)</span></li>
+        </ul>
+      </div><% } %>
+    </div></div>
+
+    <% if (instrucciones) { %><div class="tarjeta"><div class="cab"><%- icono('Landmark') %><h2>Cómo pagar</h2></div><div class="cuerpo">
+      <div style="white-space:pre-line"><%= instrucciones %></div>
+      <p class="ayuda" style="margin-bottom:0">Cuando pagues, avisa con el comprobante. El pago se registra y la factura sale como pagada.</p>
+    </div></div><% } %>
+
+  </div>
+  </div>
+</div>
+<style>
+  .sus-hero { border-radius: 18px; padding: 20px; color: #fff; margin-bottom: 16px; background: linear-gradient(135deg, #0f1b3d 0%, #173a8a 70%, #1f6feb 120%); box-shadow: 0 10px 30px rgba(15, 27, 61, .18); }
+  .sus-hero.pend { background: linear-gradient(135deg, #3b2a06 0%, #8a5a0b 70%, #d99a1c 130%); }
+  .sus-hero.venc { background: linear-gradient(135deg, #3d0f12 0%, #8a1c22 70%, #d33a3a 130%); }
+  .sus-hero-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+  .sus-eti { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; opacity: .75; }
+  .sus-estado { display: flex; align-items: center; gap: 8px; font-size: 24px; font-weight: 700; margin-top: 4px; }
+  .sus-estado svg { width: 26px; height: 26px; }
+  .sus-logo { height: 34px; max-width: 120px; object-fit: contain; opacity: .95; }
+  .sus-cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 18px; }
+  .sus-cifras > div { background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .16); border-radius: 14px; padding: 12px 14px; }
+  .sus-cifras span { display: block; font-size: 12px; opacity: .8; }
+  .sus-cifras strong { display: block; font-size: 26px; line-height: 1.2; margin: 2px 0; }
+  .sus-cifras small { opacity: .8; font-size: 12px; }
+  .sus-nota { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-size: 14px; background: rgba(0, 0, 0, .18); border-radius: 10px; padding: 8px 12px; }
+  .sus-nota svg { width: 18px; height: 18px; flex: none; }
+  .sus-plan .sus-precio { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .sus-plan .sus-precio strong { font-size: 28px; color: var(--azul, #1f6feb); }
+  .sus-plan ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+  .sus-plan li { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
+  .sus-plan li svg { width: 18px; height: 18px; color: var(--suave); flex: none; margin-top: 2px; }
+  .sus-fac { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--borde); border-radius: 12px; margin-bottom: 8px; text-decoration: none; color: inherit; transition: background .15s; }
+  .sus-fac:hover { background: #f6f8fc; }
+  .sus-fac.vencida { border-color: #f3c2c2; background: #fff8f8; }
+  .sus-fac > svg { width: 18px; height: 18px; color: var(--suave); flex: none; }
+  .sus-fac-mes { flex: 1; min-width: 0; }
+  .sus-fac-mes small, .sus-fac-der small { display: block; color: var(--suave); font-size: 12px; }
+  .sus-fac-der { text-align: right; }
+  .sus-fac-der .chip { margin-left: 6px; }
+  .sus-fac.anulada { opacity: .55; }
+  .sus-pago { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--borde); }
+  .sus-pago small { display: block; color: var(--suave); font-size: 12px; }
+</style>
+<%- include('partials/bottom') %>

@@ -22,6 +22,10 @@
           <a href="<%= i.url %>" class="<%= activo ? 'activo' : '' %>"><%- icono(i.icono) %><span><%= i.texto %></span></a>
         <% }) %>
       <% }) %>
+      <% if (typeof empresaActual !== 'undefined' && empresaActual && (usuario.sistema || puede('config.gestionar') || (typeof esAdminPrincipal !== 'undefined' && esAdminPrincipal))) { %>
+        <div class="grupo">AuraNet</div>
+        <a href="/mi-suscripcion" class="<%= ruta.startsWith('/mi-suscripcion') ? 'activo' : '' %>"><%- icono('CreditCard') %><span>Mi suscripción</span></a>
+      <% } %>
       <% if (typeof esAdminPrincipal !== 'undefined' && esAdminPrincipal && !empresaActual) { %>
         <div class="grupo">Empresas</div>
         <a href="/empresas" class="<%= ruta.startsWith('/empresas') ? 'activo' : '' %>"><%- icono('Building2') %><span>Empresas</span></a>
@@ -72,6 +76,7 @@
       <% } else if (_c.estado === 'vencida') { %><strong>La mensualidad del sistema está vencida: se deben <%= dinero(_c.debe) %>.</strong> Si no se paga, el acceso al sistema se suspende el <%= fecha(_c.bloqueaEl) %>. Los clientes no se afectan.
       <% } else { %>Mensualidad del sistema pendiente: <strong><%= dinero(_c.debe) %></strong> (<%= _c.vieja.nombre %>), vence el <strong><%= fecha(_c.vieja.vence) %></strong>.
       <% } %>
+      <a href="/mi-suscripcion" style="font-weight:600;margin-left:4px">Ver mis facturas →</a>
       <% if (_c.instrucciones && !_c.suspendida) { %><div class="ayuda" style="white-space:pre-line;margin-top:4px"><%= _c.instrucciones %></div><% } %>
     </div></div>
     <% } %>

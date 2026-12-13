@@ -14,7 +14,7 @@
       (<%= c.facturas.filter(f => f.estado === 'vencida' || f.estado === 'pendiente').map(f => f.nombre).reverse().join(', ') %>).</p>
     <p class="ayuda">Tus clientes siguen navegando normal: solo el acceso al sistema está detenido. Apenas se registre el pago vuelve a funcionar, con todo tal como estaba.</p>
     <% if (c.instrucciones) { %><div class="aviso info" style="white-space:pre-line"><%- icono('Info') %><div><%= c.instrucciones %></div></div><% } %>
-    <form method="post" action="/salir"><button class="btn">Salir</button></form>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn prim" href="/mi-suscripcion">Ver mis facturas</a><form method="post" action="/salir"><button class="btn">Salir</button></form></div>
   </div>
 </div>
 </body>
