@@ -19,6 +19,7 @@ const MODULOS = [
       { clave: 'clientes.retirar', nombre: 'Retirar clientes' },
       { clave: 'mapa.ver', nombre: 'Ver el mapa de la red' },
       { clave: 'mapa.ubicar', nombre: 'Poner o cambiar ubicaciones en el mapa' },
+      { clave: 'fibra.gestionar', nombre: 'Dibujar y editar la fibra en el mapa (cables, NAP, mufas, fusiones y proyectos)' },
     ],
   },
   {

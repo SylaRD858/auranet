@@ -12,6 +12,7 @@ const plantillas = require('./plantillas');
 const inv = require('./inventario');
 const cob = require('./cobros');
 const nom = require('./nomina');
+const fib = require('./fibra');
 const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
 const sv = require('./servicios');
@@ -2303,6 +2304,24 @@ app.get('/torre', permiso('mapa.ver'), (req, res) => {
   res.render('torre', { ap, volver });
 });
 const TABLAS_MAPA = { cliente: 'clientes', antena: 'antenas', router: 'routers', olt: 'olts' };
+// ---------- fibra (FTTH) en el mapa ----------
+app.get('/fibra/datos', permiso('mapa.ver'), (req, res) => res.json({ ...fib.datos(), puedeEditar: tiene(req, 'fibra.gestionar') }));
+const fibraJson = (fn) => (req, res) => { try { res.json({ ok: true, ...(fn(req) || {}) }); } catch (e) { res.json({ error: e.message }); } };
+app.post('/fibra/proyectos', permiso('fibra.gestionar'), express.json(), fibraJson((req) => ({ id: fib.guardarProyecto(req.body.id, req.body) })));
+app.post('/fibra/proyectos/:id/borrar', permiso('fibra.gestionar'), express.json(), fibraJson((req) => { fib.borrarProyecto(req.params.id, { conTodo: !!req.body.conTodo }); }));
+app.post('/fibra/elementos', permiso('fibra.gestionar'), express.json(), fibraJson((req) => ({ id: fib.guardarElemento(req.body.id, req.body, req.usuario.nombre) })));
+app.post('/fibra/elementos/:id/borrar', permiso('fibra.gestionar'), fibraJson((req) => { fib.borrarElemento(req.params.id); }));
+app.post('/fibra/cables', permiso('fibra.gestionar'), express.json({ limit: '2mb' }), fibraJson((req) => {
+  const id = fib.guardarCable(req.body.id, req.body, req.usuario.nombre);
+  // Lo marcado durante un recorrido con el GPS
+  for (const m of Array.isArray(req.body.marcas) ? req.body.marcas.slice(0, 200) : []) { try { fib.guardarElemento(null, { ...m, proyecto_id: req.body.proyecto_id }, req.usuario.nombre); } catch { /* marca inválida */ } }
+  if (!req.body.id) registrar(req.body.grabado ? 'Recorrido de fibra grabado' : 'Cable de fibra dibujado', { usuario_id: req.usuario.id, detalle: req.body.nombre || '' });
+  return { id };
+}));
+app.post('/fibra/cables/:id/borrar', permiso('fibra.gestionar'), fibraJson((req) => { fib.borrarCable(req.params.id); }));
+app.post('/fibra/fusiones', permiso('fibra.gestionar'), express.json(), fibraJson((req) => ({ id: fib.fusionar(req.body) })));
+app.post('/fibra/fusiones/:id/borrar', permiso('fibra.gestionar'), fibraJson((req) => { fib.borrarFusion(req.params.id); }));
+app.post('/fibra/nap/:id/puerto', permiso('fibra.gestionar'), express.json(), fibraJson((req) => ({ cliente: fib.ponerEnPuerto(req.params.id, req.body.puerto, req.body.cliente) })));
 app.post('/mapa/ubicar', permiso('mapa.ubicar'), (req, res) => {
   const tabla = TABLAS_MAPA[req.body.tipo], id = Number(req.body.id);
   if (!tabla || !id) return res.status(400).json({ error: 'Datos incompletos' });
