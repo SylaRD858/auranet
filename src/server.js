@@ -982,11 +982,11 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const cargos = db.prepare('SELECT * FROM cargos WHERE cliente_id = ? AND activo = 1 ORDER BY id').all(c.id);
   // Orden de secciones propio por tipo de servicio: los de fibra (PPPoE) no tienen las mismas secciones que los de cola simple
   {
-    const tipoServ = (c.conexion ? c.conexion === 'pppoe' : !!c.pppoe_usuario) ? 'pppoe' : 'cola';
+    const ppp = c.conexion ? c.conexion === 'pppoe' : !!c.pppoe_usuario, tipoServ = ppp && router && router.red === 'antena' ? 'pppoe_antena' : ppp ? 'pppoe' : 'cola';
     const claveO = `orden:/clientes/:id:${tipoServ}`;
     const f = db.prepare('SELECT valor FROM usuario_prefs WHERE usuario_id = ? AND clave = ?').get(req.usuario.id, claveO)
       || db.prepare('SELECT valor FROM usuario_prefs WHERE usuario_id = ? AND clave = ?').get(req.usuario.id, 'orden:/clientes/:id');
-    res.locals.ordenPagina = { clave: claveO, datos: f ? JSON.parse(f.valor) : null, nombre: tipoServ === 'pppoe' ? 'todas las fichas de clientes de fibra (PPPoE)' : 'todas las fichas de clientes de cola simple (antena o router por cable)' };
+    res.locals.ordenPagina = { clave: claveO, datos: f ? JSON.parse(f.valor) : null, nombre: tipoServ === 'pppoe' ? 'todas las fichas de clientes de fibra (PPPoE)' : tipoServ === 'pppoe_antena' ? 'todas las fichas de clientes PPPoE por antena' : 'todas las fichas de clientes de cola simple (antena o router por cable)' };
   }
   // Cliente mayorista: otra empresa a la que este cliente le da servicio (solo el estado de su servidor)
   res.locals.empresaMayorista = !empresaActual() && req.usuario.sistema ? (() => { const e = empresas().find((x) => x.cliente_id === c.id); return e ? { ...e, routers: routersDeEmpresa(e.id) } : null; })() : null;
@@ -3130,7 +3130,9 @@ app.post('/routers', permiso('routers.gestionar'), async (req, res) => {
     nombre: String(b.nombre || '').trim() || 'Router',
     metodo_corte: ['address_list', 'deshabilitar', 'perfil'].includes(b.metodo_corte) ? b.metodo_corte : 'address_list',
     lista_corte: b.lista_corte || 'morosos', perfil_corte: b.perfil_corte || 'CORTE', simulacion: b.simulacion ? 1 : 0,
-    servicio: ['pppoe', 'cola', 'mixto'].includes(b.servicio) ? b.servicio : 'mixto',
+    // "PPPoE por antena": en el router es PPPoE igual; solo cambia que sus clientes usan antena y no ONU
+    servicio: b.servicio === 'pppoe_antena' ? 'pppoe' : ['pppoe', 'cola', 'mixto'].includes(b.servicio) ? b.servicio : 'mixto',
+    red: b.servicio === 'pppoe_antena' ? 'antena' : 'fibra',
     amarre: mk.amarreLimpio(b.amarre),
   };
   const directa = { host: String(b.host || '').trim(), puerto: parseInt(b.puerto, 10) || 8728, usuario: String(b.usuario || '').trim() };
@@ -3141,7 +3143,7 @@ app.post('/routers', permiso('routers.gestionar'), async (req, res) => {
   let id = b.id ? Number(b.id) : null;
   if (id) {
     db.prepare(`UPDATE routers SET nombre=@nombre, metodo_corte=@metodo_corte, lista_corte=@lista_corte, perfil_corte=@perfil_corte,
-      simulacion=@simulacion, servicio=@servicio, amarre=@amarre WHERE id=@id`).run({ ...d, id });
+      simulacion=@simulacion, servicio=@servicio, amarre=@amarre, red=@red WHERE id=@id`).run({ ...d, id });
     db.prepare('UPDATE routers SET rango_ip = ?, pool = ? WHERE id = ?').run(rango_ip, String(b.pool || '').trim() || null, id);
     if (!conVpn) {
       const antes = db.prepare('SELECT * FROM routers WHERE id = ?').get(id);
@@ -3154,7 +3156,7 @@ app.post('/routers', permiso('routers.gestionar'), async (req, res) => {
       VALUES (@nombre,@host,@puerto,@usuario,@password,@metodo_corte,@lista_corte,@perfil_corte,@simulacion)`)
       .run({ nombre: d.nombre, metodo_corte: d.metodo_corte, lista_corte: d.lista_corte, perfil_corte: d.perfil_corte, simulacion: d.simulacion,
         ...(conVpn ? { host: '', puerto: 8728, usuario: 'auranet' } : directa), password: conVpn ? '' : (b.password || '') }).lastInsertRowid);
-    db.prepare('UPDATE routers SET rango_ip = ?, pool = ?, servicio = ?, amarre = ? WHERE id = ?').run(rango_ip, String(b.pool || '').trim() || null, d.servicio, d.amarre, id);
+    db.prepare('UPDATE routers SET rango_ip = ?, pool = ?, servicio = ?, amarre = ?, red = ? WHERE id = ?').run(rango_ip, String(b.pool || '').trim() || null, d.servicio, d.amarre, d.red, id);
   }
   { const k = coords(b); db.prepare('UPDATE routers SET lat = ?, lng = ? WHERE id = ?').run(k.lat, k.lng, id); }
   registrar(b.id ? 'Router editado' : 'Router agregado', { usuario_id: req.usuario.id, detalle: d.nombre });

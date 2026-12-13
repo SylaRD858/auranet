@@ -59,8 +59,9 @@
       <div class="campo directa"><label>Contraseña</label><input name="password" type="password" autocomplete="new-password" <%= editar ? 'placeholder=(sin cambios)' : '' %>></div>
       <div class="campo ancho"><label>Cómo se conectan los clientes de este router</label>
         <div class="opciones-serv">
-          <% [['pppoe', 'PPPoE', 'Usuario y contraseña en el equipo del cliente'], ['cola', 'IP fija con cola simple', 'Cada cliente con su IP; la velocidad va en una cola'], ['mixto', 'Ambos', 'Al crear cada cliente se elige']].forEach(([k, t, a]) => { %>
-          <label class="opcion-serv"><input type="radio" name="servicio" value="<%= k %>" <%= (e.servicio || 'pppoe') === k ? 'checked' : '' %>><span><strong><%= t %></strong><small><%= a %></small></span></label><% }) %>
+          <% const servSel = (e.servicio || 'pppoe') === 'pppoe' && e.red === 'antena' ? 'pppoe_antena' : (e.servicio || 'pppoe');
+             [['pppoe', 'PPPoE por fibra', 'Usuario y contraseña; el cliente tiene ONU'], ['pppoe_antena', 'PPPoE por antena', 'Usuario y contraseña; el cliente llega por una antena (sin ONU)'], ['cola', 'IP fija con cola simple', 'Cada cliente con su IP; la velocidad va en una cola'], ['mixto', 'Ambos', 'Al crear cada cliente se elige']].forEach(([k, t, a]) => { %>
+          <label class="opcion-serv"><input type="radio" name="servicio" value="<%= k %>" <%= servSel === k ? 'checked' : '' %>><span><strong><%= t %></strong><small><%= a %></small></span></label><% }) %>
         </div></div>
       <div class="campo ancho"><label>Amarre de MAC</label>
         <% const amSel = String(e.amarre || 'ninguno').split(','); %>

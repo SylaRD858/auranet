@@ -374,7 +374,8 @@
 
   <% /* Cómo se conecta el cliente decide su equipo: PPPoE = fibra (ONU), cola simple = antena o router por cable */
      const esPppoe = c.conexion ? c.conexion === 'pppoe' : !!c.pppoe_usuario;
-     const usaAntena = antenas.length || estCliente.length || (!esPppoe && c.equipo_tipo !== 'router'); %>
+     const porAntena = esPppoe && router && router.red === 'antena'; // PPPoE por antena: antena en vez de ONU
+     const usaAntena = antenas.length || estCliente.length || porAntena || (!esPppoe && c.equipo_tipo !== 'router'); %>
   <% if (puede('antenas.ver') && usaAntena) { %>
   <div class="tarjeta"><div class="cab"><%- icono('RadioTower') %><h2>Antena</h2><% if (puede('antenas.gestionar')) { %><a class="btn peq" href="/antenas?cliente=<%= c.id %>"><%- icono('Plus') %>Agregar</a><% } %></div><div class="cuerpo">
     <% if (!antenas.length && !estCliente.length) { %><p class="ayuda" style="margin:0">No tiene antena registrada.</p><% } %>
@@ -393,7 +394,7 @@
     <% }) %>
   </div></div>
   <% } %>
-  <% const usaFibra = onus.length || esPppoe; %>
+  <% const usaFibra = onus.length || (esPppoe && !porAntena); %>
   <% if (usaFibra && (onus.length || onusLibres.length)) { %>
   <div class="tarjeta" id="fibra"><div class="cab"><%- icono('Cable') %><h2>Fibra (ONU)</h2></div><div class="cuerpo">
     <% const haceOnu = (t) => { const m = Math.max(1, Math.round((Date.now() / 1000 - t) / 60)); return m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + ' d'; };
@@ -496,7 +497,7 @@
       <span class="chip <%= EST[t.estado][0] %>"><%= EST[t.estado][1] %></span> <%= d.que || NOM[t.tipo] || t.tipo %> <small class="ayuda">· <%= haceR(t.creada) %><%= t.quien ? ' · ' + t.quien : '' %><%= t.resultado && t.estado === 'error' ? ' · ' + t.resultado : '' %></small></div><% }) %>
     <% } %>
   </div></div>
-  <% } else if (puede('olt.ver') && (archivosOnu.length || conexiones.length || onus.length || (cs.conexion ? cs.conexion === 'pppoe' : !!cs.pppoe_usuario))) { %>
+  <% } else if (puede('olt.ver') && (onus.length || (!porAntena && (archivosOnu.length || conexiones.length || (cs.conexion ? cs.conexion === 'pppoe' : !!cs.pppoe_usuario))))) { %>
   <div class="tarjeta" id="wifi"><div class="cab"><%- icono('Wifi') %><h2>WiFi y ONU</h2></div><div class="cuerpo">
     <% if (conexiones.length) { %><div class="seg" style="margin-bottom:10px;flex-wrap:wrap"><a href="/clientes/<%= c.id %>#wifi" class="<%= srv ? '' : 'sel' %>">Principal</a><% conexiones.forEach(x => { %><a href="/clientes/<%= c.id %>?srv=<%= x.id %>#wifi" class="<%= srv && srv.id === x.id ? 'sel' : '' %>"><%= x.nombre %></a><% }) %></div><% } %>
     <p class="ayuda" style="margin:0"><%= srv ? 'La ONU de ' + srv.nombre : 'Su ONU' %> todavía no se reporta a AuraNet. Ponle los datos de <a href="/onus-remotas">ONU remotas</a> y podrás cambiarle el WiFi, reiniciarla y, si se resetea, devolverle su configuración desde aquí.</p>
