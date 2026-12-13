@@ -267,8 +267,9 @@ function datosAviso() {
   return { cfg, wa, formas: String(cfg.fac_formas_pago || '').split('\n').map((x) => x.trim()).filter(Boolean) };
 }
 // La página de aviso es pública: la empresa viene en el enlace (?e=) que el router le da al cliente cortado
-const empresaAviso = (req) => { const e = Number((req.query && req.query.e) || (req.body && req.body.e)) || null; return e && empresas().some((x) => x.id === e) ? e : null; };
-app.get(['/aviso', '/suspendido'], (req, res) => conEmpresa(empresaAviso(req), () => res.render('aviso', { ...datosAviso(), consulta: null, buscado: '', empresaAviso: empresaAviso(req) })));
+// Sin ?e=, si quien la abre está trabajando en una empresa (su vista previa desde Configuración), se muestra la de esa empresa
+const empresaAviso = (req) => { const e = Number((req.query && req.query.e) || (req.body && req.body.e)) || (req.session && req.session.empresaId) || null; return e && empresas().some((x) => x.id === e) ? e : null; };
+app.get(['/aviso', '/suspendido'], (req, res) => conEmpresa(empresaAviso(req), () => res.render('aviso', { ...datosAviso(), consulta: null, buscado: '', empresaAviso: empresaAviso(req), staff: !!req.usuario })));
 app.post('/aviso', (req, res) => conEmpresa(empresaAviso(req), () => avisoConsulta(req, res)));
 function avisoConsulta(req, res) {
   const d = datosAviso();
@@ -298,7 +299,7 @@ function avisoConsulta(req, res) {
       consulta = { nombre: String(c.nombre).split(/\s+/)[0], codigo: c.codigo, estado: c.estado, facturas: f.n, total: f.total, vence: f.vence };
     }
   }
-  res.render('aviso', { ...d, consulta, buscado: q, empresaAviso: empresaAviso(req) });
+  res.render('aviso', { ...d, consulta, buscado: q, empresaAviso: empresaAviso(req), staff: !!req.usuario });
 }
 
 const intentos = new Map(); // ip -> { n, desde }

@@ -45,6 +45,7 @@
 </style>
 </head>
 <body>
+<% if (typeof staff !== 'undefined' && staff) { %><a href="/configuracion" style="position:fixed;top:max(10px, env(safe-area-inset-top));left:10px;z-index:5;background:#fff;color:#14213d;border-radius:999px;padding:8px 14px;font-weight:600;text-decoration:none;box-shadow:0 2px 10px rgba(0,0,0,.25);font-size:14px">← Volver</a><% } %>
 <header class="cab">
   <img src="/marca/logo-menu.png<%= typeof empresaAviso !== 'undefined' && empresaAviso ? '?e=' + empresaAviso : '' %>" alt="<%= cfg.nombre_empresa %>">
   <div class="empresa"><%= cfg.fac_razon_social || cfg.nombre_empresa %></div>
