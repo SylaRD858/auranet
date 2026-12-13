@@ -76,6 +76,8 @@ async function registrarPago(cliente_id, { monto, metodo, referencia, nota }, us
   const detalle = res.aplicadas.map((a) => `${a.numero}: ${a.monto}`).join(', ') + (res.saldo ? ` · saldo a favor ${res.saldo}` : '');
   registrar('Pago registrado', { cliente_id, usuario_id, detalle: `${monto}. ${detalle}` });
 
+  let promesa = null;
+  try { promesa = require('./cobros').revisarTrasPago(cliente_id); } catch { /* nada */ }
   const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(cliente_id);
   let reconexion = null;
   if (c.estado === 'suspendido' && config().reconectar_al_pagar === '1' && !fac.cumpleCorte(c)) {
@@ -85,7 +87,7 @@ async function registrarPago(cliente_id, { monto, metodo, referencia, nota }, us
       reconexion = { error: e.message };
     }
   }
-  return { pago_id, pagado_hasta: c.pagado_hasta, aplicadas: res.aplicadas, saldo: res.saldo, deuda: fac.deuda(cliente_id), reconexion };
+  return { pago_id, pagado_hasta: c.pagado_hasta, aplicadas: res.aplicadas, saldo: res.saldo, deuda: fac.deuda(cliente_id), reconexion, promesa };
 }
 
 function anularPago(pago_id, usuario_id) {
@@ -106,6 +108,7 @@ async function corteAutomatico() {
     const nuevas = fac.generarAutomatico();
     if (nuevas.length) registrar('Facturas generadas', { detalle: `${nuevas.length} facturas automáticas` });
   } catch (e) { registrar('Error generando facturas', { detalle: e.message }); }
+  try { require('./cobros').vencerPromesas(); } catch { /* nada */ }
   if (config().corte_automatico !== '1') return [];
   const res = [];
   for (const c of morososParaCorte()) {

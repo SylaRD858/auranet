@@ -275,10 +275,12 @@ function vencidas(clienteId, fecha = hoy()) {
 function paraCorte(fecha = hoy()) {
   const cands = db.prepare(`SELECT DISTINCT c.* FROM clientes c JOIN facturas f ON f.cliente_id = c.id
     WHERE c.estado = 'activo' AND c.gratis = 0 AND f.estado = 'pendiente' AND f.vence <= ?`).all(fecha);
-  return cands.filter((c) => vencidas(c.id, fecha).length >= metodoDe(c).facturas_corte);
+  const prom = require('./cobros').conPromesa(); // con promesa de pago vigente no se cortan
+  return cands.filter((c) => !prom.has(c.id) && vencidas(c.id, fecha).length >= metodoDe(c).facturas_corte);
 }
 
 function cumpleCorte(c, fecha = hoy()) {
+  if (require('./cobros').promesaActiva(c.id)) return false;
   return vencidas(c.id, fecha).length >= metodoDe(c).facturas_corte;
 }
 

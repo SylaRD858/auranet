@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const acs = require('./acs');
 const plantillas = require('./plantillas');
 const inv = require('./inventario');
+const cob = require('./cobros');
 const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
 const sv = require('./servicios');
@@ -937,7 +938,7 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const cs = srv ? { ...c, conexion_id: srv.id, codigo: srv.codigo, pppoe_usuario: srv.pppoe_usuario, pppoe_password: srv.pppoe_password, wifi_nombre: srv.wifi_nombre, wifi_clave: srv.wifi_clave, conexion: srv.conexion } : c;
   const remoto = eqRemoto ? { e: eqRemoto, r: acs.resumen(eqRemoto), pend: acs.pendienteWifi(eqRemoto), tareas: acs.tareas(eqRemoto.id, 5), deseado: (() => { try { return JSON.parse(eqRemoto.wifi_deseado || '{}'); } catch { return {}; } })() } : null;
   const archivosOnu = tiene(req, 'clientes.editar_servicio') ? plantillas.lista() : [];
-  res.render('cliente', { remoto, archivosOnu, srv, cs, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), prueba, planesPrueba, planActual, planSugerido, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
+  res.render('cliente', { remoto, archivosOnu, srv, cs, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), promesa: cob.promesaActiva(c.id), prueba, planesPrueba, planActual, planSugerido, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
     contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_estado rec_estado, rk.puede_consultar rec_consultar
       FROM contactos_cliente k LEFT JOIN clientes r ON r.id = k.cliente_ref LEFT JOIN contactos_cliente rk ON rk.cliente_id = k.cliente_ref AND rk.cliente_ref = k.cliente_id
       WHERE k.cliente_id = ? ORDER BY k.nombre`).all(c.id),
@@ -1176,6 +1177,73 @@ app.post('/pagos/:id/anular', permiso('pagos.anular'), (req, res) => {
   try { sv.anularPago(Number(req.params.id), req.usuario.id); flash(req, 'ok', 'Pago anulado'); }
   catch (e) { flash(req, 'error', e.message); }
   volver(req, res, '/pagos');
+});
+
+// ---------- cobros en la calle ----------
+app.get('/cobros', permiso('pagos.registrar'), (req, res) => {
+  try { cob.vencerPromesas(); } catch { /* nada */ }
+  const v = req.query.v === 'promesas' ? 'promesas' : 'deben';
+  const f = { q: String(req.query.q || '').trim(), zona: Number(req.query.zona) || null, todas: req.query.todas === '1' };
+  const zonas = db.prepare(`SELECT id, nombre FROM zonas ${req.zonas ? `WHERE id IN (${req.zonas.join(',')})` : ''} ORDER BY nombre`).all();
+  const lista = v === 'deben' ? cob.porCobrar({ q: f.q, zonaId: f.zona, soloVencidas: !f.todas, zonasSql: zonaSql(req) }) : [];
+  const promesas = cob.promesasActivas(zonaSql(req));
+  const ultimo = req.session.ultimoPago ? db.prepare('SELECT pg.*, c.nombre, c.telefono FROM pagos pg JOIN clientes c ON c.id = pg.cliente_id WHERE pg.id = ?').get(req.session.ultimoPago) : null;
+  delete req.session.ultimoPago;
+  res.render('cobros', { titulo: 'Cobros en la calle', v, f, zonas, lista, promesas, ultimo, reglas: cob.reglas(), caja: cob.cajaDe(req.usuario.id), hoy: cob.hoy() });
+});
+app.post('/cobros/:id/pagar', permiso('pagos.registrar'), async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    if (!zonaOk(req, id)) throw new Error('Ese cliente no es de tus zonas');
+    const r = await sv.registrarPago(id, { monto: String(req.body.monto || '').replace(/,/g, ''), metodo: req.body.metodo, referencia: req.body.referencia, nota: 'Cobro en la calle' }, req.usuario.id);
+    req.session.ultimoPago = r.pago_id;
+    let txt = `Cobrado. ${r.deuda.n ? 'Todavía debe ' + res.locals.dinero(r.deuda.t) + '.' : 'Quedó al día.'}`;
+    if (r.promesa === 'cumplida') txt += ' Su promesa de pago quedó cumplida.';
+    if (r.reconexion) txt += r.reconexion.error ? ` No se pudo reconectar: ${r.reconexion.error}` : ' Servicio reconectado.';
+    flash(req, r.reconexion && r.reconexion.error ? 'error' : 'ok', txt);
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect((req.get('Referer') || '/cobros').split('#')[0]);
+});
+app.post('/clientes/:id/promesa', permiso('pagos.registrar'), async (req, res) => {
+  try {
+    if (!zonaOk(req, Number(req.params.id))) throw new Error('Ese cliente no es de tus zonas');
+    const p = cob.crearPromesa(Number(req.params.id), req.body, req.usuario.id);
+    let txt = `Promesa guardada: no se corta hasta el ${fmtFecha(p.hasta)}.`;
+    if (p.cliente.estado === 'suspendido') {
+      try { await sv.activarCliente(p.cliente.id, req.usuario.id, 'Promesa de pago'); txt += ' Servicio reconectado.'; }
+      catch (e) { txt += ` No se pudo reconectar: ${e.message}`; }
+    }
+    flash(req, 'ok', txt);
+  } catch (e) { flash(req, 'error', e.message); }
+  volver(req, res, '/cobros');
+});
+app.post('/promesas/:id/anular', permiso('pagos.registrar'), (req, res) => {
+  try { cob.anularPromesa(Number(req.params.id), req.usuario.id); flash(req, 'ok', 'Promesa anulada: vuelve a la regla normal de corte.'); } catch (e) { flash(req, 'error', e.message); }
+  volver(req, res, '/cobros?v=promesas');
+});
+app.post('/cobros/reglas', permiso('config.gestionar'), (req, res) => {
+  const set = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)');
+  set.run('promesa_dias_max', String(Math.min(30, Math.max(1, Math.round(Number(req.body.dias) || 7)))));
+  set.run('promesa_por_mes', String(Math.min(5, Math.max(1, Math.round(Number(req.body.por_mes) || 1)))));
+  flash(req, 'ok', 'Reglas de promesa guardadas.'); res.redirect('/cobros?v=promesas');
+});
+app.get('/cobros/caja', permiso('pagos.registrar', 'cobros.recibir'), (req, res) => {
+  const recibe = tiene(req, 'cobros.recibir');
+  res.render('caja', { titulo: 'Cuadre de caja', caja: tiene(req, 'pagos.registrar') ? cob.cajaDe(req.usuario.id) : null, mios: cob.cuadres({ usuarioId: req.usuario.id, limite: 20 }),
+    recibe, abiertas: recibe ? cob.cajasAbiertas() : [], todos: recibe ? cob.cuadres({ limite: 80 }) : [] });
+});
+app.post('/cobros/caja/cerrar', permiso('pagos.registrar'), (req, res) => {
+  try {
+    const r = cob.cerrarCaja(req.usuario.id, req.body);
+    flash(req, r.diferencia ? 'error' : 'ok', `Cuadre entregado: ${r.pagos.length} cobro(s), efectivo a entregar ${res.locals.dinero(r.aEntregar)}, entregaste ${res.locals.dinero(r.contado)}.${r.diferencia ? ` Diferencia: ${res.locals.dinero(r.diferencia)} (${r.diferencia > 0 ? 'sobra' : 'falta'}).` : ' Cuadra exacto.'}`);
+    try { const ids = db.prepare("SELECT u.id FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1 AND u.id != ? AND (r.sistema = 1 OR r.permisos LIKE '%cobros.recibir%')").all(req.usuario.id).map((x) => x.id);
+      tk.avisar(ids, { titulo: `💵 ${req.usuario.nombre} entregó su cuadre`, texto: `${res.locals.dinero(r.contado)} en efectivo${r.diferencia ? ` · diferencia ${res.locals.dinero(r.diferencia)}` : ''}`, url: '/cobros/caja' }); } catch { /* sin aviso */ }
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/cobros/caja');
+});
+app.post('/cobros/cuadres/:id/recibir', permiso('cobros.recibir'), (req, res) => {
+  try { cob.recibirCuadre(Number(req.params.id), req.usuario.id, req.body.nota); flash(req, 'ok', 'Cuadre recibido.'); } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/cobros/caja');
 });
 
 // ---------- reportes ----------
@@ -2466,7 +2534,7 @@ app.post('/inventario/entrada', permiso('inventario.gestionar'), express.json({ 
 });
 app.post('/inventario/gastos', permiso('inventario.gestionar'), (req, res) => {
   try {
-    inv.gasto(req.body, req.usuario.nombre);
+    inv.gasto(req.body, req.usuario.nombre, req.usuario.id);
     registrar('Gasto sin factura', { usuario_id: req.usuario.id, detalle: `RD$ ${req.body.monto} · ${req.body.lugar}` });
     flash(req, 'ok', `Gasto de RD$ ${Number(String(req.body.monto).replace(/,/g, '')).toLocaleString('es-DO')} en ${req.body.lugar} guardado.`);
   } catch (e) { flash(req, 'error', e.message); }

@@ -197,13 +197,16 @@ function compras({ q, mes, tipo } = {}) {
     (SELECT COUNT(*) FROM inv_movimientos m WHERE m.compra_id = c.id AND m.material_id IS NOT NULL) materiales FROM inv_compras c LEFT JOIN inv_proveedores p ON p.id = c.proveedor_id
     WHERE ${w.join(' AND ')} ORDER BY c.fecha DESC, c.id DESC LIMIT 300`).all(...p);
 }
-function gasto(d, quien) {
+function gasto(d, quien, usuarioId = null) {
   const monto = Number(String(d.monto || '').replace(/,/g, ''));
   if (!(monto > 0)) throw new Error('Pon cuánto se gastó');
   const lugar = String(d.lugar || '').trim().slice(0, 80);
   if (!lugar) throw new Error('Pon dónde se gastó (ej.: Colmado La Esquina)');
-  return Number(db.prepare("INSERT INTO inv_compras (tipo, fecha, total, lugar, categoria, nota, quien) VALUES ('gasto', ?, ?, ?, ?, ?, ?)")
+  const id = Number(db.prepare("INSERT INTO inv_compras (tipo, fecha, total, lugar, categoria, nota, quien) VALUES ('gasto', ?, ?, ?, ?, ?, ?)")
     .run(String(d.fecha || ahora().slice(0, 10)).slice(0, 10), monto, lugar, CATEGORIAS[d.categoria] ? d.categoria : 'otro', String(d.nota || '').trim().slice(0, 200) || null, quien).lastInsertRowid);
+  // Pagado con lo cobrado: se descuenta de su cuadre de caja
+  if (usuarioId && d.de_caja) { try { db.prepare('UPDATE inv_compras SET usuario_id = ? WHERE id = ?').run(usuarioId, id); } catch { /* sin columna */ } }
+  return id;
 }
 const totalesMes = (mes) => db.prepare("SELECT tipo, SUM(total) total, COUNT(*) n FROM inv_compras WHERE substr(fecha, 1, 7) = ? GROUP BY tipo").all(mes);
 const compra = (id) => db.prepare('SELECT c.*, p.nombre proveedor FROM inv_compras c LEFT JOIN inv_proveedores p ON p.id = c.proveedor_id WHERE c.id = ?').get(Number(id)) || null;

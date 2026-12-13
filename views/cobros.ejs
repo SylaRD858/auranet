@@ -1,0 +1,99 @@
+<%- include('partials/top', { titulo: 'Cobros en la calle' }) %>
+<% const wa = (t) => { const d = String(t || '').replace(/\D/g, ''); return d ? (d.length === 10 ? '1' + d : d) : ''; }; const fch = (f) => f ? String(f).slice(0, 10).split('-').reverse().join('/') : '—'; %>
+<% if (ultimo) { const w = wa(ultimo.telefono); %><div class="aviso ok" style="margin-bottom:12px"><%- icono('CheckCircle2') %><div>Cobro de <strong><%= dinero(ultimo.monto) %></strong> a <%= ultimo.nombre %>.
+  <a class="btn peq" href="/pagos/<%= ultimo.id %>/recibo"><%- icono('Receipt') %>Recibo</a>
+  <% if (w) { %><a class="btn peq" target="_blank" rel="noopener" href="https://wa.me/<%= w %>?text=<%= encodeURIComponent('Hola ' + ultimo.nombre.split(' ')[0] + ', recibimos tu pago de ' + dinero(ultimo.monto) + '. ¡Gracias! — ' + cfg.nombre_empresa) %>"><%- icono('MessageCircle') %>Enviar por WhatsApp</a><% } %></div></div><% } %>
+
+<div class="cob-top">
+  <div class="seg"><a href="/cobros" class="<%= v === 'deben' ? 'sel' : '' %>">Por cobrar</a><a href="/cobros?v=promesas" class="<%= v === 'promesas' ? 'sel' : '' %>">Promesas (<%= promesas.length %>)</a></div>
+  <a class="cob-caja" href="/cobros/caja"><%- icono('Calculator') %><span>Mi caja<strong><%= dinero(caja.efectivo) %></strong><small><%= caja.pagos.length %> cobro<%= caja.pagos.length === 1 ? '' : 's' %> sin cuadrar</small></span></a>
+</div>
+
+<% if (v === 'deben') { %>
+<form method="get" action="/cobros" class="cob-filtro">
+  <input name="q" value="<%= f.q %>" placeholder="Nombre, código, sector, teléfono…" enterkeyhint="search">
+  <select name="zona" onchange="this.form.submit()"><option value="">Todas las zonas</option><% zonas.forEach(z => { %><option value="<%= z.id %>" <%= f.zona === z.id ? 'selected' : '' %>><%= z.nombre %></option><% }) %></select>
+  <label class="check"><input type="checkbox" name="todas" value="1" <%= f.todas ? 'checked' : '' %> onchange="this.form.submit()"> Incluir las que no han vencido</label>
+</form>
+<% const total = lista.reduce((s, x) => s + x.deuda, 0); %>
+<p class="ayuda" style="margin:4px 0 10px"><%= lista.length %> cliente<%= lista.length === 1 ? '' : 's' %> · <%= dinero(total) %> por cobrar</p>
+<% if (!lista.length) { %><div class="tarjeta"><div class="cuerpo"><div class="vacio">Nadie debe con ese filtro.</div></div></div><% } %>
+<div class="cob-lista">
+<% lista.forEach(c => { const w = wa(c.telefono); %>
+  <div class="cob-cli <%= c.promesa ? 'prom' : '' %>" id="c<%= c.id %>">
+    <div class="cob-cab">
+      <div><a href="/clientes/<%= c.id %>"><strong><%= c.nombre %></strong></a> <small class="ayuda"><%= c.codigo %></small>
+        <div class="ayuda"><%= [c.sector, c.direccion].filter(Boolean).join(' · ') || c.zona || '' %></div></div>
+      <div class="cob-deuda"><strong><%= dinero(c.deuda) %></strong><small><%= c.facturas %> factura<%= c.facturas === 1 ? '' : 's' %><%= c.vencidas ? ' · vence ' + fch(c.vence) : '' %></small></div>
+    </div>
+    <div class="cob-chips">
+      <span class="chip <%= c.estado === 'activo' ? 'activo' : 'suspendido' %>"><%= c.estado === 'activo' ? 'Activo' : 'Suspendido' %></span>
+      <% if (c.promesa) { %><span class="chip sim">Promete pagar el <%= fch(c.promesa.hasta) %><%= c.promesa.monto ? ' · ' + dinero(c.promesa.monto) : '' %></span><% } %>
+    </div>
+    <div class="cob-acc">
+      <% if (c.telefono) { %><a class="btn peq" href="tel:<%= c.telefono %>"><%- icono('Phone') %>Llamar</a><% } %>
+      <% if (w) { %><a class="btn peq" target="_blank" rel="noopener" href="https://wa.me/<%= w %>"><%- icono('MessageCircle') %>WhatsApp</a><% } %>
+      <% if (c.lat && c.lng) { %><a class="btn peq" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=<%= c.lat %>,<%= c.lng %>"><%- icono('Navigation') %>Ir</a><% } %>
+      <button type="button" class="btn peq prim" onclick="abrir(<%= c.id %>, 'pagar')"><%- icono('Banknote') %>Cobrar</button>
+      <% if (!c.promesa) { %><button type="button" class="btn peq" onclick="abrir(<%= c.id %>, 'promesa')"><%- icono('CalendarClock') %>Promesa</button><% } %>
+    </div>
+    <form method="post" action="/cobros/<%= c.id %>/pagar" class="cob-form" data-f="pagar" hidden>
+      <div class="campos" style="grid-template-columns:1fr 1fr">
+        <div class="campo"><label>Monto</label><input name="monto" inputmode="decimal" value="<%= c.deuda.toFixed(2) %>" required></div>
+        <div class="campo"><label>Cómo pagó</label><select name="metodo" onchange="this.form.querySelector('.ref').hidden = this.value === 'efectivo'"><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option><option value="deposito">Depósito</option></select></div>
+        <div class="campo ref" hidden style="grid-column:1/-1"><label>Referencia</label><input name="referencia" placeholder="Número de la transferencia"></div>
+      </div>
+      <div class="pie-form"><button type="button" class="btn peq" onclick="this.closest('form').hidden = true">Cancelar</button><button class="btn prim"><%- icono('Check') %>Guardar cobro</button></div>
+    </form>
+    <form method="post" action="/clientes/<%= c.id %>/promesa" class="cob-form" data-f="promesa" hidden>
+      <div class="campos" style="grid-template-columns:1fr 1fr">
+        <div class="campo"><label>Paga el</label><input type="date" name="hasta" min="<%= hoy %>" required></div>
+        <div class="campo"><label>Cuánto</label><input name="monto" inputmode="decimal" value="<%= c.deuda.toFixed(2) %>"></div>
+        <div class="campo" style="grid-column:1/-1"><label>Nota</label><input name="nota" maxlength="200" placeholder="Ej.: cobra el viernes"></div>
+      </div>
+      <p class="ayuda" style="margin:0">Hasta esa fecha no se corta<%= c.estado !== 'activo' ? ', y se reconecta ahora' : '' %>. Máximo <%= reglas.diasMax %> días.</p>
+      <div class="pie-form"><button type="button" class="btn peq" onclick="this.closest('form').hidden = true">Cancelar</button><button class="btn prim"><%- icono('CalendarClock') %>Guardar promesa</button></div>
+    </form>
+  </div>
+<% }) %>
+</div>
+<script>function abrir(id, f) { const c = document.getElementById('c' + id); c.querySelectorAll('.cob-form').forEach((x) => (x.hidden = x.dataset.f !== f || !x.hidden)); const i = c.querySelector(`[data-f=${f}] input`); if (i) setTimeout(() => i.focus(), 50); }</script>
+<% } else { %>
+<div class="tarjeta"><div class="cab"><%- icono('CalendarClock') %><h2>Promesas de pago activas</h2></div><div class="cuerpo sin tabla-scroll">
+  <% if (!promesas.length) { %><div class="vacio">No hay promesas activas.</div><% } else { %>
+  <table class="movil"><thead><tr><th>Cliente</th><th>Paga el</th><th>Monto</th><th></th></tr></thead><tbody>
+  <% promesas.forEach(p => { const vence = p.hasta === hoy; %><tr><td><a href="/clientes/<%= p.cliente_id %>"><strong><%= p.nombre %></strong></a> <small class="ayuda"><%= p.codigo %></small><br><small class="ayuda"><%= p.quien ? 'La tomó ' + p.quien : '' %><%= p.nota ? ' · ' + p.nota : '' %></small></td>
+    <td><%= fch(p.hasta) %><% if (vence) { %> <span class="chip atraso">Hoy</span><% } %></td><td><%= dinero(p.monto) %></td>
+    <td><form method="post" action="/promesas/<%= p.id %>/anular" class="enlinea"><button class="btn peq">Anular</button></form></td></tr><% }) %>
+  </tbody></table><% } %>
+  <p class="ayuda">Si llega la fecha y no ha pagado, la promesa vence y el cliente vuelve a la regla normal de corte. Cuando paga lo prometido (o se pone al día), queda cumplida sola.</p>
+</div></div>
+<% if (puede('config.gestionar')) { %><div class="tarjeta"><div class="cab"><%- icono('Settings') %><h2>Reglas de la promesa</h2></div><div class="cuerpo">
+  <form method="post" action="/cobros/reglas"><div class="campos" style="grid-template-columns:1fr 1fr">
+    <div class="campo"><label>Máximo de días</label><input type="number" name="dias" min="1" max="30" value="<%= reglas.diasMax %>"></div>
+    <div class="campo"><label>Promesas por cliente cada 30 días</label><input type="number" name="por_mes" min="1" max="5" value="<%= reglas.porMes %>"></div></div>
+    <div class="pie-form"><button class="btn">Guardar</button></div></form>
+</div></div><% } %>
+<% } %>
+<style>
+  .cob-top { display: flex; gap: 10px; align-items: stretch; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+  .cob-top .seg { align-self: center; }
+  .cob-caja { display: flex; gap: 10px; align-items: center; background: #fff; border: 1px solid var(--borde); border-radius: 12px; padding: 8px 12px; color: inherit; text-decoration: none; }
+  .cob-caja svg { width: 22px; height: 22px; color: var(--azul, #1f6feb); }
+  .cob-caja span { display: flex; flex-direction: column; font-size: 12px; color: var(--suave); line-height: 1.25; }
+  .cob-caja strong { font-size: 16px; color: var(--tinta, #14213d); }
+  .cob-filtro { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .cob-filtro input[name=q] { flex: 1; min-width: 180px; }
+  .cob-lista { display: grid; gap: 10px; }
+  .cob-cli { background: #fff; border: 1px solid var(--borde); border-radius: 14px; padding: 12px 14px; }
+  .cob-cli.prom { border-color: #d8ccfb; }
+  .cob-cab { display: flex; justify-content: space-between; gap: 10px; }
+  .cob-deuda { text-align: right; white-space: nowrap; }
+  .cob-deuda strong { display: block; font-size: 18px; color: #b91c1c; }
+  .cob-deuda small { color: var(--suave); font-size: 12px; }
+  .cob-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+  .cob-acc { display: flex; gap: 6px; flex-wrap: wrap; }
+  .cob-form { margin-top: 10px; border-top: 1px solid var(--borde); padding-top: 10px; }
+  .cob-form[hidden] { display: none; }
+</style>
+<%- include('partials/bottom') %>

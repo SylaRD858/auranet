@@ -1,0 +1,68 @@
+<%- include('partials/top', { titulo: 'Cuadre de caja' }) %>
+<% const fch = (f) => f ? String(f).slice(0, 10).split('-').reverse().join('/') + ' ' + String(f).slice(11, 16) : '—'; %>
+<div class="dos">
+<div>
+<% if (caja) { %>
+  <div class="tarjeta"><div class="cab"><%- icono('Calculator') %><h2>Mi caja</h2><span class="ayuda"><%= caja.desde ? 'desde ' + fch(caja.desde) : '' %></span></div><div class="cuerpo">
+    <div class="caja-cifras">
+      <div><span>Cobré en efectivo</span><strong><%= dinero(caja.efectivo) %></strong></div>
+      <div><span>Gasté de lo cobrado</span><strong>− <%= dinero(caja.gastado) %></strong></div>
+      <div class="entregar"><span>Tengo que entregar</span><strong><%= dinero(caja.aEntregar) %></strong></div>
+    </div>
+    <p class="ayuda">Además cobré por transferencia o depósito <strong><%= dinero(caja.transferencias) %></strong><%= caja.otros ? ' y por otros medios ' + dinero(caja.otros) : '' %> (eso no se entrega en mano).</p>
+    <% if (caja.pagos.length) { %><details><summary class="ayuda" style="cursor:pointer"><%= caja.pagos.length %> cobro<%= caja.pagos.length === 1 ? '' : 's' %> sin cuadrar</summary>
+      <table style="width:100%;margin-top:6px"><tbody><% caja.pagos.forEach(p => { %><tr><td><%= p.nombre %> <small class="ayuda"><%= p.codigo %></small></td><td><small><%= p.metodo %></small></td><td style="text-align:right"><%= dinero(p.monto) %></td></tr><% }) %></tbody></table></details><% } %>
+    <% if (caja.gastos.length) { %><details><summary class="ayuda" style="cursor:pointer"><%= caja.gastos.length %> gasto<%= caja.gastos.length === 1 ? '' : 's' %> pagado<%= caja.gastos.length === 1 ? '' : 's' %> con lo cobrado</summary>
+      <table style="width:100%;margin-top:6px"><tbody><% caja.gastos.forEach(g => { %><tr><td><%= g.lugar %> <small class="ayuda"><%= g.nota || '' %></small></td><td style="text-align:right"><%= dinero(g.total) %></td></tr><% }) %></tbody></table></details><% } %>
+    <% if (caja.pagos.length || caja.gastos.length) { %>
+    <form method="post" action="/cobros/caja/cerrar" style="margin-top:12px;border-top:1px solid var(--borde);padding-top:12px">
+      <div class="campos" style="grid-template-columns:1fr 1fr">
+        <div class="campo"><label>Efectivo que entrego</label><input name="contado" inputmode="decimal" required value="<%= caja.aEntregar.toFixed(2) %>"></div>
+        <div class="campo"><label>Nota</label><input name="nota" maxlength="200" placeholder="Ej.: faltan 100, se los di a…"></div></div>
+      <div class="pie-form"><button class="btn prim"><%- icono('HandCoins') %>Cerrar y entregar</button></div>
+    </form><% } else { %><div class="vacio">No tienes cobros sin cuadrar.</div><% } %>
+  </div></div>
+<% } %>
+  <div class="tarjeta"><div class="cab"><%- icono('History') %><h2>Mis cuadres</h2></div><div class="cuerpo">
+    <% if (!mios.length) { %><div class="vacio">Todavía no has entregado ningún cuadre.</div><% } %>
+    <% mios.forEach(q => { %><div class="caja-fila"><div><strong><%= dinero(q.contado) %></strong> <small class="ayuda"><%= fch(q.fecha) %> · <%= q.pagos %> cobros</small>
+      <% if (q.diferencia) { %><br><small style="color:<%= q.diferencia < 0 ? '#b91c1c' : '#15803d' %>"><%= q.diferencia < 0 ? 'Faltaron' : 'Sobraron' %> <%= dinero(Math.abs(q.diferencia)) %></small><% } %></div>
+      <span class="chip <%= q.estado === 'recibido' ? 'activo' : 'atraso' %>"><%= q.estado === 'recibido' ? 'Recibido' + (q.recibio ? ' por ' + q.recibio : '') : 'Por recibir' %></span></div><% }) %>
+  </div></div>
+</div>
+<div>
+<% if (recibe) { %>
+  <div class="tarjeta"><div class="cab"><%- icono('Users') %><h2>Cajas abiertas del equipo</h2></div><div class="cuerpo">
+    <% if (!abiertas.length) { %><div class="vacio">Nadie tiene cobros sin cuadrar.</div><% } %>
+    <% abiertas.forEach(a => { %><div class="caja-fila"><div><strong><%= a.nombre %></strong> <small class="ayuda">desde <%= fch(a.desde) %> · <%= a.n %> cobros</small></div><div style="text-align:right"><strong><%= dinero(a.efectivo) %></strong><br><small class="ayuda">en efectivo de <%= dinero(a.total) %></small></div></div><% }) %>
+  </div></div>
+  <% const porRecibir = todos.filter(q => q.estado === 'entregado'); %>
+  <div class="tarjeta"><div class="cab"><%- icono('HandCoins') %><h2>Cuadres por recibir</h2><span class="ayuda"><%= porRecibir.length %></span></div><div class="cuerpo">
+    <% if (!porRecibir.length) { %><div class="vacio">No hay cuadres esperando.</div><% } %>
+    <% porRecibir.forEach(q => { %><div class="caja-rec">
+      <div class="caja-fila" style="border:0;padding:0"><div><strong><%= q.quien %></strong> <small class="ayuda"><%= fch(q.fecha) %> · <%= q.pagos %> cobros</small></div><div style="text-align:right"><strong><%= dinero(q.contado) %></strong></div></div>
+      <small class="ayuda">Efectivo cobrado <%= dinero(q.efectivo) %> − gastos <%= dinero(q.gastos) %> = <%= dinero(q.esperado) %> esperado<%= q.transferencias ? ' · transferencias ' + dinero(q.transferencias) : '' %></small>
+      <% if (q.diferencia) { %><div><span class="chip <%= q.diferencia < 0 ? 'suspendido' : 'activo' %>"><%= q.diferencia < 0 ? 'Faltan' : 'Sobran' %> <%= dinero(Math.abs(q.diferencia)) %></span></div><% } %>
+      <% if (q.nota) { %><div class="ayuda">"<%= q.nota %>"</div><% } %>
+      <form method="post" action="/cobros/cuadres/<%= q.id %>/recibir" style="display:flex;gap:6px;margin-top:6px"><input name="nota" placeholder="Nota (opcional)" style="flex:1"><button class="btn peq prim"><%- icono('Check') %>Recibido</button></form>
+    </div><% }) %>
+  </div></div>
+  <div class="tarjeta"><div class="cab"><%- icono('History') %><h2>Cuadres recibidos</h2></div><div class="cuerpo sin tabla-scroll">
+    <% const hechos = todos.filter(q => q.estado === 'recibido'); if (!hechos.length) { %><div class="vacio">Todavía no hay.</div><% } else { %>
+    <table class="movil"><thead><tr><th>Quién</th><th>Fecha</th><th>Entregó</th><th>Diferencia</th><th>Recibió</th></tr></thead><tbody>
+    <% hechos.forEach(q => { %><tr><td><%= q.quien %></td><td><%= fch(q.fecha) %></td><td><%= dinero(q.contado) %></td><td style="color:<%= q.diferencia < 0 ? '#b91c1c' : q.diferencia > 0 ? '#15803d' : 'inherit' %>"><%= q.diferencia ? dinero(q.diferencia) : '—' %></td><td><%= q.recibio || '—' %></td></tr><% }) %></tbody></table><% } %>
+  </div></div>
+<% } %>
+</div>
+</div>
+<style>
+  .caja-cifras { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
+  .caja-cifras div { background: #f6f8fc; border-radius: 12px; padding: 10px; }
+  .caja-cifras span { display: block; font-size: 12px; color: var(--suave); }
+  .caja-cifras strong { font-size: 18px; }
+  .caja-cifras .entregar { background: #e8f0ff; } .caja-cifras .entregar strong { color: #1f6feb; }
+  .caja-fila { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--borde); }
+  .caja-rec { border: 1px solid var(--borde); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+  @media (max-width: 520px) { .caja-cifras { grid-template-columns: 1fr; } }
+</style>
+<%- include('partials/bottom') %>

@@ -130,7 +130,7 @@
     <div class="campo"><label>Dónde</label><input name="lugar" required maxlength="80" placeholder="Ej.: Colmado La Esquina, comedor"></div>
     <div class="campo"><label>De qué</label><select name="categoria"><% Object.entries(CATEGORIAS).forEach(([k, t]) => { %><option value="<%= k %>"><%= t %></option><% }) %></select></div>
     <div class="campo"><label>Fecha</label><input type="date" name="fecha" value="<%= new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' }) %>"></div>
-    <div class="campo" style="grid-column:1/-1"><label>Nota</label><input name="nota" maxlength="200" placeholder="Ej.: almuerzo de la brigada"></div></div>
+    <div class="campo" style="grid-column:1/-1"><label>Nota</label><input name="nota" maxlength="200" placeholder="Ej.: almuerzo de la brigada"></div><% if (puede('pagos.registrar')) { %><div class="campo" style="grid-column:1/-1"><label class="check"><input type="checkbox" name="de_caja" value="1" checked> Lo pagué con dinero cobrado (se descuenta de mi cuadre de caja)</label></div><% } %></div>
     <div class="pie-form"><button class="btn prim"><%- icono('Save') %>Guardar gasto</button></div></form>
 </div></div><% } %>
 </div></div>

@@ -44,6 +44,7 @@ const MODULOS = [
       { clave: 'pagos.ver', nombre: 'Ver pagos' },
       { clave: 'pagos.registrar', nombre: 'Registrar pagos' },
       { clave: 'pagos.anular', nombre: 'Anular pagos' },
+      { clave: 'cobros.recibir', nombre: 'Recibir el cuadre de caja de los cobradores y ver sus cajas' },
       { clave: 'finanzas.reportes', nombre: 'Ver reportes de ingresos' },
       { clave: 'facturas.ver', nombre: 'Ver facturas' },
       { clave: 'facturas.anular', nombre: 'Anular facturas' },
@@ -109,6 +110,8 @@ const MENU = [
     grupo: 'Finanzas',
     items: [
       { texto: 'Pagos', url: '/pagos', icono: 'Wallet', permiso: 'pagos.ver' },
+      { texto: 'Cobros en la calle', url: '/cobros', icono: 'Route', permiso: 'pagos.registrar' },
+      { texto: 'Cuadre de caja', url: '/cobros/caja', icono: 'Calculator', permiso: ['pagos.registrar', 'cobros.recibir'] },
       { texto: 'Facturas', url: '/facturas', icono: 'FileText', permiso: 'facturas.ver' },
       { texto: 'Reportes', url: '/reportes', icono: 'BarChart3', permiso: 'finanzas.reportes' },
     ],
