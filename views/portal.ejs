@@ -69,10 +69,19 @@
     <% averias.forEach(t => { %><div class="pt-rep"><span><%= t.numero %> · <%= AVERIAS[t.categoria] || t.categoria %></span><span class="chip <%= t.estado === 'resuelto' ? 'activo' : t.estado === 'cancelado' ? 'retirado' : 'atraso' %>"><%= ESTADOS_T[t.estado] || t.estado %></span></div><% }) %>
   </div></div><% } %>
 
-  <% if (c.wifi_nombre || c.wifi_clave) { %><div class="tarjeta ficha" style="margin-top:16px"><div class="cab"><%- icono('Wifi') %><h2>Mi WiFi</h2></div><div class="cuerpo"><dl>
+  <% if (c.wifi_nombre || c.wifi_clave || wifiRemoto) { %><div class="tarjeta ficha" id="wifi" style="margin-top:16px"><div class="cab"><%- icono('Wifi') %><h2>Mi WiFi</h2><% if (wifiRemoto) { %><button type="button" class="btn peq" onclick="document.getElementById('wf-form').hidden=!document.getElementById('wf-form').hidden">Cambiar</button><% } %></div><div class="cuerpo"><dl>
     <dt>Nombre</dt><dd><b><%= c.wifi_nombre || '—' %></b></dd>
     <dt>Clave</dt><dd><span id="wf-c" data-c="<%= c.wifi_clave || '' %>">••••••••</span> <button type="button" class="btn peq" onclick="const e=document.getElementById('wf-c'); const v=e.textContent.startsWith('•'); e.textContent=v?e.dataset.c:'••••••••'; this.textContent=v?'Ocultar':'Ver'">Ver</button></dd>
-  </dl></div></div><% } %>
+  </dl>
+  <% if (wifiRemoto) { %><form method="post" action="/mi-cuenta/wifi" id="wf-form" hidden style="margin-top:12px;border-top:1px solid var(--borde);padding-top:12px">
+    <div class="campos" style="grid-template-columns:1fr 1fr">
+      <div class="campo"><label>Nombre nuevo</label><input name="ssid" maxlength="32" value="<%= c.wifi_nombre || '' %>" placeholder="Ej.: Casa Rosa"></div>
+      <div class="campo"><label>Clave nueva</label><input name="clave" minlength="8" maxlength="63" placeholder="Mínimo 8 letras o números" autocomplete="new-password"></div>
+    </div>
+    <div class="ayuda" style="margin:6px 0">Al cambiarlo, todos tus equipos se desconectan y tienes que volver a conectarlos. Si tu equipo tiene 5G, esa red queda con el mismo nombre terminado en <b>-5G</b> y la misma clave. Usa letras sin tildes ni ñ.</div>
+    <div class="pie-form"><button type="button" class="btn" onclick="this.form.hidden=true">Cancelar</button><button class="btn prim">Cambiar mi WiFi</button></div>
+  </form><% } else { %><div class="ayuda" style="margin-top:8px">Para cambiar tu WiFi, escríbenos y te lo cambiamos.</div><% } %>
+  </div></div><% } %>
 
   <div class="tarjeta" style="margin-top:20px"><div class="cab"><%- icono('FileText') %><h2>Mis facturas</h2><% if (deuda.n) { %><span class="chip suspendido">Debes <%= dinero(deuda.t) %></span><% } else { %><span class="chip activo">Al día</span><% } %></div><div class="cuerpo sin">
     <% if (!facturas.length) { %><div class="vacio">Aún no hay facturas</div><% } else { %>

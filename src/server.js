@@ -491,7 +491,28 @@ app.get('/mi-cuenta', (req, res) => {
   const cfgP = config(), tel = String(cfgP.sus_whatsapp || cfgP.fac_telefono || '').replace(/\D/g, '');
   res.render('portal', { c, plan, pagos, consumoMes, facturas, deuda: fac.deuda(c.id), hoy: sv.hoy(), reportes: po.misReportes(c.id), averias: po.misAverias(c.id),
     AVERIAS: po.AVERIAS, ESTADOS_T: require('./tickets').ESTADOS || {}, formasPago: String(cfgP.fac_formas_pago || '').split('\n').map((x) => x.trim()).filter(Boolean),
-    waEmpresa: tel ? (tel.length === 10 ? '1' + tel : tel) : '', telEmpresa: cfgP.fac_telefono || '' });
+    waEmpresa: tel ? (tel.length === 10 ? '1' + tel : tel) : '', telEmpresa: cfgP.fac_telefono || '', wifiRemoto: !!acs.equipoDeCliente(empresaIdActual(), c.id) });
+});
+// El cliente cambia su WiFi: se manda la orden a su ONU (si se reporta a AuraNet)
+const cambiosWifiPortal = new Map();
+app.post('/mi-cuenta/wifi', async (req, res) => {
+  if (!req.cliente) return res.redirect('/portal');
+  const c = req.cliente, k = (empresaIdActual() || 0) + ':' + c.id, hoyK = new Date().toLocaleDateString('en-CA');
+  try {
+    const r = cambiosWifiPortal.get(k) || { d: hoyK, n: 0 }; if (r.d !== hoyK) { r.d = hoyK; r.n = 0; }
+    if (r.n >= 5) throw new Error('Ya cambiaste el WiFi varias veces hoy. Intenta mañana o escríbenos.');
+    const e = acs.equipoDeCliente(empresaIdActual(), c.id);
+    if (!e) throw new Error('Tu equipo no se puede cambiar desde aquí. Escríbenos y te lo cambiamos.');
+    const ssid = String(req.body.ssid || '').trim(), clave = String(req.body.clave || '').trim();
+    if (!ssid && !clave) throw new Error('Escribe el nombre nuevo o la clave nueva');
+    if (/[^\x20-\x7E]/.test(ssid + clave)) throw new Error('Usa solo letras sin acentos, números y signos comunes (sin ñ ni tildes), para que todos los equipos lo acepten');
+    acs.tareaWifi(e, { b24: { ssid: ssid || undefined, clave: clave || undefined }, b5: { ssid: ssid ? (ssid.slice(0, 29) + '-5G') : undefined, clave: clave || undefined } }, 'Cliente (portal)');
+    r.n++; cambiosWifiPortal.set(k, r);
+    registrar('WiFi cambiado por el cliente (portal)', { cliente_id: c.id, detalle: [ssid && 'nombre ' + ssid, clave && 'clave nueva'].filter(Boolean).join(', ') });
+    const ya = await acs.pedirConexion(e).catch(() => false);
+    flash(req, 'ok', `Listo. ${ya ? 'Tu equipo lo está aplicando ahora' : 'Tu equipo lo aplica en menos de un minuto'}: los teléfonos y computadoras se desconectan y tienes que volver a conectarlos con ${clave ? 'la clave nueva' : 'el nombre nuevo'}.`);
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/mi-cuenta#wifi');
 });
 app.post('/mi-cuenta/pago', express.json({ limit: '9mb' }), (req, res) => {
   if (!req.cliente) return res.status(401).json({ error: 'Vuelve a entrar' });
