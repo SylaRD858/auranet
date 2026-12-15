@@ -25,7 +25,7 @@
   const dbm = (x) => (x == null ? '—' : (x > 0 ? '+' : '') + x.toFixed(1) + ' dBm');
   const colorDbm = (x) => (x == null ? '#8a94a6' : x >= -24 ? '#15803d' : x >= -27 ? '#b45309' : '#b91c1c'); // lo que una ONU recibe bien, justo o mal
   const tipoFibra = (c) => (D.tipos || []).find((t) => t.id === c.tipo_fibra_id) || null;
-  const nomCable = (id) => { const c = D.cables.find((x) => x.id === id); return c ? (c.nombre || D.CABLES[c.tipo] + ' #' + c.id) : '?'; };
+  const nomCable = (id) => { if (id < 0) { const s = (D.splitters || []).find((x) => x.id === -id); return 'Splitter ' + (s ? s.tipo : ''); } const c = D.cables.find((x) => x.id === id); return c ? (c.nombre || D.CABLES[c.tipo] + ' #' + c.id) : '?'; };
   const conPot = (c) => c.hilos_info.some((h) => h.uso === 'potencia' || potH(c.id, h.n));
   const nombreHilo = (cab, n) => 'Hilo ' + n + ' · ' + (cab.hilos > 12 ? 'tubo ' + colorHilo(n).tubo + ' · ' : '') + colorHilo(n).nombre;
 
@@ -228,10 +228,12 @@
     const [l, col] = LETRA[e.tipo] || LETRA.otro, p = proyecto(e.proyecto_id), d = e.datos || {};
     let h = '<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--borde);position:sticky;top:0;background:inherit"><span style="width:24px;height:24px;border-radius:6px;background:' + col + ';color:#fff;display:grid;place-items:center;font-weight:700">' + l + '</span><div style="flex:1;min-width:0"><b>' + esc(e.nombre || D.TIPOS[e.tipo]) + '</b><div class="ayuda">' + D.TIPOS[e.tipo] + (p ? ' · ' + esc(p.nombre) : '') + '</div></div><button type="button" class="btn peq" data-cc>✕</button></div><div style="padding:10px 12px">';
     if (e.tipo === 'olt') h += cuerpoOlt(e, d); else if (e.tipo === 'nap') h += cuerpoNap(e, d); else h += cuerpoMufa(e);
-    h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">' + '<button type="button" class="btn peq prim" data-fx="elem:' + e.id + '">' + (D.puedeEditar ? 'Editar' : 'Ver datos') + '</button>' + (D.puedeEditar ? '<button type="button" class="btn peq" data-fx="mover:' + e.id + '">Mover</button>' : '') + '<a class="btn peq" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + e.lat + ',' + e.lng + '">Cómo llegar</a></div></div>';
+    h += '<button type="button" class="btn prim" style="width:100%;margin-top:12px" data-caja="' + e.id + '">Abrir la caja</button>';
+    h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + '<button type="button" class="btn peq" data-fx="elem:' + e.id + '">' + (D.puedeEditar ? 'Editar' : 'Ver datos') + '</button>' + (D.puedeEditar ? '<button type="button" class="btn peq" data-fx="mover:' + e.id + '">Mover</button>' : '') + '<a class="btn peq" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + e.lat + ',' + e.lng + '">Cómo llegar</a></div></div>';
     caja.innerHTML = h; caja.hidden = false;
     caja.querySelector('[data-cc]').onclick = cerrarCaja;
     caja.querySelectorAll('[data-fx]').forEach((b) => (b.onclick = () => accion(b.dataset.fx)));
+    caja.querySelector('[data-caja]').onclick = () => window.abrirCaja && window.abrirCaja(e.id);
   }
   function cerrarCaja() { abiertoId = null; if (caja) caja.hidden = true; }
   const filaHilo = (cab, n, extra) => '<span style="display:inline-flex;align-items:center;gap:4px;min-width:0">' + bolaHilo(n) + '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(nomCable(cab)) + '</span><b>h' + n + '</b>' + (extra || '') + '</span>';
@@ -383,5 +385,7 @@
     if (t === 'mover') { const e = D.elementos.find((x) => x.id === n); ubicarNuevo(e.tipo, e); }
   }
 
+  // para la caja gráfica (caja.js)
+  window.fibraCaja = { get D() { return D; }, recargar, siNo, post, colorHilo, colorDbm, nomSpl, puedeEditar: () => !!(D && D.puedeEditar) };
   fetch('/fibra/datos').then((r) => r.json()).then((d) => { D = d; panelHtml(); pintar(); });
 })();

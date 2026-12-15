@@ -26,3 +26,11 @@ En **Mapa**, en el panel de la izquierda, está **Fibra (FTTH)**. Para dibujar h
 
 ## Cuadro flotante
 Al tocar una mufa, NAP u OLT se abre **por dentro**: fusiones, splitters, puertos y la potencia en cada punto.
+
+## Abrir la caja (fusiones tocando)
+En el cuadro flotante toca **Abrir la caja**. Se ve la caja como si la tuvieras en la mano:
+- Cada cable que pasa por encima o cerca (hasta 30 m) sale solo, como un **cuadro con sus hilos de colores**. Un cable que pasa tiene dos cuadros: el que **entra** (a la izquierda, trae la luz) y el que **sale** (a la derecha).
+- **Para fusionar**: toca un hilo y luego el otro hilo o puerto. Toca una línea para ver la potencia o **Quitarla**.
+- **Sangría**: toca **＋ Splitter** y elige el desbalanceado (ej. 10/90). Lleva el hilo que entra a la **Entrada** del splitter, el **10 %** al **splitter de la NAP** (abajo) y el **90 %** al mismo hilo del cable que sale. Así la potencia sigue hacia adelante, ya restando el splitter.
+- **⇄ Parear**: une varios hilos de una vez, en orden (por ejemplo, del troncal los hilos 13 a 24 con los 1 a 12 del ramal).
+- Los hilos **con potencia parpadean**; los que no tienen se quedan lisos. Un hilo que fusionas en una caja queda **cortado ahí**: solo sigue por donde lo conectes.
