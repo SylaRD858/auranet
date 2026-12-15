@@ -1963,6 +1963,11 @@ app.get('/routers/:id/onus-libres', permiso('clientes.ver'), async (req, res) =>
   const ultima = Math.max(0, ...olts.map((o) => o.ultima_ts || 0));
   res.json({ onus, olts: olts.map((o) => o.nombre), deOtro, ultima: ultima ? ahora - ultima : null, errores });
 });
+// Conectados ahora: todo lo que está conectado en cada router, separado en clientes, PPPoE sin cliente y equipos de la red
+app.get('/conectados', permiso('routers.ver'), (req, res) => {
+  const routers = db.prepare('SELECT id, nombre, servicio, simulacion FROM routers ORDER BY nombre').all().filter((r) => routerOk(req, r.id));
+  res.render('conectados', { titulo: 'Conectados ahora', routers, elegido: Number(req.query.router) || (routers.find((r) => !r.simulacion) || {}).id || null });
+});
 // Usuarios PPPoE del router (secrets + conectados) con el cliente de AuraNet de cada uno.
 app.get('/routers/:id/pppoe', permiso('routers.ver'), async (req, res) => {
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);

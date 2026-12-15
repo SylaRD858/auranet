@@ -30,7 +30,7 @@
   <a class="stat" href="/clientes?filtro=morosos"><span class="bola b-ambar"><%- icono('Receipt') %></span><div><div class="num"><%= dinero(d.porCobrar) %></div><div class="lbl">Pendiente por cobrar</div></div></a>
   <% } %>
   <% if (d.trafico) { %>
-  <a class="stat" href="/trafico"><span class="bola b-verde"><%- icono('Plug') %></span><div><div class="num"><%= d.conectados %></div><div class="lbl">Conectados ahora</div></div></a>
+  <a class="stat" href="<%= puede('routers.ver') ? '/conectados' : '/trafico' %>"><span class="bola b-verde"><%- icono('Plug') %></span><div><div class="num"><%= d.conectados %></div><div class="lbl">Conectados ahora</div></div></a>
   <% } %>
   <% if (d.routers) { %>
   <a class="stat" href="/routers"><span class="bola b-azul"><%- icono('Router') %></span><div><div class="num"><%= d.routers.length %></div><div class="lbl">Routers</div></div></a>
