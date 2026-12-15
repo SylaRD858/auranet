@@ -166,7 +166,7 @@
     let h = '<div class="cj-caja cj-nap"><div class="cj-h ent' + (sel === 'nap' ? ' sel' : '') + '" data-k="nap"><i class="cj-p' + (fusionDe('nap') ? ' usado' : '') + '" data-k="nap"></i>'
       + '<b>Splitter de la NAP ' + esc(d.splitter || '1x' + n) + '</b>' + (d.splitter ? '' : '&nbsp;<small style="color:#b45309" title="No se le ha puesto el tipo de splitter: se calcula como 1x' + n + ' por sus puertos">(estimado)</small>') + '&nbsp;<span class="cj-db" style="color:' + X().colorDbm(q && q.entrada) + '">' + (q ? 'llega ' + dbm(q.entrada) : 'sin potencia') + '</span>' + (q ? '&nbsp;→&nbsp;<span class="cj-db" style="color:' + X().colorDbm(q.salida) + '">sale ' + dbm(q.salida) + '</span>' : '') + '</div>';
     h += '<div class="cj-puertos">' + Array.from({ length: n }, (_, i) => { const c = cl.find((x) => x.nap_puerto === i + 1);
-      return '<div class="cj-puerto" style="' + (c ? 'border-color:#86efac;background:#f0fdf4' : '') + '"><div style="display:flex;justify-content:space-between;gap:4px"><b>' + (i + 1) + '</b>' + (q ? '<small style="display:inline;color:' + X().colorDbm(q.salida) + '" title="Potencia estimada que le llega a la ONU por este puerto">' + dbm(q.salida) + ' dBm</small>' : '') + '</div>' + (c ? '<a href="/clientes/' + c.id + '">' + esc(c.nombre) + '</a>' : '<small style="color:#94a3b8">Libre</small>') + '</div>'; }).join('') + '</div>';
+      return '<div class="cj-puerto" data-puerto="' + (i + 1) + '" style="cursor:' + (X().puedeEditar() ? 'pointer' : 'default') + ';' + (c ? 'border-color:#86efac;background:#f0fdf4' : '') + '"><div style="display:flex;justify-content:space-between;gap:4px"><b>' + (i + 1) + '</b>' + (q ? '<small style="display:inline;color:' + X().colorDbm(q.salida) + '" title="Potencia estimada que le llega a la ONU por este puerto">' + dbm(q.salida) + ' dBm</small>' : '') + '</div>' + (c ? '<span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#166534;font-weight:600">' + esc(c.nombre) + '</span>' : '<small style="color:#94a3b8">Libre</small>') + '</div>'; }).join('') + '</div>';
     return h + '</div>';
   }
 
@@ -187,6 +187,7 @@
     const s2 = raiz.querySelector('.cj-scroll'); s2.scrollTop = sy; s2.scrollLeft = sx;
     raiz.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => ({ cerrar: cerrarCaja, spl: nuevoSplitter, parear: () => parear() })[b.dataset.a]()));
     raiz.querySelectorAll('[data-tubo]').forEach((t) => (t.onclick = () => { abiertos[t.dataset.tubo] = t.dataset.ab !== '1'; pintar(); }));
+    if (pe) raiz.querySelectorAll('[data-puerto]').forEach((t) => (t.onclick = () => puertoNap(Number(t.dataset.puerto))));
     raiz.querySelectorAll('[data-parear]').forEach((b) => (b.onclick = () => parear(b.dataset.parear)));
     raiz.querySelectorAll('[data-bspl]').forEach((b) => (b.onclick = async () => { if (!(await X().siNo('¿Quitar este splitter? Se quitan sus fusiones.'))) return; const r = await X().post('/fibra/splitters/' + b.dataset.bspl + '/borrar'); if (r.error) return aviso(r.error); recargar(); }));
     if (pe) raiz.querySelectorAll('.cj-h[data-k]').forEach((r) => (r.onclick = () => { if (arrastre.hecho) { arrastre.hecho = false; return; } tocar(r.dataset.k); }));
@@ -280,6 +281,19 @@
       + '<div class="pie-form"><button type="button" class="btn" data-x>Cancelar</button><button class="btn prim">Agregar</button></div></form>', (d) => {
       const f = d.querySelector('form');
       f.onsubmit = async (ev) => { ev.preventDefault(); const r = await X().post('/fibra/splitters', { elemento_id: eid, tipo: f.tipo.value, nombre: f.nombre.value }); if (r.error) { d.querySelector('#cj-err').textContent = r.error; return; } d.remove(); recargar(); };
+    });
+  }
+  // Poner o quitar el cliente de un puerto de la NAP
+  function puertoNap(n) {
+    const c = D().enNap.find((x) => x.nap_id === eid && x.nap_puerto === n), q = D().potencia.naps[eid];
+    dialogo('<h3 style="margin-top:0">Puerto ' + n + '</h3>' + (q ? '<p class="ayuda" style="margin-top:0">Le llega aprox. <b style="color:' + X().colorDbm(q.salida) + '">' + dbm(q.salida) + ' dBm</b></p>' : '')
+      + (c ? '<p>Conectado: <b>' + esc(c.codigo + ' · ' + c.nombre) + '</b> · <a href="/clientes/' + c.id + '" target="_blank" rel="noopener">Ver ficha</a></p>' : '')
+      + '<form class="campos" style="grid-template-columns:1fr"><div class="campo"><label>' + (c ? 'Cambiar por el cliente' : 'Código del cliente (o su usuario PPPoE)') + '</label><input name="cliente" autocomplete="off" placeholder="Ej.: C0012"' + (c ? '' : ' autofocus') + '></div><div class="ayuda" id="cj-err" style="color:#b91c1c"></div>'
+      + '<div class="pie-form">' + (c ? '<button type="button" class="btn rojo" data-lib style="margin-right:auto">Liberar puerto</button>' : '') + '<button type="button" class="btn" data-x>Cancelar</button><button class="btn prim">Poner</button></div></form>', (d) => {
+      const f = d.querySelector('form'), ir = async (cliente) => { const r = await X().post('/fibra/nap/' + eid + '/puerto', { puerto: n, cliente }); if (r.error) { d.querySelector('#cj-err').textContent = r.error; return; } d.remove(); recargar(); };
+      f.onsubmit = (ev) => { ev.preventDefault(); if (!f.cliente.value.trim()) { d.querySelector('#cj-err').textContent = 'Escribe el código del cliente'; return; } ir(f.cliente.value); };
+      const lib = d.querySelector('[data-lib]'); if (lib) lib.onclick = async () => { if (await X().siNo('¿Liberar el puerto ' + n + '? El cliente queda sin puerto en esta NAP.')) ir(''); };
+      setTimeout(() => f.cliente.focus(), 50);
     });
   }
   function parear(pre) {

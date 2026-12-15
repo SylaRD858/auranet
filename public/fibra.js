@@ -21,8 +21,6 @@
   const etH = (cab, n) => (cab < 0 ? (n ? 'salida ' + n : 'entrada') : 'h' + n);
   const bolaHilo = (n) => { const c = colorHilo(n); return '<span title="' + c.nombre + '" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:' + c.hex + ';border:1px solid #0003;vertical-align:-2px"></span>'; };
   const nomSpl = (x) => { const m = /^(\d+\/\d+):(\d+)$/.exec(x || ''); return m ? m[1] + ' · ' + m[2] + '%' : x; };
-  const selSpl = (txt) => '<select name="splitter"><option value="">' + txt + '</option><optgroup label="Balanceados">' + (D.SPLITTERS || []).filter((x) => !x.desb).map((x) => '<option value="' + x.v + '">' + x.t + '</option>').join('')
-    + '</optgroup><optgroup label="1x2 desbalanceados (una fusión por cada rama)">' + (D.SPLITTERS || []).filter((x) => x.desb).map((x) => '<option value="' + x.v + '">' + x.t + '</option>').join('') + '</optgroup></select>';
   const potH = (cab, n) => (D.potencia && D.potencia.hilos[cab + ':' + n]) || null;
   const dbm = (x) => (x == null ? '—' : (x > 0 ? '+' : '') + x.toFixed(1) + ' dBm');
   const colorDbm = (x) => (x == null ? '#8a94a6' : x >= -24 ? '#15803d' : x >= -27 ? '#b45309' : '#b91c1c'); // lo que una ONU recibe bien, justo o mal
@@ -129,72 +127,26 @@
         + '<div class="campo"><label>Puertos PON</label><input name="puertos" type="number" min="1" max="128" value="' + (d.puertos || 8) + '"></div>'
         + '<div class="campo" style="grid-column:1/-1"><label>Potencia con la que sale (dBm)</label><input name="potencia" inputmode="decimal" value="' + (d.potencia ?? 5) + '" placeholder="Ej.: 5"><div class="ayuda">La de casi todos los PON. Si alguno sale distinto, pónselo abajo.</div></div>'
         + '<div class="campo" style="grid-column:1/-1"><label>Por puerto (vacío = la de arriba)</label><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px">' + Array.from({ length: d.puertos || 8 }, (_, i) => '<input data-pp="' + i + '" inputmode="decimal" placeholder="PON ' + (i + 1) + '" value="' + (pots[i] ?? '') + '">').join('') + '</div></div>',
-      nap: '<div class="campo"><label>Puertos</label><input name="puertos" type="number" min="1" max="64" value="' + (d.puertos || 8) + '"></div><div class="campo"><label>Splitter</label><input name="splitter" value="' + esc(d.splitter || '') + '" placeholder="1x8"></div>',
+      nap: '<div class="campo"><label>Puertos</label><input name="puertos" type="number" min="1" max="64" value="' + (d.puertos || 8) + '"></div><div class="campo"><label>Splitter final</label><input name="splitter" value="' + esc(d.splitter || '1x' + (d.puertos || 8)) + '" placeholder="1x8"><div class="ayuda">Viene según los puertos; cámbialo solo si es otro.</div></div>',
       splitter: '<div class="campo"><label>Tipo</label><input name="splitter" value="' + esc(d.splitter || '1x8') + '"></div>', mufa: '<div class="campo"><label>Capacidad (fusiones)</label><input name="capacidad" type="number" value="' + (d.capacidad || '') + '"></div>',
       reserva: '<div class="campo"><label>Metros de reserva</label><input name="metros" type="number" value="' + (d.metros || '') + '"></div>', poste: '<div class="campo"><label>Número</label><input name="numero" value="' + esc(d.numero || '') + '"></div><div class="campo"><label>Dueño del poste</label><input name="dueno" value="' + esc(d.dueno || '') + '" placeholder="Ej.: Edenorte"></div>' }[e.tipo] || '';
     let html = '<form id="fe"><div class="campos" style="grid-template-columns:1fr 1fr"><div class="campo"><label>Tipo</label><select name="tipo">' + Object.entries(D.TIPOS).map(([k, t]) => '<option value="' + k + '"' + (k === e.tipo ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>'
       + '<div class="campo"><label>Nombre</label><input name="nombre" value="' + esc(e.nombre || '') + '" placeholder="Ej.: NAP 03 Calle Duarte"></div>' + esp
       + '<div class="campo" style="grid-column:1/-1"><label>Proyecto</label>' + selProy(e.proyecto_id) + '</div><div class="campo" style="grid-column:1/-1"><label>Notas</label><input name="notas" value="' + esc(e.notas || '') + '"></div></div>'
       + (puede ? '<div class="pie-form">' + (e.id ? '<button type="button" class="btn peq rojo" id="fe-borrar" style="margin-right:auto">Borrar</button>' : '') + '<button type="button" class="btn peq" data-cerrar>Cancelar</button><button class="btn prim">Guardar</button></div>' : '') + '</form>';
-    if (e.id && e.tipo === 'nap') html += '<h4 style="margin:14px 0 6px">Puertos</h4><div id="fe-puertos"></div>';
-    if (e.id && e.tipo === 'olt') html += '<h4 style="margin:14px 0 6px">Salidas de los PON</h4><div id="fe-olt"></div>';
-    if (e.id && e.tipo === 'nap') html += '<h4 style="margin:14px 0 6px">Hilo que entra a la NAP</h4><div id="fe-ent"></div>';
-    if (e.id && ['nap', 'mufa', 'splitter', 'otro'].includes(e.tipo)) html += '<h4 style="margin:14px 0 6px">Fusiones aquí</h4><div id="fe-fus"></div>';
+    // fusiones, hilos, entrada, salidas PON y puertos se hacen al abrir la caja
+    if (e.id && ABRE.includes(e.tipo)) html += '<button type="button" class="btn" id="fe-caja" style="width:100%;margin-top:12px">Abrir la caja: fusiones, hilos, splitters y puertos</button>';
     ventana(e.id ? esc(e.nombre || D.TIPOS[e.tipo]) : 'Nueva ' + D.TIPOS[e.tipo].toLowerCase(), html, (f) => {
       const form = $('#fe', f);
       form.tipo.onchange = () => editarElemento({ ...e, ...leer(form), datos: d });
       form.onsubmit = async (ev) => { ev.preventDefault(); const v = leer(form); if (v.tipo === 'olt') v.potencias = [...form.querySelectorAll('[data-pp]')].map((i) => i.value);
         const r = await post('/fibra/elementos', { ...v, id: e.id, lat: e.lat, lng: e.lng }); if (r.error) return msg(r.error); cerrar(); recargar(); };
+      if ($('#fe-caja', f)) $('#fe-caja', f).onclick = () => { cerrar(); window.abrirCaja(e.id); };
+      if (form.puertos && form.splitter) { let antes = form.puertos.value; form.puertos.oninput = () => { if (!form.splitter.value || form.splitter.value === '1x' + antes) form.splitter.value = '1x' + form.puertos.value; antes = form.puertos.value; }; }
       if ($('#fe-borrar', f)) $('#fe-borrar', f).onclick = async () => { if (!(await siNo('¿Borrar ' + (e.nombre || 'este elemento') + '? Se quitan sus fusiones y los clientes de sus puertos.'))) return; await post('/fibra/elementos/' + e.id + '/borrar'); cerrar(); recargar(); };
-      if (e.id && e.tipo === 'nap') puertos(e, $('#fe-puertos', f));
-      if ($('#fe-fus', f)) fusiones(e, $('#fe-fus', f));
-      if ($('#fe-olt', f)) salidasOlt(e, $('#fe-olt', f));
-      if ($('#fe-ent', f)) entradaNap(e, $('#fe-ent', f));
     });
   }
-  function puertos(e, cont) {
-    const n = (e.datos && e.datos.puertos) || 8, cl = D.enNap.filter((c) => c.nap_id === e.id);
-    cont.innerHTML = Array.from({ length: n }, (_, i) => { const c = cl.find((x) => x.nap_puerto === i + 1);
-      return '<div style="display:flex;gap:6px;align-items:center;padding:3px 0"><b style="width:28px">' + (i + 1) + '</b>' + (c ? '<a href="/clientes/' + c.id + '" style="flex:1">' + esc(c.codigo + ' ' + c.nombre) + '</a>' : '<span class="ayuda" style="flex:1">Libre</span>')
-        + (D.puedeEditar ? '<input data-p="' + (i + 1) + '" placeholder="Código" style="width:90px" value="' + (c ? esc(c.codigo) : '') + '"><button type="button" class="btn peq" data-pg="' + (i + 1) + '">' + (c ? 'Cambiar' : 'Poner') + '</button>' : '') + '</div>'; }).join('');
-    cont.querySelectorAll('[data-pg]').forEach((b) => (b.onclick = async () => { const p = b.dataset.pg, v = cont.querySelector('[data-p="' + p + '"]').value; const r = await post('/fibra/nap/' + e.id + '/puerto', { puerto: p, cliente: v }); if (r.error) return msg(r.error); await recargar(); editarElemento(D.elementos.find((x) => x.id === e.id)); }));
-  }
-  function fusiones(e, cont) {
-    const cerca = D.cables.map((c) => ({ c, d: Math.min(...c.puntos.map((p) => dist(p, [e.lat, e.lng]))) })).sort((a, b) => a.d - b.d).slice(0, 12).map((x) => x.c);
-    const nom = (id) => { const c = D.cables.find((x) => x.id === id); return c ? esc(c.nombre || D.CABLES[c.tipo] + ' #' + c.id) : '?'; };
-    const lista = D.fusiones.filter((f) => f.elemento_id === e.id && f.cable_a && f.cable_b);
-    const hilosDe = (id) => { const c = D.cables.find((x) => x.id === Number(id)); return c ? Array.from({ length: c.hilos }, (_, i) => '<option value="' + (i + 1) + '">' + nombreHilo(c, i + 1) + '</option>').join('') : ''; };
-    const selC = (n) => '<select name="' + n + '"><option value="">Cable…</option>' + cerca.map((c) => '<option value="' + c.id + '">' + esc(c.nombre || D.CABLES[c.tipo] + ' #' + c.id) + ' (' + c.hilos + ')</option>').join('') + '</select>';
-    cont.innerHTML = (lista.length ? lista.map((f) => '<div style="display:flex;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--borde);font-size:13px">' + bolaHilo(f.hilo_a) + ' ' + nom(f.cable_a) + ' h' + f.hilo_a + ' ' + (f.splitter ? '<span class="chip sim">' + esc(nomSpl(f.splitter)) + '</span>' : '↔') + ' ' + bolaHilo(f.hilo_b) + ' ' + nom(f.cable_b) + ' h' + f.hilo_b + (f.nota ? ' <small class="ayuda">' + esc(f.nota) + '</small>' : '') + (D.puedeEditar ? '<button type="button" class="btn peq" style="margin-left:auto" data-bf="' + f.id + '">✕</button>' : '') + '</div>').join('') : '<div class="ayuda">Ninguna todavía.</div>')
-      + (D.puedeEditar && cerca.length ? '<form id="ff" class="campos" style="grid-template-columns:1fr 1fr;margin-top:8px">' + '<div class="campo"><label>Cable que entra</label>' + selC('cable_a') + '</div><div class="campo"><label>Hilo</label><select name="hilo_a"></select></div>'
-        + '<div class="campo"><label>Cable que sale</label>' + selC('cable_b') + '</div><div class="campo"><label>Hilo</label><select name="hilo_b"></select></div><div class="campo"><label>Pasa por splitter</label>' + selSpl('No, fusión directa') + '</div><div class="campo"><label>Nota</label><input name="nota" placeholder="Ej.: va a la NAP 04"></div><div class="ayuda" style="grid-column:1/-1">Si un hilo sale a varios por un splitter, agrega una fusión por cada salida con el mismo splitter. En un desbalanceado (ej. 10/90) son dos: una por la rama del 10 % y otra por la del 90 %.</div><div class="pie-form" style="grid-column:1/-1"><button class="btn peq prim">Agregar fusión</button></div></form>' : (D.puedeEditar ? '<div class="ayuda">Dibuja los cables que llegan aquí para poder anotar fusiones.</div>' : ''));
-    const ff = $('#ff', cont);
-    if (ff) { ff.cable_a.onchange = () => (ff.hilo_a.innerHTML = hilosDe(ff.cable_a.value)); ff.cable_b.onchange = () => (ff.hilo_b.innerHTML = hilosDe(ff.cable_b.value));
-      ff.onsubmit = async (ev) => { ev.preventDefault(); const r = await post('/fibra/fusiones', { ...leer(ff), elemento_id: e.id }); if (r.error) return msg(r.error); await recargar(); editarElemento(D.elementos.find((x) => x.id === e.id)); }; }
-    cont.querySelectorAll('[data-bf]').forEach((b) => (b.onclick = async () => { await post('/fibra/fusiones/' + b.dataset.bf + '/borrar'); await recargar(); editarElemento(D.elementos.find((x) => x.id === e.id)); }));
-  }
   const cercanos = (e) => D.cables.map((c) => ({ c, d: Math.min(...c.puntos.map((p) => dist(p, [e.lat, e.lng]))) })).sort((a, b) => a.d - b.d).slice(0, 12).map((x) => x.c);
-  const opcCables = (e) => '<option value="">Cable…</option>' + cercanos(e).map((c) => '<option value="' + c.id + '">' + esc(c.nombre || D.CABLES[c.tipo] + ' #' + c.id) + ' (' + c.hilos + ')</option>').join('');
-  const opcHilos = (id) => { const c = D.cables.find((x) => x.id === Number(id)); return c ? Array.from({ length: c.hilos }, (_, i) => '<option value="' + (i + 1) + '">' + nombreHilo(c, i + 1) + '</option>').join('') : ''; };
-  const reabrirEditor = async (id) => { await recargar(); editarElemento(D.elementos.find((x) => x.id === id)); };
-  function salidasOlt(e, cont) {
-    const d = e.datos || {}, l = D.fusiones.filter((f) => f.elemento_id === e.id && !f.cable_a);
-    cont.innerHTML = (l.length ? l.map((f) => { const q = potH(f.cable_b, f.hilo_b); return '<div style="display:flex;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--borde);font-size:13px"><b>PON ' + f.hilo_a + '</b> → ' + (f.splitter ? '<span class="chip sim">' + esc(nomSpl(f.splitter)) + '</span> ' : '') + bolaHilo(f.hilo_b) + ' ' + esc(nomCable(f.cable_b)) + ' h' + f.hilo_b + (q ? ' <small style="color:' + colorDbm(q.entrada) + '">' + dbm(q.entrada) + '</small>' : '') + (D.puedeEditar ? '<button type="button" class="btn peq" style="margin-left:auto" data-bf="' + f.id + '">✕</button>' : '') + '</div>'; }).join('') : '<div class="ayuda">Ningún PON conectado todavía.</div>')
-      + (D.puedeEditar ? '<form id="fo" class="campos" style="grid-template-columns:1fr 1fr;margin-top:8px"><div class="campo"><label>Puerto PON</label><select name="puerto">' + Array.from({ length: d.puertos || 8 }, (_, i) => '<option value="' + (i + 1) + '">PON ' + (i + 1) + '</option>').join('') + '</select></div>'
-        + '<div class="campo"><label>Splitter en el rack</label>' + selSpl('No') + '</div><div class="campo"><label>Cable que sale</label><select name="cable_b">' + opcCables(e) + '</select></div><div class="campo"><label>Hilo</label><select name="hilo_b"></select></div>'
-        + '<div class="pie-form" style="grid-column:1/-1"><button class="btn peq prim">Conectar</button></div></form>' : '');
-    const fo = $('#fo', cont);
-    if (fo) { fo.cable_b.onchange = () => (fo.hilo_b.innerHTML = opcHilos(fo.cable_b.value)); fo.onsubmit = async (ev) => { ev.preventDefault(); const r = await post('/fibra/fusiones', { ...leer(fo), elemento_id: e.id }); if (r.error) return msg(r.error); reabrirEditor(e.id); }; }
-    cont.querySelectorAll('[data-bf]').forEach((b) => (b.onclick = async () => { await post('/fibra/fusiones/' + b.dataset.bf + '/borrar'); reabrirEditor(e.id); }));
-  }
-  function entradaNap(e, cont) {
-    const f = D.fusiones.find((x) => x.elemento_id === e.id && !x.cable_b), q = D.potencia.naps[e.id];
-    cont.innerHTML = (f ? '<div style="display:flex;gap:6px;align-items:center;font-size:13px">' + bolaHilo(f.hilo_a) + ' ' + esc(nomCable(f.cable_a)) + ' h' + f.hilo_a + (q ? ' · llega <b style="color:' + colorDbm(q.entrada) + '">' + dbm(q.entrada) + '</b> · sale a los puertos <b style="color:' + colorDbm(q.salida) + '">' + dbm(q.salida) + '</b>' : ' · <small class="ayuda">no le llega potencia</small>') + (D.puedeEditar ? '<button type="button" class="btn peq" style="margin-left:auto" data-bf="' + f.id + '">✕</button>' : '') + '</div>' : '<div class="ayuda">Elige el hilo que alimenta el splitter de esta NAP.</div>')
-      + (D.puedeEditar ? '<form id="fen" class="campos" style="grid-template-columns:1fr 1fr;margin-top:8px"><div class="campo"><label>Cable</label><select name="cable_a">' + opcCables(e) + '</select></div><div class="campo"><label>Hilo</label><select name="hilo_a"></select></div><div class="pie-form" style="grid-column:1/-1"><button class="btn peq prim">' + (f ? 'Cambiar' : 'Poner') + ' entrada</button></div></form>' : '');
-    const fe = $('#fen', cont);
-    if (fe) { fe.cable_a.onchange = () => (fe.hilo_a.innerHTML = opcHilos(fe.cable_a.value)); fe.onsubmit = async (ev) => { ev.preventDefault(); const r = await post('/fibra/fusiones', { ...leer(fe), elemento_id: e.id, a_nap: 1 }); if (r.error) return msg(r.error); reabrirEditor(e.id); }; }
-    cont.querySelectorAll('[data-bf]').forEach((b) => (b.onclick = async () => { await post('/fibra/fusiones/' + b.dataset.bf + '/borrar'); reabrirEditor(e.id); }));
-  }
   function tiposFibra() {
     const filas = (D.tipos || []).map((t) => '<div style="display:flex;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--borde)"><b style="flex:1">' + esc(t.nombre) + '</b><small class="ayuda">' + D.CABLES[t.uso] + ' · ' + t.hilos + ' hilos · ' + t.atenuacion + ' dB/km</small><button type="button" class="btn peq" data-et="' + t.id + '">Editar</button></div>').join('') || '<div class="ayuda">No hay tipos.</div>';
     ventana('Tipos de fibra', '<p class="ayuda" style="margin-top:0">Los que usas al desplegar. Al dibujar un cable eliges uno y se ponen solos los hilos y el uso.</p>' + filas + '<button type="button" class="btn prim peq" id="ft-nuevo" style="margin-top:10px">＋ Tipo nuevo</button>', (f) => {

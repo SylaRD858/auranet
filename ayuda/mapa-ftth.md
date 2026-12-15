@@ -18,8 +18,8 @@ En **Mapa**, en el panel de la izquierda, está **Fibra (FTTH)**. Para dibujar h
 
 ## Hilos y fusiones
 - En cada cable, cada **hilo** sale con su color y le marcas si está libre, reservado o dañado, y a dónde va.
-- En la mufa o la NAP anotas las **fusiones**: qué hilo de un cable va con qué hilo de otro, y si pasa por un **splitter**.
-- En los **puertos de la NAP** pones el código del cliente conectado.
+- Las **fusiones**, los **splitters** y los **puertos de la NAP** se hacen en **Abrir la caja** (abajo).
+- En **Editar** solo van los datos de la caja: tipo, nombre, puertos y el **splitter final** de la NAP. Una NAP de 8 puertos ya viene con su splitter 1x8; cámbialo solo si es otro.
 
 ## Proyectos
 **Proyectos** sirve para diseñar un sector antes de montarlo: lo que dibujas sale **punteado**. Cuando lo montes, márcalo **Montado**. Arriba del panel eliges ver lo montado, todo, o un solo proyecto.
@@ -33,4 +33,5 @@ En el cuadro flotante toca **Abrir la caja**. Se ve la caja como si la tuvieras 
 - **Para fusionar**: toca un hilo y luego el otro hilo o puerto, o **arrastra** desde el punto de un hilo hasta el otro. Toca una línea para ver la potencia o **Quitarla**.
 - **Sangría**: toca **＋ Agregar splitter** (en el centro de la caja) o **＋ Splitter** arriba, y elige el desbalanceado (ej. 10/90). Lleva el hilo que entra a la **Entrada** del splitter, el **10 %** al **splitter de la NAP** (abajo) y el **90 %** al mismo hilo del cable que sale. Así la potencia sigue hacia adelante, ya restando el splitter.
 - **⇄ Parear**: une varios hilos de una vez, en orden (por ejemplo, del troncal los hilos 13 a 24 con los 1 a 12 del ramal).
+- **Puertos de la NAP**: toca un puerto para poner el código del cliente, cambiarlo o **liberarlo**. Cada puerto muestra la potencia estimada que le llega a la ONU.
 - Los hilos **con potencia parpadean**; los que no tienen se quedan lisos. Un hilo que fusionas en una caja queda **cortado ahí**: solo sigue por donde lo conectes.

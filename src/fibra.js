@@ -304,7 +304,7 @@ function guardarElemento(id, v, quien) {
     let ps = v.potencias; if (typeof ps === 'string') ps = ps.split(',');
     d.potencias = Array.from({ length: d.puertos }, (_, i) => { const x = Array.isArray(ps) ? num(ps[i]) : null; return x == null || x === d.potencia ? null : x; });
   }
-  if (tipo === 'nap') { d.puertos = Math.max(1, Math.min(64, Math.round(num(v.puertos) || 8))); d.splitter = txt(v.splitter, 20); }
+  if (tipo === 'nap') { d.puertos = Math.max(1, Math.min(64, Math.round(num(v.puertos) || 8))); d.splitter = txt(v.splitter, 20) || '1x' + d.puertos; } // la NAP ya trae su splitter según los puertos
   if (tipo === 'splitter') d.splitter = txt(v.splitter, 20) || '1x8';
   if (tipo === 'mufa') d.capacidad = Math.round(num(v.capacidad) || 0) || null;
   if (tipo === 'reserva') d.metros = Math.round(num(v.metros) || 0) || null;
