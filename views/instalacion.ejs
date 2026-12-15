@@ -42,6 +42,7 @@
 </div></div>
 <% } else { %>
 <form method="post" action="<%= nueva ? '/instalaciones' : '/instalaciones/' + i.id %>">
+<% if (nueva && typeof volver !== 'undefined' && volver) { %><input type="hidden" name="volver" value="<%= volver %>"><% } %>
 <div class="tarjeta"><div class="cab"><%- icono('ClipboardList') %><h2><%= nueva ? 'Datos de la venta' : 'Datos' %></h2></div><div class="cuerpo"><div class="campos">
   <div class="campo"><label>Nombre *</label><input name="nombre" value="<%= i.nombre || '' %>" required></div>
   <div class="campo"><label>Teléfono / WhatsApp *</label><input name="telefono" value="<%= i.telefono || '' %>" inputmode="tel" placeholder="809-000-0000" required></div>

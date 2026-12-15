@@ -73,6 +73,16 @@ function editar(id, b, quien) {
     plan_id=@plan_id, zona_id=@zona_id, costo=@costo, nota=@nota, vendedor_id=@vendedor_id WHERE id=@id`).run({ ...d, id: i.id });
   registrar('Instalación editada', { usuario_id: quien, detalle: `#${i.id} ${d.nombre}` });
 }
+// Venta nueva de un vendedor o cobrador: se avisa a quien agenda (permiso "ver todas")
+function avisarOficina(id, quien) {
+  const i = obtener(id); if (!i) return;
+  const { permisosDeRol } = require('./db');
+  const ids = db.prepare('SELECT u.id, u.permisos_propios, r.permisos rol_permisos, r.sistema FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1 AND u.espejo_de IS NULL').all()
+    .filter((u) => { if (u.id === quien) return false; if (u.sistema) return true; let p = permisosDeRol({ permisos: u.rol_permisos }); if (u.permisos_propios) { try { p = JSON.parse(u.permisos_propios); } catch { /* rol */ } } return p.includes('instalaciones.ver'); })
+    .map((u) => u.id);
+  if (!ids.length) return;
+  try { require('./tickets').avisar(ids, { titulo: `Venta nueva: ${i.nombre}`, texto: `${i.vendedor || 'Alguien'} vendió${i.plan ? ' ' + i.plan : ''}${i.sector ? ' en ' + i.sector : ''}. Falta agendarla.`, url: `/instalaciones/${i.id}` }); } catch (e) { console.error('Aviso de venta:', e.message); }
+}
 function avisarTecnico(i, texto) {
   if (!i.tecnico_id) return;
   try { require('./tickets').avisar([i.tecnico_id], { titulo: `Instalación: ${i.nombre}`, texto, url: `/instalaciones/${i.id}` }); } catch (e) { console.error('Aviso de instalación:', e.message); }
@@ -163,5 +173,15 @@ function permisoTecnicos() {
   }
   db.prepare("INSERT INTO config (clave, valor) VALUES ('ins_permiso_tecnicos', '1') ON CONFLICT(clave) DO UPDATE SET valor = '1'").run();
 }
+// Una sola vez por empresa: los que cobran (cobradores de la calle, oficina) pueden registrar ventas
+function permisoCobradores() {
+  const { config } = require('./db');
+  if (config().ins_permiso_cobradores === '1') return;
+  for (const r of db.prepare('SELECT id, permisos FROM roles WHERE sistema = 0').all()) {
+    let p = []; try { p = JSON.parse(r.permisos || '[]'); } catch { continue; }
+    if (p.includes('pagos.registrar') && !p.includes('instalaciones.vender')) db.prepare('UPDATE roles SET permisos = ? WHERE id = ?').run(JSON.stringify([...p, 'instalaciones.vender']), r.id);
+  }
+  db.prepare("INSERT INTO config (clave, valor) VALUES ('ins_permiso_cobradores', '1') ON CONFLICT(clave) DO UPDATE SET valor = '1'").run();
+}
 
-module.exports = { permisoTecnicos, ESTADOS, ABIERTAS, leer, obtener, lista, conteo, crear, editar, agendar, cancelar, reabrir, vincular, prellenado, cerrar, precioDe };
+module.exports = { avisarOficina, permisoTecnicos, permisoCobradores, ESTADOS, ABIERTAS, leer, obtener, lista, conteo, crear, editar, agendar, cancelar, reabrir, vincular, prellenado, cerrar, precioDe };

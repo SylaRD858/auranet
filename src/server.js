@@ -2628,17 +2628,18 @@ app.get('/instalaciones', permiso(...PERM_INS), (req, res) => {
     puedeVender: tiene(req, 'instalaciones.vender') || insTodas(req), ...insOpciones() });
 });
 app.get('/instalaciones/nueva', permiso('instalaciones.vender', 'instalaciones.ver'), (req, res) => {
-  res.render('instalacion', { titulo: 'Nueva venta', i: { vendedor_id: req.usuario.id, costo: Number(config().instalacion_costo) || 0 }, nueva: true, error: null, pu: { gestionar: insTodas(req) }, precio: null, ...insOpciones() });
+  res.render('instalacion', { titulo: 'Nueva venta', i: { vendedor_id: req.usuario.id, costo: Number(config().instalacion_costo) || 0 }, volver: req.query.volver === 'cobros' ? 'cobros' : null, nueva: true, error: null, pu: { gestionar: insTodas(req) }, precio: null, ...insOpciones() });
 });
 app.post('/instalaciones', permiso('instalaciones.vender', 'instalaciones.ver'), (req, res) => {
   const b = { ...req.body };
   if (!insTodas(req)) { b.vendedor_id = req.usuario.id; delete b.tecnico_id; } // el vendedor no agenda
   try {
     const id = ins.crear(b, req.usuario.id);
-    flash(req, 'ok', `Venta #${id} registrada${ins.obtener(id).estado === 'agendada' ? ' y agendada (se le avisó al técnico)' : ''}`);
-    res.redirect(`/instalaciones/${id}`);
+    if (ins.obtener(id).estado === 'venta') ins.avisarOficina(id, req.usuario.id);
+    flash(req, 'ok', `Venta #${id} registrada${ins.obtener(id).estado === 'agendada' ? ' y agendada (se le avisó al técnico)' : '. La oficina la agenda con un técnico'}`);
+    res.redirect(b.volver === 'cobros' ? '/cobros' : `/instalaciones/${id}`);
   } catch (e) {
-    res.render('instalacion', { titulo: 'Nueva venta', i: { ...ins.leer(b), tecnico_id: b.tecnico_id, fecha: b.fecha, hora: b.hora }, nueva: true, error: e.message, pu: { gestionar: insTodas(req) }, precio: null, ...insOpciones() });
+    res.render('instalacion', { titulo: 'Nueva venta', i: { ...ins.leer(b), tecnico_id: b.tecnico_id, fecha: b.fecha, hora: b.hora }, volver: b.volver === 'cobros' ? 'cobros' : null, nueva: true, error: e.message, pu: { gestionar: insTodas(req) }, precio: null, ...insOpciones() });
   }
 });
 app.get('/instalaciones/:id', permiso(...PERM_INS), (req, res) => {
@@ -4406,7 +4407,7 @@ if (require.main === module) {
   setTimeout(() => { try { require('./empresas').revisarZonas(); } catch (e) { console.error('Zonas:', e.message); } }, 5000);
   setTimeout(() => { try { require('./empresas').revisarPropios(); } catch (e) { console.error('Datos propios:', e.message); } }, 6000);
   setTimeout(() => require('./db').paraCadaEmpresa(() => fib.tiposFibra()), 7000); // tipos de fibra de ejemplo en cada empresa
-  setTimeout(() => require('./db').paraCadaEmpresa(() => require('./instalaciones').permisoTecnicos()), 8000); // los técnicos pueden cerrar instalaciones
+  setTimeout(() => require('./db').paraCadaEmpresa(() => { const x = require('./instalaciones'); x.permisoTecnicos(); x.permisoCobradores(); }), 8000); // los técnicos pueden cerrar instalaciones
   setTimeout(() => { try { sus.revisar(); } catch (e) { console.error('Mensualidad:', e.message); } }, 20000);
   setTimeout(() => { try { require('./empresas').aplicarLogosGuardados(); } catch (e) { console.error('Logos:', e.message); } }, 3000);
   // Una vez: los IP Binding creados como "regular" se pasan a "bypassed" (si no, al cliente le sale el hotspot)

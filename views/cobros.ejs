@@ -8,6 +8,7 @@
 
 <div class="cob-top">
   <div class="seg"><a href="/cobros" class="<%= v === 'deben' ? 'sel' : '' %>">Por cobrar</a><a href="/cobros?v=promesas" class="<%= v === 'promesas' ? 'sel' : '' %>">Promesas (<%= promesas.length %>)</a></div>
+  <% if (puede('instalaciones.vender') || puede('instalaciones.ver')) { %><a class="btn prim" href="/instalaciones/nueva?volver=cobros" style="align-self:center"><%- icono('UserPlus') %>Nueva venta</a><% } %>
   <a class="cob-caja" href="/cobros/caja"><%- icono('Calculator') %><span>Mi caja<strong><%= dinero(caja.efectivo) %></strong><small><%= caja.pagos.length %> cobro<%= caja.pagos.length === 1 ? '' : 's' %> sin cuadrar</small></span></a>
 </div>
 

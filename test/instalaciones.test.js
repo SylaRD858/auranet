@@ -64,3 +64,9 @@ test('sin cobro no hay factura; cancelar y reabrir', () => {
   assert.strictEqual(ins.obtener(b).estado, 'venta');
   assert.strictEqual(ins.lista({ estado: 'abiertas', usuarioId: tec, verTodas: false }).some((x) => x.id === b), false, 'el técnico no ve ventas ajenas');
 });
+
+test('venta sin agendar: avisa a quien agenda', () => {
+  const id = ins.crear({ nombre: 'Marta', telefono: '8095550009' }, tec);
+  ins.avisarOficina(id, tec);
+  assert.ok(db.prepare('SELECT 1 FROM avisos WHERE usuario_id = ? AND url = ?').get(vende, `/instalaciones/${id}`), 'usuario con rol de sistema recibe el aviso');
+});
