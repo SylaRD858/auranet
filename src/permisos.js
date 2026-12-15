@@ -147,6 +147,7 @@ const MENU = [
       { texto: 'Facturación', url: '/facturacion', icono: 'CalendarClock', permiso: 'facturacion.gestionar' },
       { texto: 'Plantilla de factura', url: '/facturacion/diseno', icono: 'FileEdit', permiso: 'facturacion.gestionar' },
       { texto: 'Plantillas de correo', url: '/correos/plantillas', icono: 'MailOpen', permiso: 'config.gestionar' },
+      { texto: 'Correo (Gmail)', url: '/configuracion#correo', icono: 'Mail', permiso: 'config.gestionar' },
     ],
   },
   {
