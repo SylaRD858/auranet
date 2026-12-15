@@ -14,6 +14,7 @@ const quiere = (k) => config()[k] !== '0';
 const dinero = (n) => `${config().moneda || 'RD$'} ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fecha = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('/') : '');
 const hoy = () => new Date().toLocaleDateString('en-CA');
+const nom = (n) => String(n || '').split(/\s+/)[0];
 
 // Correo con la marca de la empresa
 function plantilla(titulo, cuerpo, boton) {
@@ -38,22 +39,77 @@ function encolar({ para, asunto, html, tipo = null, ref = null }) {
   catch (e) { if (/UNIQUE/.test(e.message)) return null; throw e; } // ya se envió ese aviso
 }
 
+// ---------- plantillas editables (Plantillas de correo) ----------
+// Cada correo: asunto, título y texto con variables {así}. El detalle (tabla), las formas de pago y el botón los pone AuraNet.
+const PLANTILLAS = {
+  factura: { nombre: 'Factura nueva', para: 'Cliente', cuando: 'Cuando se le genera una factura', formas: true, boton: true,
+    asunto: 'Tu factura {numero} de {empresa}', titulo: 'Hola {nombre}, tu factura está lista', texto: 'Factura {numero} · código de cliente {codigo}. Paga a más tardar el {paga_hasta}.',
+    vars: ['nombre', 'codigo', 'numero', 'monto', 'paga_hasta', 'empresa'] },
+  recibo: { nombre: 'Recibo de pago', para: 'Cliente', cuando: 'Cuando se registra su pago', formas: false, boton: true,
+    asunto: 'Recibimos tu pago de {monto}', titulo: 'Gracias por tu pago, {nombre}', texto: 'Recibimos tu pago de {monto} el {fecha}. Te queda por pagar: {deuda}.',
+    vars: ['nombre', 'codigo', 'monto', 'fecha', 'metodo', 'deuda', 'empresa'] },
+  recordatorio: { nombre: 'Recordatorio de pago', para: 'Cliente', cuando: 'Unos días antes de que venza su factura', formas: true, boton: true,
+    asunto: 'Tu factura vence el {vence}', titulo: 'Hola {nombre}, te recordamos tu pago', texto: 'Tu factura {numero} de {monto} vence el {vence}. Paga a tiempo para no quedarte sin servicio.',
+    vars: ['nombre', 'codigo', 'numero', 'monto', 'vence', 'empresa'] },
+  vencida: { nombre: 'Factura vencida', para: 'Cliente', cuando: 'Cuando vence su factura sin pagar', formas: true, boton: true,
+    asunto: 'Tienes una factura vencida', titulo: 'Hola {nombre}, tu factura venció', texto: 'Tu factura {numero} de {monto} venció el {vence}. Paga lo antes posible para evitar el corte del servicio. Si ya pagaste, repórtalo en tu cuenta con la foto del comprobante.',
+    vars: ['nombre', 'codigo', 'numero', 'monto', 'vence', 'empresa'] },
+  corte: { nombre: 'Servicio suspendido', para: 'Cliente', cuando: 'Cuando se le corta por falta de pago', formas: true, boton: true,
+    asunto: 'Tu servicio de internet fue suspendido', titulo: 'Hola {nombre}, tu servicio está suspendido', texto: 'Tu servicio se suspendió por falta de pago. Debes {deuda}. Cuando pagues se reconecta.',
+    vars: ['nombre', 'codigo', 'deuda', 'empresa'] },
+  acceso: { nombre: 'Acceso al portal', para: 'Cliente', cuando: 'Al enviarle su acceso (por correo y también por WhatsApp)', formas: false, boton: true,
+    asunto: 'Tu acceso a Mi cuenta de {empresa}', titulo: 'Hola {nombre}', texto: 'Este es tu acceso a Mi cuenta de {empresa}:\n{portal}\n\nEntra con tu teléfono ({telefono}) o tu código {codigo}\nPIN: {pin}\n\nAhí puedes ver lo que debes, tus facturas, reportar un pago o una avería y ver tu WiFi.',
+    vars: ['nombre', 'codigo', 'telefono', 'pin', 'portal', 'empresa'] },
+  personal: { nombre: 'Aviso al personal', para: 'Equipo', cuando: 'Pagos reportados, tickets, caídas…', formas: false, boton: true,
+    asunto: '{aviso}', titulo: '{aviso}', texto: '{detalle}', vars: ['aviso', 'detalle', 'empresa'] },
+};
+const EJEMPLO = { nombre: 'María', codigo: 'C0012', numero: 'F-000245', monto: 'RD$ 900.00', paga_hasta: '14/01/2027', vence: '15/01/2027', fecha: '15/12/2026', metodo: 'transferencia',
+  deuda: 'RD$ 0.00', telefono: '809-555-1234', pin: '482915', portal: 'https://tuisp.com/portal', aviso: 'Pago reportado', detalle: 'C0012 María reportó un pago de RD$ 900.00.' };
+function tpl(k) {
+  const d = PLANTILLAS[k], c = config(), v = (x) => c['tpl_' + k + '_' + x];
+  return { ...d, asunto: v('asunto') || d.asunto, titulo: v('titulo') || d.titulo, texto: v('texto') || d.texto,
+    formas: v('formas') != null ? v('formas') === '1' : d.formas, boton: v('boton') != null ? v('boton') === '1' : d.boton, cambiada: !!(v('asunto') || v('titulo') || v('texto')) };
+}
+const llenar = (t, vars) => String(t || '').replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? String(vars[k]) : m));
+// Arma el correo de una plantilla: { asunto, html }
+function armar(k, vars, { detalle = '', boton = null } = {}) {
+  const t = tpl(k), v = { empresa: config().nombre_empresa || 'tu internet', ...vars };
+  const cuerpo = `<p style="white-space:pre-line">${esc(llenar(t.texto, v))}</p>${detalle}${t.formas ? formasPago() : ''}`;
+  return { asunto: llenar(t.asunto, v).replace(/\s+/g, ' ').trim(), html: plantilla(llenar(t.titulo, v), cuerpo, t.boton ? boton || (k === 'personal' ? null : portal()) : null) };
+}
+function guardarPlantilla(k, b) {
+  if (!PLANTILLAS[k]) throw new Error('Esa plantilla no existe');
+  const up = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)'), d = PLANTILLAS[k];
+  for (const x of ['asunto', 'titulo', 'texto']) { const val = String(b[x] ?? '').trim().slice(0, x === 'texto' ? 3000 : 200); up.run('tpl_' + k + '_' + x, val && val !== d[x] ? val : ''); }
+  up.run('tpl_' + k + '_formas', b.formas ? '1' : '0'); up.run('tpl_' + k + '_boton', b.boton ? '1' : '0');
+}
+function restaurarPlantilla(k) { db.prepare("DELETE FROM config WHERE clave LIKE ?").run('tpl_' + k + '_%'); }
+// Vista previa con datos de ejemplo (y lo que se está escribiendo, sin guardar)
+function vistaPrevia(k, b) {
+  if (!PLANTILLAS[k]) throw new Error('Esa plantilla no existe');
+  const d = PLANTILLAS[k], t = { ...tpl(k), ...(b ? { asunto: b.asunto ?? '', titulo: b.titulo ?? '', texto: b.texto ?? '', formas: !!b.formas, boton: !!b.boton } : {}) };
+  const v = { empresa: config().nombre_empresa || 'tu internet', ...EJEMPLO };
+  const detalle = k === 'factura' ? tabla([['Internet · enero 2027', v.monto], ['Total', v.monto, true]]) : k === 'recibo' ? tabla([['Fecha', v.fecha], ['Método', v.metodo], ['Monto', v.monto, true]]) : '';
+  const base = (config().url_publica || '').replace(/\/$/, '');
+  return { asunto: llenar(t.asunto || d.asunto, v), html: plantilla(llenar(t.titulo || d.titulo, v), `<p style="white-space:pre-line">${esc(llenar(t.texto || d.texto, v))}</p>${detalle}${t.formas ? formasPago() : ''}`, t.boton ? { texto: k === 'personal' ? 'Abrir en AuraNet' : 'Ver mi cuenta', url: (base || 'https://tuisp.com') + '/portal' } : null) };
+}
+
 // ---------- al cliente ----------
 function factura(f) {
   if (!quiere('correo_factura')) return;
   const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(f.cliente_id); if (!c || !valido(c.email)) return;
   const lineas = db.prepare('SELECT * FROM factura_lineas WHERE factura_id = ? ORDER BY orden').all(f.id);
   const filas = (lineas.length ? lineas.map((l) => [l.concepto, dinero(l.monto)]) : [[f.descripcion, dinero(f.monto)]]).concat([['Total', dinero(f.monto), true], ['Paga a más tardar', fecha(new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA'))]]);
-  encolar({ para: c.email, tipo: 'factura', ref: f.id, asunto: `Tu factura ${f.numero || ''} de ${config().nombre_empresa || 'internet'}`.replace(/\s+/g, ' '),
-    html: plantilla(`Hola ${String(c.nombre).split(/\s+/)[0]}, tu factura está lista`, `<p>Factura <b>${esc(f.numero || '')}</b> · código de cliente ${esc(c.codigo)}</p>${tabla(filas)}${formasPago()}`, portal()) });
+  const ph = fecha(new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA'));
+  encolar({ para: c.email, tipo: 'factura', ref: f.id, ...armar('factura', { nombre: nom(c.nombre), codigo: c.codigo, numero: f.numero || '', monto: dinero(f.monto), paga_hasta: ph }, { detalle: tabla(filas) }) });
 }
 function recibo(pagoId) {
   if (!quiere('correo_recibo')) return;
   const p = db.prepare('SELECT pg.*, c.nombre, c.email, c.codigo FROM pagos pg JOIN clientes c ON c.id = pg.cliente_id WHERE pg.id = ?').get(pagoId);
   if (!p || !valido(p.email)) return;
   const d = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(monto - pagado), 0) t FROM facturas WHERE cliente_id = ? AND estado = 'pendiente'").get(p.cliente_id);
-  encolar({ para: p.email, tipo: 'recibo', ref: p.id, asunto: `Recibimos tu pago de ${dinero(p.monto)}`,
-    html: plantilla(`Gracias por tu pago, ${String(p.nombre).split(/\s+/)[0]}`, tabla([['Fecha', fecha(p.fecha)], ['Método', p.metodo || ''], ['Monto', dinero(p.monto), true], ['Te queda por pagar', d.n ? dinero(d.t) : 'Nada: estás al día']]), portal()) });
+  encolar({ para: p.email, tipo: 'recibo', ref: p.id, ...armar('recibo', { nombre: nom(p.nombre), codigo: p.codigo, monto: dinero(p.monto), fecha: fecha(p.fecha), metodo: p.metodo || '', deuda: d.n ? dinero(d.t) : dinero(0) },
+    { detalle: tabla([['Fecha', fecha(p.fecha)], ['Método', p.metodo || ''], ['Monto', dinero(p.monto), true], ['Te queda por pagar', d.n ? dinero(d.t) : 'Nada: estás al día']]) }) });
 }
 // Cada hora: recordatorio antes de vencer y aviso de factura vencida (una vez por factura)
 function revisarAvisos() {
@@ -64,35 +120,32 @@ function revisarAvisos() {
   const filas = db.prepare(`SELECT f.*, cl.email, cl.nombre, cl.codigo FROM facturas f JOIN clientes cl ON cl.id = f.cliente_id
     WHERE f.estado = 'pendiente' AND cl.estado != 'retirado' AND cl.email IS NOT NULL AND cl.email != '' AND f.vence BETWEEN ? AND ?`).all(desde, limite);
   for (const f of filas) {
-    const resta = dinero(f.monto - (f.pagado || 0)), nom = String(f.nombre).split(/\s+/)[0];
-    if (f.vence > h && quiere('correo_recordatorio'))
-      encolar({ para: f.email, tipo: 'recordatorio', ref: f.id, asunto: `Tu factura vence el ${fecha(f.vence)}`,
-        html: plantilla(`Hola ${nom}, te recordamos tu pago`, `<p>Tu factura <b>${esc(f.numero || '')}</b> de <b>${resta}</b> vence el <b>${fecha(f.vence)}</b>. Paga a tiempo para no quedarte sin servicio.</p>${formasPago()}`, portal()) });
-    if (f.vence <= h && quiere('correo_vencida'))
-      encolar({ para: f.email, tipo: 'vencida', ref: f.id, asunto: 'Tienes una factura vencida',
-        html: plantilla(`Hola ${nom}, tu factura venció`, `<p>Tu factura <b>${esc(f.numero || '')}</b> de <b>${resta}</b> venció el ${fecha(f.vence)}. Paga lo antes posible para evitar el corte del servicio. Si ya pagaste, repórtalo en tu cuenta con la foto del comprobante.</p>${formasPago()}`, portal()) });
+    const v = { nombre: nom(f.nombre), codigo: f.codigo, numero: f.numero || '', monto: dinero(f.monto - (f.pagado || 0)), vence: fecha(f.vence) };
+    if (f.vence > h && quiere('correo_recordatorio')) encolar({ para: f.email, tipo: 'recordatorio', ref: f.id, ...armar('recordatorio', v) });
+    if (f.vence <= h && quiere('correo_vencida')) encolar({ para: f.email, tipo: 'vencida', ref: f.id, ...armar('vencida', v) });
   }
 }
 function corte(clienteId) {
   if (!quiere('correo_corte')) return;
   const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(clienteId); if (!c || !valido(c.email)) return;
   const d = db.prepare("SELECT COALESCE(SUM(monto - pagado), 0) t FROM facturas WHERE cliente_id = ? AND estado = 'pendiente'").get(c.id);
-  encolar({ para: c.email, tipo: 'corte', ref: c.id + ':' + hoy(), asunto: 'Tu servicio de internet fue suspendido',
-    html: plantilla(`Hola ${String(c.nombre).split(/\s+/)[0]}, tu servicio está suspendido`, `<p>Tu servicio se suspendió por falta de pago. Debes <b>${dinero(d.t)}</b>. Cuando pagues se reconecta.</p>${formasPago()}`, portal()) });
+  encolar({ para: c.email, tipo: 'corte', ref: c.id + ':' + hoy(), ...armar('corte', { nombre: nom(c.nombre), codigo: c.codigo, deuda: dinero(d.t) }) });
 }
-function acceso(c, texto) {
+function acceso(c, url) {
   if (!valido(c.email)) throw new Error('El cliente no tiene correo');
   if (!activo()) throw new Error('Primero configura el correo en Configuración');
-  return encolar({ para: c.email, asunto: `Tu acceso a Mi cuenta de ${config().nombre_empresa || 'internet'}`,
-    html: plantilla(`Hola ${String(c.nombre).split(/\s+/)[0]}`, `<p style="white-space:pre-line">${esc(texto).replace(/^Hola[^\n]*\n/, '')}</p>`, portal()) });
+  return encolar({ para: c.email, ...armar('acceso', varsAcceso(c, url)) });
 }
+const varsAcceso = (c, url) => ({ nombre: nom(c.nombre), codigo: c.codigo, telefono: c.telefono || '—', pin: c.portal_pin || '(tu contraseña)', portal: url });
+// Mensaje de texto del acceso (para WhatsApp), con la misma plantilla
+const textoAcceso = (c, url) => { const t = tpl('acceso'), v = { empresa: config().nombre_empresa || 'tu internet', ...varsAcceso(c, url) }; return llenar(t.titulo, v) + ', ' + llenar(t.texto, v).replace(/^\s+/, ''); };
 
 // ---------- al personal (lo llama el aviso al teléfono: pagos reportados, tickets, caídas…) ----------
 function personal(usuarioIds, titulo, texto, url) {
   if (!activo() || !quiere('correo_personal') || !usuarioIds || !usuarioIds.length) return;
   const base = (config().url_publica || '').replace(/\/$/, '');
   for (const u of db.prepare(`SELECT email FROM usuarios WHERE activo = 1 AND email IS NOT NULL AND email != '' AND id IN (${usuarioIds.map(Number).filter(Boolean).join(',') || 0})`).all())
-    encolar({ para: u.email, asunto: String(titulo || 'Aviso').replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim(), html: plantilla(titulo, `<p>${esc(texto)}</p>`, base && url ? { texto: 'Abrir en AuraNet', url: base + url } : null) });
+    encolar({ para: u.email, ...armar('personal', { aviso: String(titulo || 'Aviso').replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim(), detalle: texto || '' }, { boton: base && url ? { texto: 'Abrir en AuraNet', url: base + url } : null }) });
 }
 function avisarPersonal(permiso, titulo, texto, url) {
   const ids = db.prepare('SELECT u.*, r.permisos rol_permisos, r.sistema FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1').all().filter((u) => {
@@ -137,4 +190,4 @@ async function probar(para) {
 }
 const resumen = () => db.prepare("SELECT SUM(estado = 'pendiente') pendientes, SUM(estado = 'enviado' AND enviado >= datetime('now','localtime','-1 day')) hoy, SUM(estado = 'error') errores FROM correos").get();
 
-module.exports = { activo, valido, encolar, factura, recibo, revisarAvisos, corte, acceso, personal, avisarPersonal, enviarPendientes, probar, resumen, plantilla };
+module.exports = { PLANTILLAS, EJEMPLO, tpl, guardarPlantilla, restaurarPlantilla, vistaPrevia, textoAcceso, activo, valido, encolar, factura, recibo, revisarAvisos, corte, acceso, personal, avisarPersonal, enviarPendientes, probar, resumen, plantilla };

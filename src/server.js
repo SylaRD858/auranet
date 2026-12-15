@@ -1248,12 +1248,25 @@ app.post('/configuracion/correo-prueba', permiso('config.gestionar'), async (req
   catch (e) { flash(req, 'error', 'No se pudo enviar: ' + e.message + (/535|534|auth|credentials/i.test(e.message) ? '. Revisa el Gmail y que la contraseña sea una "contraseña de aplicación" (no la normal).' : '')); }
   res.redirect('/configuracion#correo');
 });
+app.get('/correos/plantillas', permiso('config.gestionar'), (req, res) => {
+  const k = correo.PLANTILLAS[req.query.p] ? req.query.p : 'factura';
+  res.render('correo_plantillas', { titulo: 'Plantillas de correo', k, lista: Object.keys(correo.PLANTILLAS).map((x) => ({ k: x, ...correo.tpl(x) })), t: correo.tpl(k), vista: correo.vistaPrevia(k) });
+});
+app.post('/correos/plantillas/:k/vista', permiso('config.gestionar'), express.json(), (req, res) => { try { res.json(correo.vistaPrevia(req.params.k, req.body)); } catch (e) { res.json({ error: e.message }); } });
+app.post('/correos/plantillas/:k', permiso('config.gestionar'), (req, res) => {
+  try {
+    if (req.body.restaurar) { correo.restaurarPlantilla(req.params.k); flash(req, 'ok', 'Plantilla restaurada a la original.'); }
+    else { correo.guardarPlantilla(req.params.k, req.body); flash(req, 'ok', 'Plantilla guardada.'); }
+    registrar('Plantilla de correo cambiada', { usuario_id: req.usuario.id, detalle: req.params.k });
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/correos/plantillas?p=' + encodeURIComponent(req.params.k));
+});
 app.post('/clientes/:id/acceso-correo', permiso('clientes.editar'), (req, res) => {
   const id = Number(req.params.id);
   try {
     let c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
     if (!c.portal_pin) { po.nuevoPin(id); c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id); }
-    correo.acceso(c, po.mensajeAcceso(c, config(), urlPortal(req)));
+    correo.acceso(c, urlPortal(req));
     registrar('Acceso al portal enviado por correo', { cliente_id: id, usuario_id: req.usuario.id, detalle: c.email });
     flash(req, 'ok', `Acceso enviado a ${c.email}.`);
   } catch (e) { flash(req, 'error', e.message); }

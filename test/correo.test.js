@@ -5,7 +5,7 @@ process.env.DATA_DIR = dir; process.env.DB_PATH = path.join(dir, 'a.db'); proces
 const test = require('node:test'), assert = require('node:assert');
 const { db } = require('../src/db');
 require('../src/antenas'); const fac = require('../src/facturacion'); const tk = require('../src/tickets'); const sv = require('../src/servicios');
-const correo = require('../src/correo');
+const correo = require('../src/correo'); require('../src/portal');
 const set = (k, v) => db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)').run(k, v);
 const cola = (tipo) => db.prepare('SELECT * FROM correos WHERE tipo IS ? ORDER BY id').all(tipo);
 
@@ -47,4 +47,21 @@ test('los avisos al personal van a quien tiene correo; apagados no salen', () =>
   set('correo_personal', '0');
   tk.avisar([u], { titulo: 'Otro', texto: 'x' });
   assert.strictEqual(db.prepare('SELECT COUNT(*) n FROM correos').get().n, antes + 1);
+});
+
+test('plantilla editada: el correo y el mensaje de acceso usan el texto nuevo con las variables', () => {
+  correo.guardarPlantilla('recordatorio', { asunto: 'Ojo {nombre}: vence el {vence}', titulo: 'Recordatorio', texto: 'Debes {monto} de la factura {numero}.', formas: '1', boton: '1' });
+  const id = Number(db.prepare("INSERT INTO clientes (codigo, nombre, email, telefono, estado) VALUES ('C0009', 'Luis Gómez', 'luis@correo.com', '8095550009', 'activo')").run().lastInsertRowid);
+  db.prepare("INSERT INTO facturas (numero, cliente_id, periodo, descripcion, monto, emision, vence) VALUES ('F-9', ?, '2026-12', 'Internet', 1200, date('now'), date('now','+2 day'))").run(id);
+  correo.revisarAvisos();
+  const m = db.prepare("SELECT * FROM correos WHERE tipo = 'recordatorio' ORDER BY id DESC LIMIT 1").get();
+  assert.match(m.asunto, /^Ojo Luis: vence el \d\d\/\d\d\/\d{4}$/);
+  assert.match(m.html, /Debes RD\$ 1,200\.00 de la factura F-9\./);
+  correo.guardarPlantilla('acceso', { asunto: 'x', titulo: 'Saludos {nombre}', texto: 'Tu PIN es {pin}. Entra en {portal}', boton: '1' });
+  db.prepare("UPDATE clientes SET portal_pin = '123456' WHERE id = ?").run(id);
+  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
+  assert.strictEqual(require('../src/portal').mensajeAcceso(c, {}, 'https://isp.test/portal'), 'Saludos Luis, Tu PIN es 123456. Entra en https://isp.test/portal');
+  correo.restaurarPlantilla('acceso');
+  assert.match(correo.textoAcceso(c, 'u'), /PIN: 123456/);
+  assert.match(correo.vistaPrevia('factura').html, /María/);
 });

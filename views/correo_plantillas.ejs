@@ -1,0 +1,50 @@
+<%- include('partials/top', { titulo: 'Plantillas de correo' }) %>
+<style>
+  .cp { display: grid; grid-template-columns: 240px 1fr 1fr; gap: 14px; align-items: start; }
+  .cp-lista a { display: block; padding: 9px 12px; border-bottom: 1px solid var(--borde); color: inherit; text-decoration: none; }
+  .cp-lista a:last-child { border-bottom: 0; }
+  .cp-lista a.sel { background: #eff6ff; border-left: 3px solid var(--azul, #1f6feb); }
+  .cp-lista small { display: block; color: #64748b; }
+  .cp-vars { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+  .cp-vars button { font: 12px ui-monospace, monospace; padding: 3px 8px; border-radius: 99px; border: 1px solid #c7d2fe; background: #eef2ff; color: #3730a3; cursor: pointer; }
+  .cp iframe { width: 100%; height: 560px; border: 1px solid var(--borde); border-radius: 12px; background: #f1f5f9; }
+  .cp textarea { min-height: 180px; }
+  @media (max-width: 1100px) { .cp { grid-template-columns: 1fr; } .cp iframe { height: 460px; } }
+</style>
+<p class="ayuda" style="margin-top:0">Aquí cambias lo que dicen los correos que envía AuraNet. Toca una variable para ponerla donde está el cursor: se cambia sola por el dato de cada cliente. La tabla del detalle, tus formas de pago y el botón los pone AuraNet.<% if (cfg.correo_activo !== '1') { %> <b>Los correos están apagados:</b> enciéndelos en <a href="/configuracion#correo">Configuración → Correos</a>.<% } %></p>
+<div class="cp">
+  <div class="tarjeta cp-lista"><% lista.forEach(x => { %><a href="/correos/plantillas?p=<%= x.k %>" class="<%= x.k === k ? 'sel' : '' %>"><b><%= x.nombre %></b><%= x.cambiada ? ' ✎' : '' %><small><%= x.para %> · <%= x.cuando %></small></a><% }) %></div>
+  <div class="tarjeta"><div class="cab"><%- icono('MailOpen') %><h2><%= t.nombre %></h2><% if (t.cambiada) { %><span class="chip sim">Cambiada</span><% } %></div><div class="cuerpo">
+    <div class="ayuda" style="margin-bottom:8px">Para: <b><%= t.para %></b> · <%= t.cuando %></div>
+    <form method="post" action="/correos/plantillas/<%= k %>" id="cp-f">
+      <div class="campo"><label>Variables</label><div class="cp-vars"><% t.vars.forEach(v => { %><button type="button" data-v="{<%= v %>}">{<%= v %>}</button><% }) %></div></div>
+      <div class="campo"><label>Asunto</label><input name="asunto" maxlength="200" value="<%= t.asunto %>" required></div>
+      <div class="campo"><label>Título (arriba del correo)</label><input name="titulo" maxlength="200" value="<%= t.titulo %>" required></div>
+      <div class="campo"><label>Texto</label><textarea name="texto" maxlength="3000" required><%= t.texto %></textarea></div>
+      <% if (k !== 'personal') { %><div class="campo"><label class="check"><input type="checkbox" name="formas" value="1" <%= t.formas ? 'checked' : '' %>> Poner mis formas de pago (de la Plantilla de factura)</label></div><% } %>
+      <div class="campo"><label class="check"><input type="checkbox" name="boton" value="1" <%= t.boton ? 'checked' : '' %>> Botón <%= k === 'personal' ? '"Abrir en AuraNet"' : '"Ver mi cuenta" (su portal)' %></label></div>
+      <% if (k === 'acceso') { %><div class="ayuda">Este mismo texto se usa al enviar el acceso por WhatsApp desde la ficha del cliente.</div><% } %>
+      <div class="pie-form">
+        <% if (t.cambiada) { %><span id="cp-r1" style="margin-right:auto"><button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('cp-r2').hidden=false">Volver a la original</button></span>
+        <span id="cp-r2" hidden style="margin-right:auto"><small>¿Volver al texto original?</small> <button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('cp-r1').hidden=false">No</button> <button class="btn peq rojo" name="restaurar" value="1" formnovalidate>Sí</button></span><% } %>
+        <button class="btn prim"><%- icono('Save') %>Guardar</button></div>
+    </form>
+  </div></div>
+  <div><div class="ayuda" style="margin-bottom:6px">Vista previa con datos de ejemplo · <b id="cp-asunto"><%= vista.asunto %></b></div><iframe id="cp-vista" title="Vista previa"></iframe></div>
+</div>
+<script>
+(function () {
+  const f = document.getElementById('cp-f'), ifr = document.getElementById('cp-vista');
+  ifr.srcdoc = <%- JSON.stringify(vista.html).replace(/</g, '\\u003c') %>;
+  let enfocado = f.texto;
+  [f.asunto, f.titulo, f.texto].forEach((x) => x.addEventListener('focus', () => (enfocado = x)));
+  document.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { const el = enfocado, i = el.selectionStart ?? el.value.length, j = el.selectionEnd ?? i; el.value = el.value.slice(0, i) + b.dataset.v + el.value.slice(j); el.focus(); el.selectionStart = el.selectionEnd = i + b.dataset.v.length; previa(); }));
+  let tm = null;
+  const previa = () => { clearTimeout(tm); tm = setTimeout(async () => {
+    const r = await fetch('/correos/plantillas/<%= k %>/vista', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ asunto: f.asunto.value, titulo: f.titulo.value, texto: f.texto.value, formas: f.formas ? f.formas.checked : false, boton: f.boton.checked }) }).then((x) => x.json());
+    if (r.error) return; ifr.srcdoc = r.html; document.getElementById('cp-asunto').textContent = r.asunto;
+  }, 300); };
+  f.addEventListener('input', previa); f.addEventListener('change', previa);
+})();
+</script>
+<%- include('partials/bottom') %>

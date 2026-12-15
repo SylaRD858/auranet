@@ -43,12 +43,7 @@ function buscarAcceso(base, dato, clave) {
 const lower = (t) => String(t || '').toLowerCase();
 
 // Mensaje con el acceso, para WhatsApp o correo
-function mensajeAcceso(c, cfg, url) {
-  const nom = String(c.nombre || '').split(/\s+/)[0];
-  return `Hola ${nom}, este es tu acceso a Mi cuenta de ${cfg.nombre_empresa || 'tu internet'}:\n${url}\n\n`
-    + `Entra con tu teléfono${c.telefono ? ' (' + c.telefono + ')' : ''} o tu código ${c.codigo}\nPIN: ${c.portal_pin}\n\n`
-    + 'Ahí puedes ver lo que debes, tus facturas, reportar un pago o una avería y ver tu WiFi.';
-}
+function mensajeAcceso(c, cfg, url) { return require('./correo').textoAcceso(c, url); } // misma plantilla que el correo (Plantillas de correo)
 
 // ---------- pagos reportados ----------
 const carpeta = () => { const d = path.join(DATA_DIR, 'comprobantes', String((empresaActual() || {}).id || 0)); fs.mkdirSync(d, { recursive: true }); return d; };

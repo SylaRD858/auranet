@@ -3,7 +3,7 @@ titulo: Correos desde AuraNet (Gmail)
 resumen: Enviar facturas, recibos, recordatorios, avisos de corte y avisos al personal con el Gmail de tu empresa.
 grupo: Configuración
 para: personal
-rutas: /configuracion
+rutas: /configuracion, /correos/plantillas
 orden: 20
 ---
 AuraNet envía los correos con el **Gmail de tu empresa**. Es gratis, hasta unos 500 al día.
@@ -19,3 +19,6 @@ AuraNet envía los correos con el **Gmail de tu empresa**. Es gratis, hasta unos
 - El **acceso al portal** se envía desde la ficha del cliente con **Enviar por correo**.
 
 Si Gmail rechaza la contraseña, sale un aviso en rojo en Configuración → Correos.
+
+## Cambiar lo que dicen los correos
+En **Ajustes → Plantillas de correo** eliges un correo (factura, recibo, recordatorio, vencida, corte, acceso al portal o aviso al personal) y cambias su **asunto**, **título** y **texto**. Toca una **variable** como `{nombre}` o `{monto}` para ponerla: se cambia sola por el dato de cada cliente. A la derecha ves cómo queda. Con **Volver a la original** regresas al texto que trae AuraNet. El texto del **acceso al portal** también se usa al enviarlo por WhatsApp.

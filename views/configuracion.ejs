@@ -65,7 +65,7 @@
       <%- ch('correo_corte', 'Al cliente: aviso de <b>corte</b> cuando se le suspende') %>
       <%- ch('correo_personal', 'Al personal: los <b>avisos</b> (pagos reportados, tickets, caídas…) a quien tenga correo en Equipo') %>
     </div>
-    <div class="ayuda">Solo les llega a los clientes que tienen correo en su ficha. El acceso al portal se envía desde la ficha del cliente.</div></div>
+    <div class="ayuda">Solo les llega a los clientes que tienen correo en su ficha. El acceso al portal se envía desde la ficha del cliente. El texto de cada correo lo cambias en <a href="/correos/plantillas">Plantillas de correo</a>.</div></div>
   <div class="campo ancho" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <button class="btn peq" formaction="/configuracion/correo-prueba" formmethod="post" formnovalidate><%- icono('Send') %>Enviar un correo de prueba</button>
     <small class="ayuda">Guarda lo escrito y manda la prueba a <%= usuario.email || cfg.correo_usuario || 'tu Gmail' %>.<% if (correoEstado) { %> Últimas 24 h: <%= correoEstado.hoy || 0 %> enviados<%= correoEstado.pendientes ? ', ' + correoEstado.pendientes + ' en cola' : '' %><%= correoEstado.errores ? ', ' + correoEstado.errores + ' con error' : '' %>.<% } %></small>
