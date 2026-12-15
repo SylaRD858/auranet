@@ -18,6 +18,6 @@ Ve a **Clientes → Nuevo cliente**.
 4. **Facturación**: si viene de otro sistema y ya pagó, pon hasta qué fecha (**Pagado hasta**) para que no se le cobre de nuevo.
 5. **Vendido por / Instalado por**: quién lo vendió y quién lo instaló. Sirve para las comisiones.
 
-Toca **Guardar**. AuraNet lo crea también en el router.
+Toca **Guardar**. El sistema lo crea también en el router.
 
 > Un cliente puede tener **varios servicios** (por ejemplo, la casa y el negocio). Se agregan desde su ficha con **Agregar servicio**.

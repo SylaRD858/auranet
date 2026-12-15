@@ -92,7 +92,7 @@ async function recibir(body) {
     if (ch.field === 'history') { guardarHistorial(v); continue; }
     if (ch.field === 'account_update' && /PARTNER_REMOVED/.test(JSON.stringify(v))) {
       db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('wa_activo', '0')").run();
-      db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('wa_error', ?)").run('Se desconectó AuraNet desde la app WhatsApp Business. Vuelve a conectarlo en Ajustes → WhatsApp con IA.');
+      db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('wa_error', ?)").run('Se desconectó el sistema desde la app WhatsApp Business. Vuelve a conectarlo en Ajustes → WhatsApp con IA.');
       continue;
     }
     for (const m of v.messages || []) {
@@ -298,7 +298,7 @@ async function graph(ruta, { token, metodo = 'GET', cuerpo } = {}) {
   return j;
 }
 async function conectarCoexistencia({ code, waba_id, phone_number_id }) {
-  const a = appMeta(); if (!a.lista) throw new Error('Falta configurar la app de Meta de AuraNet');
+  const a = appMeta(); if (!a.lista) throw new Error('Falta configurar la app de Meta del sistema');
   if (!code || !waba_id) throw new Error('Meta no devolvió los datos de la conexión. Intenta de nuevo.');
   const tk = await graph(`oauth/access_token?client_id=${encodeURIComponent(a.appId)}&client_secret=${encodeURIComponent(a.secreto)}&code=${encodeURIComponent(code)}`);
   const token = tk.access_token; if (!token) throw new Error('Meta no dio el permiso de acceso');

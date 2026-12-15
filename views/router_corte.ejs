@@ -32,7 +32,7 @@
   <div class="tarjeta"><div class="cab"><%- icono('Router') %><h2>Estado en el router</h2></div><div class="cuerpo">
     <% if (!estado) { %><p class="ayuda" style="margin:0"><%= r.simulacion ? 'Sin datos (simulación).' : 'No se pudo leer el router.' %></p>
     <% } else { %>
-      <div class="estado-router"><span class="punto <%= estado.instaladas ? 'on' : 'off' %>"></span><strong><%= estado.instaladas ? 'Reglas de AuraNet instaladas (' + estado.instaladas + ')' : 'Reglas de AuraNet sin instalar' %></strong></div>
+      <div class="estado-router"><span class="punto <%= estado.instaladas ? 'on' : 'off' %>"></span><strong><%= estado.instaladas ? 'Reglas del sistema instaladas (' + estado.instaladas + ')' : 'Reglas del sistema sin instalar' %></strong></div>
       <div class="ficha" style="margin-top:10px"><dl>
         <dt>En la lista "<%= r.lista_corte %>"</dt><dd><%= estado.enLista %> IP</dd>
         <dt>Proxy del router</dt><dd><%= estado.proxy.activo ? 'Activo (puerto ' + estado.proxy.puerto + ')' : 'Apagado' %></dd>
@@ -49,7 +49,7 @@
     <% } %>
     <% if (!r.simulacion && r.metodo_corte !== 'deshabilitar') { %>
     <div class="pie-form" style="margin-top:14px;flex-wrap:wrap">
-      <% if (estado && estado.instaladas) { %><form class="enlinea" method="post" action="/routers/<%= r.id %>/corte/quitar" onsubmit="return confirm('¿Quitar las reglas de AuraNet? Los suspendidos volverán a navegar si no hay otras reglas de corte.')"><button class="btn"><%- icono('Trash2') %>Quitar reglas</button></form><% } %>
+      <% if (estado && estado.instaladas) { %><form class="enlinea" method="post" action="/routers/<%= r.id %>/corte/quitar" onsubmit="return confirm('¿Quitar las reglas del sistema? Los suspendidos volverán a navegar si no hay otras reglas de corte.')"><button class="btn"><%- icono('Trash2') %>Quitar reglas</button></form><% } %>
       <form class="enlinea" method="post" action="/routers/<%= r.id %>/corte/instalar" onsubmit="return confirm('Se van a agregar estas reglas al firewall de <%= r.nombre.replace(/'/g, '') %>. Solo afectan a las IP que estén en la lista &quot;<%= r.lista_corte %>&quot; (ahora <%= estado ? estado.enLista : '?' %>). ¿Instalar?')"><button class="btn prim"><%- icono('ShieldBan') %><%= estado && estado.instaladas ? 'Reinstalar reglas' : 'Instalar reglas de suspensión' %></button></form>
     </div>
     <% } %>

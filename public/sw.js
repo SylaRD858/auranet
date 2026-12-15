@@ -1,11 +1,11 @@
-// AuraNet: recibe las notificaciones (tickets nuevos, asignaciones) aunque la página esté cerrada.
+// Recibe las notificaciones (tickets nuevos, asignaciones) aunque la página esté cerrada.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener('push', (e) => {
   let d = {};
-  try { d = e.data ? e.data.json() : {}; } catch { d = { titulo: 'AuraNet', texto: e.data && e.data.text() }; }
-  e.waitUntil(self.registration.showNotification(d.titulo || 'AuraNet', {
+  try { d = e.data ? e.data.json() : {}; } catch { d = { titulo: 'Aviso', texto: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(d.titulo || 'Aviso', {
     body: d.texto || '',
     icon: '/static/icono-192.png',
     badge: '/static/insignia.png',

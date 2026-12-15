@@ -30,7 +30,7 @@
   const b64 = (s) => { const p = '='.repeat((4 - (s.length % 4)) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
   async function registro() { return navigator.serviceWorker.register('/sw.js', { scope: '/' }); }
   async function pintarPush() {
-    if (!soporta) { pie.innerHTML = /iPhone|iPad/.test(navigator.userAgent) ? '<small>En iPhone: toca Compartir → "Agregar a pantalla de inicio", abre AuraNet desde ese icono y activa aquí las notificaciones.</small>' : '<small>Este navegador no permite notificaciones.</small>'; return; }
+    if (!soporta) { pie.innerHTML = /iPhone|iPad/.test(navigator.userAgent) ? '<small>En iPhone: toca Compartir → "Agregar a pantalla de inicio", abre el sistema desde ese icono y activa aquí las notificaciones.</small>' : '<small>Este navegador no permite notificaciones.</small>'; return; }
     const reg = await registro(); const sus = await reg.pushManager.getSubscription(); conPush = !!sus;
     if (Notification.permission === 'denied') { pie.innerHTML = '<small>Las notificaciones están bloqueadas para este sitio. Actívalas en los ajustes del navegador.</small>'; return; }
     pie.innerHTML = sus ? '<small>✓ Este equipo recibe notificaciones.</small> <button type="button" class="enlace" id="push-probar">Probar</button> · <button type="button" class="enlace" id="push-quitar">Quitar</button>'
@@ -103,7 +103,7 @@ window.addEventListener('pageshow', () => document.querySelectorAll('form[data-e
   new MutationObserver(() => { clearTimeout(pend); pend = setTimeout(todo, 100); }).observe(document.body, { childList: true, subtree: true });
 })();
 </script>
-<% if (typeof version !== 'undefined' && version) { %><div style="text-align:center;font-size:11px;color:#9aa3b2;padding:10px 0 16px">AuraNet · versión <%= version %></div><% } %>
+<% if (typeof version !== 'undefined' && version) { %><div style="text-align:center;font-size:11px;color:#9aa3b2;padding:10px 0 16px">Versión <%= version %></div><% } %>
 <script src="/static/ayuda.js?v=<%= typeof version !== 'undefined' ? version : '' %>"></script>
 <script>
 // Menú lateral del teléfono: se cierra al elegir una opción o con Esc

@@ -2,6 +2,8 @@
 // empresa. No es oficial: WhatsApp puede bloquear el número si lo ve como un robot. Para bajar el riesgo: solo se contesta a
 // quien escribe, se espera y se muestra "escribiendo…" antes de contestar, y nada de envíos masivos.
 const fs = require('fs'), path = require('path');
+// Nombre con el que sale en "Dispositivos vinculados" del WhatsApp: el de la empresa
+const nombreDispositivo = () => { try { return String(require('./db').config().nombre_empresa || 'Sistema').slice(0, 30); } catch { return 'Sistema'; } };
 const { DATA_DIR, conEmpresa, config, empresas } = require('./db');
 
 const conexiones = new Map(); // empresa ('0' = principal) → { sock, qr, estado, numero, error, desde, propios }
@@ -27,7 +29,7 @@ async function conectar(emp) {
   const { state, saveCreds } = await B.useMultiFileAuthState(carpeta(emp));
   let version; try { version = (await B.fetchLatestBaileysVersion()).version; } catch { /* la que trae la librería */ }
   const logger = require('pino')({ level: 'silent' });
-  const sock = B.makeWASocket({ auth: state, logger, ...(version ? { version } : {}), browser: B.Browsers ? B.Browsers.ubuntu('AuraNet') : ['AuraNet', 'Chrome', '1.0'],
+  const sock = B.makeWASocket({ auth: state, logger, ...(version ? { version } : {}), browser: B.Browsers ? B.Browsers.ubuntu(nombreDispositivo()) : [nombreDispositivo(), 'Chrome', '1.0'],
     markOnlineOnConnect: false, syncFullHistory: false, printQRInTerminal: false, generateHighQualityLinkPreview: false });
   c.sock = sock;
   sock.ev.on('creds.update', saveCreds);

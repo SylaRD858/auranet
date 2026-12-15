@@ -88,7 +88,7 @@ async function estado() {
 function script(r) {
   const q = (s) => String(s).replace(/(["\\$])/g, '\\$1');
   return [
-    '# AuraNet: conexion con el servidor',
+    '# Sistema: conexion con el servidor',
     '/interface ovpn-client remove [find comment="AuraNet"]',
     // RouterOS 7 llama al cifrado "aes256-cbc"; RouterOS 6 (y algunos 7 viejos) "aes256". Va en variable:
     // escrito directo, un nombre que esa versión no conoce da "syntax error" y no se ejecuta nada de la línea.
@@ -101,7 +101,7 @@ function script(r) {
     ':local aa [/ip service get [find name=api] address]; :if ([:len $aa] > 0) do={:local s ""; :foreach x in=$aa do={:if ($x != 10.99.0.1/32) do={:set s ($s . $x . ",")}}; /ip service set [find name=api] address=($s . "10.99.0.1/32")}',
     '/ip firewall filter remove [find comment="AuraNet"]',
     ':if ([:len [/ip firewall filter find]] > 0) do={/ip firewall filter add chain=input in-interface=auranet-vpn action=accept comment="AuraNet" place-before=[:pick [/ip firewall filter find] 0]} else={/ip firewall filter add chain=input in-interface=auranet-vpn action=accept comment="AuraNet"}',
-    ':put "AuraNet: listo"',
+    ':put "Sistema: listo"',
     '',
   ].join('\n');
 }

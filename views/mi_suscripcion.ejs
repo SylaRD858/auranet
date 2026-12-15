@@ -14,7 +14,7 @@
     <div class="sus-cifras">
       <div><span>Tus clientes</span><strong><%= c.activosAhora %> <small style="font-size:14px;opacity:.85">activos</small></strong><small><%= c.registradosAhora %> registrados<%= c.limite ? ' · tu plan cubre hasta ' + c.limite + ' activos' : '' %></small></div>
       <% if (c.modo === 'gratis') { %>
-        <div><span>Tu plan</span><strong><%= c.plan ? c.plan.nombre : 'AuraNet' %></strong><small>Gratis · sin costo<%= c.limite ? ' hasta ' + c.limite + ' clientes activos' : ' mientras siga así' %></small></div>
+        <div><span>Tu plan</span><strong><%= c.plan ? c.plan.nombre : 'Gratis' %></strong><small>Gratis · sin costo<%= c.limite ? ' hasta ' + c.limite + ' clientes activos' : ' mientras siga así' %></small></div>
 
       <% } else { %>
         <div><span><%= c.debe > 0 ? 'Debes' : 'Balance' %></span><strong><%= mon(c.debe) %></strong><small><%= c.debe > 0 && c.vieja ? 'La más vieja vence el ' + fecha(c.vieja.vence) : c.saldoAFavor > 0 ? 'Tienes ' + mon(c.saldoAFavor) + ' a favor' : 'Nada pendiente' %></small></div>
@@ -53,7 +53,7 @@
         <% if (c.limite) { %><div class="sus-limite <%= c.excede ? 'excede' : '' %>"><div><span>Clientes activos</span><strong><%= c.activosAhora %> de <%= c.limite %></strong></div><div class="barra"><i style="width:<%= Math.min(100, Math.round(c.activosAhora / c.limite * 100)) %>%"></i></div>
           <small>Cuentan solo los <strong>activos</strong> (tienes <%= c.registradosAhora %> registrados).<% if (c.excede) { %> Pasaste del límite de tu plan.<% } else if (c.activosAhora / c.limite >= 0.85) { %> Te estás acercando al límite.<% } %></small></div><% } %>
         <% if (c.siguiente) { %><div class="sus-sig"><%- icono('TrendingUp') %><span>Si pasas de <strong><%= c.limite %> activos</strong>, pasas solo al plan <strong><%= c.siguiente.nombre %></strong>: <%= c.siguiente.tipo === 'fijo' ? (c.siguiente.precio > 0 ? mon(c.siguiente.precio) + ' al mes' : 'gratis') : mon(c.siguiente.precio) + ' por cliente activo' %><%= c.siguiente.limite ? ', hasta ' + c.siguiente.limite + ' activos' : '' %>.</span></div><% } %>
-        <% } else { %><p style="margin:0 0 10px">Usas AuraNet <strong>sin costo</strong>.</p><% } %>
+        <% } else { %><p style="margin:0 0 10px">Usas el sistema <strong>sin costo</strong>.</p><% } %>
         <% if (c.descuento && c.modo !== 'gratis') { %><div class="sus-oferta"><%- icono('Tag') %><span><strong><%= c.descuento.nota || 'Descuento' %>:</strong> <%= c.descuento.tipo === 'porciento' ? c.descuento.valor + '% menos' : mon(c.descuento.valor) + ' menos al mes' %><%= c.descuento.hasta ? ' hasta el ' + fecha(c.descuento.hasta) : '' %></span></div><% } %>
         <% if (c.plan && c.plan.descripcion) { %><div class="sus-incluye"><% c.plan.descripcion.split('\n').filter(x => x.trim()).forEach(x => { %><div><%- icono('Check') %><span><%= x.replace(/^[-•*]\s*/, '') %></span></div><% }) %></div><% } %>
         <% if (c.modo !== 'gratis') { %>

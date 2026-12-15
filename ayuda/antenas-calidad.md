@@ -7,7 +7,7 @@ rutas: /antenas, /calidad
 orden: 3
 ---
 ## Antenas
-En **Antenas** registras tus **AP y enlaces**: IP, usuario y cómo llega el sistema a ellas. AuraNet las vigila y te avisa si se caen.
+En **Antenas** registras tus **AP y enlaces**: IP, usuario y cómo llega el sistema a ellas. El sistema las vigila y te avisa si se caen.
 
 ## Calidad de la red
 En **Calidad de la red** ves:

@@ -368,7 +368,7 @@ function ordenWifi(e, w, que) {
   if (r.wifi5 && (w.ssid5 || w.ssid24) && (w.ssid5 || w.ssid24 + ' 5G') !== r.wifi5.ssid) v.push([r.wifi5.rutaSsid, w.ssid5 || w.ssid24 + ' 5G', 'string']);
   if (r.wifi5 && (w.clave5 || w.clave24)) v.push([r.wifi5.rutaClave, w.clave5 || w.clave24, 'string']);
   if (!v.length) return null;
-  try { return encolar(e.id, 'spv', { valores: v, intentos: intentosPara(e, v), grupo: 'wifi', que }, 'AuraNet'); } catch { return null; }
+  try { return encolar(e.id, 'spv', { valores: v, intentos: intentosPara(e, v), grupo: 'wifi', que }, 'Sistema'); } catch { return null; }
 }
 
 function fase2(s, reset) {
@@ -407,7 +407,7 @@ function fase2(s, reset) {
     if (c && c.pppoe_usuario && r.pppoe && (r.pppoe.usuario !== c.pppoe_usuario || c.pppoe_password)) {
       const v = [[r.pppoe.rutaUsuario, c.pppoe_usuario, 'string']];
       if (c.pppoe_password) v.push([r.pppoe.rutaClave, c.pppoe_password, 'string']);
-      try { encolar(e.id, 'spv', { valores: v, intentos: intentosPara(e, v), que: 'PPPoE de vuelta tras el reset' }, 'AuraNet'); } catch { /* nada */ }
+      try { encolar(e.id, 'spv', { valores: v, intentos: intentosPara(e, v), que: 'PPPoE de vuelta tras el reset' }, 'Sistema'); } catch { /* nada */ }
     }
     let w = {}; try { w = JSON.parse(e.wifi_deseado || '{}'); } catch { /* nada */ }
     if (!w.ssid24 && !w.ssid5) w = wifiDeCliente(c) || {};

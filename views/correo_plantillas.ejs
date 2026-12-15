@@ -11,7 +11,7 @@
   .cp textarea { min-height: 180px; }
   @media (max-width: 1100px) { .cp { grid-template-columns: 1fr; } .cp iframe { height: 460px; } }
 </style>
-<p class="ayuda" style="margin-top:0">Aquí cambias lo que dicen los correos que envía AuraNet. Toca una variable para ponerla donde está el cursor: se cambia sola por el dato de cada cliente. La tabla del detalle, tus formas de pago y el botón los pone AuraNet.<% if (cfg.correo_activo !== '1') { %> <b>Los correos están apagados:</b> pon tu Gmail y enciéndelos en <a href="/configuracion#correo">Configuración → Correos</a>.<% } else { %> El Gmail que envía se configura en <a href="/configuracion#correo">Configuración → Correos</a>.<% } %></p>
+<p class="ayuda" style="margin-top:0">Aquí cambias lo que dicen los correos que envía el sistema. Toca una variable para ponerla donde está el cursor: se cambia sola por el dato de cada cliente. La tabla del detalle, tus formas de pago y el botón los pone el sistema.<% if (cfg.correo_activo !== '1') { %> <b>Los correos están apagados:</b> pon tu Gmail y enciéndelos en <a href="/configuracion#correo">Configuración → Correos</a>.<% } else { %> El Gmail que envía se configura en <a href="/configuracion#correo">Configuración → Correos</a>.<% } %></p>
 <div class="cp">
   <div class="tarjeta cp-lista"><% lista.forEach(x => { %><a href="/correos/plantillas?p=<%= x.k %>" class="<%= x.k === k ? 'sel' : '' %>"><b><%= x.nombre %></b><%= x.cambiada ? ' ✎' : '' %><small><%= x.para %> · <%= x.cuando %></small></a><% }) %></div>
   <div class="tarjeta"><div class="cab"><%- icono('MailOpen') %><h2><%= t.nombre %></h2><% if (t.cambiada) { %><span class="chip sim">Cambiada</span><% } %></div><div class="cuerpo">
@@ -22,7 +22,7 @@
       <div class="campo"><label>Título (arriba del correo)</label><input name="titulo" maxlength="200" value="<%= t.titulo %>" required></div>
       <div class="campo"><label>Texto</label><textarea name="texto" maxlength="3000" required><%= t.texto %></textarea></div>
       <% if (k !== 'personal') { %><div class="campo"><label class="check"><input type="checkbox" name="formas" value="1" <%= t.formas ? 'checked' : '' %>> Poner mis formas de pago (de la Plantilla de factura)</label></div><% } %>
-      <div class="campo"><label class="check"><input type="checkbox" name="boton" value="1" <%= t.boton ? 'checked' : '' %>> Botón <%= k === 'personal' ? '"Abrir en AuraNet"' : '"Ver mi cuenta" (su portal)' %></label></div>
+      <div class="campo"><label class="check"><input type="checkbox" name="boton" value="1" <%= t.boton ? 'checked' : '' %>> Botón <%= k === 'personal' ? '"Abrir en el sistema"' : '"Ver mi cuenta" (su portal)' %></label></div>
       <% if (k === 'acceso') { %><div class="ayuda">Este mismo texto se usa al enviar el acceso por WhatsApp desde la ficha del cliente.</div><% } %>
       <div class="pie-form">
         <% if (t.cambiada) { %><span id="cp-r1" style="margin-right:auto"><button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('cp-r2').hidden=false">Volver a la original</button></span>

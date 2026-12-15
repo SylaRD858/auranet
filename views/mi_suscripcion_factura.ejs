@@ -59,7 +59,7 @@
   </div>
   <div class="cuerpo">
     <div class="datos">
-      <div><h3>Facturado a</h3><p><strong><%= e.nombre %></strong></p><p class="ayuda" style="color:var(--suave)">Revendedor del sistema AuraNet</p></div>
+      <div><h3>Facturado a</h3><p><strong><%= e.nombre %></strong></p><p class="ayuda" style="color:var(--suave)">Revendedor del sistema</p></div>
       <div><h3>Período</h3><p><strong><%= mes %></strong></p><p style="color:var(--suave)"><%= f.registrados != null ? f.registrados + ' clientes registrados · ' : '' %><strong style="color:var(--tinta)"><%= f.clientes %> activos</strong> el <%= fch(f.emitida) %></p></div>
     </div>
     <div class="fechas">
@@ -70,9 +70,9 @@
     <table>
       <thead><tr><th>Descripción</th><th class="num">Cant.</th><th class="num">Precio</th><th class="num">Importe</th></tr></thead>
       <tbody>
-        <% if (anualF) { %><tr><td><strong>Sistema AuraNet<%= f.plan_nombre ? ' · Plan ' + f.plan_nombre : '' %> · 12 meses</strong><small><%= mes %></small></td><td class="num">12</td><td class="num"><%= mon(f.precio) %></td><td class="num"><%= mon(base) %></td></tr>
+        <% if (anualF) { %><tr><td><strong>Sistema<%= f.plan_nombre ? ' · Plan ' + f.plan_nombre : '' %> · 12 meses</strong><small><%= mes %></small></td><td class="num">12</td><td class="num"><%= mon(f.precio) %></td><td class="num"><%= mon(base) %></td></tr>
         <% } else { %>
-        <tr><td><strong>Sistema AuraNet<%= f.plan_nombre ? ' · Plan ' + f.plan_nombre : '' %> · <%= mes %></strong><small><%= fijo ? 'Monto mensual cerrado' + (f.limite ? ', hasta ' + f.limite + ' clientes activos' : '') + ' · tenía ' + f.clientes + ' activos' : 'Gestión de clientes, facturación, MikroTik, OLT, ONU, inventario y soporte, por cliente activo' %></small></td>
+        <tr><td><strong>Sistema<%= f.plan_nombre ? ' · Plan ' + f.plan_nombre : '' %> · <%= mes %></strong><small><%= fijo ? 'Monto mensual cerrado' + (f.limite ? ', hasta ' + f.limite + ' clientes activos' : '') + ' · tenía ' + f.clientes + ' activos' : 'Gestión de clientes, facturación, MikroTik, OLT, ONU, inventario y soporte, por cliente activo' %></small></td>
           <td class="num"><%= fijo ? 1 : f.clientes %></td><td class="num"><%= mon(fijo ? sub : f.precio) %></td><td class="num"><%= mon(sub) %></td></tr>
         <% } %>
         <% if (minimo && !anualF) { %><tr><td><strong>Ajuste al mínimo mensual</strong><small>El plan tiene un mínimo de <%= mon(base) %> al mes</small></td><td class="num">1</td><td class="num"><%= mon(base - sub) %></td><td class="num"><%= mon(base - sub) %></td></tr><% } %>

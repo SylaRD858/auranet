@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Prueba AuraNet gratis · sistema para WISP e ISP</title>
+<title>Prueba gratis · sistema para WISP e ISP</title>
 <link rel="icon" href="/static/favicon.png">
 <style>
   :root { --tinta: #14213d; --suave: #5b6478; --borde: #e3e7ef; --marca: #1f6feb; }
@@ -36,8 +36,8 @@
 </head>
 <body>
 <header class="cab">
-  <img src="/static/logo.png" alt="AuraNet">
-  <h1><%= listo ? '¡Tu empresa está lista!' : 'Maneja tu WISP o ISP con AuraNet' %></h1>
+  <img src="/static/logo.png" alt="El sistema">
+  <h1><%= listo ? '¡Tu empresa está lista!' : 'Maneja tu WISP o ISP desde un solo lugar' %></h1>
   <% if (!listo && !cerrado) { %><p>Clientes, facturación, cortes y reconexión automática con MikroTik, OLT y ONU remotas, tickets, inventario y más. Crea tu cuenta y empieza a probar hoy.</p>
   <div class="puntos"><span>Sin tarjeta</span><span><%= nuevas && nuevas.plan && nuevas.plan.tipo === 'fijo' && !(nuevas.plan.precio > 0) ? 'Gratis hasta ' + nuevas.plan.limite + ' clientes' : nuevas && nuevas.dias ? nuevas.dias + ' días gratis' : 'Prueba gratis' %></span><span>Tus datos aparte</span></div><% } %>
 </header>

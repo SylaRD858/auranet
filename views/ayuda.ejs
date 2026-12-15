@@ -1,7 +1,7 @@
 <% if (esCliente) { %><!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ayuda</title><link rel="stylesheet" href="/static/app.css?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></head><body style="padding:16px"><a href="/mi-cuenta">← Mi cuenta</a><% } else { %><%- include('partials/top', { titulo: 'Ayuda' }) %><% } %>
 <%- include('partials/ayuda_estilo') %>
 <div class="ay-wrap">
-  <h1 style="margin:0 0 4px">Manual de AuraNet</h1>
+  <h1 style="margin:0 0 4px">Manual del sistema</h1>
   <p class="ayuda" style="margin:0 0 14px">Busca lo que quieres hacer. Los que dicen <b>Hazlo conmigo</b> te llevan paso a paso sobre la pantalla real.</p>
   <form class="ay-busca" method="get"><input name="q" value="<%= busca %>" placeholder="Ej.: cobrar, cortar a un cliente, subir ONU, cuadre de caja…" autofocus>
     <% if (para) { %><input type="hidden" name="para" value="<%= para %>"><% } %><button class="btn prim"><%- icono('Search') %>Buscar</button></form>

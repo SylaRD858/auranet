@@ -2,13 +2,13 @@
   "crear-cliente": { "titulo": "Registrar un cliente", "pasos": [
     { "ruta": "/clientes", "ir": "/clientes", "sel": "a[href=\"/clientes/nuevo\"]", "texto": "Para registrar un cliente nuevo, toca <b>Nuevo cliente</b>.", "espera": "click" },
     { "ruta": "/clientes/nuevo", "ir": "/clientes/nuevo", "sel": "[name=nombre]", "texto": "Escribe el <b>nombre completo</b> del cliente, como sale en su cédula." },
-    { "ruta": "/clientes/nuevo", "sel": "[name=telefono]", "texto": "Su <b>teléfono o WhatsApp</b>. Con él se le puede escribir directo desde AuraNet." },
+    { "ruta": "/clientes/nuevo", "sel": "[name=telefono]", "texto": "Su <b>teléfono o WhatsApp</b>. Con él se le puede escribir directo desde el sistema." },
     { "ruta": "/clientes/nuevo", "sel": "[name=zona_id]", "texto": "La <b>zona</b> donde vive. La zona decide qué día se le factura y cuándo se le corta." },
     { "ruta": "/clientes/nuevo", "sel": "[name=sector]", "texto": "El <b>sector o barrio</b> y la dirección ayudan al técnico y al cobrador a llegar." },
     { "ruta": "/clientes/nuevo", "sel": "[name=plan_id]", "texto": "El <b>plan</b> de internet que contrató. De aquí sale lo que paga cada mes." },
     { "ruta": "/clientes/nuevo", "sel": "[name=router_id]", "texto": "El <b>router MikroTik</b> por donde se conecta." },
     { "ruta": "/clientes/nuevo", "sel": "[name=conexion]", "texto": "<b>Cómo se conecta</b>: por PPPoE (usuario y clave) o por IP fija. Según lo que elijas, salen los campos que hacen falta." },
-    { "ruta": "/clientes/nuevo", "sel": "form .pie-form .btn.prim", "texto": "Cuando termines, toca <b>Guardar</b>. AuraNet lo crea también en el router y le genera su WiFi si lo tienes activado." }
+    { "ruta": "/clientes/nuevo", "sel": "form .pie-form .btn.prim", "texto": "Cuando termines, toca <b>Guardar</b>. El sistema lo crea también en el router y le genera su WiFi si lo tienes activado." }
   ]},
   "cobrar": { "titulo": "Cobrar en la oficina", "pasos": [
     { "ruta": "/pagos/nuevo", "ir": "/pagos/nuevo", "sel": "#buscar-pago", "texto": "Escribe el <b>nombre, cédula, código o usuario PPPoE</b> del cliente y toca <b>Buscar</b>." },
@@ -28,7 +28,7 @@
   ]},
   "cuadre-caja": { "titulo": "Hacer el cuadre de caja", "pasos": [
     { "ruta": "/cobros/caja", "ir": "/cobros/caja", "sel": ".tarjeta", "texto": "En <b>Mi caja</b> está todo lo que cobraste desde tu último cuadre, y los gastos que pagaste con ese dinero." },
-    { "ruta": "/cobros/caja", "sel": "[name=contado]", "texto": "Cuenta el efectivo y escribe <b>cuánto entregas</b>. Si no cuadra, AuraNet anota la diferencia." },
+    { "ruta": "/cobros/caja", "sel": "[name=contado]", "texto": "Cuenta el efectivo y escribe <b>cuánto entregas</b>. Si no cuadra, el sistema anota la diferencia." },
     { "ruta": "/cobros/caja", "sel": "form[action=\"/cobros/caja/cerrar\"] [name=nota]", "texto": "Si falta o sobra, explica por qué en la <b>nota</b>." },
     { "ruta": "/cobros/caja", "sel": "form[action=\"/cobros/caja/cerrar\"] .btn.prim", "texto": "Toca <b>Cerrar y entregar</b>. Quien recibe el dinero lo marca como <b>Recibido</b> en su pantalla." }
   ]},

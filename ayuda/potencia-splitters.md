@@ -1,6 +1,6 @@
 ---
 titulo: Potencia, OLT y splitters
-resumen: Cómo calcula AuraNet la potencia que llega a cada NAP.
+resumen: Cómo calcula el sistema la potencia que llega a cada NAP.
 grupo: Fibra (FTTH)
 para: tecnicos, admin
 rutas: /mapa
@@ -11,7 +11,7 @@ orden: 3
 3. En las **mufas**, anota las fusiones. Si pasan por un splitter, elígelo: balanceado (1x2 a 1x64) o **desbalanceado** 1x2 (10/90, 20/80…). En un desbalanceado son dos fusiones, una por cada rama.
 4. En cada **NAP**, elige el **hilo que entra** a su splitter.
 
-AuraNet va restando lo que pierde la fibra por distancia, cada fusión y cada splitter, y te dice cuánto **llega** a cada NAP y cuánto **sale** a sus puertos:
+El sistema va restando lo que pierde la fibra por distancia, cada fusión y cada splitter, y te dice cuánto **llega** a cada NAP y cuánto **sale** a sus puertos:
 - **verde**: −24 dBm o mejor,
 - **naranja**: hasta −27,
 - **rojo**: llega mal.

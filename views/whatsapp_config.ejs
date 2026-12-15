@@ -11,7 +11,7 @@
 <div>
 <form method="post" action="/whatsapp/configuracion">
 <div class="tarjeta"><div class="cab"><%- icono('Bot') %><h2>Conexión</h2><% if (cfg.wa_activo === '1') { %><span class="chip activo">Encendido</span><% } else { %><span class="chip retirado">Apagado</span><% } %></div><div class="cuerpo"><div class="campos" style="grid-template-columns:1fr">
-  <div class="campo"><label class="check"><input type="checkbox" name="wa_activo" value="1" <%= cfg.wa_activo === '1' ? 'checked' : '' %>> Recibir y contestar los WhatsApp en AuraNet</label></div>
+  <div class="campo"><label class="check"><input type="checkbox" name="wa_activo" value="1" <%= cfg.wa_activo === '1' ? 'checked' : '' %>> Recibir y contestar los WhatsApp en el sistema</label></div>
   <div class="campo"><label class="check"><input type="checkbox" name="wa_ia" value="1" <%= cfg.wa_ia !== '0' ? 'checked' : '' %>> Que la IA conteste sola (si lo apagas, todo va a la bandeja para que conteste tu equipo)</label></div>
   <div class="campo"><label>Cómo se conecta</label>
     <label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:4px 0"><input type="radio" name="wa_modo" value="qr" <%= modoWa === 'qr' ? 'checked' : '' %> onchange="this.form.requestSubmit()" style="margin-top:3px"><span><b>Con código QR</b>: tu mismo número, como WhatsApp Web. Gratis.</span></label>
@@ -46,14 +46,14 @@
   </div>
 </div></div>
 <div class="tarjeta" style="margin-top:16px"><div class="cab"><%- icono('TriangleAlert') %><h2>Antes de conectarlo</h2></div><div class="cuerpo">
-  <p style="margin-top:0">La conexión por QR <b>no es oficial</b>: WhatsApp puede <b>bloquear el número</b> si lo ve como un robot. Para bajar el riesgo, AuraNet:</p>
+  <p style="margin-top:0">La conexión por QR <b>no es oficial</b>: WhatsApp puede <b>bloquear el número</b> si lo ve como un robot. Para bajar el riesgo, el sistema:</p>
   <ul style="margin:0;padding-left:20px;line-height:1.7">
     <li>Solo <b>contesta</b> a quien escribe primero; nunca manda mensajes masivos (los avisos de cobro van por correo).</li>
     <li>Espera unos segundos y muestra <b>"escribiendo…"</b> antes de cada respuesta.</li>
     <li>Si le contestas a un cliente desde tu teléfono, <b>la IA se calla</b> en ese chat.</li>
     <li>Ignora los grupos, los estados y los canales.</li>
   </ul>
-  <p class="ayuda">Tu teléfono sigue funcionando normal: AuraNet es un dispositivo vinculado más (como WhatsApp Web). Para desconectarlo también puedes ir a <b>WhatsApp → Dispositivos vinculados</b> en el teléfono. Si dejas el teléfono apagado o sin internet muchos días, WhatsApp desvincula los dispositivos.</p>
+  <p class="ayuda">Tu teléfono sigue funcionando normal: el sistema es un dispositivo vinculado más (como WhatsApp Web). Para desconectarlo también puedes ir a <b>WhatsApp → Dispositivos vinculados</b> en el teléfono. Si dejas el teléfono apagado o sin internet muchos días, WhatsApp desvincula los dispositivos.</p>
   <p class="ayuda" style="margin-bottom:0"><b>Costo: gratis.</b> No pasa por Meta, así que no hay cobro por mensaje. La IA de Gemini en su plan gratis tampoco cuesta.</p>
 </div></div>
 <script>
@@ -117,7 +117,7 @@
         FB.login(async (r) => {
           if (!r.authResponse || !r.authResponse.code) { if (!/cancel|error/i.test(msg.textContent)) msg.textContent = 'No se completó la conexión.'; return; }
           const d = await esperar() || {};
-          msg.textContent = 'Conectando con AuraNet…';
+          msg.textContent = 'Conectando con el sistema…';
           const res = await fetch('/whatsapp/meta/conectar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: r.authResponse.code, waba_id: d.waba_id, phone_number_id: d.phone_number_id }) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo conectar' }));
           if (res.error) { msg.textContent = 'No se pudo: ' + res.error; return; }
           location.reload();
@@ -126,12 +126,12 @@
     })();
     </script>
   <% } else { %>
-    <div class="aviso"><div><%= esDueno ? 'Primero registra la app de Meta de AuraNet (tarjeta de abajo). Es una sola vez y sirve para todas las empresas.' : 'El administrador de AuraNet todavía no termina de registrar la app de Meta. Cuando lo haga, aquí sale el botón para conectar tu WhatsApp Business.' %></div></div>
+    <div class="aviso"><div><%= esDueno ? 'Primero registra la app de Meta del sistema (tarjeta de abajo). Es una sola vez y sirve para todas las empresas.' : 'El administrador del sistema todavía no termina de registrar la app de Meta. Cuando lo haga, aquí sale el botón para conectar tu WhatsApp Business.' %></div></div>
   <% } %>
 </div></div>
 <% if (esDueno) { %>
-<div class="tarjeta" id="app-meta" style="margin-top:16px"><div class="cab"><%- icono('KeyRound') %><h2>App de Meta de AuraNet (una sola vez)</h2><% if (appMeta.lista) { %><span class="chip activo">Lista</span><% } %></div><div class="cuerpo">
-  <p style="margin-top:0">Para que cada empresa conecte su número con un botón, Meta pide que AuraNet esté registrado como <b>Tech Provider</b>. Lo haces tú una sola vez; las empresas no tienen que hacer nada de esto.</p>
+<div class="tarjeta" id="app-meta" style="margin-top:16px"><div class="cab"><%- icono('KeyRound') %><h2>App de Meta del sistema (una sola vez)</h2><% if (appMeta.lista) { %><span class="chip activo">Lista</span><% } %></div><div class="cuerpo">
+  <p style="margin-top:0">Para que cada empresa conecte su número con un botón, Meta pide que el sistema esté registrado como <b>Tech Provider</b>. Lo haces tú una sola vez; las empresas no tienen que hacer nada de esto.</p>
   <ol class="wc-pasos">
     <li>Crea tu cuenta de desarrollador: <a href="https://developers.facebook.com/" target="_blank" rel="noopener">developers.facebook.com</a>.</li>
     <li>Crea o usa tu portafolio comercial y <b>verifica tu negocio</b>: <a href="https://business.facebook.com/settings/security" target="_blank" rel="noopener">business.facebook.com → Centro de seguridad</a>. Meta puede tardar unos días.</li>
@@ -167,11 +167,11 @@
   </ol>
 </div></details>
 <div class="tarjeta" style="margin-top:16px"><div class="cab"><%- icono('Receipt') %><h2>Lo que cuesta</h2></div><div class="cuerpo">
-  <p style="margin-top:0"><b>AuraNet no cobra nada por esto.</b> Lo que contestas tú desde la app WhatsApp Business sigue <b>gratis</b>. Meta solo cobra lo que envía AuraNet (las respuestas de la IA y lo que contestes desde la bandeja), directo a tu cuenta de Meta. La IA de Gemini en su plan gratis no cuesta.</p>
+  <p style="margin-top:0"><b>El sistema no cobra nada por esto.</b> Lo que contestas tú desde la app WhatsApp Business sigue <b>gratis</b>. Meta solo cobra lo que envía el sistema (las respuestas de la IA y lo que contestes desde la bandeja), directo a tu cuenta de Meta. La IA de Gemini en su plan gratis no cuesta.</p>
   <table class="wc-tabla"><tbody>
     <tr><td>Región</td><td><%= T.region %></td></tr>
     <tr><td>Respuestas a clientes que te escriben</td><td><b><%= T.gratisMes.toLocaleString('en-US') %> gratis al mes</b>, después <b>US$ <%= T.servicio %></b> cada una</td></tr>
-    <tr><td>Mensajes de publicidad (no los usa AuraNet)</td><td>US$ <%= T.marketing %> cada uno</td></tr>
+    <tr><td>Mensajes de publicidad (no los usa el sistema)</td><td>US$ <%= T.marketing %> cada uno</td></tr>
   </tbody></table>
   <div class="ayuda">Tarifas de Meta vigentes desde el <%= T.desde %>. Meta las revisa cada 3 meses.</div>
   <h3 style="margin:14px 0 6px;font-size:15px">Estimado al mes</h3>

@@ -1,6 +1,6 @@
 ---
 titulo: Importar clientes del router
-resumen: Pasar a AuraNet de una vez los usuarios PPPoE y colas que ya tienes en el MikroTik.
+resumen: Pasar al sistema de una vez los usuarios PPPoE y colas que ya tienes en el MikroTik.
 grupo: Clientes
 para: admin, oficina
 rutas: /routers/:id/importar
@@ -13,12 +13,12 @@ En la misma página, **Leer planes del router** trae:
 - los **perfiles PPPoE** con su velocidad (el *rate-limit* del perfil),
 - las **velocidades de las colas simples**, cada una **una sola vez** aunque la usen muchos clientes.
 
-Los que ya tienen plan en AuraNet salen como **ya existe**. Ponle nombre y precio a los nuevos y toca **Crear los planes marcados**. Así, al importar los clientes, cada uno sale con su plan.
+Los que ya tienen plan en el sistema salen como **ya existe**. Ponle nombre y precio a los nuevos y toca **Crear los planes marcados**. Así, al importar los clientes, cada uno sale con su plan.
 
 ## 2. Después los clientes
 
 1. Ve a **Clientes → Importar del router** (o, en la página del router, **Importar clientes**).
-2. Toca **Leer el router**. AuraNet trae los **usuarios PPPoE** y las **colas simples** que todavía no son de ningún cliente.
+2. Toca **Leer el router**. El sistema trae los **usuarios PPPoE** y las **colas simples** que todavía no son de ningún cliente.
 3. Revisa cada fila:
    - **Nombre**: sale del comentario que tiene en el router. Corrígelo si hace falta.
    - **Plan**: se elige solo por el **perfil PPPoE** (o por la velocidad de la cola). Si dice *— Elige —*, ningún plan tiene ese perfil: elige uno.

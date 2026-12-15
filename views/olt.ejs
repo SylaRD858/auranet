@@ -5,7 +5,7 @@
 <% if (!olts.length && !editar) { %>
 <div class="tarjeta"><div class="cuerpo">
   <div class="vacio" style="padding:22px 10px">
-    <p style="margin:0 0 10px">Todavía no hay ninguna OLT. AuraNet la lee por SNMP a través del router (por la VPN), sin abrir nada a internet.</p>
+    <p style="margin:0 0 10px">Todavía no hay ninguna OLT. El sistema la lee por SNMP a través del router (por la VPN), sin abrir nada a internet.</p>
     <% if (puede('olt.gestionar')) { %><a class="btn prim" href="/olt?nueva=1"><%- icono('Plus') %>Agregar OLT</a><% } %>
   </div>
 </div></div>
@@ -98,7 +98,7 @@
       document.querySelectorAll('.olt-snmp').forEach((x) => { x.style.display = s.value === 'snmp' ? '' : 'none'; }); };
     s.addEventListener('change', ver); ver(); })();</script>
   <% if (editar.id) { %>
-  <%- include('partials/eliminar', { accion: '/olt/' + e.id + '/eliminar', nombre: e.nombre, que: 'la OLT', ayuda: 'Se quita de AuraNet con sus ONU y lecturas, y se borra su regla NAT del router. En la OLT no se toca nada.' }) %>
+  <%- include('partials/eliminar', { accion: '/olt/' + e.id + '/eliminar', nombre: e.nombre, que: 'la OLT', ayuda: 'Se quita del sistema con sus ONU y lecturas, y se borra su regla NAT del router. En la OLT no se toca nada.' }) %>
   <% } %>
 </div></div>
 <% } %>

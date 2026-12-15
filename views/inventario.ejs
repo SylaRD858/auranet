@@ -7,7 +7,7 @@
   <div class="seg" style="flex-wrap:wrap"><% TABS.forEach(([k, t]) => { %><a href="/inventario?v=<%= k %>" class="<%= v === k ? 'sel' : '' %>"><%= t %></a><% }) %></div>
   <% if (ges) { %><span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"><a class="btn prim" href="/inventario/entrada"><%- icono('PackagePlus') %>Entrada al almacén</a><a class="btn" href="/inventario/entregar"><%- icono('Truck') %>Entregar a técnico</a></span><% } %>
 </div>
-<% if (nuevos) { %><div class="aviso info"><%- icono('Info') %><div>Se registraron o actualizaron <%= nuevos %> equipo(s) con lo que AuraNet ve en la red (ONU remotas, OLT y antenas de clientes).</div></div><% } %>
+<% if (nuevos) { %><div class="aviso info"><%- icono('Info') %><div>Se registraron o actualizaron <%= nuevos %> equipo(s) con lo que el sistema ve en la red (ONU remotas, OLT y antenas de clientes).</div></div><% } %>
 
 <% const accionesEq = (e) => { if (!ges) return ''; let h = ''; const f = (acc, cont, extra = '') => `<form method="post" action="/inventario/equipos/${e.id}/accion" class="inv-acc"><input type="hidden" name="accion" value="${acc}">${extra}${cont}</form>`;
      const tecSel = `<select name="tecnico_id" required><option value="">Técnico…</option>${tecnicos.map(u => `<option value="${u.id}">${u.nombre}</option>`).join('')}</select>`;
@@ -29,7 +29,7 @@
 <% if (v === 'resumen') { %>
 <div class="dos"><div>
   <div class="tarjeta"><div class="cab"><%- icono('Router') %><h2>Equipos</h2></div><div class="cuerpo sin tabla-scroll">
-    <% const tiposCon = Object.keys(conteo); if (!tiposCon.length) { %><div class="vacio">Todavía no hay equipos. Los instalados salen solos cuando AuraNet los ve en la red; los nuevos se agregan en <a href="/inventario/entrada">Entrada al almacén</a>.</div><% } else { %>
+    <% const tiposCon = Object.keys(conteo); if (!tiposCon.length) { %><div class="vacio">Todavía no hay equipos. Los instalados salen solos cuando el sistema los ve en la red; los nuevos se agregan en <a href="/inventario/entrada">Entrada al almacén</a>.</div><% } else { %>
     <table><thead><tr><th></th><% Object.entries(ESTADOS).forEach(([k, t]) => { %><th style="text-align:center"><%= t %></th><% }) %></tr></thead><tbody>
     <% tiposCon.forEach(t => { %><tr><td><strong><%= TIPOS[t] || t %></strong></td><% Object.keys(ESTADOS).forEach(k => { %><td style="text-align:center"><% if (conteo[t][k]) { %><a href="/inventario?v=equipos&tipo=<%= t %>&estado=<%= k %>"><%= conteo[t][k] %></a><% } else { %><span class="ayuda">—</span><% } %></td><% }) %></tr><% }) %>
     </tbody></table><% } %>
@@ -121,7 +121,7 @@
   </tbody></table><% } %>
 </div></div></div><div>
 <% if (ges) { %><div class="tarjeta"><div class="cab"><%- icono('Receipt') %><h2>Compra con factura</h2></div><div class="cuerpo">
-  <p class="ayuda" style="margin-top:0">Toma la foto de la factura o sube el PDF: AuraNet lee el proveedor, RNC, NCF, fecha, total y los artículos, y tú revisas antes de guardar.</p>
+  <p class="ayuda" style="margin-top:0">Toma la foto de la factura o sube el PDF: el sistema lee el proveedor, RNC, NCF, fecha, total y los artículos, y tú revisas antes de guardar.</p>
   <a class="btn prim" href="/inventario/entrada"><%- icono('ScanText') %>Registrar factura</a>
 </div></div>
 <div class="tarjeta"><div class="cab"><%- icono('Wallet') %><h2>Gasto sin factura</h2></div><div class="cuerpo">

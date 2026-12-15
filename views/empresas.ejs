@@ -26,7 +26,7 @@
         <dt>Creada</dt><dd><%= fecha(e.creada) %></dd>
         <dt>Actividad</dt><dd><%= e.act ? (e.act.ultima ? 'Último movimiento de su gente hace ' + e.act.dias + ' día' + (e.act.dias === 1 ? '' : 's') : 'Nadie de su gente ha entrado todavía') : '—' %></dd>
         <dt>Dueño</dt><dd><%= e.dueno || '—' %><% if (e.telefono) { %> · <%= e.telefono %><% } %><% if (e.correo) { %> · <%= e.correo %><% } %><% if (e.ubicacion) { %> · <%= e.ubicacion %><% } %><% if (e.clientes_aprox) { %> <small class="ayuda">(dijo ~<%= e.clientes_aprox %> clientes)</small><% } %>
-          <% if (wa) { %> <a class="btn peq" href="https://wa.me/<%= wa %>?text=<%= encodeURIComponent('Hola ' + (e.dueno || '') + ', te escribo de AuraNet sobre ' + e.nombre + '.') %>" target="_blank" rel="noopener"><%- icono('MessageCircle') %>WhatsApp</a><% } %>
+          <% if (wa) { %> <a class="btn peq" href="https://wa.me/<%= wa %>?text=<%= encodeURIComponent('Hola ' + (e.dueno || '') + ', te escribo de ' + (cfg.nombre_empresa || '') + ' sobre ' + e.nombre + '.') %>" target="_blank" rel="noopener"><%- icono('MessageCircle') %>WhatsApp</a><% } %>
           <details style="display:inline-block"><summary class="ayuda" style="cursor:pointer;display:inline">editar</summary>
             <form method="post" action="/empresas/<%= e.id %>/contacto" class="campos" style="margin-top:6px;grid-template-columns:1fr 1fr">
               <div class="campo"><label>Nombre</label><input name="dueno" value="<%= e.dueno || '' %>"></div><div class="campo"><label>WhatsApp</label><input name="telefono" inputmode="tel" value="<%= e.telefono || '' %>"></div>
@@ -162,7 +162,7 @@
         <strong><%= previa.facturas %></strong> facturas, <strong><%= previa.pagos %></strong> pagos y <strong><%= previa.tickets %></strong> tickets.
         Después, todo eso <strong>solo se verá entrando a <%= dest ? dest.nombre : 'esa empresa' %></strong>.
         <% if (previa.nombresAnt.length) { %><br>Antenas que se van: <%= previa.nombresAnt.map(a => a.nombre + (a.tipo === 'ptp' ? ' (enlace)' : a.tipo === 'cpe' ? ' (cliente)' : ' (AP)')).join(', ') %>.<% } %>
-        <br><small>Las antenas que estén en tus routers (por ejemplo un enlace en AuraNet VS1) se quedan tuyas.</small></div></div>
+        <br><small>Las antenas que estén en tus routers (por ejemplo un enlace en la torre VS1) se quedan tuyas.</small></div></div>
       <form method="post" action="/empresas/<%= previa.empresa_id %>/mover" class="rejilla-form">
         <input type="hidden" name="router_id" value="<%= previa.router_id %>">
         <div class="campo"><label>Para confirmar escribe MOVER</label><input name="confirmar" autocomplete="off" required></div>

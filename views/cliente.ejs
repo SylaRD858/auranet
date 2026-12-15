@@ -461,7 +461,7 @@
         </div><% } else { %><div style="margin-top:4px"><%= w.ssid %></div><% } %>
       </div>
     <% }) %>
-    <% if (dz.clave24 && puede('clientes.ver_pppoe')) { %><div class="ayuda" style="margin-top:6px">Clave puesta desde AuraNet: <code><%= dz.clave24 %></code><%= dz.clave5 && dz.clave5 !== dz.clave24 ? ' · 5G: ' + dz.clave5 : '' %></div><% } %>
+    <% if (dz.clave24 && puede('clientes.ver_pppoe')) { %><div class="ayuda" style="margin-top:6px">Clave puesta desde el sistema: <code><%= dz.clave24 %></code><%= dz.clave5 && dz.clave5 !== dz.clave24 ? ' · 5G: ' + dz.clave5 : '' %></div><% } %>
     <% if (editar) { %>
       <% if (R.wifi5) { %><label class="check" style="margin-top:6px"><input type="checkbox" name="misma" value="1" checked onchange="document.getElementById('clave5').disabled=this.checked"> La misma clave en las dos redes</label>
       <script>document.getElementById('clave5').disabled = true;</script><% } %>
@@ -478,7 +478,7 @@
     <div class="cx-acc" style="margin-top:10px">
       <form method="post" action="/clientes/<%= c.id %>/onu/leer"><% if (srv) { %><input type="hidden" name="cx" value="<%= srv.id %>"><% } %><button class="btn peq"><%- icono('RefreshCw') %>Actualizar</button></form>
       <% if (puede('olt.gestionar')) { %><a class="btn peq" href="/onus-remotas/<%= E.id %>/datos?q=WLANConfiguration"><%- icono('ListTree') %>Datos</a><% } %>
-      <% if (cs.pppoe_usuario) { %><form method="post" action="/clientes/<%= c.id %>/onu/pppoe"><% if (srv) { %><input type="hidden" name="cx" value="<%= srv.id %>"><% } %><button class="btn peq" title="Le pone a la ONU el usuario y la clave PPPoE que tiene el cliente en AuraNet"><%- icono('KeyRound') %>Poner su PPPoE</button></form><% } %>
+      <% if (cs.pppoe_usuario) { %><form method="post" action="/clientes/<%= c.id %>/onu/pppoe"><% if (srv) { %><input type="hidden" name="cx" value="<%= srv.id %>"><% } %><button class="btn peq" title="Le pone a la ONU el usuario y la clave PPPoE que tiene el cliente en el sistema"><%- icono('KeyRound') %>Poner su PPPoE</button></form><% } %>
       <span id="rb-1"><button type="button" class="btn peq rojo" onclick="this.parentNode.hidden=true;document.getElementById('rb-2').hidden=false"><%- icono('Power') %>Reiniciar ONU</button></span>
       <form id="rb-2" hidden method="post" action="/clientes/<%= c.id %>/onu/reiniciar" class="enlinea"><% if (srv) { %><input type="hidden" name="cx" value="<%= srv.id %>"><% } %><small>¿Reiniciar? Se queda sin internet 1 a 2 min.</small>
         <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('rb-1').hidden=false">No</button><button class="btn peq rojo">Sí, reiniciar</button></form>
@@ -500,7 +500,7 @@
   <% } else if (puede('olt.ver') && (onus.length || (!porAntena && (archivosOnu.length || conexiones.length || (cs.conexion ? cs.conexion === 'pppoe' : !!cs.pppoe_usuario))))) { %>
   <div class="tarjeta" id="wifi"><div class="cab"><%- icono('Wifi') %><h2>WiFi y ONU</h2></div><div class="cuerpo">
     <% if (conexiones.length) { %><div class="seg" style="margin-bottom:10px;flex-wrap:wrap"><a href="/clientes/<%= c.id %>#wifi" class="<%= srv ? '' : 'sel' %>">Principal</a><% conexiones.forEach(x => { %><a href="/clientes/<%= c.id %>?srv=<%= x.id %>#wifi" class="<%= srv && srv.id === x.id ? 'sel' : '' %>"><%= x.nombre %></a><% }) %></div><% } %>
-    <p class="ayuda" style="margin:0"><%= srv ? 'La ONU de ' + srv.nombre : 'Su ONU' %> todavía no se reporta a AuraNet. Ponle los datos de <a href="/onus-remotas">ONU remotas</a> y podrás cambiarle el WiFi, reiniciarla y, si se resetea, devolverle su configuración desde aquí.</p>
+    <p class="ayuda" style="margin:0"><%= srv ? 'La ONU de ' + srv.nombre : 'Su ONU' %> todavía no se reporta al sistema. Ponle los datos de <a href="/onus-remotas">ONU remotas</a> y podrás cambiarle el WiFi, reiniciarla y, si se resetea, devolverle su configuración desde aquí.</p>
     <% if (cs.wifi_nombre || cs.wifi_clave) { %><div style="display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px;align-items:center;margin-top:10px;padding:10px;border:1px solid var(--borde);border-radius:8px;font-size:14px">
       <span class="ayuda">WiFi</span><strong style="overflow-wrap:anywhere"><%= cs.wifi_nombre || '—' %></strong><% if (cs.wifi_nombre) { %><button type="button" class="btn peq" onclick="navigator.clipboard.writeText(<%= JSON.stringify(cs.wifi_nombre) %>);this.textContent='Copiado'">Copiar</button><% } else { %><span></span><% } %>
       <span class="ayuda">Clave</span><strong style="word-break:break-all;font-family:ui-monospace,monospace"><%= cs.wifi_clave || '—' %></strong><% if (cs.wifi_clave) { %><button type="button" class="btn peq" onclick="navigator.clipboard.writeText(<%= JSON.stringify(cs.wifi_clave) %>);this.textContent='Copiado'">Copiar</button><% } else { %><span></span><% } %>

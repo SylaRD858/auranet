@@ -10,7 +10,7 @@ const logo = () => { try { const f = require('./empresas').archivoLogo((empresaA
 
 function documento(armar) {
   return new Promise((ok, mal) => {
-    const doc = new PDFDocument({ size: 'LETTER', margin: 48, info: { Producer: 'AuraNet' } });
+    const doc = new PDFDocument({ size: 'LETTER', margin: 48, info: { Producer: config().nombre_empresa || 'Sistema' } });
     const partes = []; doc.on('data', (b) => partes.push(b)); doc.on('end', () => ok(Buffer.concat(partes))); doc.on('error', mal);
     try { armar(doc); doc.end(); } catch (e) { mal(e); }
   });

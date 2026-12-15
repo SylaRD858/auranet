@@ -8,7 +8,7 @@ orden: 7
 ---
 En **Configuración → Cortes y reconexión**, enciende **Cobrar reconexión** y pon el **monto**.
 
-- Se suma a lo que debe **solo cuando AuraNet lo corta automáticamente**, no en los cortes a mano.
+- Se suma a lo que debe **solo cuando el sistema lo corta automáticamente**, no en los cortes a mano.
 - Cada **zona** puede tener su propio monto (en **Zonas**).
 - Para no cobrársela a un cliente: en su ficha, **Exonerar**.
 - Para reconectarse tiene que pagar también la reconexión.

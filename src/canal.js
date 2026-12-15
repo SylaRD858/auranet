@@ -114,7 +114,7 @@ function cambiar(antenaId, nueva, usuarioId, anchoNuevo) {
       const cambiaAncho = anchoAntes && anchoNuevo !== anchoAntes;
       let sedModo = '';
       if (cambiaAncho) {
-        if (!/^11acvht(20|40|80)$/.test(modo)) throw new Error(`Cambiar el ancho desde AuraNet por ahora es solo para equipos airOS 8 (AC). Este tiene el modo "${modo || 'desconocido'}": cambia el ancho en la antena.`);
+        if (!/^11acvht(20|40|80)$/.test(modo)) throw new Error(`Cambiar el ancho desde el sistema por ahora es solo para equipos airOS 8 (AC). Este tiene el modo "${modo || 'desconocido'}": cambia el ancho en la antena.`);
         sedModo = ` -e 's/^radio\\.1\\.chanbw=.*/radio.1.chanbw=${anchoNuevo}/' -e 's/^radio\\.1\\.ieee_mode=.*/radio.1.ieee_mode=11acvht${anchoNuevo}/'`;
       }
       paso('Guardando una copia de la configuración actual…');

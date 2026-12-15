@@ -666,7 +666,7 @@ async function instalarCorte(router, opts) {
   return conRouter(router, ['Simulación: instalar reglas de suspensión'], async (api) => {
     const r = reglasCorte(router, opts), pasos = [];
     const viejas = await quitarCorteEn(api);
-    if (viejas) pasos.push(`${viejas} regla(s) anteriores de AuraNet reemplazadas`);
+    if (viejas) pasos.push(`${viejas} regla(s) anteriores del sistema reemplazadas`);
     const puerto = String(opts.puertoProxy || 8099);
     const proxy = (await consultar(api, '/ip/proxy/print'))[0] || {};
     const puertos = proxy.enabled === 'true' ? String(proxy.port || '').split(',').map((x) => x.trim()).filter(Boolean) : [];
@@ -697,7 +697,7 @@ async function quitarCorte(router) {
     const proxy = (await consultar(api, '/ip/proxy/print'))[0] || {};
     const resto = String(proxy.port || '').split(',').map((x) => x.trim()).filter((x) => x && x !== '8099');
     if (resto.length && resto.length < String(proxy.port || '').split(',').length) await api.write('/ip/proxy/set', [`=port=${resto.join(',')}`]);
-    return [`${n} regla(s) de AuraNet quitadas${resto.length ? '. El proxy queda con el puerto ' + resto.join(',') + ' como estaba' : ''}`];
+    return [`${n} regla(s) del sistema quitadas${resto.length ? '. El proxy queda con el puerto ' + resto.join(',') + ' como estaba' : ''}`];
   });
 }
 

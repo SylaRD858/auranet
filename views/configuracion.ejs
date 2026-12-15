@@ -12,12 +12,12 @@
     <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><span>Monto:</span><input name="reconexion_monto" inputmode="decimal" value="<%= cfg.reconexion_monto || '' %>" placeholder="Ej.: 300" style="max-width:140px">
       <small class="ayuda">Se le suma a lo que debe al cortarlo; para volver paga todo. Cada zona puede tener su propio monto (en Zonas). En la ficha del cliente se puede exonerar.</small></div></div>
   <div class="campo ancho" id="wifi" style="border-top:1px solid var(--borde);padding-top:10px"><label class="check"><input type="checkbox" name="wifi_auto" value="1" <%= cfg.wifi_auto === '1' ? 'checked' : '' %>> A cada cliente nuevo se le arma su WiFi</label>
-    <div class="ayuda">Nombre: <strong><%= (cfg.wifi_prefijo || cfg.nombre_empresa) %> + iniciales + fecha</strong> (ej. <%= (cfg.wifi_prefijo || cfg.nombre_empresa) %> EA121226). Queda en su ficha y, cuando su ONU se reporte a AuraNet, se le pone solo.</div></div>
+    <div class="ayuda">Nombre: <strong><%= (cfg.wifi_prefijo || cfg.nombre_empresa) %> + iniciales + fecha</strong> (ej. <%= (cfg.wifi_prefijo || cfg.nombre_empresa) %> EA121226). Queda en su ficha y, cuando su ONU se reporte al sistema, se le pone solo.</div></div>
   <div class="campo"><label>Inicio del nombre del WiFi</label><input name="wifi_prefijo" maxlength="20" value="<%= cfg.wifi_prefijo || cfg.nombre_empresa %>"></div>
   <div class="campo"><label>Clave del WiFi de clientes nuevos</label><input name="wifi_clave_defecto" minlength="8" maxlength="63" value="<%= cfg.wifi_clave_defecto || '' %>" autocomplete="off" placeholder="Vacía = una al azar por cliente"></div>
   <% if (sinWifi) { %><div class="campo ancho" style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px">
     <div><strong><%= sinWifi %> servicio<%= sinWifi > 1 ? 's' : '' %> sin WiFi</strong> (nombre o clave). <span class="ayuda">Guarda primero si cambiaste el inicio del nombre o la clave.</span></div>
-    <div class="ayuda" style="margin:4px 0 8px">Se le arma a cada uno con el formato de arriba y la fecha en que se registró. A los que su ONU ya está en AuraNet se les copia el WiFi que tiene la ONU, para no cambiarle la red.</div>
+    <div class="ayuda" style="margin:4px 0 8px">Se le arma a cada uno con el formato de arriba y la fecha en que se registró. A los que su ONU ya está en el sistema se les copia el WiFi que tiene la ONU, para no cambiarle la red.</div>
     <span id="wr-1"><button type="button" class="btn peq prim" onclick="this.parentNode.hidden=true;document.getElementById('wr-2').hidden=false"><%- icono('Wifi') %>Armar WiFi a los que no tienen</button></span>
     <span id="wr-2" hidden><small>¿Armarle el WiFi a <%= sinWifi %>?</small> <button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('wr-1').hidden=false">No</button>
       <button class="btn peq prim" formaction="/configuracion/wifi-rellenar" formmethod="post" formnovalidate>Sí, armarlo</button></span>
@@ -30,7 +30,7 @@
       <button class="btn peq prim" formaction="/configuracion/portal-pines" formmethod="post" formnovalidate>Sí, crearlos</button></span>
   </div><% } %>
   <div class="campo"><label>Clave PPPoE por defecto</label><input name="pppoe_clave_defecto" value="<%= cfg.pppoe_clave_defecto || '' %>" autocomplete="off">
-    <div class="ayuda">Se pone sola en cada cliente nuevo (la puedes cambiar ahí mismo). Si un cliente no tiene clave en AuraNet, al sincronizar no se le toca la que tiene en el MikroTik.</div></div>
+    <div class="ayuda">Se pone sola en cada cliente nuevo (la puedes cambiar ahí mismo). Si un cliente no tiene clave en el sistema, al sincronizar no se le toca la que tiene en el MikroTik.</div></div>
 </div>
 <div class="aviso <%= morosos.length ? 'info' : 'ok' %>" style="margin:16px 0 0"><%- icono('Info') %><div>
   Ahora mismo <strong><%= morosos.length %></strong> cliente(s) cumplen la condición de corte<%= morosos.length ? ': ' + morosos.slice(0,10).map(m => m.nombre).join(', ') + (morosos.length > 10 ? '…' : '') : '' %>.
@@ -44,11 +44,11 @@
   <div class="campo"><label class="check" style="margin-top:26px"><input type="checkbox" name="sus_consulta" value="1" <%= cfg.sus_consulta === '1' ? 'checked' : '' %>> Dejar que el cliente consulte cuánto debe con su cédula o código</label></div>
 </div></div></div>
 <div class="tarjeta" id="correo"><div class="cab"><%- icono('Mail') %><h2>Correos</h2><% if (cfg.correo_activo === '1') { %><span class="chip activo">Encendido</span><% } %></div><div class="cuerpo"><div class="campos">
-  <div class="campo ancho"><div class="ayuda">AuraNet envía los correos con el <b>Gmail de tu empresa</b>. Es gratis (hasta unos 500 al día). Google no deja usar la contraseña normal: necesitas una <b>contraseña de aplicación</b>.
+  <div class="campo ancho"><div class="ayuda">El sistema envía los correos con el <b>Gmail de tu empresa</b>. Es gratis (hasta unos 500 al día). Google no deja usar la contraseña normal: necesitas una <b>contraseña de aplicación</b>.
     <details style="margin-top:8px"<%= cfg.correo_clave ? '' : ' open' %>><summary style="cursor:pointer;font-weight:600;color:#1d4ed8">Cómo sacar la contraseña de aplicación de Gmail (2 minutos)</summary><ol style="margin:6px 0 0 18px;padding:0;line-height:1.8">
       <li>Entra con el Gmail de tu empresa y activa la <b>Verificación en 2 pasos</b>: <a href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noopener">myaccount.google.com/signinoptions/twosv</a> (si ya la tienes, sigue al paso 2).</li>
       <li>Abre <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener"><b>myaccount.google.com/apppasswords</b></a> (Contraseñas de aplicaciones).</li>
-      <li>En "Nombre de la app" escribe <b>AuraNet</b> y toca <b>Crear</b>.</li>
+      <li>En "Nombre de la app" escribe <b>Sistema</b> y toca <b>Crear</b>.</li>
       <li>Google te muestra una clave de <b>16 letras</b> (ej. <code>abcd efgh ijkl mnop</code>). Cópiala y pégala abajo en <b>Contraseña de aplicación</b>. Solo se muestra una vez.</li>
       <li>Pon tu Gmail, marca <b>Enviar correos</b> y toca <b>Enviar un correo de prueba</b>.</li></ol>
       <div class="ayuda" style="margin-top:4px">Si no te sale la opción de contraseñas de aplicación: la cuenta necesita la verificación en 2 pasos activa, y en cuentas de trabajo (Google Workspace) el administrador debe permitirlo.</div></details></div></div>
@@ -86,7 +86,7 @@
 
 <div class="tarjeta" id="pppoe"><div class="cab"><%- icono('KeyRound') %><h2>Clave PPPoE de todos los clientes</h2></div><div class="cuerpo">
   <form method="post" action="/configuracion/pppoe-clave-todos">
-    <p class="ayuda" style="margin-top:0">Pone esta clave a <strong>todos</strong> los clientes PPPoE (y sus conexiones adicionales), en AuraNet y en cada MikroTik. Úsalo cuando los equipos tienen todos la misma clave y en el MikroTik quedó otra.
+    <p class="ayuda" style="margin-top:0">Pone esta clave a <strong>todos</strong> los clientes PPPoE (y sus conexiones adicionales), en el sistema y en cada MikroTik. Úsalo cuando los equipos tienen todos la misma clave y en el MikroTik quedó otra.
       <strong>No desconecta a nadie</strong>: la clave nueva se usa cuando el equipo vuelve a conectarse. Los clientes cuyo equipo tenga otra clave no podrán reconectar hasta que se la pongas.</p>
     <div class="campo"><label>Clave</label><input name="clave" value="<%= cfg.pppoe_clave_defecto || '' %>" required autocomplete="off" style="max-width:220px"></div>
     <div class="pie-form" id="pt-1"><button type="button" class="btn" onclick="document.getElementById('pt-1').hidden=true;document.getElementById('pt-2').hidden=false"><%- icono('KeyRound') %>Poner a todos</button></div>
@@ -110,16 +110,16 @@
   <h3 style="margin:16px 0 8px;font-size:15px">Google Drive</h3>
   <% if (copias.conectado) { %>
     <% if (copias.intento && copias.intento.ok && Date.now() - copias.intento.fecha < 600e3) { %><div class="aviso ok"><%- icono('CheckCircle2') %><div><%= copias.intento.texto %></div></div><% } %>
-    <div class="estado-router"><span class="punto on"></span><strong>Conectado<%= copias.cuenta ? ' a ' + copias.cuenta : '' %></strong> · carpeta <%- copias.carpetaUrl ? '<a href="' + copias.carpetaUrl + '" target="_blank">"AuraNet · copias de seguridad"</a>' : '"AuraNet · copias de seguridad"' %></div>
+    <div class="estado-router"><span class="punto on"></span><strong>Conectado<%= copias.cuenta ? ' a ' + copias.cuenta : '' %></strong> · carpeta <%- copias.carpetaUrl ? '<a href="' + copias.carpetaUrl + '" target="_blank">"El sistema · copias de seguridad"</a>' : '"El sistema · copias de seguridad"' %></div>
     <form class="enlinea" method="post" action="/respaldos/desconectar" onsubmit="return confirm('¿Desconectar Google Drive? Las copias se seguirán haciendo solo en el servidor.')" style="margin-top:8px"><button class="btn peq"><%- icono('Unlink') %>Desconectar</button></form>
   <% } else { %>
     <div class="ayuda" style="margin-bottom:10px">Se hace con un pequeño programa (Apps Script) que queda <strong>en tu propio Google Drive</strong> y guarda las copias en tu carpeta. Es gratis y el permiso no vence.</div>
     <ol style="line-height:1.8;margin:0 0 10px;padding-left:20px">
       <li>Abre <a href="https://script.google.com/home/projects/create" target="_blank"><strong>script.google.com</strong></a> con tu cuenta de Google (se crea un proyecto nuevo).</li>
-      <li>Borra lo que trae, <strong>pega este código</strong> <button type="button" class="btn peq" id="copiar-script"><%- icono('Copy') %>Copiar código</button> y guarda (💾). Ponle de nombre <strong>AuraNet copias</strong>.</li>
+      <li>Borra lo que trae, <strong>pega este código</strong> <button type="button" class="btn peq" id="copiar-script"><%- icono('Copy') %>Copiar código</button> y guarda (💾). Ponle de nombre <strong>Copias del sistema</strong>.</li>
       <li>Arriba a la derecha: <strong>Implementar → Nueva implementación</strong>. En el engranaje elige <strong>Aplicación web</strong>.<br>
         <small>Ejecutar como: <strong>Yo</strong> · Quién tiene acceso: <strong>Cualquier persona</strong> → <strong>Implementar</strong>.</small></li>
-      <li>Google pide permiso: <strong>Autorizar acceso</strong> → tu cuenta → si dice "Google no verificó esta app", toca <strong>Configuración avanzada → Ir a AuraNet copias</strong> → <strong>Permitir</strong>. (Es tu propio script.)</li>
+      <li>Google pide permiso: <strong>Autorizar acceso</strong> → tu cuenta → si dice "Google no verificó esta app", toca <strong>Configuración avanzada → Ir a Copias del sistema</strong> → <strong>Permitir</strong>. (Es tu propio script.)</li>
       <li>Copia la <strong>URL de la aplicación web</strong> (termina en <code>/exec</code>) y pégala aquí:</li>
     </ol>
     <textarea id="codigo-script" readonly hidden><%= codigoScript %></textarea>

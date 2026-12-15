@@ -8,7 +8,7 @@ orden: 5
 ---
 En la ficha del cliente, la tarjeta **WiFi y ONU** muestra su **WiFi y su clave** (con botón **Copiar**).
 
-## Si la ONU se reporta a AuraNet
+## Si la ONU se reporta al sistema
 Puedes **cambiarle el WiFi, reiniciarla** y ver su señal desde la ficha, sin ir a la casa.
 
 ## Si no se reporta (o es nueva o se reseteó)
@@ -19,6 +19,6 @@ Puedes **cambiarle el WiFi, reiniciarla** y ver su señal desde la ficha, sin ir
 Si al cliente le falta el WiFi, se le arma con tu formato al bajar el archivo.
 
 ## Enseñarle un modelo nuevo
-En **ONU remotas** subes una vez el respaldo de configuración de cada marca o modelo. Desde ahí AuraNet sabe armar el archivo de cualquier cliente con ese modelo.
+En **ONU remotas** subes una vez el respaldo de configuración de cada marca o modelo. Desde ahí el sistema sabe armar el archivo de cualquier cliente con ese modelo.
 
-> Si se cambia la ONU de un cliente, AuraNet la detecta y se la asigna sola, con un aviso y un botón **Deshacer**. La vieja pasa a **revisión** en el inventario.
+> Si se cambia la ONU de un cliente, el sistema la detecta y se la asigna sola, con un aviso y un botón **Deshacer**. La vieja pasa a **revisión** en el inventario.

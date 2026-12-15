@@ -2,7 +2,7 @@
 <% const hace = (t) => { if (!t) return '—'; const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60)); return m < 1 ? 'ahora' : m < 60 ? 'hace ' + m + ' min' : m < 1440 ? 'hace ' + Math.floor(m / 60) + ' h' : 'hace ' + Math.floor(m / 1440) + ' d'; }; %>
 <div class="dos">
 <div>
-  <div class="tarjeta"><div class="cab"><%- icono('Wifi') %><h2>ONU que se reportan a AuraNet</h2><span class="ayuda"><%= lista.length %></span></div><div class="cuerpo sin tabla-scroll">
+  <div class="tarjeta"><div class="cab"><%- icono('Wifi') %><h2>ONU que se reportan al sistema</h2><span class="ayuda"><%= lista.length %></span></div><div class="cuerpo sin tabla-scroll">
     <% if (!lista.length) { %><div class="vacio">Todavía ninguna ONU se ha reportado. Ponle a una los datos de la derecha y en unos minutos sale aquí.</div><% } else { %>
     <table><thead><tr><th>Equipo</th><th>Cliente</th><th>WiFi</th><th>PPPoE</th><th>Último reporte</th></tr></thead><tbody>
     <% lista.forEach(e => { const viva = e.ultimo && Date.now() / 1000 - e.ultimo < 900; %><tr>
@@ -21,7 +21,7 @@
     <% }) %></tbody></table><% } %>
   </div></div>
   <div class="tarjeta" id="archivos"><div class="cab"><%- icono('FileCog') %><h2>Archivos de configuración</h2></div><div class="cuerpo">
-    <p class="ayuda" style="margin-top:0">Para cuando una ONU se resetea o se instala una nueva: en la ficha del cliente se baja su archivo (con su usuario PPPoE, el nombre de su WiFi y la dirección de AuraNet) y se sube en la ONU en <strong>Maintenance Diagnosis → Configuration File → Update Configuration File</strong>. Al llamar a AuraNet recibe la clave de su WiFi.</p>
+    <p class="ayuda" style="margin-top:0">Para cuando una ONU se resetea o se instala una nueva: en la ficha del cliente se baja su archivo (con su usuario PPPoE, el nombre de su WiFi y la dirección del sistema) y se sube en la ONU en <strong>Maintenance Diagnosis → Configuration File → Update Configuration File</strong>. Al llamar al sistema recibe la clave de su WiFi.</p>
     <% if (archivos.length) { %><table style="width:100%"><tbody>
       <% archivos.forEach(a => { const k = 'ar' + a.id; %><tr><td><strong><%= a.nombre %></strong><br><small class="ayuda"><%= a.formato === 'rtk' ? 'Realtek' : 'Tipo Huawei' %> · subido <%= fecha(a.creada) %><%= a.quien ? ' · ' + a.quien : '' %> · PPPoE <%= a.servicio || '?' %></small></td>
         <td class="num"><% if (puede('olt.gestionar')) { %><span id="<%= k %>-1"><button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('<%= k %>-2').hidden=false">Eliminar</button></span>
@@ -29,7 +29,7 @@
       <% }) %></tbody></table><% } else { %><div class="vacio">Todavía no hay archivo modelo.</div><% } %>
     <% if (puede('olt.gestionar')) { %>
     <form id="f-plantilla" style="margin-top:10px;border-top:1px solid var(--borde);padding-top:10px">
-      <div class="ayuda" style="margin-bottom:6px"><strong>Subir archivo modelo</strong> (uno por cada modelo de ONU): en la ONU toca <em>Download Configuration File</em> o <em>Backup</em> y súbelo aquí. Que tenga su PPPoE funcionando con el servicio <strong>TR069_INTERNET</strong>. Si es tipo Huawei, que tenga además TR-069 con los datos de AuraNet y la clave PPPoE de siempre (sus claves van cifradas y se copian tal cual); si es Realtek, AuraNet escribe todo.</div>
+      <div class="ayuda" style="margin-bottom:6px"><strong>Subir archivo modelo</strong> (uno por cada modelo de ONU): en la ONU toca <em>Download Configuration File</em> o <em>Backup</em> y súbelo aquí. Que tenga su PPPoE funcionando con el servicio <strong>TR069_INTERNET</strong>. Si es tipo Huawei, que tenga además TR-069 con los datos del sistema y la clave PPPoE de siempre (sus claves van cifradas y se copian tal cual); si es Realtek, el sistema escribe todo.</div>
       <div class="campos" style="grid-template-columns:1fr 1fr">
         <div class="campo"><label>Modelo</label><input name="nombre" placeholder="Ej. Baralaktech BT8145V5XG" required></div>
         <div class="campo"><label>Archivo</label><input type="file" name="archivo" required></div>
@@ -53,7 +53,7 @@
   </div></div>
 
   <div class="tarjeta" id="aprendido"><div class="cab"><%- icono('GraduationCap') %><h2>Lo aprendido por modelo</h2></div><div class="cuerpo">
-    <% if (!modelos.length) { %><div class="vacio">Todavía nada. AuraNet aprende solo con las órdenes que se mandan a cada modelo.</div><% } else { %>
+    <% if (!modelos.length) { %><div class="vacio">Todavía nada. El sistema aprende solo con las órdenes que se mandan a cada modelo.</div><% } else { %>
     <% modelos.forEach(m => { const n = lista.filter(e => `${e.fabricante || '?'} ${e.modelo || e.clase || '?'}`.trim() === m.modelo).length; %>
       <div style="padding:8px 0;border-bottom:1px solid var(--borde)">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong><%= m.modelo %></strong><small class="ayuda"><%= n %> ONU</small>
@@ -76,9 +76,9 @@
       <dt>Connection Request User Name</dt><dd><code><%= cr.crUsuario %></code></dd>
       <dt>Connection Request Password</dt><dd><code><%= cr.crClave %></code></dd>
     </dl>
-    <p class="ayuda">Si la ONU no pide los de <em>Connection Request</em>, déjalos vacíos: AuraNet se los pone solo la primera vez que se reporta.</p>
-    <div class="aviso info"><%- icono('Info') %><div>En la parte de <strong>WAN</strong> de la ONU, la conexión PPPoE debe tener el servicio <strong>TR069_INTERNET</strong> (o TR069 marcado). Si dice solo INTERNET, la ONU no sale a buscar a AuraNet.</div></div>
-    <p class="ayuda">Cuando la ONU se reporta, se enlaza sola al cliente por su usuario PPPoE. Si se resetea, al volver a ponerle estos datos recibe sola su PPPoE y el WiFi que se le puso desde AuraNet.</p>
+    <p class="ayuda">Si la ONU no pide los de <em>Connection Request</em>, déjalos vacíos: el sistema se los pone solo la primera vez que se reporta.</p>
+    <div class="aviso info"><%- icono('Info') %><div>En la parte de <strong>WAN</strong> de la ONU, la conexión PPPoE debe tener el servicio <strong>TR069_INTERNET</strong> (o TR069 marcado). Si dice solo INTERNET, la ONU no sale a buscar al sistema.</div></div>
+    <p class="ayuda">Cuando la ONU se reporta, se enlaza sola al cliente por su usuario PPPoE. Si se resetea, al volver a ponerle estos datos recibe sola su PPPoE y el WiFi que se le puso desde el sistema.</p>
   </div></div>
 </div>
 </div>

@@ -48,7 +48,7 @@
     <div class="campo"><label class="check" style="margin-top:26px"><input type="checkbox" name="tomar" value="1"> Lo atiendo yo</label></div>
     <% } %>
   </div>
-  <div class="ayuda" style="margin-top:8px"><%- icono('Bell') %> Al guardar se avisa al técnico asignado o, si no eliges, a los técnicos de la zona del cliente (en AuraNet y en su teléfono si activó las notificaciones).</div>
+  <div class="ayuda" style="margin-top:8px"><%- icono('Bell') %> Al guardar se avisa al técnico asignado o, si no eliges, a los técnicos de la zona del cliente (en el sistema y en su teléfono si activó las notificaciones).</div>
   </div></div>
 </div>
 <div class="pie-form"><a class="btn" href="<%= c ? '/clientes/' + c.id : '/tickets' %>">Cancelar</a><button class="btn prim"><%- icono('Save') %>Crear ticket</button></div>
@@ -64,7 +64,7 @@
     datos = await fetch('/tickets/buscar-cliente?q=' + encodeURIComponent(q)).then((r) => r.ok ? r.json() : Promise.reject(r.status)).catch((e) => { res.innerHTML = '<small style="color:var(--rojo)">No se pudo buscar (' + e + '). Recarga la página.</small>'; return null; });
     if (!datos) return;
     res.innerHTML = (q ? '' : '<small class="ayuda">Clientes recientes · escribe para filtrar</small>') + (datos.length ? datos.map((c, i) => '<button type="button" class="mp-item" data-i="' + i + '"><span><b>' + esc(c.nombre) + '</b> <small>' + esc(c.codigo) + (c.estado === 'suspendido' ? ' · suspendido' : '') + '</small><br><small>' + esc([c.telefono, c.direccion, c.ip, c.plan].filter(Boolean).join(' · ')) + '</small></span></button>').join('')
-      : '<small class="ayuda">Ningún cliente coincide con "' + esc(q) + '". Revisa que el cliente esté registrado en AuraNet.</small>');
+      : '<small class="ayuda">Ningún cliente coincide con "' + esc(q) + '". Revisa que el cliente esté registrado en el sistema.</small>');
   }
   inp.addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(buscar, 200); });
   inp.addEventListener('focus', () => { if (!res.innerHTML) buscar(); });

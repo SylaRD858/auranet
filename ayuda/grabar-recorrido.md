@@ -6,7 +6,7 @@ para: tecnicos
 rutas: /mapa
 orden: 2
 ---
-En el panel de Fibra toca **Grabar recorrido con el GPS**. Dale permiso de ubicación a AuraNet en el celular.
+En el panel de Fibra toca **Grabar recorrido con el GPS**. Dale permiso de ubicación al sistema en el celular.
 
 1. Camina o maneja por donde va el cable. La línea roja se va trazando sola. Solo se guardan los puntos con buena señal de GPS.
 2. Al pasar por un poste, una reserva, una mufa o una NAP, toca **Marcar aquí** y elige qué es.

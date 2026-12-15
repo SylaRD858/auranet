@@ -15,7 +15,9 @@ const EN_DRIVE = 30;        // copias que se quedan en Drive
 const HORA = 3;             // 3:00 a. m. (hora de RD): la copia completa, con los routers
 const TURNOS = [3, 9, 15, 21]; // horas de las copias de la base de datos
 const ALCANCE = 'https://www.googleapis.com/auth/drive.file';
-const CARPETA = 'AuraNet · copias de seguridad';
+// Carpetas en el Drive con el nombre de la empresa (las que ya existen se siguen usando por su id o por el código ya publicado)
+const conNombre = (t) => { const n = String(config().nombre_empresa || '').trim(); return n ? `${t} · ${n}` : t; };
+const nombreCarpeta = () => conNombre('Copias de seguridad');
 
 const set = (k, v) => db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)').run(k, v == null ? '' : String(v));
 const hoyRD = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' });
@@ -99,7 +101,7 @@ async function carpeta(tk) {
   }
   const f = await pedirJson('https://www.googleapis.com/drive/v3/files?fields=id', {
     method: 'POST', headers: { Authorization: `Bearer ${tk}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: CARPETA, mimeType: 'application/vnd.google-apps.folder', description: 'Copias automáticas de AuraNet. No las compartas: tienen los datos de los clientes y las claves de los equipos.' }),
+    body: JSON.stringify({ name: nombreCarpeta(), mimeType: 'application/vnd.google-apps.folder', description: 'Copias automáticas del sistema. No las compartas: tienen los datos de los clientes y las claves de los equipos.' }),
   });
   set('drive_carpeta', f.id);
   return f.id;
@@ -132,10 +134,10 @@ function claveScript() {
   return k;
 }
 function codigoScript() {
-  return `// AuraNet · recibe las copias de seguridad y las guarda en tu Google Drive.
-// No cambies nada: la clave ya viene puesta y solo AuraNet la conoce.
+  return `// Sistema · recibe las copias de seguridad y las guarda en tu Google Drive.
+// No cambies nada: la clave ya viene puesta y solo el sistema la conoce.
 const CLAVE = '${claveScript()}';
-const CARPETA = '${CARPETA}';
+const CARPETA = '${nombreCarpeta().replace(/'/g, '')}';
 const GUARDAR = ${EN_DRIVE * 2}; // archivos que se quedan (cada copia son 2)
 
 function doPost(e) {
@@ -181,7 +183,7 @@ async function llamarScript(cuerpo, url) {
       : /authoriz|autoriz|permission|permiso/i.test(t) ? 'Falta autorizar el script: en Apps Script toca Ejecutar (función doPost) o vuelve a implementar y acepta los permisos.'
       : `El script no respondió bien (HTTP ${r.status}). Revisa que está implementado como "Aplicación web" con acceso "Cualquier persona".`);
   }
-  if (!d.ok) throw new Error(d.error === 'Clave incorrecta' ? 'La clave del script no coincide: vuelve a copiar el código de AuraNet y publica una versión nueva' : d.error || 'El script dio error');
+  if (!d.ok) throw new Error(d.error === 'Clave incorrecta' ? 'La clave del script no coincide: vuelve a copiar el código del sistema y publica una versión nueva' : d.error || 'El script dio error');
   return d;
 }
 async function probarScript(url) {
@@ -202,7 +204,7 @@ async function subirConScript(archivo) {
 }
 
 // Sube otro archivo (foto de factura) a su carpeta en el Drive. Devuelve { url } o lanza el motivo.
-const CARPETA_FACTURAS = 'AuraNet · facturas de compras';
+const carpetaFacturas = () => conNombre('Facturas de compras');
 async function subirArchivo(nombre, buf, tipo = 'image/jpeg') {
   const c = config();
   if (c.drive_script_url) {
@@ -211,7 +213,7 @@ async function subirArchivo(nombre, buf, tipo = 'image/jpeg') {
       if (p.version !== 2) throw new Error('El script de Google Drive es de antes: en Configuración → Copias de seguridad copia el código nuevo, pégalo en Apps Script y publica una versión nueva');
       set('drive_script_version', 2);
     }
-    const d = await llamarScript({ nombre, contenido: buf.toString('base64'), tipo, carpeta: CARPETA_FACTURAS });
+    const d = await llamarScript({ nombre, contenido: buf.toString('base64'), tipo, carpeta: carpetaFacturas() });
     return { url: d.url };
   }
   if (c.drive_refresh) {
@@ -220,7 +222,7 @@ async function subirArchivo(nombre, buf, tipo = 'image/jpeg') {
     if (carp) { try { const f = await pedirJson(`https://www.googleapis.com/drive/v3/files/${carp}?fields=id,trashed`, { headers: { Authorization: `Bearer ${tk}` } }); if (f.trashed) carp = null; } catch { carp = null; } }
     if (!carp) {
       carp = (await pedirJson('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { Authorization: `Bearer ${tk}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: CARPETA_FACTURAS, mimeType: 'application/vnd.google-apps.folder' }) })).id;
+        body: JSON.stringify({ name: carpetaFacturas(), mimeType: 'application/vnd.google-apps.folder' }) })).id;
       set('drive_carpeta_facturas', carp);
     }
     const limite = 'auranet' + Date.now();

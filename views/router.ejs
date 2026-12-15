@@ -44,7 +44,7 @@
     <td><span class="chip <%= c.estado %>"><%= c.estado === 'activo' ? 'Activo' : c.estado === 'suspendido' ? 'Suspendido' : c.estado %></span></td></tr><% }) %>
   </tbody></table><% } %></div></div>
   <div id="pc-ppp" hidden>
-  <div class="cuerpo sin tabla-scroll"><div class="ayuda" style="padding:0 0 8px">Usuarios PPPoE del router (los secrets) y quién está conectado ahora. "Sin cliente" son los que todavía no son de ningún cliente de AuraNet: desde aquí le creas el cliente o se lo pones a uno que ya existe, sin cambiarle la contraseña.</div>
+  <div class="cuerpo sin tabla-scroll"><div class="ayuda" style="padding:0 0 8px">Usuarios PPPoE del router (los secrets) y quién está conectado ahora. "Sin cliente" son los que todavía no son de ningún cliente del sistema: desde aquí le creas el cliente o se lo pones a uno que ya existe, sin cambiarle la contraseña.</div>
   <div id="ppp-lista"><button type="button" class="btn prim" id="ppp-leer"><%- icono('Search') %> Leer usuarios PPPoE del router</button></div></div>
   </div>
   <div id="pc-equipos" hidden>
@@ -199,7 +199,7 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
       const qs = colasDatos.filter((q) => colSel.has(q.id));
       const t = { apagar: ['Desactivar', 'Sí, desactivar', 'prim'], activar: ['Activar', 'Sí, activar', 'prim'], borrar: ['Borrar del router', 'Sí, borrar todas', 'peligro-lleno'] }[acc];
       const m = modal('<h3>¿' + t[0] + ' ' + qs.length + ' cola(s)?</h3><ul class="lista-borrar">' + qs.map((q) => '<li><strong>' + esc(q.nombre) + '</strong> <small class="ayuda">' + esc(q.ip) + ' · ' + esc(lim(q.limite)) + '</small></li>').join('') + '</ul>' +
-        (acc === 'borrar' ? '<p class="ayuda">Esto no se puede deshacer desde AuraNet.</p>' : '') + '<div class="pie-form"><button type="button" class="btn" id="m-no">No</button><button type="button" class="btn ' + t[2] + '" id="m-si">' + t[1] + '</button></div>');
+        (acc === 'borrar' ? '<p class="ayuda">Esto no se puede deshacer desde el sistema.</p>' : '') + '<div class="pie-form"><button type="button" class="btn" id="m-no">No</button><button type="button" class="btn ' + t[2] + '" id="m-si">' + t[1] + '</button></div>');
       m.querySelector('#m-no').onclick = () => (m.hidden = true);
       m.querySelector('#m-si').onclick = async () => {
         m.querySelector('#m-si').disabled = true; m.querySelector('#m-si').textContent = 'Un momento…';
@@ -235,7 +235,7 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
         '<div class="campo"><label>Subida</label><input id="cq-sub" value="' + esc(sub ? vel(sub) : '') + '" placeholder="8M"></div>' +
         '<div class="campo"><label>Bajada</label><input id="cq-baj" value="' + esc(baj ? vel(baj) : '') + '" placeholder="23M"></div>' +
         '<div class="campo" style="grid-column:1/-1"><label>Comentario <small class="ayuda">(opcional)</small></label><input id="cq-com" value="' + esc(q.comentario || '') + '"></div></div>' +
-        '<p class="ayuda">Velocidades como 512k, 8M o 1G. Para clientes de AuraNet usa mejor su plan: la cola se crea sola.</p><div class="cq-error" style="color:var(--rojo)"></div>' +
+        '<p class="ayuda">Velocidades como 512k, 8M o 1G. Para clientes del sistema usa mejor su plan: la cola se crea sola.</p><div class="cq-error" style="color:var(--rojo)"></div>' +
         '<div class="pie-form"><button type="button" class="btn" id="m-no">Cancelar</button><button type="button" class="btn prim" id="m-si">' + (acc === 'nueva' ? 'Crear cola' : 'Guardar') + '</button></div>');
       m.querySelector('#m-no').onclick = () => (m.hidden = true);
       m.querySelector('#m-si').onclick = async () => {
@@ -247,7 +247,7 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
       };
       return;
     }
-    const txt = { apagar: ['¿Desactivar la cola "' + q.nombre + '"?', 'Sí, desactivar'], activar: ['¿Activar la cola "' + q.nombre + '"?', 'Sí, activar'], borrar: ['¿Borrar la cola "' + q.nombre + '" (' + q.ip + ') del router? No se puede deshacer desde AuraNet.', 'Sí, borrar'] }[acc];
+    const txt = { apagar: ['¿Desactivar la cola "' + q.nombre + '"?', 'Sí, desactivar'], activar: ['¿Activar la cola "' + q.nombre + '"?', 'Sí, activar'], borrar: ['¿Borrar la cola "' + q.nombre + '" (' + q.ip + ') del router? No se puede deshacer desde el sistema.', 'Sí, borrar'] }[acc];
     const m = modal('<h3>' + esc(txt[0]) + '</h3><div class="pie-form"><button type="button" class="btn" id="m-no">No</button><button type="button" class="btn ' + (acc === 'borrar' ? 'peligro-lleno' : 'prim') + '" id="m-si">' + txt[1] + '</button></div>');
     m.querySelector('#m-no').onclick = () => (m.hidden = true);
     m.querySelector('#m-si').onclick = async () => { m.querySelector('#m-si').disabled = true; fin(await enviar({ accion: acc, id: q.id, ip_actual: q.ip }), m); };
@@ -391,7 +391,7 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
       '<p class="ayuda">Se borra todo lo que hay de ' + (eqs.length === 1 ? 'él' : 'ellos') + ' en el router, sin dejar rastro:</p><ul class="lista-borrar">' + filas + '</ul>' +
       (p.protegidos && p.protegidos.length ? '<div class="aviso info"><div>No se tocan (son de clientes o antenas): ' + esc(p.protegidos.join('; ')) + '</div></div>' : '') +
       (conectados.length ? '<div class="aviso error"><div>' + (eqs.length === 1 ? 'El router ve este equipo <strong>conectado ahora mismo</strong>. Si está en uso, se quedará sin su IP.' : conectados.length + ' de estos equipos el router los ve <strong>conectados ahora mismo</strong>. Si están en uso, se quedarán sin su IP.') + '</div></div>' : '') +
-      '<p class="ayuda">Esto no se puede deshacer desde AuraNet.</p>' +
+      '<p class="ayuda">Esto no se puede deshacer desde el sistema.</p>' +
       '<div class="pie-form"><button type="button" class="btn" id="m-no">No, cancelar</button><button type="button" class="btn peligro-lleno" id="m-si">Sí, borrar todo</button></div>');
     m.querySelector('#m-no').onclick = () => (m.hidden = true);
     m.querySelector('#m-si').onclick = async () => {
@@ -434,7 +434,7 @@ else document.getElementById('g-salud').innerHTML = '<div class="vacio">Sin dato
     pppLista.innerHTML = bulk + '<table><thead><tr><th>Usuario</th><th>Perfil / plan</th><th>Estado</th><th>IP · MAC · ONU</th><th>Cliente</th></tr></thead><tbody>' + ver.map((u, i) => {
       const estado = u.deshabilitado ? '<span class="chip suspendido">Deshabilitado</span>' : u.conectado ? '<span class="chip activo">Conectado</span>' + (u.tiempo ? '<br><small class="ayuda">hace ' + esc(u.tiempo) + '</small>' : '')
         : '<span class="chip">Desconectado</span>' + (u.ultimaSalida ? '<br><small class="ayuda">salió ' + esc(u.ultimaSalida) + '</small>' : '');
-      const quien = u.cliente ? cliLink(u.cliente) + (u.cliente.otroRouter ? '<br><small class="ayuda">en AuraNet está en otro router</small>' : '')
+      const quien = u.cliente ? cliLink(u.cliente) + (u.cliente.otroRouter ? '<br><small class="ayuda">en el sistema está en otro router</small>' : '')
         : u.conexion ? cliLink(u.conexion) + ' <small class="ayuda">conexión adicional</small>'
         : '<div class="eqr-acc">' + (pppDatos.puedeCrear && !u.sinSecret ? '<a class="btn peq prim" href="/clientes/nuevo?router=<%= r.id %>&secreto=' + encodeURIComponent(u.usuario) + '">Crear cliente</a>' : '')
           + (pppDatos.puedeServicio && !u.sinSecret ? '<button type="button" class="btn peq" data-ppp-asig="' + i + '">A un cliente que ya existe</button>' : '') + (u.sinSecret ? '<small class="ayuda">Sin secret en este router</small>' : '') + '</div>';

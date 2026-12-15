@@ -215,7 +215,7 @@ const flash = (req, tipo, texto) => { req.session.flash = { tipo, texto }; };
 // Va aparte de la facturación de los clientes de internet.
 const puedeSuscripcion = (req) => !!(empresaActual() && req.usuario && (req.usuario.sistema || tiene(req, 'config.gestionar') || req.session.principalId));
 const vendedor = () => { const c = Object.fromEntries(dbPrincipal.prepare('SELECT clave, valor FROM config').all().map((r) => [r.clave, r.valor]));
-  return { nombre: c.fac_razon_social || c.nombre_empresa || 'AuraNet', rnc: c.fac_rnc || '', telefono: c.fac_telefono || '', correo: c.fac_correo || '', web: c.fac_web || '', direccion: c.fac_direccion || '' }; };
+  return { nombre: c.fac_razon_social || c.nombre_empresa || 'Mi empresa', rnc: c.fac_rnc || '', telefono: c.fac_telefono || '', correo: c.fac_correo || '', web: c.fac_web || '', direccion: c.fac_direccion || '' }; };
 const numFactura = (f) => `AN-${String(f.empresa_id).padStart(3, '0')}-${String(f.id).padStart(5, '0')}`;
 app.get('/mi-suscripcion', (req, res) => {
   if (!puedeSuscripcion(req)) return res.status(403).render('403');
@@ -744,7 +744,7 @@ function rellenarWifi() {
 app.post('/configuracion/wifi-rellenar', permiso('config.gestionar'), (req, res) => {
   const r = rellenarWifi();
   registrar('WiFi armado a los clientes que no tenían', { usuario_id: req.usuario.id, detalle: `${r.armados} nuevos, ${r.deOnu} tomados de su ONU, ${r.quietos} sin tocar` });
-  flash(req, 'ok', `Listo: ${r.armados} con WiFi nuevo` + (r.deOnu ? `, ${r.deOnu} con el WiFi que ya tiene su ONU` : '') + (r.quietos ? `. ${r.quietos} no se tocaron: su ONU está en AuraNet pero no deja leer la clave` : '') + '.');
+  flash(req, 'ok', `Listo: ${r.armados} con WiFi nuevo` + (r.deOnu ? `, ${r.deOnu} con el WiFi que ya tiene su ONU` : '') + (r.quietos ? `. ${r.quietos} no se tocaron: su ONU está en el sistema pero no deja leer la clave` : '') + '.');
   res.redirect('/configuracion#wifi');
 });
 app.get('/clientes/nuevo', permiso('clientes.crear'), async (req, res) => {
@@ -1330,7 +1330,7 @@ app.post('/whatsapp/meta/app', permiso('config.gestionar'), (req, res) => {
   const up = dbPrincipal.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)'), b = req.body;
   up.run('saas_meta_app_id', String(b.app_id || '').trim().slice(0, 40)); up.run('saas_meta_config_id', String(b.config_id || '').trim().slice(0, 40));
   if (String(b.app_secret || '').trim()) up.run('saas_meta_app_secret', String(b.app_secret).trim().slice(0, 80));
-  registrar('App de Meta de AuraNet configurada', { usuario_id: req.usuario.id });
+  registrar('App de Meta del sistema configurada', { usuario_id: req.usuario.id });
   flash(req, 'ok', 'Datos de la app de Meta guardados.'); res.redirect('/whatsapp/configuracion#app-meta');
 });
 app.get('/whatsapp/webhook/:emp', (req, res) => {
@@ -1500,7 +1500,7 @@ function ticketDe(pagoId, prueba) {
   const raya = '-'.repeat(ancho);
   // Cada línea: [texto, estilo] — c: centrado, g: grande, n: negrita
   const L = [];
-  L.push([cfg.fac_razon_social || cfg.nombre_empresa || 'AuraNet', 'cg']);
+  L.push([cfg.fac_razon_social || cfg.nombre_empresa || 'Mi empresa', 'cg']);
   if (V.rnc && cfg.fac_rnc) L.push([`RNC ${cfg.fac_rnc}`, 'c']);
   if (V.telefono && cfg.fac_telefono) L.push([`Tel. ${cfg.fac_telefono}`, 'c']);
   if (V.direccion && cfg.fac_direccion) for (const x of partir(cfg.fac_direccion)) L.push([x, 'c']);
@@ -2085,7 +2085,7 @@ app.post('/routers/:id/colas', permiso('routers.gestionar'), async (req, res) =>
   const b = req.body, id = String(b.id || '').trim() || null, accion = b.accion || 'guardar';
   const ipCola = String(b.ip_actual || b.ip || '').trim();
   const cli = ipCola && db.prepare("SELECT id, codigo, nombre FROM clientes WHERE router_id = ? AND ip = ? AND estado != 'retirado'").get(r.id, ipCola);
-  if (cli && id) return res.json({ error: `Esa cola es del cliente ${cli.codigo} ${cli.nombre}: cámbiala desde su ficha (plan, suspender o retirar) para que AuraNet no la desajuste.` });
+  if (cli && id) return res.json({ error: `Esa cola es del cliente ${cli.codigo} ${cli.nombre}: cámbiala desde su ficha (plan, suspender o retirar) para que el sistema no la desajuste.` });
   if (cli && !id) return res.json({ error: `La IP ${ipCola} ya es del cliente ${cli.codigo} ${cli.nombre}.` });
   try {
     const out = accion === 'guardar' ? await conTimeout(mk.colaGuardar(r, id, b), 15000) : await conTimeout(mk.colaAccion(r, id, accion), 15000);
@@ -2167,7 +2167,7 @@ app.get('/routers/:id/onus-libres', permiso('clientes.ver'), async (req, res) =>
   let olts = db.prepare('SELECT * FROM olts WHERE router_id = ?').all(r.id);
   const deOtro = !olts.length;
   if (deOtro) olts = db.prepare('SELECT * FROM olts').all().filter((o) => !o.router_id || routerOk(req, o.router_id));
-  if (!olts.length) return res.json({ error: 'No hay ninguna OLT agregada en AuraNet (menú OLT → Agregar OLT)' });
+  if (!olts.length) return res.json({ error: 'No hay ninguna OLT agregada en el sistema (menú OLT → Agregar OLT)' });
   const errores = [];
   if (req.query.leer) for (const o of olts) { try { await conTimeout(olt.leerOlt(o.id), 45000); } catch (e) { errores.push(`${o.nombre}: ${e.message}`); } }
   const yo = Number(req.query.cliente) || 0;
@@ -2373,7 +2373,7 @@ app.post('/routers/:id/pppoe/asignar', permiso('clientes.editar_servicio'), asyn
     const ligarOnu = () => (onuS && vincularOnu(onuS.id, cl.id, req.usuario.id) ? ` Su ONU (PON ${onuS.pon} / ${onuS.onu}) quedó vinculada.` : '');
     if (b.modo === 'adicional') {
       const d = cxs.leer({ nombre: b.nombre || 'Conexión 2', router_id: r.id, plan_id: pl ? pl.id : null, conexion: 'pppoe', pppoe_usuario: s.usuario, pppoe_password: s.clave, ip: s.ipFija || '' });
-      if (!d.plan_id) return res.json({ error: `El perfil "${s.perfil}" no es de ningún plan de AuraNet: crea el plan con ese perfil o ponle al usuario el perfil de un plan` });
+      if (!d.plan_id) return res.json({ error: `El perfil "${s.perfil}" no es de ningún plan del sistema: crea el plan con ese perfil o ponle al usuario el perfil de un plan` });
       d.pppoe_usuario = s.usuario; // se respeta tal como está en el router
       const id = cxs.crear(cl.id, d), cx = db.prepare('SELECT * FROM cliente_conexiones WHERE id = ?').get(id);
       registrar('Conexión agregada', { cliente_id: cl.id, usuario_id: req.usuario.id, detalle: `${cl.codigo}-${cx.numero} ${cx.nombre}: usuario PPPoE ${s.usuario} de ${r.nombre}` });
@@ -2385,7 +2385,7 @@ app.post('/routers/:id/pppoe/asignar', permiso('clientes.editar_servicio'), asyn
       .run(r.id, s.usuario, s.clave, s.ipFija || null, pl ? pl.id : null, cl.id);
     registrar('Usuario PPPoE asignado al cliente', { cliente_id: cl.id, usuario_id: req.usuario.id, detalle: `${s.usuario} de ${r.nombre}${antes.length ? ' (antes: ' + antes.join(', ') + ')' : ''}` });
     const txtOnu = ligarOnu();
-    const aviso = pl ? '' : ` Ojo: el perfil "${s.perfil}" no es de ningún plan de AuraNet; el cliente quedó con su plan de antes. No se tocó el router.`;
+    const aviso = pl ? '' : ` Ojo: el perfil "${s.perfil}" no es de ningún plan del sistema; el cliente quedó con su plan de antes. No se tocó el router.`;
     res.json({ ok: true, texto: `${cl.nombre} (${cl.codigo}) quedó con el usuario PPPoE ${s.usuario}${pl ? ' y el plan ' + pl.nombre : ''}. La contraseña y el perfil del router no se cambiaron.${txtOnu}${aviso}${antes.length ? ` Antes tenía ${antes.join(' y ')}: revisa que no quede nada viejo en el router.` : ''}` });
   } catch (e) { res.json({ error: e.message }); }
 });
@@ -2828,12 +2828,12 @@ app.post('/push/quitar', express.json(), (req, res) => {
 app.post('/push/probar', (req, res) => {
   if (!req.usuario) return res.status(401).json({});
   const n = db.prepare('SELECT COUNT(*) n FROM push_suscripciones WHERE usuario_id = ?').get(req.usuario.id).n;
-  tk.enviarPush(req.usuario.id, { titulo: 'AuraNet', texto: 'Las notificaciones funcionan en este equipo ✓', url: '/tickets' }).catch(() => {});
+  tk.enviarPush(req.usuario.id, { titulo: config().nombre_empresa || 'Avisos', texto: 'Las notificaciones funcionan en este equipo ✓', url: '/tickets' }).catch(() => {});
   res.json({ ok: true, equipos: n });
 });
 app.get('/sw.js', (req, res) => { res.set('Service-Worker-Allowed', '/'); res.type('application/javascript').sendFile(path.join(__dirname, '..', 'public', 'sw.js')); });
 app.get('/manifest.webmanifest', (req, res) => res.type('application/manifest+json').json({
-  name: config().nombre_empresa || 'AuraNet', short_name: String(config().nombre_empresa || 'AuraNet').slice(0, 12), start_url: '/panel', display: 'standalone', background_color: '#0f1b3d', theme_color: '#0f1b3d',
+  name: config().nombre_empresa || 'Sistema', short_name: String(config().nombre_empresa || 'Sistema').slice(0, 12), start_url: '/panel', display: 'standalone', background_color: '#0f1b3d', theme_color: '#0f1b3d',
   icons: [{ src: '/static/icono-192.png', sizes: '192x192', type: 'image/png' }, { src: '/static/icono-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }],
 }));
 
@@ -3075,8 +3075,8 @@ app.post('/onus-remotas/plantillas', permiso('olt.gestionar'), express.json({ li
     const buf = req.body.b64 ? Buffer.from(String(req.body.b64), 'base64') : Buffer.from(String(req.body.xml || ''), 'latin1');
     const r = plantillas.guardar(req.body.nombre, buf, req.usuario.nombre);
     const avisos = [];
-    if (r.tipo === 'huawei' && !r.acsUrl.includes(req.hostname)) avisos.push(`La ONU modelo no tenía la dirección de AuraNet (tenía "${r.acsUrl || 'vacía'}"). En los archivos de los clientes se pone la correcta, pero la clave del ACS debe ser la de AuraNet.`);
-    if (!/TR069/i.test(r.servicio)) avisos.push(`La conexión PPPoE del modelo tiene servicio "${r.servicio || '?'}". Debe ser TR069_INTERNET para que la ONU llame a AuraNet.`);
+    if (r.tipo === 'huawei' && !r.acsUrl.includes(req.hostname)) avisos.push(`La ONU modelo no tenía la dirección del sistema (tenía "${r.acsUrl || 'vacía'}"). En los archivos de los clientes se pone la correcta, pero la clave del ACS debe ser la de AuraNet.`);
+    if (!/TR069/i.test(r.servicio)) avisos.push(`La conexión PPPoE del modelo tiene servicio "${r.servicio || '?'}". Debe ser TR069_INTERNET para que la ONU llame al sistema.`);
     registrar('Archivo modelo de ONU subido', { usuario_id: req.usuario.id, detalle: String(req.body.nombre || '') });
     res.json({ ok: true, avisos });
   } catch (e) { res.json({ ok: false, error: e.message }); }
@@ -3091,7 +3091,7 @@ app.get('/clientes/:id/onu-archivo', permiso('clientes.editar_servicio'), (req, 
   const eqYa = falta(x || cl) ? acs.equipoDeCliente(empresaIdActual(), cl.id, x && x.id) : null;
   if (falta(x || cl)) { // le falta el WiFi: el que tiene su ONU si está en AuraNet; si no, uno con el formato de siempre
     const o = x || cl, k = eqYa ? acs.wifiConocido(eqYa) : null, n = k ? { wifi_nombre: k.ssid24 || k.ssid5, wifi_clave: k.clave24 || k.clave5 } : wifiNuevo(cl.nombre, o.creado);
-    if (!(o.wifi_nombre || n.wifi_nombre) || !(o.wifi_clave || n.wifi_clave)) { flash(req, 'error', 'Su ONU está en AuraNet pero no deja leer la clave del WiFi. Ponle el WiFi en Editar y vuelve a bajarlo.'); return res.redirect(`/clientes/${cl.id}${x ? '?srv=' + x.id : ''}#wifi`); }
+    if (!(o.wifi_nombre || n.wifi_nombre) || !(o.wifi_clave || n.wifi_clave)) { flash(req, 'error', 'Su ONU está en el sistema pero no deja leer la clave del WiFi. Ponle el WiFi en Editar y vuelve a bajarlo.'); return res.redirect(`/clientes/${cl.id}${x ? '?srv=' + x.id : ''}#wifi`); }
     db.prepare(`UPDATE ${x ? 'cliente_conexiones' : 'clientes'} SET wifi_nombre = ?, wifi_clave = ? WHERE id = ?`).run(o.wifi_nombre || n.wifi_nombre, o.wifi_clave || n.wifi_clave, o.id);
     o.wifi_nombre = o.wifi_nombre || n.wifi_nombre; o.wifi_clave = o.wifi_clave || n.wifi_clave;
     registrar('WiFi armado al bajar el archivo de la ONU', { usuario_id: req.usuario.id, cliente_id: cl.id, detalle: o.wifi_nombre });
@@ -3139,7 +3139,7 @@ const volverWifi = (req) => `/clientes/${req.params.id}${Number(req.body && req.
 // Equipo remoto del cliente (de esta empresa)
 function remotoDe(req) {
   const e = acs.equipoDeCliente(empresaIdActual(), Number(req.params.id), Number(req.body.cx || req.query.cx) || null);
-  if (!e) throw new Error('Este cliente no tiene una ONU reportándose a AuraNet');
+  if (!e) throw new Error('Este cliente no tiene una ONU reportándose al sistema');
   return e;
 }
 async function avisarCambio(req, e, txt) {
@@ -3189,10 +3189,10 @@ app.post('/clientes/:id/onu/reiniciar', permiso('clientes.editar_servicio'), asy
 app.post('/clientes/:id/onu/pppoe', permiso('clientes.editar_servicio'), async (req, res) => {
   try {
     const e = remotoDe(req), c = acs.clienteDe(e);
-    if (!c.pppoe_usuario) throw new Error('El cliente no tiene usuario PPPoE en AuraNet');
+    if (!c.pppoe_usuario) throw new Error('El cliente no tiene usuario PPPoE en el sistema');
     acs.tareaPppoe(e, c.pppoe_usuario, c.pppoe_password, req.usuario.nombre);
     registrar('PPPoE puesto en la ONU (remoto)', { usuario_id: req.usuario.id, cliente_id: c.id, detalle: c.pppoe_usuario });
-    await avisarCambio(req, e, `Se le pone a la ONU el usuario PPPoE "${c.pppoe_usuario}" con la clave de AuraNet.`);
+    await avisarCambio(req, e, `Se le pone a la ONU el usuario PPPoE "${c.pppoe_usuario}" con la clave del sistema.`);
   } catch (er) { flash(req, 'error', er.message); }
   res.redirect(volverWifi(req));
 });

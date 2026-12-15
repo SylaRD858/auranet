@@ -146,7 +146,7 @@ function personal(usuarioIds, titulo, texto, url) {
   if (!activo() || !quiere('correo_personal') || !usuarioIds || !usuarioIds.length) return;
   const base = (config().url_publica || '').replace(/\/$/, '');
   for (const u of db.prepare(`SELECT email FROM usuarios WHERE activo = 1 AND email IS NOT NULL AND email != '' AND id IN (${usuarioIds.map(Number).filter(Boolean).join(',') || 0})`).all())
-    encolar({ para: u.email, ...armar('personal', { aviso: String(titulo || 'Aviso').replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim(), detalle: texto || '' }, { boton: base && url ? { texto: 'Abrir en AuraNet', url: base + url } : null }) });
+    encolar({ para: u.email, ...armar('personal', { aviso: String(titulo || 'Aviso').replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim(), detalle: texto || '' }, { boton: base && url ? { texto: 'Abrir en el sistema', url: base + url } : null }) });
 }
 function avisarPersonal(permiso, titulo, texto, url) {
   const ids = db.prepare('SELECT u.*, r.permisos rol_permisos, r.sistema FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1').all().filter((u) => {
@@ -165,7 +165,7 @@ function transporte() {
   if (!transportes.has(k)) transportes.set(k, require('nodemailer').createTransport({ host: 'smtp.gmail.com', port: 465, secure: true, auth: { user: c.correo_usuario.trim(), pass: String(c.correo_clave).replace(/\s+/g, '') } }));
   return transportes.get(k);
 }
-const de = () => { const c = config(); return { name: c.correo_nombre || c.nombre_empresa || 'AuraNet', address: c.correo_usuario.trim() }; };
+const de = () => { const c = config(); return { name: c.correo_nombre || c.nombre_empresa || 'Sistema', address: c.correo_usuario.trim() }; };
 async function enviarPendientes(max = 15) {
   if (!activo()) return 0;
   const l = db.prepare("SELECT * FROM correos WHERE estado = 'pendiente' ORDER BY id LIMIT ?").all(max);
@@ -191,7 +191,7 @@ async function enviarPendientes(max = 15) {
 async function probar(para) {
   if (!valido(config().correo_usuario) || !config().correo_clave) throw new Error('Escribe el Gmail y la contraseña de aplicación y guarda');
   transportes = new Map();
-  await transporte().sendMail({ from: de(), to: para, subject: 'Prueba de correo de AuraNet', html: plantilla('¡Funciona!', '<p>Este es un correo de prueba. Desde ahora AuraNet puede enviar correos con esta cuenta.</p>') });
+  await transporte().sendMail({ from: de(), to: para, subject: 'Prueba de correo de ' + (config().nombre_empresa || 'tu empresa'), html: plantilla('¡Funciona!', '<p>Este es un correo de prueba. Desde ahora el sistema puede enviar correos con esta cuenta.</p>') });
   db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('correo_error', '')").run();
 }
 const resumen = () => db.prepare("SELECT SUM(estado = 'pendiente') pendientes, SUM(estado = 'enviado' AND enviado >= datetime('now','localtime','-1 day')) hoy, SUM(estado = 'error') errores FROM correos").get();
