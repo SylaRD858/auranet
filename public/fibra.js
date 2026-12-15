@@ -98,9 +98,9 @@
   function ventana(titulo, html, alAbrir) {
     if (!fondo) { fondo = document.createElement('div'); fondo.className = 'modal-fondo'; fondo.style.zIndex = 1200; document.body.append(fondo); fondo.addEventListener('click', (e) => { if (e.target === fondo) cerrar(); }); }
     fondo.innerHTML = '<div class="modal-caja" style="max-width:560px;max-height:90vh;overflow:auto"><div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><h3 style="margin:0;flex:1">' + titulo + '</h3><button type="button" class="btn peq" data-cerrar>✕</button></div><div id="fv-cuerpo">' + html + '</div><div id="fv-msg" class="ayuda" style="margin-top:8px;color:#b91c1c"></div></div>';
-    fondo.hidden = false; fondo.querySelector('[data-cerrar]').onclick = cerrar; if (alAbrir) alAbrir(fondo);
+    fondo.hidden = false; fondo.querySelectorAll('[data-cerrar]').forEach((b) => (b.onclick = cerrar)); if (alAbrir) alAbrir(fondo);
   }
-  const cerrar = () => { if (fondo) fondo.hidden = true; };
+  const cerrar = () => { if (fondo) fondo.hidden = true; cerrarCaja(); mapa.closePopup(); }; // la ✕, Cancelar y Guardar cierran todo
   const msg = (t) => { const m = $('#fv-msg'); if (m) m.textContent = t || ''; };
   const selProy = (v) => '<select name="proyecto_id"><option value="">Ninguno (lo montado)</option>' + D.proyectos.map((p) => '<option value="' + p.id + '"' + (String(v) === String(p.id) ? ' selected' : '') + '>' + esc(p.nombre) + (p.estado === 'proyecto' ? ' (diseño)' : '') + '</option>').join('') + '</select>';
   const leer = (f) => Object.fromEntries(new FormData(f));
@@ -133,7 +133,7 @@
     let html = '<form id="fe"><div class="campos" style="grid-template-columns:1fr 1fr"><div class="campo"><label>Tipo</label><select name="tipo">' + Object.entries(D.TIPOS).map(([k, t]) => '<option value="' + k + '"' + (k === e.tipo ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>'
       + '<div class="campo"><label>Nombre</label><input name="nombre" value="' + esc(e.nombre || '') + '" placeholder="Ej.: NAP 03 Calle Duarte"></div>' + esp
       + '<div class="campo" style="grid-column:1/-1"><label>Proyecto</label>' + selProy(e.proyecto_id) + '</div><div class="campo" style="grid-column:1/-1"><label>Notas</label><input name="notas" value="' + esc(e.notas || '') + '"></div></div>'
-      + (puede ? '<div class="pie-form">' + (e.id ? '<button type="button" class="btn peq rojo" id="fe-borrar" style="margin-right:auto">Borrar</button>' : '') + '<button class="btn prim">Guardar</button></div>' : '') + '</form>';
+      + (puede ? '<div class="pie-form">' + (e.id ? '<button type="button" class="btn peq rojo" id="fe-borrar" style="margin-right:auto">Borrar</button>' : '') + '<button type="button" class="btn peq" data-cerrar>Cancelar</button><button class="btn prim">Guardar</button></div>' : '') + '</form>';
     if (e.id && e.tipo === 'nap') html += '<h4 style="margin:14px 0 6px">Puertos</h4><div id="fe-puertos"></div>';
     if (e.id && e.tipo === 'olt') html += '<h4 style="margin:14px 0 6px">Salidas de los PON</h4><div id="fe-olt"></div>';
     if (e.id && e.tipo === 'nap') html += '<h4 style="margin:14px 0 6px">Hilo que entra a la NAP</h4><div id="fe-ent"></div>';
@@ -285,7 +285,7 @@
       + '<div class="campo" style="grid-column:1/-1"><label>Notas</label><input name="notas" value="' + esc(c.notas || '') + '"></div></div>'
       + '<p class="ayuda" style="margin:0">Largo: <b>' + metros(c.metros || largo(c.puntos || [])) + '</b>' + (c.grabado ? ' (grabado con el GPS)' : '') + (tf ? ' · pierde ' + (tf.atenuacion * (c.metros || 0) / 1000).toFixed(2) + ' dB' : '') + '</p>'
       + (c.id ? '<div style="max-height:300px;overflow:auto;margin-top:8px"><table style="width:100%;font-size:13px"><tbody>' + filas + '</tbody></table></div>' : '<p class="ayuda">Después de guardarlo puedes marcar qué hilo lleva potencia y a dónde va cada uno.</p>')
-      + (puede ? '<div class="pie-form">' + (c.id ? '<button type="button" class="btn peq rojo" id="fc-borrar" style="margin-right:auto">Borrar</button><button type="button" class="btn peq" id="fc-redib">Redibujar</button>' : '') + '<button class="btn prim">Guardar</button></div>' : '') + '</form>', (f) => {
+      + (puede ? '<div class="pie-form">' + (c.id ? '<button type="button" class="btn peq rojo" id="fc-borrar" style="margin-right:auto">Borrar</button><button type="button" class="btn peq" id="fc-redib">Redibujar</button>' : '') + '<button type="button" class="btn peq" data-cerrar>Cancelar</button><button class="btn prim">Guardar</button></div>' : '') + '</form>', (f) => {
       const form = $('#fc', f);
       form.tipo_fibra_id.onchange = () => { const t = D.tipos.find((x) => x.id === Number(form.tipo_fibra_id.value)); if (t) { form.tipo.value = t.uso; form.hilos.value = t.hilos; } };
       form.onsubmit = async (ev) => { ev.preventDefault();
