@@ -275,6 +275,10 @@ function salud(routerId, r) {
 }
 
 function conectadosAhora(routerId) {
+  if (!routerId) return conectadosPppoe() + conAntenas(SQL_COLA_CONECTADOS);
+  return conectadosPppoe(routerId);
+}
+function conectadosPppoe(routerId) {
   return db.prepare(`SELECT COUNT(DISTINCT x.cliente_id) n FROM conexiones x JOIN clientes c ON c.id = x.cliente_id AND c.router_id = x.router_id AND c.estado != 'retirado'
     WHERE x.fin IS NULL ${routerId ? 'AND x.router_id = ?' : ''}`).get(...(routerId ? [routerId] : [])).n;
 }
@@ -285,7 +289,18 @@ const SQL_DESCONECTADOS = `SELECT c.id FROM clientes c JOIN routers r ON r.id = 
   JOIN router_ultima_lectura u ON u.router_id = r.id AND u.error IS NULL AND u.ts >= strftime('%s','now') - 600
   WHERE c.estado = 'activo' AND COALESCE(c.conexion, CASE WHEN c.pppoe_usuario IS NOT NULL THEN 'pppoe' END) = 'pppoe'
   AND NOT EXISTS (SELECT 1 FROM conexiones x WHERE x.cliente_id = c.id AND x.fin IS NULL)`;
-const desconectadosAhora = () => db.prepare(`SELECT COUNT(*) n FROM (${SQL_DESCONECTADOS})`).get().n;
+// Clientes de cola simple: se sabe por las antenas. Conectado si su estación está registrada en un AP leído hace poco,
+// o si su propia antena (CPE) responde. Si no hay antena que diga nada de él, no se cuenta ni en uno ni en otro.
+const RECIENTE = "strftime('%s','now') - 900";
+const COLA = `c.estado = 'activo' AND COALESCE(c.conexion, CASE WHEN c.pppoe_usuario IS NOT NULL THEN 'pppoe' ELSE 'cola' END) != 'pppoe'`;
+const COLA_SABE = `(EXISTS (SELECT 1 FROM estaciones s JOIN antenas a ON a.id = s.antena_id WHERE s.cliente_id = c.id AND a.error IS NULL AND a.ultima_ts >= ${RECIENTE})
+  OR EXISTS (SELECT 1 FROM antenas a WHERE a.cliente_id = c.id AND a.ultima_ts >= ${RECIENTE}))`;
+const COLA_CONECTADO = `(EXISTS (SELECT 1 FROM estaciones s JOIN antenas a ON a.id = s.antena_id WHERE s.cliente_id = c.id AND s.conectada = 1 AND a.error IS NULL AND a.ultima_ts >= ${RECIENTE})
+  OR EXISTS (SELECT 1 FROM antenas a WHERE a.cliente_id = c.id AND a.error IS NULL AND a.ultima_ts >= ${RECIENTE}))`;
+const SQL_COLA_CONECTADOS = `SELECT c.id FROM clientes c WHERE ${COLA} AND ${COLA_CONECTADO}`;
+const SQL_COLA_DESCONECTADOS = `SELECT c.id FROM clientes c WHERE ${COLA} AND ${COLA_SABE} AND NOT ${COLA_CONECTADO}`;
+const conAntenas = (sql) => { try { return db.prepare(`SELECT COUNT(*) n FROM (${sql})`).get().n; } catch { return 0; } }; // sin tablas de antenas todavía
+const desconectadosAhora = () => db.prepare(`SELECT COUNT(*) n FROM (${SQL_DESCONECTADOS})`).get().n + conAntenas(SQL_COLA_DESCONECTADOS);
 
 function sesiones(clienteId, limite = 20) {
   return db.prepare('SELECT * FROM conexiones WHERE cliente_id = ? ORDER BY inicio DESC LIMIT ?').all(clienteId, limite);
@@ -295,4 +310,4 @@ function caidas(clienteId, dias = 7) {
   return db.prepare('SELECT COUNT(*) n FROM conexiones WHERE cliente_id = ? AND fin IS NOT NULL AND fin >= ?').get(clienteId, ahora() - dias * 86400).n;
 }
 
-module.exports = { SQL_DESCONECTADOS, desconectadosAhora, leerRouter, iniciar, recolectar, sumar, inicioDia, serieTiempo, totales, mayoresConsumos, interfaces, salud, conectadosAhora, sesiones, caidas, segundosUptime, RANGOS, ahora };
+module.exports = { SQL_DESCONECTADOS, SQL_COLA_DESCONECTADOS, SQL_COLA_CONECTADOS, desconectadosAhora, leerRouter, iniciar, recolectar, sumar, inicioDia, serieTiempo, totales, mayoresConsumos, interfaces, salud, conectadosAhora, sesiones, caidas, segundosUptime, RANGOS, ahora };

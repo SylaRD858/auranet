@@ -541,7 +541,7 @@ function listaClientes(q, filtro, req) {
     const ids = fac.paraCorte().map((c) => c.id);
     cond.push(`c.id IN (${ids.length ? ids.join(',') : 0})`);
   }
-  if (filtro === 'desconectados') cond.push(`c.id IN (${tr.SQL_DESCONECTADOS})`);
+  if (filtro === 'desconectados') { let colaSql = ''; try { db.prepare(tr.SQL_COLA_DESCONECTADOS).all(); colaSql = ` UNION ${tr.SQL_COLA_DESCONECTADOS}`; } catch { /* sin antenas */ } cond.push(`c.id IN (${tr.SQL_DESCONECTADOS}${colaSql})`); }
   if (filtro === 'deudores') cond.push("c.id IN (SELECT cliente_id FROM facturas WHERE estado = 'pendiente' AND vence <= date('now','localtime'))");
   if (q) {
     cond.push(`(c.nombre LIKE ? OR c.codigo LIKE ? OR c.cedula LIKE ? OR c.telefono LIKE ? OR c.pppoe_usuario LIKE ? OR c.ip LIKE ? OR z.nombre LIKE ?

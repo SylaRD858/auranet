@@ -31,7 +31,7 @@
   <% } %>
   <% if (d.trafico) { %>
   <a class="stat" href="<%= puede('routers.ver') ? '/conectados' : '/trafico' %>"><span class="bola b-verde"><%- icono('Plug') %></span><div><div class="num"><%= d.conectados %></div><div class="lbl">Conectados ahora</div></div></a>
-  <a class="stat" href="/clientes?filtro=desconectados" title="Clientes PPPoE activos que no están conectados ahora"><span class="bola b-rojo"><%- icono('Unplug') %></span><div><div class="num"><%= d.desconectados %></div><div class="lbl">Desconectados ahora</div></div></a>
+  <a class="stat" href="/clientes?filtro=desconectados" title="Clientes activos que no están conectados ahora: los PPPoE por el router y los de cola simple por su antena"><span class="bola b-rojo"><%- icono('Unplug') %></span><div><div class="num"><%= d.desconectados %></div><div class="lbl">Desconectados ahora</div></div></a>
   <% } %>
   <% if (d.routers) { %>
   <a class="stat" href="/routers"><span class="bola b-azul"><%- icono('Router') %></span><div><div class="num"><%= d.routers.length %></div><div class="lbl">Routers</div></div></a>
