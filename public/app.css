@@ -568,3 +568,14 @@ table tr[hidden], table.movil tr[hidden] { display: none !important; }
   .sel-empresa > summary > span, .sel-empresa > summary > .ic:last-child { display: none; }
   .perfil { gap: 6px; }
 }
+/* Menú lateral en el teléfono: se cierra con la ✕, tocando fuera o eligiendo una opción */
+.velo-menu, .cerrar-menu { display: none; }
+@media (max-width: 900px) {
+  body.menu-abierto .velo-menu { display: block; position: fixed; inset: 0; background: rgba(15, 23, 42, .45); z-index: 1140; }
+  .cerrar-menu { display: grid; place-items: center; position: absolute; top: 10px; right: 10px; width: 36px; height: 36px; border-radius: 10px; border: 0; background: rgba(255,255,255,.12); color: #fff; font-size: 18px; cursor: pointer; z-index: 2; }
+  .lateral { position: fixed; }
+}
+details.otras-empresas > summary::-webkit-details-marker { display: none; }
+details.otras-empresas > summary::after { content: '▸'; margin-left: 8px; }
+details.otras-empresas[open] > summary::after { content: '▾'; }
+details.otras-empresas[open] > summary .ayuda:last-child { display: none; }

@@ -28,7 +28,7 @@
     <label class="check" style="margin-top:8px;display:flex;align-items:center;gap:6px;font-weight:600"><input type="checkbox" name="gratis" value="1" <%= c.gratis ? 'checked' : '' %> <%= sinServ ? 'disabled' : '' %>> Cliente gratis</label>
     <div class="ayuda">Tiene el servicio, pero no se le factura ni se le corta.</div></div>
   <div class="campo"><label>Router MikroTik</label><select name="router_id"><option value="">— Ninguno —</option>
-    <% routers.filter(r => !routersUsuario || routersUsuario.includes(r.id)).forEach(r => { %><option value="<%= r.id %>" data-rango="<%= r.rango_ip || '' %>" data-servicio="<%= r.servicio || 'mixto' %>" data-amarre="<%= r.amarre || 'ninguno' %>" <%= c.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select>
+    <% routers.filter(r => !routersUsuario || routersUsuario.includes(r.id)).forEach(r => { %><option value="<%= r.id %>" data-rango="<%= r.rango_ip || '' %>" data-servicio="<%= r.servicio || 'mixto' %>" data-asignar="<%= r.asignar_ip || '' %>" data-red="<%= r.red || 'fibra' %>" data-amarre="<%= r.amarre || 'ninguno' %>" <%= c.router_id == r.id ? 'selected' : '' %>><%= r.nombre %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select>
     <div class="ayuda" id="router-ayuda"></div></div>
   <div class="campo" id="campo-conexion"><label>Cómo se conecta</label><select name="conexion" id="conexion">
     <option value="pppoe" <%= (c.conexion || (c.id && !c.pppoe_usuario ? 'cola' : 'pppoe')) === 'pppoe' ? 'selected' : '' %>>PPPoE</option>
@@ -300,11 +300,14 @@
       else if (!silencio) ayuda.textContent = x.motivo || 'No se pudo calcular';
     }
     function pintar() {
-      const o = r.options[r.selectedIndex], rango = o && o.dataset.rango;
-      document.getElementById('ip-opcional').textContent = esCola() ? '(obligatoria: va por IP fija)' : '(opcional)';
+      const o = r.options[r.selectedIndex], rango = o && o.dataset.rango, asig = o && o.value ? o.dataset.asignar : '';
+      // asig: '' (como siempre: automática en IP fija, opcional en PPPoE), auto, manual o router (la da el router)
+      const laDaRouter = asig === 'router' && !esCola();
+      document.getElementById('ip-opcional').textContent = esCola() ? '(obligatoria: va por IP fija)' : laDaRouter ? '(no hace falta: la da el router)' : '(opcional)';
       ip.required = esCola();
-      if (rango) ayuda.textContent = 'Rango del router: ' + rango + '.';
-      if (esCola() && !ip.value) libre(true);
+      if (laDaRouter) ayuda.textContent = 'Este router da la IP solo (pool del perfil PPPoE). Déjala vacía, salvo que quieras una fija.';
+      else if (rango) ayuda.textContent = 'Rango del router: ' + rango + '.' + (asig === 'manual' ? ' Escríbela o toca "Próxima libre".' : '');
+      if (!ip.value && !laDaRouter && asig !== 'manual' && (esCola() || asig === 'auto')) libre(true);
     }
     document.getElementById('ip-libre').onclick = () => libre(false);
 

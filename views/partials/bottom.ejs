@@ -105,5 +105,10 @@ window.addEventListener('pageshow', () => document.querySelectorAll('form[data-e
 </script>
 <% if (typeof version !== 'undefined' && version) { %><div style="text-align:center;font-size:11px;color:#9aa3b2;padding:10px 0 16px">AuraNet · versión <%= version %></div><% } %>
 <script src="/static/ayuda.js?v=<%= typeof version !== 'undefined' ? version : '' %>"></script>
+<script>
+// Menú lateral del teléfono: se cierra al elegir una opción o con Esc
+document.querySelectorAll('.lateral nav a').forEach((a) => a.addEventListener('click', () => document.body.classList.remove('menu-abierto')));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.body.classList.remove('menu-abierto'); });
+</script>
 </body>
 </html>

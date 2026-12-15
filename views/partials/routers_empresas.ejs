@@ -1,5 +1,7 @@
 <% if (otrasEmpresas && otrasEmpresas.length) { %>
-<div class="tarjeta"><div class="cab"><%- icono('Building2') %><h2>Servidores de otras empresas</h2><span class="ayuda" style="margin-left:auto">solo su estado · sus antenas y clientes se ven entrando a la empresa</span></div>
+<% const _nOtros = otrasEmpresas.reduce((s, e) => s + e.routers.length, 0), _caidos = otrasEmpresas.reduce((s, e) => s + e.routers.filter(r => r.caido).length, 0); %>
+<details class="tarjeta otras-empresas" style="margin-top:18px"><summary class="cab" style="cursor:pointer;list-style:none"><%- icono('Building2') %><h2>Servidores de otras empresas <small class="ayuda" style="font-weight:400">(<%= _nOtros %><%= _caidos ? ' · ' + _caidos + ' caído' + (_caidos === 1 ? '' : 's') : '' %>)</small></h2><span class="ayuda" style="margin-left:auto">Toca para ver</span></summary>
+<div class="ayuda" style="padding:0 18px 8px">Solo su estado. Sus antenas y clientes se ven entrando a la empresa.</div>
 <div class="cuerpo sin tabla-scroll"><table><thead><tr><th>Servidor</th><th>Estado</th><th>CPU · memoria</th><th class="num">Conectados</th><th>Consumo última hora</th><th></th></tr></thead><tbody>
 <% otrasEmpresas.forEach(e => { e.routers.forEach(r => { %><tr>
   <td><strong><%= r.nombre %></strong><br><small class="ayuda"><%= e.nombre %></small></td>
@@ -10,5 +12,5 @@
   <td><small>↓ <%= bytes(r.horaRx) %> · ↑ <%= bytes(r.horaTx) %></small></td>
   <td class="num"><form method="post" action="/empresas/<%= e.id %>/entrar" class="enlinea"><button class="btn peq"><%- icono('LogIn') %>Entrar</button></form></td></tr>
 <% }) }) %>
-</tbody></table></div></div>
+</tbody></table></div></details>
 <% } %>

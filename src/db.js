@@ -191,6 +191,9 @@ function migrarPermisos(clave, pares) {
   const cr = db.prepare('PRAGMA table_info(routers)').all().map((c) => c.name);
   if (!cr.includes('servicio')) db.exec("ALTER TABLE routers ADD COLUMN servicio TEXT NOT NULL DEFAULT 'mixto'");
   if (!cr.includes('amarre')) db.exec("ALTER TABLE routers ADD COLUMN amarre TEXT NOT NULL DEFAULT 'ninguno'");
+  // Router personalizado: cada opción por separado. asignar_ip: auto (la próxima libre), manual (la escribe uno), router (AuraNet no pone IP: la da el router)
+  if (!cr.includes('personalizado')) db.exec('ALTER TABLE routers ADD COLUMN personalizado INTEGER NOT NULL DEFAULT 0');
+  if (!cr.includes('asignar_ip')) db.exec('ALTER TABLE routers ADD COLUMN asignar_ip TEXT');
   const cc = db.prepare('PRAGMA table_info(clientes)').all().map((c) => c.name);
   if (!cc.includes('conexion')) {
     db.exec('ALTER TABLE clientes ADD COLUMN conexion TEXT');

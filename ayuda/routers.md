@@ -20,3 +20,14 @@ Si el router no se ve desde internet, AuraNet te da un **Código para Winbox** q
 En la página de cada router ves **CPU, memoria, interfaces, tráfico en vivo** y los clientes conectados.
 
 > Hasta que el router esté conectado, el sistema trabaja en **modo simulación**: anota los cortes y reconexiones pero no toca el router.
+
+## Personalizado
+Si tu router no es como ninguna de las opciones, elige **Personalizado** y decide cada cosa por separado:
+- **Cómo entra el cliente**: PPPoE, IP fija con cola simple, o se elige en cada cliente.
+- **Equipo del cliente**: ONU (fibra), antena, o se elige en cada cliente.
+- **IP del cliente**: automática (la próxima libre del rango), la escribes tú, o **no asignar** (en PPPoE la da el pool del perfil del router; en IP fija con cola la IP siempre hace falta).
+
+El **amarre de MAC** también va aparte: **Sin amarre**, o marca IP Binding, ARP fijo y/o reserva DHCP.
+
+## Servidores de otras empresas
+Si administras varias empresas, sus servidores salen **al final** de la página, cerrados. Toca el título para verlos; ahí se ve cuántos hay y si alguno está caído.

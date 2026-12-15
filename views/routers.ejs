@@ -1,6 +1,5 @@
 <%- include('partials/top', { titulo: 'Routers' }) %>
 <% const cortes = { address_list: 'Address-list (aviso de corte)', deshabilitar: 'Deshabilitar usuario PPPoE', perfil: 'Cambiar a perfil de corte' }; %>
-<%- include('partials/routers_empresas', { otrasEmpresas }) %>
 <div class="<%= puede('routers.gestionar') ? 'tres' : '' %>">
 <div class="tarjeta"><div class="cuerpo sin tabla-scroll">
   <% if (!routers.length) { %><div class="vacio">Agrega tu primer MikroTik</div><% } else { %>
@@ -59,13 +58,25 @@
       <div class="campo directa"><label>Contraseña</label><input name="password" type="password" autocomplete="new-password" <%= editar ? 'placeholder=(sin cambios)' : '' %>></div>
       <div class="campo ancho"><label>Cómo se conectan los clientes de este router</label>
         <div class="opciones-serv">
-          <% const servSel = (e.servicio || 'pppoe') === 'pppoe' && e.red === 'antena' ? 'pppoe_antena' : (e.servicio || 'pppoe');
-             [['pppoe', 'PPPoE por fibra', 'Usuario y contraseña; el cliente tiene ONU'], ['pppoe_antena', 'PPPoE por antena', 'Usuario y contraseña; el cliente llega por una antena (sin ONU)'], ['cola', 'IP fija con cola simple', 'Cada cliente con su IP; la velocidad va en una cola'], ['mixto', 'Ambos', 'Al crear cada cliente se elige']].forEach(([k, t, a]) => { %>
+          <% const servSel = e.personalizado ? 'personal' : (e.servicio || 'pppoe') === 'pppoe' && e.red === 'antena' ? 'pppoe_antena' : (e.servicio || 'pppoe');
+             [['pppoe', 'PPPoE por fibra', 'Usuario y contraseña; el cliente tiene ONU'], ['pppoe_antena', 'PPPoE por antena', 'Usuario y contraseña; el cliente llega por una antena (sin ONU)'], ['cola', 'IP fija con cola simple', 'Cada cliente con su IP; la velocidad va en una cola'], ['mixto', 'Ambos', 'Al crear cada cliente se elige'], ['personal', 'Personalizado', 'Tú eliges cada cosa: cómo entra, con qué equipo y cómo se pone la IP']].forEach(([k, t, a]) => { %>
           <label class="opcion-serv"><input type="radio" name="servicio" value="<%= k %>" <%= servSel === k ? 'checked' : '' %>><span><strong><%= t %></strong><small><%= a %></small></span></label><% }) %>
         </div></div>
+      <div class="campo ancho" id="personal" <%= servSel === 'personal' ? '' : 'hidden' %> style="border:1px solid var(--borde);border-radius:10px;padding:12px;background:#f8fafc">
+        <div class="campos" style="grid-template-columns:1fr 1fr 1fr;gap:10px">
+          <div class="campo"><label>Cómo entra el cliente</label><select name="p_servicio">
+            <% [['pppoe', 'PPPoE (usuario y contraseña)'], ['cola', 'IP fija con cola simple'], ['mixto', 'Se elige en cada cliente']].forEach(([k, t]) => { %><option value="<%= k %>" <%= (e.servicio || 'mixto') === k ? 'selected' : '' %>><%= t %></option><% }) %></select></div>
+          <div class="campo"><label>Equipo del cliente</label><select name="p_red">
+            <% [['fibra', 'ONU (fibra)'], ['antena', 'Antena'], ['mixta', 'Se elige en cada cliente']].forEach(([k, t]) => { %><option value="<%= k %>" <%= (e.red || 'fibra') === k ? 'selected' : '' %>><%= t %></option><% }) %></select></div>
+          <div class="campo"><label>IP del cliente</label><select name="p_ip">
+            <% [['auto', 'Automática: la próxima libre del rango'], ['manual', 'La escribo yo'], ['router', 'No asignar: la da el router']].forEach(([k, t]) => { %><option value="<%= k %>" <%= (e.asignar_ip || 'auto') === k ? 'selected' : '' %>><%= t %></option><% }) %></select></div>
+        </div>
+        <div class="ayuda" id="personal-ayuda" style="margin-top:6px"></div>
+      </div>
       <div class="campo ancho"><label>Amarre de MAC</label>
         <% const amSel = String(e.amarre || 'ninguno').split(','); %>
         <div class="radios" style="gap:18px">
+          <label class="check"><input type="checkbox" name="amarre" value="ninguno" id="sin-amarre" <%= amSel.every((x) => x === 'ninguno' || !x) ? 'checked' : '' %>> Sin amarre</label>
           <label class="check"><input type="checkbox" name="amarre" value="binding" <%= amSel.includes('binding') ? 'checked' : '' %>> IP Binding</label>
           <label class="check"><input type="checkbox" name="amarre" value="arp" <%= amSel.includes('arp') ? 'checked' : '' %>> Amarre IP/MAC (ARP fijo)</label>
           <label class="check"><input type="checkbox" name="amarre" value="dhcp" <%= amSel.includes('dhcp') ? 'checked' : '' %>> DHCP Leases (reserva)</label>
@@ -126,4 +137,22 @@
 </div></div>
 <% } %>
 </div>
+<script>
+(function () {
+  const caja = document.getElementById('personal'); if (!caja) return;
+  const ay = document.getElementById('personal-ayuda'), f = caja.closest('form');
+  const texto = () => {
+    const sv = f.p_servicio.value, ip = f.p_ip.value;
+    ay.textContent = ip === 'router' ? (sv === 'cola' ? 'Ojo: con IP fija y cola simple la IP hace falta para la cola; se te va a pedir en cada cliente.' : 'En PPPoE la IP la da el pool del perfil en el router: el cliente nuevo no lleva IP fija.' + (sv === 'mixto' ? ' Los de IP fija sí la llevan.' : ''))
+      : ip === 'auto' ? 'Al crear un cliente se le pone sola la próxima IP libre del rango de abajo.' : 'Al crear un cliente escribes su IP (o tocas "Próxima libre").';
+  };
+  f.querySelectorAll('[name=servicio]').forEach((r) => r.addEventListener('change', () => { caja.hidden = f.servicio.value !== 'personal'; }));
+  [f.p_servicio, f.p_ip].forEach((x) => x.addEventListener('change', texto)); texto();
+  // "Sin amarre" quita los demás y al revés
+  const sin = document.getElementById('sin-amarre'), otros = [...f.querySelectorAll('[name=amarre]')].filter((x) => x !== sin);
+  sin.addEventListener('change', () => { if (sin.checked) otros.forEach((x) => (x.checked = false)); });
+  otros.forEach((x) => x.addEventListener('change', () => { if (x.checked) sin.checked = false; else if (!otros.some((y) => y.checked)) sin.checked = true; }));
+})();
+</script>
+<%- include('partials/routers_empresas', { otrasEmpresas }) %>
 <%- include('partials/bottom') %>
