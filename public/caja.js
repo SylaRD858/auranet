@@ -31,8 +31,11 @@
   #cj .cj-p.usado{border-color:#334155;background:#334155}
   #cj .cj-h.sel{background:#dbeafe}
   #cj .cj-h.sel .cj-p{border-color:#2563eb;background:#2563eb;box-shadow:0 0 0 4px #2563eb44}
-  #cj .viva{animation:cjvivo 1.1s ease-in-out infinite}
-  @keyframes cjvivo{0%,100%{opacity:1}50%{opacity:.25}}
+  /* la potencia corre en su dirección: rayitas que avanzan por el hilo y por la línea */
+  #cj .cj-linea.viva{background-image:repeating-linear-gradient(90deg,#ffffffd0 0 4px,transparent 4px 12px);background-size:12px 100%;animation:cjflujo .8s linear infinite}
+  @keyframes cjflujo{from{background-position:0 0}to{background-position:12px 0}}
+  #cj path.flujo{animation:cjraya .8s linear infinite;pointer-events:none}
+  @keyframes cjraya{to{stroke-dashoffset:-16}}
   #cj .cj-spl{width:100%;max-width:200px;align-self:center}
   #cj .cj-spl .cj-h{padding:0 8px}
   #cj .cj-spl .cj-h.ent{flex-direction:row}
@@ -95,7 +98,7 @@
     if (p.t === 's') { const s = spl(p.id), desb = s && /\//.test(s.tipo); if (!desb) return p.puerto ? colorHilo(p.puerto).hex : COLA.ent; return p.puerto === 0 ? COLA.ent : p.puerto === 1 ? COLA.chica : COLA.grande; }
     return p.t === 'pon' ? '#16a34a' : '#64748b';
   }
-  const cola = (k, q) => '<span class="cj-linea cj-cola' + (q != null ? ' viva' : '') + '" style="background:' + colorPunta(k) + '"></span>';
+  const cola = (k, q) => '<span class="cj-linea cj-cola' + (q != null ? ' viva' : '') + '" style="background-color:' + colorPunta(k) + '"></span>';
   const dbm = (x) => (x == null ? '' : (x > 0 ? '+' : '') + x.toFixed(1));
   const desdeClave = (k) => { const p = k.split(':');
     if (p[0] === 'c') return { t: 'c', cable: +p[1], hilo: +p[2], lado: p[3] };
@@ -124,7 +127,7 @@
 
   function filaHilo(k, n, lineaColor, texto) {
     const q = pot(k), u = !!fusionDe(k);
-    return '<div class="cj-h' + (sel === k ? ' sel' : '') + '" data-k="' + k + '"><span class="cj-num">' + texto + '</span><span class="cj-linea' + (q != null ? ' viva' : '') + '" style="background:' + lineaColor + '"></span>'
+    return '<div class="cj-h' + (sel === k ? ' sel' : '') + '" data-k="' + k + '"><span class="cj-num">' + texto + '</span><span class="cj-linea' + (q != null ? ' viva' : '') + '" style="background-color:' + lineaColor + '"></span>'
       + '<span class="cj-db" style="color:' + X().colorDbm(q) + '">' + dbm(q) + '</span><i class="cj-p' + (u ? ' usado' : '') + '" data-k="' + k + '"></i></div>';
   }
   function cuadroCable(x, abiertos) {
@@ -158,7 +161,7 @@
     const d = e.datos || {}, n = d.puertos || 8;
     let h = '<div class="cj-caja cj-spl"><div class="cj-cab-h"><div style="flex:1"><b>Puertos PON</b><small>' + n + ' PON</small></div></div>';
     for (let i = 1; i <= n; i++) { const k = 'pon:' + i, q = (d.potencias || [])[i - 1] ?? d.potencia ?? 5, u = !!fusionDe(k);
-      h += '<div class="cj-h sal' + (sel === k ? ' sel' : '') + '" data-k="' + k + '"><span style="flex:1">PON ' + i + '</span><span class="cj-linea' + (u ? ' viva' : '') + '" style="background:#16a34a;max-width:24px"></span><span class="cj-db" style="color:#15803d">' + dbm(Number(q)) + '</span><i class="cj-p' + (u ? ' usado' : '') + '" data-k="' + k + '"></i></div>'; }
+      h += '<div class="cj-h sal' + (sel === k ? ' sel' : '') + '" data-k="' + k + '"><span style="flex:1">PON ' + i + '</span><span class="cj-linea' + (u ? ' viva' : '') + '" style="background-color:#16a34a;max-width:24px"></span><span class="cj-db" style="color:#15803d">' + dbm(Number(q)) + '</span><i class="cj-p' + (u ? ' usado' : '') + '" data-k="' + k + '"></i></div>'; }
     return h + '</div>';
   }
   function cuadroNap(e) {
@@ -215,7 +218,10 @@
       const ca = colorPunta(ka), cb = colorPunta(kb); let col = ca;
       if (ca !== cb) { const gid = 'cjg' + f.id; h += '<defs><linearGradient id="' + gid + '" gradientUnits="userSpaceOnUse" x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '"><stop offset="0" stop-color="' + ca + '"/><stop offset="1" stop-color="' + cb + '"/></linearGradient></defs>'; col = 'url(#' + gid + ')'; }
       const viva = pot(ka) != null && pot(kb) != null, dd = 'M' + a.x + ',' + a.y + ' C' + c1 + ' ' + c2 + ' ' + b.x + ',' + b.y;
-      h += '<path d="' + dd + '" stroke="#0f172a33" stroke-width="6" fill="none"/><path data-f="' + f.id + '" class="' + (viva ? 'viva' : '') + '" d="' + dd + '" stroke="' + col + '" stroke-width="3.5" fill="none" stroke-linecap="round"/>';
+      // la línea se recorre desde donde viene la luz (la punta con más potencia) hacia donde va
+      const ida = pot(kb) > pot(ka) ? 'M' + b.x + ',' + b.y + ' C' + c2 + ' ' + c1 + ' ' + a.x + ',' + a.y : dd;
+      h += '<path d="' + dd + '" stroke="#0f172a33" stroke-width="6" fill="none"/><path data-f="' + f.id + '" d="' + dd + '" stroke="' + col + '" stroke-width="3.5" fill="none" stroke-linecap="round"/>'
+        + (viva ? '<path class="flujo" d="' + ida + '" stroke="#ffffff" stroke-opacity=".85" stroke-width="1.6" stroke-dasharray="5 11" fill="none" stroke-linecap="round"/>' : '');
       if (f.splitter) h += '<text x="' + (a.x + b.x) / 2 + '" y="' + ((a.y + b.y) / 2 - 6) + '" font-size="10" text-anchor="middle" fill="#0f172a" stroke="#fff" stroke-width="3" paint-order="stroke">' + esc(X().nomSpl(f.splitter)) + '</text>';
     }
     svg.innerHTML = h;
