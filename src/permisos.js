@@ -32,6 +32,10 @@ const MODULOS = [
     ],
   },
   {
+    modulo: 'WhatsApp',
+    permisos: [{ clave: 'whatsapp.atender', nombre: 'Atender los chats de WhatsApp (bandeja) y recibir sus avisos' }],
+  },
+  {
     modulo: 'Planes',
     permisos: [
       { clave: 'planes.ver', nombre: 'Ver planes' },
@@ -105,6 +109,7 @@ const MENU = [
       { texto: 'Clientes', url: '/clientes', icono: 'Users', permiso: 'clientes.ver' },
       { texto: 'Morosos', url: '/clientes?filtro=morosos', icono: 'AlertTriangle', permiso: 'clientes.ver' },
       { texto: 'Tickets', url: '/tickets', icono: 'LifeBuoy', permiso: ['tickets.ver', 'tickets.atender', 'tickets.crear'] },
+      { texto: 'WhatsApp', url: '/whatsapp', icono: 'MessageCircle', permiso: 'whatsapp.atender' },
       { texto: 'Mapa', url: '/mapa', icono: 'Map', permiso: 'mapa.ver' },
       { texto: 'Buscar torre', url: '/torre', icono: 'Compass', permiso: 'mapa.ver' },
     ],
@@ -150,6 +155,7 @@ const MENU = [
       { texto: 'Roles y permisos', url: '/roles', icono: 'ShieldCheck', permiso: 'roles.gestionar' },
       { texto: 'Historial', url: '/historial', icono: 'History', permiso: 'historial.ver' },
       { texto: 'Configuración', url: '/configuracion', icono: 'Settings', permiso: 'config.gestionar' },
+      { texto: 'WhatsApp con IA', url: '/whatsapp/configuracion', icono: 'Bot', permiso: 'config.gestionar' },
     ],
   },
 ];

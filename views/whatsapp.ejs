@@ -1,0 +1,76 @@
+<%- include('partials/top', { titulo: 'WhatsApp' }) %>
+<style>
+  .wa { display: grid; grid-template-columns: 300px 1fr; gap: 12px; height: calc(100vh - 140px); min-height: 420px; }
+  .wa-lista, .wa-chat { background: #fff; border: 1px solid var(--borde); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+  .wa-lista .items { overflow: auto; flex: 1; }
+  .wa-it { padding: 10px 12px; border-bottom: 1px solid var(--borde); cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
+  .wa-it:hover, .wa-it.sel { background: #f1f5f9; }
+  .wa-it b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wa-it small { color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; grid-column: 1 / -1; }
+  .wa-n { background: #16a34a; color: #fff; border-radius: 99px; padding: 0 7px; font-size: 12px; align-self: center; }
+  .wa-modo { font-size: 11px; padding: 0 6px; border-radius: 99px; background: #eef2ff; color: #3730a3; }
+  .wa-modo.humano { background: #fef3c7; color: #92400e; }
+  .wa-cab { padding: 10px 12px; border-bottom: 1px solid var(--borde); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .wa-cab h3 { margin: 0; flex: 1; font-size: 16px; min-width: 120px; }
+  .wa-msgs { flex: 1; overflow: auto; padding: 12px; background: #efeae2; display: flex; flex-direction: column; gap: 6px; }
+  .wa-m { max-width: 78%; padding: 7px 10px; border-radius: 10px; background: #fff; box-shadow: 0 1px 1px #0001; white-space: pre-wrap; word-wrap: break-word; font-size: 14px; }
+  .wa-m.yo { align-self: flex-end; background: #d9fdd3; }
+  .wa-m.ia { align-self: flex-end; background: #e0e7ff; }
+  .wa-m.sis { align-self: center; background: #fff7d6; font-size: 12px; color: #6b5800; max-width: 90%; }
+  .wa-m small { display: block; color: #64748b; font-size: 11px; margin-top: 2px; }
+  .wa-m img { max-width: 220px; border-radius: 8px; display: block; cursor: zoom-in; }
+  .wa-pie { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--borde); }
+  .wa-pie textarea { flex: 1; resize: none; min-height: 42px; max-height: 120px; }
+  .wa-vacio { margin: auto; color: #64748b; text-align: center; padding: 20px; }
+  @media (max-width: 800px) { .wa { grid-template-columns: 1fr; height: auto; } .wa.abierto .wa-lista { display: none; } .wa:not(.abierto) .wa-chat { display: none; } .wa-chat { height: calc(100vh - 130px); } }
+</style>
+<% if (!listo) { %><div class="aviso"><div>WhatsApp no está conectado todavía. <% if (puede('config.gestionar')) { %><a href="/whatsapp/configuracion">Configúralo aquí</a>.<% } else { %>Pídele al administrador que lo configure.<% } %></div></div><% } %>
+<div class="wa" id="wa">
+  <div class="wa-lista"><div class="wa-cab"><h3>Chats</h3><span class="ayuda" id="wa-pend"></span></div><div class="items" id="wa-items"><div class="wa-vacio">Cargando…</div></div></div>
+  <div class="wa-chat" id="wa-chat"><div class="wa-vacio">Elige un chat</div></div>
+</div>
+<script>
+(function () {
+  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then((r) => r.json());
+  let abierto = <%= chatInicial || 'null' %>, ultimo = '';
+  const hora = (t) => String(t || '').slice(11, 16), dia = (t) => String(t || '').slice(0, 10).split('-').reverse().join('/');
+  async function lista() {
+    const d = await fetch('/whatsapp/chats.json').then((r) => r.json());
+    document.getElementById('wa-pend').textContent = d.pendientes ? d.pendientes + ' esperando' : '';
+    document.getElementById('wa-items').innerHTML = d.chats.length ? d.chats.map((c) => '<div class="wa-it' + (c.id === abierto ? ' sel' : '') + '" data-id="' + c.id + '"><b>' + esc(c.cliente ? c.codigo + ' · ' + c.cliente : c.nombre || '+' + c.telefono) + '</b>'
+      + (c.no_leidos ? '<span class="wa-n">' + c.no_leidos + '</span>' : '<span class="wa-modo' + (c.modo === 'humano' ? ' humano' : '') + '">' + (c.modo === 'humano' ? 'Persona' : 'IA') + '</span>')
+      + '<small>' + esc(c.ultimo_texto || '') + ' · ' + hora(c.ultimo) + '</small></div>').join('') : '<div class="wa-vacio">Todavía no hay chats.</div>';
+    document.querySelectorAll('.wa-it').forEach((x) => (x.onclick = () => { abierto = Number(x.dataset.id); ultimo = ''; chat(); lista(); }));
+  }
+  async function chat() {
+    if (!abierto) return;
+    const d = await fetch('/whatsapp/chats/' + abierto + '.json').then((r) => r.json()); if (d.error) return;
+    document.getElementById('wa').classList.add('abierto');
+    const firma = d.mensajes.length + ':' + (d.mensajes.length ? d.mensajes[d.mensajes.length - 1].id + d.mensajes[d.mensajes.length - 1].estado : '') + d.chat.modo;
+    if (firma === ultimo) return; ultimo = firma;
+    const c = d.chat, el = document.getElementById('wa-chat'), borrador = (el.querySelector('textarea') || {}).value || '';
+    el.innerHTML = '<div class="wa-cab"><button type="button" class="btn peq" id="wa-volver" style="display:none">←</button><h3>' + esc(c.cliente ? c.codigo + ' · ' + c.cliente : c.nombre || '+' + c.telefono)
+      + ' <small class="ayuda">+' + esc(c.telefono) + '</small></h3>' + (c.cliente_id ? '<a class="btn peq" href="/clientes/' + c.cliente_id + '">Ficha</a>' : '')
+      + (c.modo === 'ia' ? '<button type="button" class="btn peq" data-acc="tomar">Tomar el chat</button>' : '<button type="button" class="btn peq" data-acc="ia">Devolver a la IA</button>') + '</div>'
+      + (c.modo === 'humano' && c.motivo ? '<div class="aviso" style="margin:0;border-radius:0"><div>' + esc(c.motivo) + '</div></div>' : '')
+      + '<div class="wa-msgs" id="wa-msgs">' + d.mensajes.map((m) => {
+        if (m.de === 'sistema') return '<div class="wa-m sis">' + esc(m.texto) + '</div>';
+        const cls = m.de === 'cliente' ? '' : m.de === 'ia' ? ' ia' : ' yo';
+        return '<div class="wa-m' + cls + '">' + (m.media ? '<img src="/whatsapp/media/' + encodeURIComponent(m.media) + '" alt="foto" data-g>' : '') + esc(m.texto || (m.tipo === 'imagen' ? '' : '')) + '<small>' + (m.de === 'ia' ? 'IA · ' : m.de === 'humano' ? esc(m.usuario || 'Equipo') + ' · ' : '') + dia(m.creado) + ' ' + hora(m.creado) + (m.estado === 'error' ? ' · <b style="color:#b91c1c" title="' + esc(m.error) + '">no se envió</b>' : m.estado === 'read' ? ' · ✓✓ leído' : m.estado === 'delivered' ? ' · ✓✓' : '') + '</small></div>';
+      }).join('') + '</div>'
+      + (c.abierta ? '<form class="wa-pie" id="wa-f"><textarea placeholder="Escribe tu respuesta…" rows="1"></textarea><button class="btn prim">Enviar</button></form>' : '<div class="wa-pie ayuda">Pasaron más de 24 horas desde su último mensaje: WhatsApp no deja escribirle hasta que vuelva a escribir.</div>');
+    const ms = document.getElementById('wa-msgs'); ms.scrollTop = ms.scrollHeight;
+    const ta = el.querySelector('textarea'); if (ta) { ta.value = borrador; ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ta.form.requestSubmit(); } }; }
+    const f = document.getElementById('wa-f');
+    if (f) f.onsubmit = async (e) => { e.preventDefault(); const t = ta.value.trim(); if (!t) return; ta.disabled = true; const r = await post('/whatsapp/chats/' + c.id + '/enviar', { texto: t }); ta.disabled = false; if (r.error) return alertar(r.error); ta.value = ''; ultimo = ''; chat(); };
+    el.querySelectorAll('[data-acc]').forEach((b) => (b.onclick = async () => { await post('/whatsapp/chats/' + c.id + '/' + b.dataset.acc); ultimo = ''; chat(); lista(); }));
+    el.querySelectorAll('[data-g]').forEach((i) => (i.onclick = () => window.open(i.src, '_blank')));
+    const v = document.getElementById('wa-volver'); if (window.innerWidth <= 800) { v.style.display = ''; v.onclick = () => { abierto = null; document.getElementById('wa').classList.remove('abierto'); lista(); }; }
+  }
+  function alertar(t) { const d = document.createElement('div'); d.className = 'aviso error'; d.innerHTML = '<div>' + esc(t) + '</div>'; document.querySelector('.contenido, main, body').prepend(d); setTimeout(() => d.remove(), 8000); }
+  lista(); chat();
+  setInterval(() => { lista(); chat(); }, 5000);
+})();
+</script>
+<%- include('partials/bottom') %>

@@ -1,0 +1,62 @@
+<%- include('partials/top', { titulo: 'WhatsApp con IA' }) %>
+<% const usd = (n) => 'US$ ' + Number(n || 0).toFixed(2); %>
+<style>
+  .wc-pasos { margin: 0; padding-left: 20px; line-height: 1.7; }
+  .wc-copia { display: flex; gap: 6px; align-items: center; }
+  .wc-copia input { font-family: ui-monospace, monospace; font-size: 13px; }
+  .wc-tabla td, .wc-tabla th { padding: 6px 8px; }
+</style>
+<% if (cfg.wa_error) { %><div class="aviso error"><div><%= cfg.wa_error %></div></div><% } %>
+<div class="dos">
+<div>
+<form method="post" action="/whatsapp/configuracion">
+<div class="tarjeta"><div class="cab"><%- icono('Bot') %><h2>Conexión</h2><% if (cfg.wa_activo === '1') { %><span class="chip activo">Encendido</span><% } else { %><span class="chip retirado">Apagado</span><% } %></div><div class="cuerpo"><div class="campos" style="grid-template-columns:1fr">
+  <div class="campo"><label class="check"><input type="checkbox" name="wa_activo" value="1" <%= cfg.wa_activo === '1' ? 'checked' : '' %>> Recibir y contestar los WhatsApp en AuraNet</label></div>
+  <div class="campo"><label class="check"><input type="checkbox" name="wa_ia" value="1" <%= cfg.wa_ia !== '0' ? 'checked' : '' %>> Que la IA conteste sola (si lo apagas, todo va a la bandeja para que conteste tu equipo)</label></div>
+  <h3 style="margin:8px 0 0;font-size:15px">Meta (WhatsApp Business)</h3>
+  <div class="campo"><label>Identificador del número (Phone number ID)</label><input name="wa_phone_id" value="<%= cfg.wa_phone_id || '' %>" autocomplete="off" placeholder="Ej.: 123456789012345"></div>
+  <div class="campo"><label>Token de acceso permanente <%- cfg.wa_token ? '<span class="chip activo">guardado</span>' : '' %></label><input name="wa_token" type="password" autocomplete="new-password" placeholder="<%= cfg.wa_token ? '(sin cambios)' : 'EAAG…' %>"></div>
+  <div class="campo"><label>Clave secreta de la app (App Secret) <%- cfg.wa_app_secret ? '<span class="chip activo">guardada</span>' : '<span class="chip atraso">recomendada</span>' %></label><input name="wa_app_secret" type="password" autocomplete="new-password" placeholder="<%= cfg.wa_app_secret ? '(sin cambios)' : 'Para comprobar que los mensajes vienen de Meta' %>"></div>
+  <h3 style="margin:8px 0 0;font-size:15px">La IA (Google Gemini)</h3>
+  <div class="campo"><label>Clave de Gemini <%- cfg.wa_gemini_clave ? '<span class="chip activo">guardada</span>' : '' %></label><input name="wa_gemini_clave" type="password" autocomplete="new-password" placeholder="<%= cfg.wa_gemini_clave ? '(sin cambios)' : 'AIza…' %>">
+    <div class="ayuda">Gratis en <b>aistudio.google.com</b> → Get API key. En el plan gratis Google puede usar las conversaciones para mejorar sus modelos.</div></div>
+  <div class="campo"><label>Modelo</label><input name="wa_gemini_modelo" value="<%= cfg.wa_gemini_modelo || '' %>" placeholder="<%= modelo %>"><div class="ayuda">Déjalo vacío para usar <b><%= modelo %></b> (el más barato y con más respuestas gratis al día).</div></div>
+  <div class="campo"><label>Horario de atención</label><input name="wa_horario" maxlength="120" value="<%= cfg.wa_horario || '' %>" placeholder="Ej.: lunes a sábado de 8:00 a 6:00"></div>
+  <div class="campo"><label>Lo que la IA debe saber de tu empresa</label><textarea name="wa_info" rows="4" maxlength="1000" placeholder="Ej.: Las instalaciones cuestan RD$ 1,500. Cubrimos Villa Sombrero y Baní. Los cortes son el día 5."><%= cfg.wa_info || '' %></textarea>
+    <div class="ayuda">Además ya sabe: tu teléfono, tus formas de pago (de la factura), el enlace del portal y los datos de cada cliente que escribe.</div></div>
+</div><div class="pie-form"><button class="btn" name="probar" value="1"><%- icono('MessageCircle') %>Guardar y probar la IA</button><button class="btn prim"><%- icono('Save') %>Guardar</button></div></div></div>
+</form>
+</div>
+<div>
+<div class="tarjeta"><div class="cab"><%- icono('ListChecks') %><h2>Cómo conectarlo</h2></div><div class="cuerpo">
+  <ol class="wc-pasos">
+    <li>Entra a <b>developers.facebook.com</b> → <b>Crear app</b> → tipo <b>Empresa</b> → agrega el producto <b>WhatsApp</b>.</li>
+    <li>En <b>WhatsApp → Configuración de la API</b> agrega tu número (uno que <b>no</b> esté usando la app de WhatsApp) y copia el <b>Phone number ID</b>.</li>
+    <li>En <b>Configuración del negocio → Usuarios del sistema</b> crea un usuario, dale la app y genera un <b>token permanente</b> con los permisos <i>whatsapp_business_messaging</i> y <i>whatsapp_business_management</i>.</li>
+    <li>En la app → <b>Configuración → Básica</b> copia la <b>Clave secreta (App Secret)</b>.</li>
+    <li>En <b>WhatsApp → Configuración → Webhook</b> pega estos dos datos y suscríbete al campo <b>messages</b>:
+      <div class="wc-copia" style="margin-top:6px"><input readonly value="<%= webhook %>" onclick="this.select()"><button type="button" class="btn peq" onclick="navigator.clipboard.writeText(this.previousElementSibling.value)">Copiar</button></div>
+      <div class="wc-copia" style="margin-top:6px"><input readonly value="<%= verify %>" onclick="this.select()"><button type="button" class="btn peq" onclick="navigator.clipboard.writeText(this.previousElementSibling.value)">Copiar</button></div>
+      <small class="ayuda">Arriba: URL de devolución de llamada. Abajo: token de verificación.</small></li>
+    <li>Pon aquí los datos, enciéndelo y escríbele a tu número desde otro teléfono.</li>
+  </ol>
+</div></div>
+<div class="tarjeta" style="margin-top:16px"><div class="cab"><%- icono('Receipt') %><h2>Lo que cuesta</h2></div><div class="cuerpo">
+  <p style="margin-top:0"><b>AuraNet no cobra nada por esto.</b> Lo único que se paga es lo que cobra Meta por los mensajes que envías, directo a tu cuenta de Meta (le pones una tarjeta allá). La IA de Gemini en su plan gratis no cuesta.</p>
+  <table class="wc-tabla"><tbody>
+    <tr><td>Región</td><td><%= T.region %></td></tr>
+    <tr><td>Respuestas a clientes que te escriben</td><td><b><%= T.gratisMes.toLocaleString('en-US') %> gratis al mes</b>, después <b>US$ <%= T.servicio %></b> cada una</td></tr>
+    <tr><td>Mensajes de publicidad (no los usa AuraNet)</td><td>US$ <%= T.marketing %> cada uno</td></tr>
+  </tbody></table>
+  <div class="ayuda">Tarifas de Meta vigentes desde el <%= T.desde %>. Meta las revisa cada 3 meses.</div>
+  <h3 style="margin:14px 0 6px;font-size:15px">Estimado al mes</h3>
+  <table class="wc-tabla"><thead><tr><th>Clientes</th><th class="num">Mensajes que envías</th><th class="num">Costo Meta</th></tr></thead><tbody>
+    <% est.forEach((e, i) => { %><tr<%- i === est.length - 1 ? ' style="font-weight:600;background:#f8fafc"' : '' %>><td><%= e.x.toLocaleString('en-US') %><%= i === est.length - 1 ? ' (los tuyos)' : '' %></td><td class="num"><%= e.enviados.toLocaleString('en-US') %></td><td class="num"><%= e.costo ? usd(e.costo) : 'Gratis' %></td></tr><% }) %>
+  </tbody></table>
+  <div class="ayuda">Calculado con que cada cliente escribe 1 o 2 veces al mes y se le contestan unos 4 mensajes.</div>
+  <h3 style="margin:14px 0 6px;font-size:15px">Este mes</h3>
+  <div><%= uso.recibidos %> recibidos · <%= uso.enviados %> enviados (<%= uso.gratis %> gratis<%= uso.cobrados ? ', ' + uso.cobrados + ' cobrados' : '' %>) · costo aproximado <b><%= uso.costo ? usd(uso.costo) : 'US$ 0.00' %></b></div>
+</div></div>
+</div>
+</div>
+<%- include('partials/bottom') %>

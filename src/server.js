@@ -15,6 +15,7 @@ const nom = require('./nomina');
 const fib = require('./fibra');
 const po = require('./portal');
 const correo = require('./correo');
+const wa = require('./whatsapp');
 const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
 const sv = require('./servicios');
@@ -1257,6 +1258,53 @@ app.post('/clientes/:id/acceso-correo', permiso('clientes.editar'), (req, res) =
     flash(req, 'ok', `Acceso enviado a ${c.email}.`);
   } catch (e) { flash(req, 'error', e.message); }
   volver(req, res, `/clientes/${id}`);
+});
+// ---------- WhatsApp con IA ----------
+// Webhook de Meta, uno por empresa: /whatsapp/webhook/0 (principal) o /whatsapp/webhook/<id de la empresa>
+const empDeWebhook = (req) => { const n = Number(req.params.emp) || null; if (n && !empresas().some((e) => e.id === n)) throw new Error('Empresa no encontrada'); return n; };
+app.get('/whatsapp/webhook/:emp', (req, res) => {
+  let emp; try { emp = empDeWebhook(req); } catch { return res.sendStatus(404); }
+  conEmpresa(emp, () => {
+    const q = req.query, h = q.hub || {}, v = (k) => q['hub.' + k] ?? h[k]; // según cómo se lean los parámetros
+    if (v('mode') === 'subscribe' && v('verify_token') === wa.tokenVerificacion()) return res.type('text').send(String(v('challenge') || ''));
+    res.sendStatus(403);
+  });
+});
+app.post('/whatsapp/webhook/:emp', express.raw({ type: '*/*', limit: '3mb' }), (req, res) => {
+  let emp; try { emp = empDeWebhook(req); } catch { return res.sendStatus(404); }
+  conEmpresa(emp, () => {
+    if (!wa.firmaValida(req.body, req.get('x-hub-signature-256'))) return res.sendStatus(401);
+    let body; try { body = JSON.parse(Buffer.from(req.body || '').toString('utf8') || '{}'); } catch { return res.sendStatus(400); }
+    res.sendStatus(200); // Meta quiere la respuesta rápido; se procesa después
+    if (!wa.listo()) return;
+    conEmpresa(emp, () => wa.recibir(body)).catch((e) => console.error('WhatsApp webhook:', e.message));
+  });
+});
+app.get('/whatsapp', permiso('whatsapp.atender'), (req, res) => res.render('whatsapp', { titulo: 'WhatsApp', listo: wa.listo(), chatInicial: Number(req.query.chat) || null }));
+app.get('/whatsapp/chats.json', permiso('whatsapp.atender'), (req, res) => res.json({ chats: wa.chats(), pendientes: wa.pendientes() }));
+app.get('/whatsapp/chats/:id.json', permiso('whatsapp.atender'), (req, res) => { const d = wa.abrir(req.params.id); if (!d) return res.status(404).json({ error: 'No existe' }); res.json(d); });
+app.post('/whatsapp/chats/:id/enviar', permiso('whatsapp.atender'), express.json(), async (req, res) => {
+  try { await wa.contestar(req.params.id, req.body.texto, req.usuario.id); res.json({ ok: true }); } catch (e) { res.json({ error: e.message }); }
+});
+app.post('/whatsapp/chats/:id/tomar', permiso('whatsapp.atender'), (req, res) => { wa.tomar(req.params.id, req.usuario.id); res.json({ ok: true }); });
+app.post('/whatsapp/chats/:id/ia', permiso('whatsapp.atender'), (req, res) => { wa.devolverIA(req.params.id); res.json({ ok: true }); });
+app.get('/whatsapp/media/:archivo', permiso('whatsapp.atender'), (req, res) => { const f = wa.rutaMedia(req.params.archivo); if (!fs.existsSync(f)) return res.sendStatus(404); res.sendFile(f); });
+app.get('/whatsapp/configuracion', permiso('config.gestionar'), (req, res) => {
+  const e = empresaActual(), n = db.prepare("SELECT COUNT(*) n FROM clientes WHERE estado != 'retirado'").get().n;
+  res.render('whatsapp_config', { titulo: 'WhatsApp con IA', T: wa.TARIFAS, uso: wa.usoMes(), clientes: n, est: [100, 300, 500, 1000, n].map((x) => ({ x, ...wa.estimado(x) })),
+    webhook: (req.get('x-forwarded-proto') || req.protocol) + '://' + req.get('host') + '/whatsapp/webhook/' + (e ? e.id : 0), verify: wa.tokenVerificacion(), modelo: wa.MODELO });
+});
+app.post('/whatsapp/configuracion', permiso('config.gestionar'), async (req, res) => {
+  const b = req.body, up = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)');
+  up.run('wa_activo', b.wa_activo ? '1' : '0'); up.run('wa_ia', b.wa_ia ? '1' : '0');
+  up.run('wa_phone_id', String(b.wa_phone_id || '').trim().slice(0, 40)); up.run('wa_gemini_modelo', String(b.wa_gemini_modelo || '').trim().slice(0, 60));
+  up.run('wa_horario', String(b.wa_horario || '').trim().slice(0, 120)); up.run('wa_info', String(b.wa_info || '').trim().slice(0, 1000));
+  for (const k of ['wa_token', 'wa_app_secret', 'wa_gemini_clave']) if (String(b[k] || '').trim()) up.run(k, String(b[k]).trim().slice(0, 600)); // vacío = no se cambia
+  registrar('WhatsApp con IA configurado', { usuario_id: req.usuario.id, detalle: b.wa_activo ? 'encendido' : 'apagado' });
+  if (b.probar) {
+    try { const t = await wa.probarIA(); flash(req, 'ok', 'Gemini contestó: ' + t.slice(0, 200)); } catch (e) { flash(req, 'error', 'Gemini no contestó: ' + e.message); }
+  } else flash(req, 'ok', 'Guardado.');
+  res.redirect('/whatsapp/configuracion');
 });
 app.post('/configuracion/portal-pines', permiso('config.gestionar'), (req, res) => {
   const n = po.pinsFaltantes();
