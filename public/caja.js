@@ -81,7 +81,7 @@
   const puntas = () => (D().potencia.puntas || {})[eid] || {};
   const cablesAqui = () => (D().cajas || {})[eid] || [];
   const cable = (id) => D().cables.find((c) => c.id === id);
-  const deLargo = (cab) => (D().pasan || []).some((x) => x.elemento_id === eid && x.cable_id === cab);
+  const deLargo = (cab) => { const x = cablesAqui().find((y) => y.cable === cab); return !!(x && x.pasa); };
   const spl = (id) => (D().splitters || []).find((s) => s.id === id);
   const nomCab = (c) => (c ? c.nombre || D().CABLES[c.tipo] + ' #' + c.id : '?');
   const colorHilo = (n) => X().colorHilo(n);
@@ -194,7 +194,7 @@
     const ex = extremos(), izq = ex.filter((x) => x.entra), der = ex.filter((x) => !x.entra);
     const sp = (D().splitters || []).filter((s) => s.elemento_id === eid), pe = X().puedeEditar();
     const scroll = raiz.querySelector('.cj-scroll'), sy = scroll ? scroll.scrollTop : 0, sx = scroll ? scroll.scrollLeft : 0;
-    raiz.innerHTML = '<div class="cj-top"><h3>' + esc(e.nombre || D().TIPOS[e.tipo]) + ' <small style="font-weight:400;color:#64748b">' + D().TIPOS[e.tipo] + '</small></h3>'
+    raiz.innerHTML = '<div class="cj-top"><h3>' + esc(e.nombre || D().TIPOS[e.tipo] + ' #' + e.id) + ' <small style="font-weight:400;color:#64748b">' + D().TIPOS[e.tipo] + '</small></h3>'
       + (pe ? '<button type="button" class="btn peq" data-a="spl">＋ Splitter</button><button type="button" class="btn peq" data-a="parear">⇄ Parear</button>' : '')
       + '<button type="button" class="btn peq" data-a="cerrar">✕</button></div>'
       + '<div class="cj-scroll"><div class="cj-lienzo"><svg class="cj-svg"></svg>'

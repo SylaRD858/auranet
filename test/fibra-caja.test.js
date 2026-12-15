@@ -72,6 +72,18 @@ test('en una caja sin fusiones el hilo no sigue, salvo que el cable pase de larg
   assert.strictEqual(D().potencia.puntas[nap]['c:' + cab + ':1:fin'], undefined);
 });
 
+test('una caja que está cerca del cable pero no encima lo deja pasar de largo', () => {
+  const { olt, cab } = mk();
+  const lejos = fib.guardarElemento(null, { tipo: 'nap', lat: 19.0002, lng: -69.997, puertos: 8 }); // ~22 m del cable
+  fib.conectar({ elemento_id: olt, a: { t: 'pon', n: 1 }, b: { t: 'c', cable: cab, hilo: 1, lado: 'fin' } });
+  let d = D();
+  assert.ok(d.potencia.puntas[lejos]['c:' + cab + ':1:fin'] != null, 'sigue derecho');
+  assert.strictEqual(d.cajas[lejos].find((x) => x.cable === cab).pasa, true);
+  assert.ok(d.cajas[lejos] && /#/.test(d.cajas[d.elementos.find((e) => e.tipo === 'nap' && e.nombre === 'NAP-04').id].find((x) => x.cable === cab).hacia.fin || 'NAP #'), 'nombre con número');
+  fib.pasaDeLargo({ elemento_id: lejos, cable: cab, pasa: false });
+  assert.strictEqual(D().potencia.puntas[lejos]['c:' + cab + ':1:fin'], undefined, 'entra: se corta');
+});
+
 test('una NAP pegada a la OLT ve el cable entrar desde la OLT y salir', () => {
   const { olt, cab } = mk();
   const nap1 = fib.guardarElemento(null, { tipo: 'nap', nombre: 'NAP-01', lat: 19.0, lng: -69.9999, puertos: 8 }); // ~10 m de la OLT
