@@ -197,7 +197,8 @@ function potencias(elementos, cables, fusiones, tipos, splitters = [], pasan = [
   const aten = (c) => { const t = T.get(c.tipo_fibra_id); return t ? t.atenuacion : 0.35; };
   const posC = new Map(), pos = (c, e) => { const k = c.id + '/' + e.id; if (!posC.has(k)) posC.set(k, posEnCable(c.puntos, [e.lat, e.lng])); return posC.get(k); };
   const r2 = (x) => Math.round(x * 100) / 100;
-  const hilos = {}, naps = {}, enElemento = {}, puntas = {}, mejor = {}, llegan = {};
+  const hilos = {}, naps = {}, enElemento = {}, puntas = {}, mejor = {}, llegan = {}, entran = {};
+  const entra = (eId, k) => ((entran[eId] = entran[eId] || {})[k] = 1); // por esta punta la luz llega a la caja (no sale)
   // cajas a menos de 30 m de cada cable (por ahí el hilo pasa derecho si no tiene fusión)
   const cajasT = elementos.filter((e) => ES_CAJA.includes(e.tipo)), cercaC = new Map();
   const cerca = (c) => { if (!cercaC.has(c.id)) cercaC.set(c.id, cajasT.map((e) => { const d = posYdist(c.puntos, [e.lat, e.lng]).d; distC.set(e.id + ':' + c.id, d); return d <= CAJA_CERCA ? e.id : null; }).filter((x) => x != null)); return cercaC.get(c.id); };
@@ -254,6 +255,7 @@ function potencias(elementos, cables, fusiones, tipos, splitters = [], pasan = [
         const aqui = dbm - a * Math.abs(p - p0) / 1000, llega = d > 0 ? 'ini' : 'fin';
         const aquiF = porPunta.get(e.id + '|c:' + cab + ':' + h) || [];
         const ll = (llegan[e.id] = llegan[e.id] || {}); if (!ll[cab]) ll[cab] = llega;
+        entra(e.id, 'c:' + cab + ':' + h + ':' + llega);
         if (!aquiF.length) {
           // el cable entra a esta caja: el hilo sin fusión se queda en el lado que entra
           if (!pasa(e.id, cab, distC.get(e.id + ':' + cab) ?? 0)) { marcar(e.id, 'c:' + cab + ':' + h + ':' + llega, aqui); fin[d] = p; break; }
@@ -280,7 +282,7 @@ function potencias(elementos, cables, fusiones, tipos, splitters = [], pasan = [
       entrar(e, punta(f, s === 'a' ? 'b' : 'a', e), base - PERDIDA.fusion - perdidaSplitter(f.splitter), `${e.nombre || 'OLT'} · PON ${p.n}`, f);
     }
   }
-  return { hilos, naps, enElemento, puntas, llegan };
+  return { hilos, naps, enElemento, puntas, llegan, entran };
 }
 // Cables que pasan por (o cerca de) cada caja, con sus lados y hacia qué elemento va cada lado
 const ES_CAJA = ['olt', 'nap', 'mufa', 'splitter', 'otro'];

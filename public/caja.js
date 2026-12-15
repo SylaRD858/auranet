@@ -33,6 +33,7 @@
   #cj .cj-h.sel .cj-p{border-color:#2563eb;background:#2563eb;box-shadow:0 0 0 4px #2563eb44}
   /* la potencia corre en su dirección: rayitas que avanzan por el hilo y por la línea */
   #cj .cj-linea.viva{background-image:repeating-linear-gradient(90deg,#ffffffd0 0 4px,transparent 4px 12px);background-size:12px 100%;animation:cjflujo .8s linear infinite}
+  #cj .cj-linea.viva.izq{animation-direction:reverse}
   @keyframes cjflujo{from{background-position:0 0}to{background-position:12px 0}}
   #cj path.flujo{animation:cjraya .8s linear infinite;pointer-events:none}
   @keyframes cjraya{to{stroke-dashoffset:-16}}
@@ -138,9 +139,11 @@
   }
   const textoExt = (x) => (x.entra ? 'Entra' : 'Sale') + (x.hacia ? (x.entra ? ' desde ' : ' hacia ') + esc(x.hacia) : x.solo ? (x.lado === 'fin' ? ' · el cable empieza aquí' : ' · el cable termina aquí') : ' · lado ' + (x.lado === 'ini' ? 'A' : 'B'));
 
-  function filaHilo(k, n, lineaColor, texto) {
+  function filaHilo(k, n, lineaColor, texto, derecha) {
     const q = pot(k), u = !!fusionDe(k);
-    return '<div class="cj-h' + (sel === k ? ' sel' : '') + '" data-k="' + k + '"><span class="cj-num">' + texto + '</span><span class="cj-linea' + (q != null ? ' viva' : '') + '" style="background-color:' + lineaColor + '"></span>'
+    // las rayitas corren hacia el punto si la luz entra a la caja por este hilo, y se alejan si sale
+    const llega = !!(((D().potencia.entran || {})[eid] || {})[k]), izq = derecha ? llega : !llega;
+    return '<div class="cj-h' + (sel === k ? ' sel' : '') + '" data-k="' + k + '"><span class="cj-num">' + texto + '</span><span class="cj-linea' + (q != null ? ' viva' + (izq ? ' izq' : '') : '') + '" style="background-color:' + lineaColor + '"></span>'
       + '<span class="cj-db" style="color:' + X().colorDbm(q) + '">' + dbm(q) + '</span><i class="cj-p' + (u ? ' usado' : '') + '" data-k="' + k + '"></i></div>';
   }
   function cuadroCable(x, abiertos) {
@@ -155,7 +158,7 @@
       let usado = false; for (let i = desde; i <= hasta; i++) { const k = 'c:' + c.id + ':' + i + ':' + x.lado; if (fusionDe(k) || pot(k) != null || sel === k) usado = true; }
       const abierto = tubos === 1 || (abiertos[llave] ?? (usado || t === 1));
       if (tubos > 1) h += '<div class="cj-tubo" data-tubo="' + llave + '" data-ab="' + (abierto ? 1 : 0) + '">' + (abierto ? '▾' : '▸') + ' Tubo ' + t + ' · ' + colorHilo(t).nombre + ' (' + desde + '–' + hasta + ')' + (usado ? ' •' : '') + '</div>';
-      if (abierto) for (let i = desde; i <= hasta; i++) h += filaHilo('c:' + c.id + ':' + i + ':' + x.lado, i, colorHilo(i).hex, i);
+      if (abierto) for (let i = desde; i <= hasta; i++) h += filaHilo('c:' + c.id + ':' + i + ':' + x.lado, i, colorHilo(i).hex, i, !x.entra);
     }
     return h + '</div>';
   }
