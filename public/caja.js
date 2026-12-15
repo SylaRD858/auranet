@@ -85,12 +85,13 @@
     const P = puntas(); if (P[k] != null) return P[k];
     const m = /^c:(\d+):(\d+):/.exec(k); return m ? P['c:' + m[1] + ':' + m[2] + ':x'] ?? null : null;
   }
-  // Colores de las colas del splitter desbalanceado: entra blanco, la rama chica (menos potencia) azul, la grande rojo
+  // Colores de las colas: desbalanceado entra blanco, la rama chica (menos potencia) azul y la grande rojo;
+  // balanceado entra blanco y las salidas siguen el código de colores (1 azul, 2 naranja, 3 verde…; la 13 vuelve a azul)
   const COLA = { ent: '#f4f4f4', chica: '#1f6feb', grande: '#d64545' };
   function colorPunta(k) {
     const p = desdeClave(k);
     if (p.t === 'c') return colorHilo(p.hilo).hex;
-    if (p.t === 's') { const s = spl(p.id), desb = s && /\//.test(s.tipo); if (!desb) return p.puerto ? '#64748b' : '#94a3b8'; return p.puerto === 0 ? COLA.ent : p.puerto === 1 ? COLA.chica : COLA.grande; }
+    if (p.t === 's') { const s = spl(p.id), desb = s && /\//.test(s.tipo); if (!desb) return p.puerto ? colorHilo(p.puerto).hex : COLA.ent; return p.puerto === 0 ? COLA.ent : p.puerto === 1 ? COLA.chica : COLA.grande; }
     return p.t === 'pon' ? '#16a34a' : '#64748b';
   }
   const cola = (k, q) => '<span class="cj-linea cj-cola' + (q != null ? ' viva' : '') + '" style="background:' + colorPunta(k) + '"></span>';
@@ -145,7 +146,7 @@
       + (X().puedeEditar() ? '<button type="button" class="btn peq" data-bspl="' + s.id + '" title="Quitar splitter">✕</button>' : '') + '</div>';
     h += '<div class="cj-h ent' + (sel === ent ? ' sel' : '') + '" data-k="' + ent + '"><i class="cj-p' + (fusionDe(ent) ? ' usado' : '') + '" data-k="' + ent + '"></i>' + cola(ent, pot(ent)) + '<span style="flex:1">Entrada</span><span class="cj-db" style="color:' + X().colorDbm(pot(ent)) + '">' + dbm(pot(ent)) + '</span></div>';
     for (let k = 1; k <= s.salidas; k++) {
-      const kk = 's:' + s.id + ':' + k, q = pot(kk), et = fam ? (k === 1 ? Math.min(+fam[1], +fam[2]) : Math.max(+fam[1], +fam[2])) + ' %' : 'Salida ' + k;
+      const kk = 's:' + s.id + ':' + k, q = pot(kk), et = fam ? (k === 1 ? Math.min(+fam[1], +fam[2]) : Math.max(+fam[1], +fam[2])) + ' %' : k + ' · ' + colorHilo(k).nombre;
       h += '<div class="cj-h sal' + (sel === kk ? ' sel' : '') + '" data-k="' + kk + '"><span style="flex:1;white-space:nowrap">' + et + ' <small style="color:#64748b">−' + s.perdidas[k - 1] + '</small></span><span class="cj-db" style="color:' + X().colorDbm(q) + '">' + dbm(q) + '</span>' + cola(kk, q) + '<i class="cj-p' + (fusionDe(kk) ? ' usado' : '') + '" data-k="' + kk + '"></i></div>';
     }
     return h + '</div>';
