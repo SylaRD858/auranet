@@ -2918,6 +2918,7 @@ app.post('/fibra/conectar', permiso('fibra.gestionar'), express.json(), fibraJso
 app.post('/fibra/pasa', permiso('fibra.gestionar'), express.json(), fibraJson((req) => { fib.pasaDeLargo(req.body); }));
 app.post('/fibra/parear', permiso('fibra.gestionar'), express.json(), fibraJson((req) => ({ n: fib.parear(req.body) })));
 app.post('/fibra/splitters', permiso('fibra.gestionar'), express.json(), fibraJson((req) => ({ id: fib.guardarSplitterCaja(req.body) })));
+app.post('/fibra/splitters/:id/mover', permiso('fibra.gestionar'), express.json(), fibraJson((req) => { fib.moverSplitterCaja(req.params.id, req.body.dir); }));
 app.post('/fibra/splitters/:id/borrar', permiso('fibra.gestionar'), fibraJson((req) => { fib.borrarSplitterCaja(req.params.id); }));
 app.post('/fibra/nap/:id/puerto', permiso('fibra.gestionar'), express.json(), fibraJson((req) => ({ cliente: fib.ponerEnPuerto(req.params.id, req.body.puerto, req.body.cliente) })));
 app.post('/mapa/ubicar', permiso('mapa.ubicar'), (req, res) => {

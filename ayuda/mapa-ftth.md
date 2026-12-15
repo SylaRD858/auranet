@@ -44,4 +44,6 @@ En vez de poner cada OLT en el mapa, pones una **Central** (la **C**). En **Edit
 
 Al abrir la central ves a la izquierda cada OLT con sus PON, en el medio el **ODF** (si lo usas: botón **＋ ODF**) y a la derecha los **cables que salen**, uno o muchos. Conectas el PON al frente del ODF y la parte de atrás al hilo del cable; el ODF resta 0.5 dB. También puedes conectar el PON directo al hilo.
 
+Los splitters y ODF del medio se **ordenan** con ▲ y ▼ en su título (por ejemplo, subir un splitter para tenerlo junto al PON).
+
 Si en el sistema hay una sola OLT y una sola central, se unen solas.

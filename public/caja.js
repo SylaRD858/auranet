@@ -30,7 +30,7 @@
   #cj .der .cj-p{margin-right:0;margin-left:-7px}
   #cj .cj-p.usado{border-color:#334155;background:#334155}
   #cj .cj-h.sel{background:#dbeafe}
-  #cj .cj-h.odf{padding:0 0 0 6px} @media (max-width:600px){#cj .cj-pw{display:none}}
+  #cj .cj-h.odf{padding:0 0 0 6px} #cj .cj-orden{display:inline-flex;gap:3px;margin-right:4px} #cj .cj-orden .btn{padding:2px 7px} #cj .cj-spl > .cj-cab-h{flex-wrap:wrap;row-gap:4px} #cj .cj-spl > .cj-cab-h > div:first-child{min-width:90px} @media (max-width:600px){#cj .cj-pw{display:none}}
   #cj .cj-h.sel .cj-p{border-color:#2563eb;background:#2563eb;box-shadow:0 0 0 4px #2563eb44}
   /* la potencia corre en su dirección: rayitas que avanzan por el hilo y por la línea */
   #cj .cj-linea.viva{background-image:repeating-linear-gradient(90deg,#ffffffd0 0 4px,transparent 4px 12px);background-size:12px 100%;animation:cjflujo .8s linear infinite}
@@ -168,7 +168,7 @@
   function cuadroSplitter(s) {
     const ent = 's:' + s.id + ':0', fam = /^(\d+)\/(\d+)$/.exec(s.tipo);
     let h = '<div class="cj-caja cj-spl"><div class="cj-cab-h"><div style="flex:1"><b>Splitter ' + esc(s.tipo) + '</b><small>' + (s.nombre ? esc(s.nombre) : fam ? 'desbalanceado' : 'balanceado') + '</small></div>'
-      + (X().puedeEditar() ? '<button type="button" class="btn peq" data-bspl="' + s.id + '" title="Quitar splitter">✕</button>' : '') + '</div>';
+      + (X().puedeEditar() ? flechas(s) + '<button type="button" class="btn peq" data-bspl="' + s.id + '" title="Quitar splitter">✕</button>' : '') + '</div>';
     h += '<div class="cj-h ent' + (sel === ent ? ' sel' : '') + '" data-k="' + ent + '"><i class="cj-p' + (fusionDe(ent) ? ' usado' : '') + '" data-k="' + ent + '"></i>' + cola(ent, pot(ent)) + '<span style="flex:1">Entrada</span><span class="cj-db" style="color:' + X().colorDbm(pot(ent)) + '">' + dbm(pot(ent)) + '</span></div>';
     // en el desbalanceado la rama grande (roja) va arriba y la chica (azul) abajo, que es la que baja al splitter de la NAP
     const orden = fam ? [2, 1] : Array.from({ length: s.salidas }, (_, i) => i + 1);
@@ -192,17 +192,23 @@
   // ODF: cada puerto tiene un punto al frente (izquierda, del PON) y otro atrás (derecha, al cable)
   function cuadroOdf(s) {
     let h = '<div class="cj-caja cj-spl"><div class="cj-cab-h"><div style="flex:1"><b>' + esc(s.tipo) + '</b><small>' + (s.nombre ? esc(s.nombre) + ' · ' : '') + 'frente ← → atrás · −0.5 dB</small></div>'
-      + (X().puedeEditar() ? '<button type="button" class="btn peq" data-bspl="' + s.id + '" title="Quitar ODF">✕</button>' : '') + '</div>';
+      + (X().puedeEditar() ? flechas(s) + '<button type="button" class="btn peq" data-bspl="' + s.id + '" title="Quitar ODF">✕</button>' : '') + '</div>';
     for (let i = 1; i <= s.odf; i++) {
       const kf = 's:' + s.id + ':' + i, kb = 's:' + s.id + ':' + (1000 + i), q = pot(kb) ?? pot(kf), usado = fusionDe(kf) || fusionDe(kb);
       if (!usado && !mostrarOdf[s.id] && s.odf > 12 && i > 4) continue; // los grandes: se ven los usados y los primeros
       h += '<div class="cj-h odf' + (sel === kf || sel === kb ? ' sel' : '') + '"><i class="cj-p' + (fusionDe(kf) ? ' usado' : '') + '" data-k="' + kf + '" data-lado="l" style="margin-right:6px"></i><span style="flex:1">Puerto ' + i + '</span>'
         + '<span class="cj-db" style="color:' + X().colorDbm(q) + '">' + dbm(q) + '</span><i class="cj-p' + (fusionDe(kb) ? ' usado' : '') + '" data-k="' + kb + '" data-lado="r"></i></div>';
     }
-    if (!mostrarOdf[s.id] && s.odf > 12) h += '<div class="cj-tubo" data-odf-todo="' + s.id + '">▸ Ver los ' + s.odf + ' puertos</div>';
+    if (s.odf > 12) h += '<div class="cj-tubo" data-odf-todo="' + s.id + '">' + (mostrarOdf[s.id] ? '▾ Ver solo los usados' : '▸ Ver los ' + s.odf + ' puertos') + '</div>';
     return h + '</div>';
   }
   const mostrarOdf = {};
+  // ▲▼ para cambiar el orden de los componentes del medio
+  function flechas(s) {
+    const l = (D().splitters || []).filter((x) => x.elemento_id === eid); if (l.length < 2) return '';
+    const i = l.findIndex((x) => x.id === s.id);
+    return '<span class="cj-orden">' + (i > 0 ? '<button type="button" class="btn peq" data-mspl="' + s.id + ':-1" title="Subir">▲</button>' : '') + (i < l.length - 1 ? '<button type="button" class="btn peq" data-mspl="' + s.id + ':1" title="Bajar">▼</button>' : '') + '</span>';
+  }
   function cuadroNap(e) {
     const d = e.datos || {}, n = d.puertos || 8, q = D().potencia.naps[e.id], cl = D().enNap.filter((c) => c.nap_id === e.id);
     let h = '<div class="cj-caja cj-nap"><div class="cj-h ent' + (sel === 'nap' ? ' sel' : '') + '" data-k="nap"><i class="cj-p' + (fusionDe('nap') ? ' usado' : '') + '" data-k="nap"></i>'
@@ -228,7 +234,8 @@
       + (e.tipo === 'nap' ? cuadroNap(e) : '') + '</div></div>' + (pe ? '<div class="cj-barra" hidden></div>' : '');
     const s2 = raiz.querySelector('.cj-scroll'); s2.scrollTop = sy; s2.scrollLeft = sx;
     raiz.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => ({ cerrar: cerrarCaja, spl: nuevoSplitter, odf: nuevoOdf, parear: () => parear() })[b.dataset.a]()));
-    raiz.querySelectorAll('[data-odf-todo]').forEach((t) => (t.onclick = () => { mostrarOdf[t.dataset.odfTodo] = true; pintar(); }));
+    raiz.querySelectorAll('[data-mspl]').forEach((b) => (b.onclick = async () => { const [id, dir] = b.dataset.mspl.split(':'); const r = await X().post('/fibra/splitters/' + id + '/mover', { dir: Number(dir) }); if (r.error) return aviso(esc(r.error)); recargar(); }));
+    raiz.querySelectorAll('[data-odf-todo]').forEach((t) => (t.onclick = () => { mostrarOdf[t.dataset.odfTodo] = !mostrarOdf[t.dataset.odfTodo]; pintar(); }));
     raiz.querySelectorAll('[data-tubo]').forEach((t) => (t.onclick = () => { abiertos[t.dataset.tubo] = t.dataset.ab !== '1'; pintar(); }));
     if (pe) raiz.querySelectorAll('[data-puerto]').forEach((t) => (t.onclick = () => puertoNap(Number(t.dataset.puerto))));
     raiz.querySelectorAll('[data-largo]').forEach((c) => (c.onchange = async () => { const r = await X().post('/fibra/pasa', { elemento_id: eid, cable: Number(c.dataset.largo), pasa: c.checked }); if (r.error) return aviso(esc(r.error)); recargar(); }));

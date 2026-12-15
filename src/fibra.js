@@ -26,6 +26,7 @@ db.exec('CREATE TABLE IF NOT EXISTS fibra_pasan (elemento_id INTEGER NOT NULL, c
 columna('fibra_pasan', 'pasa', 'INTEGER NOT NULL DEFAULT 1'); // 1 = pasa de largo, 0 = entra a la caja (lo eligió el usuario)
 db.exec(`CREATE TABLE IF NOT EXISTS fibra_splitters (id INTEGER PRIMARY KEY, elemento_id INTEGER NOT NULL, tipo TEXT NOT NULL, nombre TEXT,
   creado TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
+columna('fibra_splitters', 'orden', 'INTEGER'); // orden en el medio de la caja (se sube o baja)
 for (const c of ['nap_id', 'nap_puerto']) if (!db.prepare('PRAGMA table_info(clientes)').all().some((x) => x.name === c)) db.exec(`ALTER TABLE clientes ADD COLUMN ${c} INTEGER`);
 
 // 'olt' es la Central: adentro van una o varias OLT del sistema, ODF y los cables que salen
@@ -121,7 +122,7 @@ function datos() {
   const tipos = tiposFibra();
   let olts = []; try { olts = db.prepare(`SELECT o.id, o.nombre, o.modelo, (SELECT COUNT(*) FROM onus u WHERE u.olt_id = o.id AND u.estado = 'en_linea') en_linea,
     (SELECT COUNT(*) FROM onus u WHERE u.olt_id = o.id) total, (SELECT MAX(pon) FROM onus u WHERE u.olt_id = o.id) pons FROM olts o ORDER BY o.nombre`).all(); } catch { /* sin OLT */ }
-  const splitters = db.prepare('SELECT * FROM fibra_splitters ORDER BY id').all().map((x) => { const no = odfDe(x.tipo); return no ? { ...x, odf: no, salidas: no, perdidas: [] } : { ...x, salidas: salidasSplitter(x.tipo), perdidas: Array.from({ length: salidasSplitter(x.tipo) }, (_, i) => perdidaSalida(x.tipo, i + 1)) }; });
+  const splitters = db.prepare('SELECT * FROM fibra_splitters ORDER BY COALESCE(orden, id), id').all().map((x) => { const no = odfDe(x.tipo); return no ? { ...x, odf: no, salidas: no, perdidas: [] } : { ...x, salidas: salidasSplitter(x.tipo), perdidas: Array.from({ length: salidasSplitter(x.tipo) }, (_, i) => perdidaSalida(x.tipo, i + 1)) }; });
   for (const e of elementos) if (e.tipo === 'olt') e.datos = { ...e.datos, olts: oltsDe(e) }; // la central siempre con su lista de OLT
   const pasan = db.prepare('SELECT * FROM fibra_pasan').all();
   return { proyectos, elementos, cables, fusiones, enNap, tipos, olts, splitters, pasan, cajas: cajasDe(elementos, cables, fusiones, pasan), potencia: potencias(elementos, cables, fusiones, tipos, splitters, pasan), SPLITTERS, TIPOS, CABLES, USOS, COLORES, PERDIDA };
@@ -542,6 +543,15 @@ function pasaDeLargo(v) {
   if (!db.prepare('SELECT 1 FROM fibra_elementos WHERE id = ?').get(e) || !db.prepare('SELECT 1 FROM fibra_cables WHERE id = ?').get(c)) throw new Error('No encontré la caja o el cable');
   db.prepare('INSERT OR REPLACE INTO fibra_pasan (elemento_id, cable_id, pasa) VALUES (?, ?, ?)').run(e, c, v.pasa ? 1 : 0);
 }
+// Subir (-1) o bajar (1) un splitter u ODF dentro de la caja
+function moverSplitterCaja(id, dir) {
+  const sp = db.prepare('SELECT * FROM fibra_splitters WHERE id = ?').get(Number(id)); if (!sp) throw new Error('No encontré ese componente');
+  const l = db.prepare('SELECT id FROM fibra_splitters WHERE elemento_id = ? ORDER BY COALESCE(orden, id), id').all(sp.elemento_id).map((x) => x.id);
+  const i = l.indexOf(sp.id), j = i + (Number(dir) < 0 ? -1 : 1);
+  if (j < 0 || j >= l.length) return;
+  [l[i], l[j]] = [l[j], l[i]];
+  const up = db.prepare('UPDATE fibra_splitters SET orden = ? WHERE id = ?'); l.forEach((x, k) => up.run(k + 1, x));
+}
 function borrarSplitterCaja(id) {
   db.prepare('DELETE FROM fibra_fusiones WHERE cable_a = ? OR cable_b = ?').run(-Number(id), -Number(id));
   db.prepare('DELETE FROM fibra_splitters WHERE id = ?').run(Number(id));
@@ -562,4 +572,4 @@ function ponerEnPuerto(napId, puerto, codigo) {
   return c;
 }
 
-module.exports = { unirOltUnica, oltsDe, odfDe, ponDe, oltsEnCentral, tiposFibra, pasaDeLargo, conectar, parear, guardarSplitterCaja, borrarSplitterCaja, potencias, cajasDe, guardarTipo, borrarTipo, perdidaSplitter, TIPOS, CABLES, USOS, COLORES, colorHilo, datos, guardarProyecto, borrarProyecto, guardarElemento, borrarElemento, guardarCable, borrarCable, fusionar, borrarFusion, ponerEnPuerto };
+module.exports = { moverSplitterCaja, unirOltUnica, oltsDe, odfDe, ponDe, oltsEnCentral, tiposFibra, pasaDeLargo, conectar, parear, guardarSplitterCaja, borrarSplitterCaja, potencias, cajasDe, guardarTipo, borrarTipo, perdidaSplitter, TIPOS, CABLES, USOS, COLORES, colorHilo, datos, guardarProyecto, borrarProyecto, guardarElemento, borrarElemento, guardarCable, borrarCable, fusionar, borrarFusion, ponerEnPuerto };

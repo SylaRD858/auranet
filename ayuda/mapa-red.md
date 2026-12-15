@@ -25,4 +25,6 @@ Una **torre** junta en un solo punto del mapa los AP y enlaces que están montad
 - Las líneas de los clientes salen desde la torre.
 
 ## El panel
-Cada sección (**Mostrar**, **Fibra**, **Filtrar**…) se **encoge o se abre tocando su título**, y se queda como la dejaste. La casilla al lado del título prende o apaga **todo el paquete** de una vez.
+El panel está dividido por tipo de red: **Clientes**, **Wireless** (torres, AP, enlaces y las líneas de cada cliente a su AP) y **Fibra** (cables, centrales, NAP…). Las OLT van con las **Centrales** de la fibra. Los **servidores (routers)** salen en Wireless y en Fibra porque sirven a las dos: si los apagas en una, se apagan en la otra.
+
+Cada sección (**Clientes**, **Wireless**, **Fibra**, **Filtrar**…) se **encoge o se abre tocando su título**, y se queda como la dejaste. La casilla al lado del título prende o apaga **todo el paquete** de una vez.
