@@ -6,6 +6,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS correos (id INTEGER PRIMARY KEY, para TEXT N
   estado TEXT NOT NULL DEFAULT 'pendiente', intentos INTEGER NOT NULL DEFAULT 0, error TEXT, creado TEXT NOT NULL DEFAULT (datetime('now','localtime')), enviado TEXT)`);
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS correos_unico ON correos (tipo, ref) WHERE ref IS NOT NULL');
 if (!db.prepare('PRAGMA table_info(usuarios)').all().some((c) => c.name === 'email')) db.exec('ALTER TABLE usuarios ADD COLUMN email TEXT');
+if (!db.prepare('PRAGMA table_info(correos)').all().some((c) => c.name === 'adjunto')) db.exec('ALTER TABLE correos ADD COLUMN adjunto TEXT'); // {"tipo":"factura"|"recibo","id":n}: el PDF se arma al enviar
 
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const valido = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || '').trim());
@@ -33,9 +34,9 @@ const tabla = (filas) => `<table style="width:100%;border-collapse:collapse;marg
 const formasPago = () => { const l = String(config().fac_formas_pago || '').split('\n').map((x) => x.trim()).filter(Boolean); return l.length ? `<div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;padding:10px 12px;margin-top:12px;font-size:14px"><b>Puedes pagar a:</b>${l.map((x) => `<div>${esc(x)}</div>`).join('')}</div>` : ''; };
 const portal = () => { const u = config().url_publica; return u ? { texto: 'Ver mi cuenta', url: u.replace(/\/$/, '') + '/portal' } : null; };
 
-function encolar({ para, asunto, html, tipo = null, ref = null }) {
+function encolar({ para, asunto, html, tipo = null, ref = null, adjunto = null }) {
   if (!activo() || !valido(para)) return null;
-  try { return Number(db.prepare('INSERT INTO correos (para, asunto, html, tipo, ref) VALUES (?, ?, ?, ?, ?)').run(String(para).trim(), asunto, html, tipo, ref == null ? null : String(ref)).lastInsertRowid); }
+  try { return Number(db.prepare('INSERT INTO correos (para, asunto, html, tipo, ref, adjunto) VALUES (?, ?, ?, ?, ?, ?)').run(String(para).trim(), asunto, html, tipo, ref == null ? null : String(ref), adjunto ? JSON.stringify(adjunto) : null).lastInsertRowid); }
   catch (e) { if (/UNIQUE/.test(e.message)) return null; throw e; } // ya se envió ese aviso
 }
 
@@ -101,14 +102,14 @@ function factura(f) {
   const lineas = db.prepare('SELECT * FROM factura_lineas WHERE factura_id = ? ORDER BY orden').all(f.id);
   const filas = (lineas.length ? lineas.map((l) => [l.concepto, dinero(l.monto)]) : [[f.descripcion, dinero(f.monto)]]).concat([['Total', dinero(f.monto), true], ['Paga a más tardar', fecha(new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA'))]]);
   const ph = fecha(new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA'));
-  encolar({ para: c.email, tipo: 'factura', ref: f.id, ...armar('factura', { nombre: nom(c.nombre), codigo: c.codigo, numero: f.numero || '', monto: dinero(f.monto), paga_hasta: ph }, { detalle: tabla(filas) }) });
+  encolar({ para: c.email, tipo: 'factura', ref: f.id, adjunto: { tipo: 'factura', id: f.id }, ...armar('factura', { nombre: nom(c.nombre), codigo: c.codigo, numero: f.numero || '', monto: dinero(f.monto), paga_hasta: ph }, { detalle: tabla(filas) }) });
 }
 function recibo(pagoId) {
   if (!quiere('correo_recibo')) return;
   const p = db.prepare('SELECT pg.*, c.nombre, c.email, c.codigo FROM pagos pg JOIN clientes c ON c.id = pg.cliente_id WHERE pg.id = ?').get(pagoId);
   if (!p || !valido(p.email)) return;
   const d = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(monto - pagado), 0) t FROM facturas WHERE cliente_id = ? AND estado = 'pendiente'").get(p.cliente_id);
-  encolar({ para: p.email, tipo: 'recibo', ref: p.id, ...armar('recibo', { nombre: nom(p.nombre), codigo: p.codigo, monto: dinero(p.monto), fecha: fecha(p.fecha), metodo: p.metodo || '', deuda: d.n ? dinero(d.t) : dinero(0) },
+  encolar({ para: p.email, tipo: 'recibo', ref: p.id, adjunto: { tipo: 'recibo', id: p.id }, ...armar('recibo', { nombre: nom(p.nombre), codigo: p.codigo, monto: dinero(p.monto), fecha: fecha(p.fecha), metodo: p.metodo || '', deuda: d.n ? dinero(d.t) : dinero(0) },
     { detalle: tabla([['Fecha', fecha(p.fecha)], ['Método', p.metodo || ''], ['Monto', dinero(p.monto), true], ['Te queda por pagar', d.n ? dinero(d.t) : 'Nada: estás al día']]) }) });
 }
 // Cada hora: recordatorio antes de vencer y aviso de factura vencida (una vez por factura)
@@ -171,7 +172,12 @@ async function enviarPendientes(max = 15) {
   let n = 0;
   for (const m of l) {
     try {
-      await transporte().sendMail({ from: de(), to: m.para, subject: m.asunto, html: m.html });
+      const attachments = [];
+      if (m.adjunto && config().correo_pdf !== '0') {
+        try { const a = JSON.parse(m.adjunto), pdf = require('./pdf'); const buf = a.tipo === 'factura' ? await pdf.facturaPdf(a.id) : await pdf.reciboPdf(a.id);
+          attachments.push({ filename: (a.tipo === 'factura' ? 'Factura-' : 'Recibo-') + a.id + '.pdf', content: buf, contentType: 'application/pdf' }); } catch (e) { console.error('PDF del correo:', e.message); }
+      }
+      await transporte().sendMail({ from: de(), to: m.para, subject: m.asunto, html: m.html, attachments });
       db.prepare("UPDATE correos SET estado = 'enviado', enviado = datetime('now','localtime'), error = NULL WHERE id = ?").run(m.id); n++;
     } catch (e) {
       const auth = /auth|login|credentials|535|534/i.test(e.message);

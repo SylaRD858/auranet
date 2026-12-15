@@ -62,6 +62,7 @@
     <div style="display:grid;gap:4px">
       <%- ch('correo_factura', 'Al cliente: su <b>factura</b> cuando se genera') %>
       <%- ch('correo_recibo', 'Al cliente: el <b>recibo</b> cuando paga') %>
+      <%- ch('correo_pdf', 'Adjuntar la factura y el recibo en <b>PDF</b>') %>
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><%- ch('correo_recordatorio', 'Al cliente: <b>recordatorio</b>') %> <input name="correo_dias" type="number" min="1" max="15" value="<%= cfg.correo_dias || 3 %>" style="width:64px"> <span>días antes de que venza</span></div>
       <%- ch('correo_vencida', 'Al cliente: aviso de <b>factura vencida</b>') %>
       <%- ch('correo_corte', 'Al cliente: aviso de <b>corte</b> cuando se le suspende') %>

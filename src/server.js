@@ -1260,7 +1260,7 @@ function guardarCorreo(b) {
   const up = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)');
   up.run('correo_activo', b.correo_activo ? '1' : '0'); up.run('correo_usuario', String(b.correo_usuario || '').trim().slice(0, 120)); up.run('correo_nombre', String(b.correo_nombre || '').trim().slice(0, 60));
   if (String(b.correo_clave || '').trim()) up.run('correo_clave', String(b.correo_clave).replace(/\s+/g, '').slice(0, 40)); // vacío = no se cambia
-  for (const k of ['correo_factura', 'correo_recibo', 'correo_recordatorio', 'correo_vencida', 'correo_corte', 'correo_personal']) up.run(k, b[k] ? '1' : '0');
+  for (const k of ['correo_factura', 'correo_recibo', 'correo_recordatorio', 'correo_vencida', 'correo_corte', 'correo_personal', 'correo_pdf']) up.run(k, b[k] ? '1' : '0');
   up.run('correo_dias', String(Math.max(1, Math.min(15, Number(b.correo_dias) || 3))));
 }
 app.post('/configuracion/correo-prueba', permiso('config.gestionar'), async (req, res) => {
@@ -3988,6 +3988,21 @@ app.get('/clientes/:id/factura-previa', permiso('facturas.ver'), (req, res) => {
 });
 
 // Factura imprimible (equipo con permiso o el propio cliente)
+// Factura y recibo en PDF (el cliente puede bajar las suyas desde su portal)
+app.get('/facturas/:id/pdf', async (req, res) => {
+  const f = db.prepare('SELECT id, numero, cliente_id FROM facturas WHERE id = ?').get(req.params.id);
+  if (!f) return res.status(404).render('403', { mensaje: 'Factura no encontrada' });
+  if (!(req.cliente && req.cliente.id === f.cliente_id) && !tiene(req, 'facturas.ver') && !tiene(req, 'pagos.ver')) return res.status(403).render('403');
+  try { const buf = await require('./pdf').facturaPdf(f.id); res.type('application/pdf').set('Content-Disposition', `inline; filename="Factura-${f.numero || f.id}.pdf"`).send(buf); }
+  catch (e) { res.status(500).send(e.message); }
+});
+app.get('/pagos/:id/pdf', async (req, res) => {
+  const p = db.prepare('SELECT id, cliente_id FROM pagos WHERE id = ?').get(req.params.id);
+  if (!p) return res.status(404).render('403', { mensaje: 'Pago no encontrado' });
+  if (!(req.cliente && req.cliente.id === p.cliente_id) && !tiene(req, 'pagos.ver')) return res.status(403).render('403');
+  try { const buf = await require('./pdf').reciboPdf(p.id); res.type('application/pdf').set('Content-Disposition', `inline; filename="Recibo-${p.id}.pdf"`).send(buf); }
+  catch (e) { res.status(500).send(e.message); }
+});
 app.get('/facturas/:id/ver', (req, res) => {
   const f = db.prepare(`SELECT f.*, c.nombre, c.codigo, c.cedula, c.telefono, TRIM(COALESCE(c.direccion,'') || CASE WHEN c.sector IS NOT NULL AND c.sector != '' THEN CASE WHEN c.direccion IS NOT NULL AND c.direccion != '' THEN ', ' ELSE '' END || c.sector ELSE '' END) direccion, c.id cid, z.nombre zona, p.nombre plan, p.bajada, p.subida
     FROM facturas f JOIN clientes c ON c.id = f.cliente_id LEFT JOIN zonas z ON z.id = c.zona_id LEFT JOIN planes p ON p.id = c.plan_id

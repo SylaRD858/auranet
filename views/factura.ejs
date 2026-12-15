@@ -45,7 +45,8 @@
 </head>
 <body>
 <% if (!muestra) { %><div class="barra">
-  <button class="prim" onclick="print()">Imprimir / Guardar PDF</button>
+  <button class="prim" onclick="print()">Imprimir</button>
+  <% if (!(typeof previa !== 'undefined' && previa) && f.id) { %><a href="/facturas/<%= f.id %>/pdf" target="_blank" rel="noopener">Descargar PDF</a><% } %>
   <a href="<%= propio ? '/mi-cuenta' : '/clientes/' + f.cid %>">Volver</a>
   <% if (typeof previa !== 'undefined' && previa) { %><span style="margin-left:auto;font-weight:600;color:#b45309">Vista previa: esta factura no existe todavía; el número se le pone al generarla.</span><% } %>
 </div><% } %>

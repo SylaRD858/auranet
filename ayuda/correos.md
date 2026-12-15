@@ -22,3 +22,6 @@ Si Gmail rechaza la contraseña, sale un aviso en rojo en Configuración → Cor
 
 ## Cambiar lo que dicen los correos
 En **Ajustes → Plantillas de correo** eliges un correo (factura, recibo, recordatorio, vencida, corte, acceso al portal o aviso al personal) y cambias su **asunto**, **título** y **texto**. Toca una **variable** como `{nombre}` o `{monto}` para ponerla: se cambia sola por el dato de cada cliente. A la derecha ves cómo queda. Con **Volver a la original** regresas al texto que trae AuraNet. El texto del **acceso al portal** también se usa al enviarlo por WhatsApp.
+
+## Factura y recibo en PDF
+Con **Adjuntar la factura y el recibo en PDF** (Configuración → Correos) el correo de la factura y el del recibo llevan el documento en PDF, con tu logo y los datos de Diseño de factura. En la factura también está el botón **Descargar PDF**.

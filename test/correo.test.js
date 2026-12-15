@@ -65,3 +65,21 @@ test('plantilla editada: el correo y el mensaje de acceso usan el texto nuevo co
   assert.match(correo.textoAcceso(c, 'u'), /PIN: 123456/);
   assert.match(correo.vistaPrevia('factura').html, /María/);
 });
+
+test('PDF: la factura y el recibo se arman y van adjuntos al correo', async () => {
+  const pdf = require('../src/pdf');
+  const f = db.prepare('SELECT * FROM facturas ORDER BY id LIMIT 1').get();
+  const b = await pdf.facturaPdf(f.id);
+  assert.strictEqual(b.slice(0, 4).toString(), '%PDF');
+  const p = db.prepare('SELECT * FROM pagos ORDER BY id LIMIT 1').get();
+  assert.strictEqual((await pdf.reciboPdf(p.id)).slice(0, 4).toString(), '%PDF');
+  set('correo_personal', '1');
+  const id = Number(db.prepare("INSERT INTO correos (para, asunto, html, tipo, ref, adjunto) VALUES ('a@b.com', 'x', 'x', 'prueba-pdf', '1', ?)").run(JSON.stringify({ tipo: 'factura', id: f.id })).lastInsertRowid);
+  const nodemailer = require('nodemailer'), orig = nodemailer.createTransport; let enviado = null;
+  nodemailer.createTransport = () => ({ sendMail: async (m) => { enviado = m; return {}; } });
+  await correo.enviarPendientes(50);
+  nodemailer.createTransport = orig;
+  assert.ok(enviado && enviado.attachments && enviado.attachments.length === 1, 'adjunto');
+  assert.match(enviado.attachments[0].filename, /^Factura-\d+\.pdf$/);
+  assert.strictEqual(db.prepare('SELECT estado FROM correos WHERE id = ?').get(id).estado, 'enviado');
+});
