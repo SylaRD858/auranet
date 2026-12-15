@@ -523,6 +523,7 @@ app.get('/panel', permiso('dashboard.ver'), (req, res) => {
   if (tiene(req, 'trafico.ver')) {
     d.trafico = tr.serieTiempo('red:%', '24h');
     d.conectados = tr.conectadosAhora();
+    d.desconectados = tr.desconectadosAhora();
   }
   const lugaresGasto = tiene(req, 'inventario.gestionar') ? db.prepare("SELECT lugar FROM inv_compras WHERE tipo = 'gasto' AND lugar IS NOT NULL GROUP BY lugar ORDER BY MAX(id) DESC LIMIT 30").all().map((x) => x.lugar) : [];
   const miEsq = nom.esquema(req.usuario.id), miPago = miEsq && miEsq.activo ? nom.calcular(req.usuario.id).total : null;
@@ -540,6 +541,7 @@ function listaClientes(q, filtro, req) {
     const ids = fac.paraCorte().map((c) => c.id);
     cond.push(`c.id IN (${ids.length ? ids.join(',') : 0})`);
   }
+  if (filtro === 'desconectados') cond.push(`c.id IN (${tr.SQL_DESCONECTADOS})`);
   if (filtro === 'deudores') cond.push("c.id IN (SELECT cliente_id FROM facturas WHERE estado = 'pendiente' AND vence <= date('now','localtime'))");
   if (q) {
     cond.push(`(c.nombre LIKE ? OR c.codigo LIKE ? OR c.cedula LIKE ? OR c.telefono LIKE ? OR c.pppoe_usuario LIKE ? OR c.ip LIKE ? OR z.nombre LIKE ?

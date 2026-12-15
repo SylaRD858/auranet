@@ -279,6 +279,14 @@ function conectadosAhora(routerId) {
     WHERE x.fin IS NULL ${routerId ? 'AND x.router_id = ?' : ''}`).get(...(routerId ? [routerId] : [])).n;
 }
 
+// Clientes PPPoE activos (no suspendidos) que no tienen sesión abierta, de routers que se pudieron leer hace poco.
+// (Los de cola simple no se cuentan: por IP no se sabe si están conectados.)
+const SQL_DESCONECTADOS = `SELECT c.id FROM clientes c JOIN routers r ON r.id = c.router_id AND r.simulacion = 0
+  JOIN router_ultima_lectura u ON u.router_id = r.id AND u.error IS NULL AND u.ts >= strftime('%s','now') - 600
+  WHERE c.estado = 'activo' AND COALESCE(c.conexion, CASE WHEN c.pppoe_usuario IS NOT NULL THEN 'pppoe' END) = 'pppoe'
+  AND NOT EXISTS (SELECT 1 FROM conexiones x WHERE x.cliente_id = c.id AND x.fin IS NULL)`;
+const desconectadosAhora = () => db.prepare(`SELECT COUNT(*) n FROM (${SQL_DESCONECTADOS})`).get().n;
+
 function sesiones(clienteId, limite = 20) {
   return db.prepare('SELECT * FROM conexiones WHERE cliente_id = ? ORDER BY inicio DESC LIMIT ?').all(clienteId, limite);
 }
@@ -287,4 +295,4 @@ function caidas(clienteId, dias = 7) {
   return db.prepare('SELECT COUNT(*) n FROM conexiones WHERE cliente_id = ? AND fin IS NOT NULL AND fin >= ?').get(clienteId, ahora() - dias * 86400).n;
 }
 
-module.exports = { leerRouter, iniciar, recolectar, sumar, inicioDia, serieTiempo, totales, mayoresConsumos, interfaces, salud, conectadosAhora, sesiones, caidas, segundosUptime, RANGOS, ahora };
+module.exports = { SQL_DESCONECTADOS, desconectadosAhora, leerRouter, iniciar, recolectar, sumar, inicioDia, serieTiempo, totales, mayoresConsumos, interfaces, salud, conectadosAhora, sesiones, caidas, segundosUptime, RANGOS, ahora };

@@ -1,6 +1,6 @@
 <%- include('partials/top', { titulo: filtro === 'morosos' ? 'Morosos' : 'Clientes' }) %>
 <div class="filtros">
-  <% [['todos','Todos'],['activos','Activos'],['suspendidos','Suspendidos'],['morosos','Morosos'],['retirados','Retirados']].forEach(([k,t]) => { %>
+  <% [['todos','Todos'],['activos','Activos'],['suspendidos','Suspendidos'],['morosos','Morosos'],['desconectados','Desconectados'],['retirados','Retirados']].forEach(([k,t]) => { %>
     <a href="/clientes?filtro=<%= k %><%= q ? '&q=' + encodeURIComponent(q) : '' %><%= routerF ? '&router=' + routerF.id : '' %>" class="<%= filtro === k ? 'activo' : '' %>"><%= t %></a>
   <% }) %>
   <span class="esp"></span>
