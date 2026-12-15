@@ -176,7 +176,8 @@ function potencias(elementos, cables, fusiones, tipos, splitters = []) {
   const cajasT = elementos.filter((e) => ES_CAJA.includes(e.tipo)), cercaC = new Map();
   const cerca = (c) => { if (!cercaC.has(c.id)) cercaC.set(c.id, cajasT.filter((e) => posYdist(c.puntos, [e.lat, e.lng]).d <= CAJA_CERCA).map((e) => e.id)); return cercaC.get(c.id); };
   // fusiones por elemento y por punta, y elementos con fusiones en cada hilo
-  const porPunta = new Map(), enHilo = new Map();
+  const porPunta = new Map(), enHilo = new Map(), abiertos = new Set();
+  for (const f of fusiones) { if (f.cable_a > 0 && f.lado_a) abiertos.add(f.elemento_id + ':' + f.cable_a); if (f.cable_b > 0 && f.lado_b) abiertos.add(f.elemento_id + ':' + f.cable_b); }
   for (const f of fusiones) {
     const e = E.get(f.elemento_id); if (!e) continue;
     for (const s of ['a', 'b']) {
@@ -226,7 +227,11 @@ function potencias(elementos, cables, fusiones, tipos, splitters = []) {
         const aqui = dbm - a * Math.abs(p - p0) / 1000, llega = d > 0 ? 'ini' : 'fin';
         const aquiF = porPunta.get(e.id + '|c:' + cab + ':' + h) || [];
         const ll = (llegan[e.id] = llegan[e.id] || {}); if (!ll[cab]) ll[cab] = llega;
-        if (!aquiF.length) { marcar(e.id, 'c:' + cab + ':' + h + ':ini', aqui); marcar(e.id, 'c:' + cab + ':' + h + ':fin', aqui); continue; } // pasa derecho
+        if (!aquiF.length) {
+          // cable abierto en esta caja (ya tiene fusiones con lado aquí): el hilo sin fusión se queda en el lado que entra
+          if (abiertos.has(e.id + ':' + cab)) { marcar(e.id, 'c:' + cab + ':' + h + ':' + llega, aqui); fin[d] = p; break; }
+          marcar(e.id, 'c:' + cab + ':' + h + ':ini', aqui); marcar(e.id, 'c:' + cab + ':' + h + ':fin', aqui); continue; // pasa derecho
+        }
         if (!aquiF.some((x) => !x.p.lado || x.p.lado === llega) && !aquiF.some((x) => x.p.lado)) continue;
         (enElemento[e.id] = enElemento[e.id] || []).push({ cable: cab, hilo: h, lado: llega, dbm: r2(aqui) });
         marcar(e.id, 'c:' + cab + ':' + h + ':' + llega, aqui);

@@ -32,9 +32,10 @@ test('sangría: h3 cortado en la NAP, 10 % al splitter de la NAP y 90 % sigue po
   assert.ok(Math.abs(q.naps[nap].salida - (llega - 0.1 - 10.6 - 0.1 - 10.5)) < 0.05, 'salida NAP ' + q.naps[nap].salida);
   const sigue = q.puntas[nap]['c:' + cab + ':3:fin'];
   assert.ok(Math.abs(sigue - (llega - 0.1 - 0.56 - 0.1)) < 0.05, 'sigue por h3 ' + sigue);
-  // h1 sin tocar en la NAP sigue derecho hasta el final
-  assert.ok(Math.abs(q.hilos[cab + ':1'].salida - (5 - 0.1 - 0.35 * c.metros / 1000)) < 0.05);
-  assert.ok(q.puntas[nap]['c:' + cab + ':1:ini'] != null && q.puntas[nap]['c:' + cab + ':1:fin'] != null, 'h1 pasa derecho con potencia');
+  // el troncal está abierto en la NAP: h1, sin fusión, llega pero no sigue al otro lado
+  assert.ok(q.puntas[nap]['c:' + cab + ':1:ini'] != null, 'h1 llega a la NAP');
+  assert.strictEqual(q.puntas[nap]['c:' + cab + ':1:fin'], undefined, 'h1 no sigue sin fusión');
+  assert.ok(Math.abs(q.hilos[cab + ':1'].salida - (5 - 0.1 - 0.35 * (c.metros / 2) / 1000)) < 0.05, 'h1 termina en la NAP');
   assert.strictEqual(q.puntas[nap]['c:' + cab + ':2:ini'], undefined, 'h2 sin potencia');
   assert.strictEqual(q.llegan[nap][cab], 'ini');
   assert.ok(d.cajas[nap].some((x) => x.cable === cab && x.lados.join() === 'ini,fin' && x.hacia.ini === 'OLT'));
@@ -56,6 +57,13 @@ test('fusiones viejas (sin lado) dan la misma potencia que antes', () => {
   assert.deepStrictEqual(Object.keys(n.hilos).sort(), Object.keys(o.hilos).sort());
   for (const k of Object.keys(o.hilos)) { assert.ok(Math.abs(n.hilos[k].entrada - o.hilos[k].entrada) < 0.011, k); assert.ok(Math.abs(n.hilos[k].salida - o.hilos[k].salida) < 0.011, k); }
   for (const k of Object.keys(o.naps)) { assert.ok(Math.abs(n.naps[k].entrada - o.naps[k].entrada) < 0.011); assert.ok(Math.abs(n.naps[k].salida - o.naps[k].salida) < 0.011); }
+});
+
+test('un cable que solo pasa por una caja sin fusiones sigue derecho', () => {
+  const { olt, nap, cab } = mk();
+  fib.conectar({ elemento_id: olt, a: { t: 'pon', n: 1 }, b: { t: 'c', cable: cab, hilo: 1, lado: 'fin' } });
+  const q = D().potencia;
+  assert.ok(q.puntas[nap]['c:' + cab + ':1:ini'] != null && q.puntas[nap]['c:' + cab + ':1:fin'] != null);
 });
 
 test('parear 4 hilos de un cable a otro, todo o nada', () => {
