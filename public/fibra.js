@@ -251,10 +251,10 @@
     const q = D.potencia.naps[e.id], ent = D.fusiones.find((x) => x.elemento_id === e.id && !x.cable_b), cl = D.enNap.filter((c) => c.nap_id === e.id), n = d.puertos || 8;
     let h = '<div style="padding:8px;border-radius:8px;background:#f8fafc;border:1px solid var(--borde);margin-bottom:8px">'
       + (ent ? '<div>Entra: ' + filaHilo(ent.cable_a, ent.hilo_a) + '</div>' : '<div class="ayuda">No se ha dicho qué hilo la alimenta.</div>')
-      + '<div style="display:flex;gap:10px;margin-top:4px;flex-wrap:wrap"><span>Llega ' + etiquetaDbm(q ? q.entrada : null) + '</span><span>Splitter ' + esc(d.splitter || '—') + '</span><span>Sale ' + etiquetaDbm(q ? q.salida : null) + '</span></div>'
+      + '<div style="display:flex;gap:10px;margin-top:4px;flex-wrap:wrap"><span>Llega ' + etiquetaDbm(q ? q.entrada : null) + '</span><span>Splitter ' + esc(d.splitter || '1x' + n + ' (estimado)') + '</span><span>Sale ' + etiquetaDbm(q ? q.salida : null) + '</span></div>'
       + (q && q.origen ? '<div class="ayuda">Desde ' + esc(q.origen) + '</div>' : '') + '</div>';
     h += '<div style="display:grid;grid-template-columns:repeat(' + (n > 8 ? 4 : 2) + ',1fr);gap:6px">' + Array.from({ length: n }, (_, i) => { const c = cl.find((x) => x.nap_puerto === i + 1);
-      return '<div style="border:1px solid ' + (c ? '#86efac' : 'var(--borde)') + ';background:' + (c ? '#f0fdf4' : 'transparent') + ';border-radius:8px;padding:6px;min-width:0"><div style="display:flex;justify-content:space-between"><b>' + (i + 1) + '</b>' + (q && c ? '<small style="color:' + colorDbm(q.salida) + '">' + q.salida.toFixed(1) + '</small>' : '') + '</div>'
+      return '<div style="border:1px solid ' + (c ? '#86efac' : 'var(--borde)') + ';background:' + (c ? '#f0fdf4' : 'transparent') + ';border-radius:8px;padding:6px;min-width:0"><div style="display:flex;justify-content:space-between"><b>' + (i + 1) + '</b>' + (q ? '<small style="color:' + colorDbm(q.salida) + '" title="Estimado">' + q.salida.toFixed(1) + '</small>' : '') + '</div>'
         + (c ? '<a href="/clientes/' + c.id + '" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(c.nombre) + '</a>' : '<small class="ayuda">Libre</small>') + '</div>'; }).join('') + '</div>';
     const fus = D.fusiones.filter((f) => f.elemento_id === e.id && f.cable_a && f.cable_b);
     if (fus.length) h += '<div style="margin-top:10px"><b>Fusiones de paso</b></div>' + listaFus(e, fus);

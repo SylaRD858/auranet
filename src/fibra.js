@@ -50,6 +50,8 @@ function splitterDe(t) {
   if (m) { const n = Number(m[1]); return { familia: '1x' + n, salidas: n, perdida: PERDIDA.splitter[n] ?? 10 * Math.log10(n) + 0.7 }; }
   return { error: 'El splitter se escribe así: 1x2, 1x8… o desbalanceado 10/90' };
 }
+// Splitter de los puertos de la NAP: el que se le puso, o si no, 1xN según sus puertos (estimado)
+const splitterNap = (e) => { const d = e.datos || {}; return d.splitter && !splitterDe(d.splitter).error ? d.splitter : '1x' + (d.puertos || 8); };
 const perdidaSplitter = (t) => { const x = splitterDe(t); return x && !x.error ? x.perdida || 0 : 0; };
 const salidasSplitter = (t) => { const x = splitterDe(t); return x && !x.error ? x.salidas : 0; };
 // Lista para elegir en las fusiones
@@ -190,7 +192,7 @@ function potencias(elementos, cables, fusiones, tipos, splitters = []) {
     if (++pasos > 50000) return;
     marcar(e.id, p.t === 'c' ? 'c:' + p.cable + ':' + p.hilo + ':' + (p.lado || 'x') : p.k, dbm);
     if (p.t === 'c') return salir(p.cable, p.hilo, e, p.lado === 'fin' ? 1 : p.lado === 'ini' ? -1 : 0, dbm, origen);
-    if (p.t === 'nap') { if (e.tipo === 'nap') { const sal = dbm - perdidaSplitter((e.datos || {}).splitter); if (!naps[e.id] || naps[e.id].entrada < dbm) naps[e.id] = { entrada: r2(dbm + PERDIDA.fusion), salida: r2(sal), origen }; } return; }
+    if (p.t === 'nap') { if (e.tipo === 'nap') { const sal = dbm - perdidaSplitter(splitterNap(e)); if (!naps[e.id] || naps[e.id].entrada < dbm) naps[e.id] = { entrada: r2(dbm + PERDIDA.fusion), salida: r2(sal), origen }; } return; }
     if (p.t === 's' && p.puerto === 0) {
       const sp = S.get(p.id); if (!sp) return;
       for (let k = 1; k <= salidasSplitter(sp.tipo); k++) { const v = dbm - perdidaSalida(sp.tipo, k); marcar(e.id, 's:' + sp.id + ':' + k, v); cruzar(e, { t: 's', id: sp.id, puerto: k, k: 's:' + sp.id + ':' + k }, v, origen, null); }

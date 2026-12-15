@@ -164,9 +164,9 @@
   function cuadroNap(e) {
     const d = e.datos || {}, n = d.puertos || 8, q = D().potencia.naps[e.id], cl = D().enNap.filter((c) => c.nap_id === e.id);
     let h = '<div class="cj-caja cj-nap"><div class="cj-h ent' + (sel === 'nap' ? ' sel' : '') + '" data-k="nap"><i class="cj-p' + (fusionDe('nap') ? ' usado' : '') + '" data-k="nap"></i>'
-      + '<b>Splitter de la NAP ' + esc(d.splitter || '') + '</b>&nbsp;<span class="cj-db" style="color:' + X().colorDbm(q && q.entrada) + '">' + (q ? 'llega ' + dbm(q.entrada) : 'sin potencia') + '</span>' + (q ? '&nbsp;→&nbsp;<span class="cj-db" style="color:' + X().colorDbm(q.salida) + '">sale ' + dbm(q.salida) + '</span>' : '') + '</div>';
+      + '<b>Splitter de la NAP ' + esc(d.splitter || '1x' + n) + '</b>' + (d.splitter ? '' : '&nbsp;<small style="color:#b45309" title="No se le ha puesto el tipo de splitter: se calcula como 1x' + n + ' por sus puertos">(estimado)</small>') + '&nbsp;<span class="cj-db" style="color:' + X().colorDbm(q && q.entrada) + '">' + (q ? 'llega ' + dbm(q.entrada) : 'sin potencia') + '</span>' + (q ? '&nbsp;→&nbsp;<span class="cj-db" style="color:' + X().colorDbm(q.salida) + '">sale ' + dbm(q.salida) + '</span>' : '') + '</div>';
     h += '<div class="cj-puertos">' + Array.from({ length: n }, (_, i) => { const c = cl.find((x) => x.nap_puerto === i + 1);
-      return '<div class="cj-puerto" style="' + (c ? 'border-color:#86efac;background:#f0fdf4' : '') + '"><b>' + (i + 1) + '</b>' + (q && c ? ' <small style="display:inline;color:' + X().colorDbm(q.salida) + '">' + dbm(q.salida) + '</small>' : '') + (c ? '<a href="/clientes/' + c.id + '">' + esc(c.nombre) + '</a>' : '<small style="color:#94a3b8">Libre</small>') + '</div>'; }).join('') + '</div>';
+      return '<div class="cj-puerto" style="' + (c ? 'border-color:#86efac;background:#f0fdf4' : '') + '"><div style="display:flex;justify-content:space-between;gap:4px"><b>' + (i + 1) + '</b>' + (q ? '<small style="display:inline;color:' + X().colorDbm(q.salida) + '" title="Potencia estimada que le llega a la ONU por este puerto">' + dbm(q.salida) + ' dBm</small>' : '') + '</div>' + (c ? '<a href="/clientes/' + c.id + '">' + esc(c.nombre) + '</a>' : '<small style="color:#94a3b8">Libre</small>') + '</div>'; }).join('') + '</div>';
     return h + '</div>';
   }
 
