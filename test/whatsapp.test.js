@@ -139,3 +139,48 @@ test('QR: escanear, contestar como persona, callarse si contestas desde el telé
   await qr.desconectar(0);
   await assert.rejects(() => wa.contestar(chat.id, 'otra', null), /no está conectado/);
 });
+
+// ---------- coexistencia (Meta) ----------
+test('coexistencia: conectar con el botón, ver tus respuestas desde la app, historial y desconexión', async () => {
+  const { dbPrincipal } = require('../src/db');
+  const pp = (k, v) => dbPrincipal.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)').run(k, v);
+  pp('saas_meta_app_id', 'APP1'); pp('saas_meta_app_secret', 'SECRETO'); pp('saas_meta_config_id', 'CFG1');
+  assert.strictEqual(wa.appMeta().lista, true);
+  const llamadas = [];
+  wa._http(async (url, op = {}) => {
+    llamadas.push({ url, metodo: op.method || 'GET', cuerpo: op.body });
+    const json = (o) => ({ ok: true, status: 200, json: async () => o });
+    if (url.includes('oauth/access_token')) return json({ access_token: 'TOKEN-NEGOCIO' });
+    if (url.includes('/phone_numbers')) return json({ data: [{ id: 'PN1', display_phone_number: '+1 809-555-0000' }] });
+    if (url.includes('subscribed_apps')) return json({ success: true });
+    if (url.includes('smb_app_data')) return json({ request_id: 'R1' });
+    if (url.includes('generativelanguage')) { const r = gem.shift(); return json({ candidates: [{ content: { role: 'model', parts: r || [{ text: 'ok' }] } }] }); }
+    if (url.endsWith('/messages')) return json({ messages: [{ id: 'wamid.x' + Math.random() }] });
+    throw new Error('url inesperada ' + url);
+  });
+  const r = await wa.conectarCoexistencia({ code: 'CODIGO', waba_id: 'WABA1' });
+  assert.deepStrictEqual(r, { phoneId: 'PN1', numero: '+1 809-555-0000' });
+  assert.ok(llamadas.some((x) => x.url.includes('WABA1/subscribed_apps') && x.metodo === 'POST'));
+  assert.deepStrictEqual(llamadas.filter((x) => x.url.includes('smb_app_data')).map((x) => JSON.parse(x.cuerpo).sync_type), ['smb_app_state_sync', 'history']);
+  assert.ok(!llamadas.some((x) => x.url.includes('/register')), 'no se registra el número (ya está en la app)');
+  const c = require('../src/db').config();
+  assert.strictEqual(c.wa_modo, 'meta'); assert.strictEqual(c.wa_token, 'TOKEN-NEGOCIO'); assert.strictEqual(c.wa_coexistencia, '1');
+  // cliente escribe → IA contesta
+  db.exec("UPDATE wa_chats SET modo = 'ia'");
+  gem.push([{ text: 'Hola, ¿en qué te ayudo?' }]);
+  await wa.recibir({ entry: [{ changes: [{ field: 'messages', value: { metadata: { phone_number_id: 'PN1' }, contacts: [{ wa_id: '18095557777', profile: { name: 'Pedro' } }], messages: [{ from: '18095557777', id: 'wamid.c1', type: 'text', text: { body: 'hola' } }] } }] }] });
+  const ch = db.prepare("SELECT * FROM wa_chats WHERE telefono = '18095557777'").get();
+  assert.strictEqual(ch.modo, 'ia');
+  // contestas tú desde la app WhatsApp Business → llega como echo → la IA se calla
+  await wa.recibir({ entry: [{ changes: [{ field: 'smb_message_echoes', value: { metadata: { phone_number_id: 'PN1' }, message_echoes: [{ from: '18095550000', to: '18095557777', id: 'wamid.e1', type: 'text', text: { body: 'Hola Pedro, soy Eucar' } }] } }] }] });
+  assert.strictEqual(db.prepare('SELECT modo FROM wa_chats WHERE id = ?').get(ch.id).modo, 'humano');
+  assert.ok(db.prepare("SELECT 1 FROM wa_mensajes WHERE wa_id = 'wamid.e1' AND de = 'humano'").get());
+  // historial: se guarda sin IA
+  const antes = llamadas.filter((x) => x.url.includes('generativelanguage')).length;
+  await wa.recibir({ entry: [{ changes: [{ field: 'history', value: { history: [{ threads: [{ id: '18095558888', messages: [{ from: '18095558888', id: 'wamid.h1', type: 'text', text: { body: 'mensaje viejo' } }] }] }] } }] }] });
+  assert.ok(db.prepare("SELECT 1 FROM wa_mensajes WHERE wa_id = 'wamid.h1' AND estado = 'historial'").get());
+  assert.strictEqual(llamadas.filter((x) => x.url.includes('generativelanguage')).length, antes);
+  // te desconectan desde la app
+  await wa.recibir({ entry: [{ changes: [{ field: 'account_update', value: { event: 'PARTNER_REMOVED' } }] }] });
+  assert.strictEqual(require('../src/db').config().wa_activo, '0');
+});

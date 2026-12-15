@@ -17,7 +17,17 @@ Si el número que escribe no es de ningún cliente, la IA no le da datos de nadi
 ## La bandeja (menú WhatsApp)
 Ves todos los chats. **Tomar el chat** calla a la IA y contestas tú; **Devolver a la IA** la vuelve a encender en ese chat. WhatsApp solo deja escribirle a un cliente durante las **24 horas** después de su último mensaje.
 
-## Conectarlo con código QR (tu mismo número)
+## Conectarlo con Meta y tu mismo número (coexistencia) — recomendado
+En **Ajustes → WhatsApp con IA** elige **Plataforma oficial de Meta** y toca **Conectar mi WhatsApp Business**. Se abre una ventana de Meta: entras con tu Facebook, eliges tu portafolio comercial (o lo creas ahí) y al final escaneas un código desde la app **WhatsApp Business** del teléfono.
+- Tu número tiene que estar en la app **WhatsApp Business** (versión 2.24.17 o más nueva). Si está en el WhatsApp normal, pásalo gratis desde whatsapp.com/business.
+- Sigues usando la app en tu teléfono. Lo que contestes desde ahí sale en la bandeja y la IA se calla en ese chat. Lo que contestas desde la app es gratis.
+- WhatsApp Web y otros dispositivos vinculados se desconectan.
+- Para quitarlo: en la app, **Ajustes → Cuenta → Plataforma de negocios → Desconectar**.
+- Es oficial: no hay riesgo de bloqueo por usar AuraNet.
+
+**Una sola vez, el dueño de AuraNet** registra la app de Meta de AuraNet como **Tech Provider** (tarjeta "App de Meta de AuraNet" en la empresa principal, con todos los enlaces). Las empresas solo tocan el botón.
+
+## Conectarlo con código QR (alternativa)
 En **Ajustes → WhatsApp con IA** elige **Con código QR**, toca **Conectar** y escanea el código desde tu teléfono en **WhatsApp → Dispositivos vinculados → Vincular un dispositivo**, igual que WhatsApp Web. Tu teléfono sigue funcionando normal. Es gratis.
 - **No es oficial**: WhatsApp puede bloquear el número si lo ve como un robot. Por eso AuraNet solo contesta a quien escribe, espera y muestra "escribiendo…", ignora grupos y estados, y nunca manda mensajes masivos.
 - Si le contestas a un cliente desde el teléfono, la IA se calla en ese chat.

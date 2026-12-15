@@ -1276,6 +1276,39 @@ app.post('/clientes/:id/acceso-correo', permiso('clientes.editar'), (req, res) =
 // ---------- WhatsApp con IA ----------
 // Webhook de Meta, uno por empresa: /whatsapp/webhook/0 (principal) o /whatsapp/webhook/<id de la empresa>
 const empDeWebhook = (req) => { const n = Number(req.params.emp) || null; if (n && !empresas().some((e) => e.id === n)) throw new Error('Empresa no encontrada'); return n; };
+// Webhook único de la app de Meta de AuraNet (coexistencia): cada cambio va a la empresa dueña de ese número
+const verifWa = (req) => { const q = req.query, h = q.hub || {}; return (k) => q['hub.' + k] ?? h[k]; };
+app.get('/whatsapp/webhook', (req, res) => {
+  const v = verifWa(req);
+  if (v('mode') === 'subscribe' && v('verify_token') === conEmpresa(null, () => wa.appMeta().verify)) return res.type('text').send(String(v('challenge') || ''));
+  res.sendStatus(403);
+});
+app.post('/whatsapp/webhook', express.raw({ type: '*/*', limit: '3mb' }), (req, res) => {
+  const a = conEmpresa(null, () => wa.appMeta());
+  if (!wa.firmaValida(req.body, req.get('x-hub-signature-256'), a.secreto)) return res.sendStatus(401);
+  let body; try { body = JSON.parse(Buffer.from(req.body || '').toString('utf8') || '{}'); } catch { return res.sendStatus(400); }
+  res.sendStatus(200);
+  const dueno = new Map(); // phone_number_id → empresa
+  for (const id of [null, ...empresas().map((e) => e.id)]) { const pid = conEmpresa(id, () => config().wa_phone_id); if (pid) dueno.set(String(pid), id); }
+  for (const e of body.entry || []) for (const ch of e.changes || []) {
+    const pid = String(((ch.value || {}).metadata || {}).phone_number_id || '');
+    if (!dueno.has(pid)) continue;
+    const emp = dueno.get(pid);
+    conEmpresa(emp, () => wa.recibir({ entry: [{ id: e.id, changes: [ch] }] })).catch((err) => console.error('WhatsApp webhook:', err.message));
+  }
+});
+app.post('/whatsapp/meta/conectar', permiso('config.gestionar'), express.json(), async (req, res) => {
+  try { const r = await wa.conectarCoexistencia(req.body); registrar('WhatsApp Business conectado (coexistencia)', { usuario_id: req.usuario.id, detalle: r.numero || r.phoneId }); res.json({ ok: true, ...r }); }
+  catch (e) { res.json({ error: e.message }); }
+});
+app.post('/whatsapp/meta/app', permiso('config.gestionar'), (req, res) => {
+  if (empresaActual()) return res.status(403).render('403');
+  const up = dbPrincipal.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)'), b = req.body;
+  up.run('saas_meta_app_id', String(b.app_id || '').trim().slice(0, 40)); up.run('saas_meta_config_id', String(b.config_id || '').trim().slice(0, 40));
+  if (String(b.app_secret || '').trim()) up.run('saas_meta_app_secret', String(b.app_secret).trim().slice(0, 80));
+  registrar('App de Meta de AuraNet configurada', { usuario_id: req.usuario.id });
+  flash(req, 'ok', 'Datos de la app de Meta guardados.'); res.redirect('/whatsapp/configuracion#app-meta');
+});
 app.get('/whatsapp/webhook/:emp', (req, res) => {
   let emp; try { emp = empDeWebhook(req); } catch { return res.sendStatus(404); }
   conEmpresa(emp, () => {
@@ -1305,7 +1338,8 @@ app.post('/whatsapp/chats/:id/ia', permiso('whatsapp.atender'), (req, res) => { 
 app.get('/whatsapp/media/:archivo', permiso('whatsapp.atender'), (req, res) => { const f = wa.rutaMedia(req.params.archivo); if (!fs.existsSync(f)) return res.sendStatus(404); res.sendFile(f); });
 app.get('/whatsapp/configuracion', permiso('config.gestionar'), (req, res) => {
   const e = empresaActual(), n = db.prepare("SELECT COUNT(*) n FROM clientes WHERE estado != 'retirado'").get().n;
-  res.render('whatsapp_config', { titulo: 'WhatsApp con IA', modoWa: wa.modo(), qr: waQr.estadoDe(empWa()), T: wa.TARIFAS, uso: wa.usoMes(), clientes: n, est: [100, 300, 500, 1000, n].map((x) => ({ x, ...wa.estimado(x) })),
+  const base = (req.get('x-forwarded-proto') || req.protocol) + '://' + req.get('host');
+  res.render('whatsapp_config', { titulo: 'WhatsApp con IA', modoWa: wa.modo(), qr: waQr.estadoDe(empWa()), appMeta: conEmpresa(null, () => wa.appMeta()), esDueno: !e, webhookGlobal: base + '/whatsapp/webhook', dominio: base, T: wa.TARIFAS, uso: wa.usoMes(), clientes: n, est: [100, 300, 500, 1000, n].map((x) => ({ x, ...wa.estimado(x) })),
     webhook: (req.get('x-forwarded-proto') || req.protocol) + '://' + req.get('host') + '/whatsapp/webhook/' + (e ? e.id : 0), verify: wa.tokenVerificacion(), modelo: wa.MODELO });
 });
 const empWa = () => (empresaActual() || {}).id || 0;

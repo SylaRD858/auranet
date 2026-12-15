@@ -1,7 +1,7 @@
 // WhatsApp con IA por empresa: recibe los mensajes de Meta (WhatsApp Cloud API), contesta con Gemini usando los datos
 // de AuraNet y, cuando hace falta, pasa el chat a una persona (bandeja de chats). Apagado por defecto.
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
-const { db, DATA_DIR, config, empresaActual, registrar } = require('./db');
+const { db, dbPrincipal, DATA_DIR, config, empresaActual, registrar } = require('./db');
 
 db.exec(`CREATE TABLE IF NOT EXISTS wa_chats (id INTEGER PRIMARY KEY, telefono TEXT NOT NULL UNIQUE, nombre TEXT, cliente_id INTEGER,
   modo TEXT NOT NULL DEFAULT 'ia', asignado_id INTEGER, motivo TEXT, no_leidos INTEGER NOT NULL DEFAULT 0, ultimo TEXT, ultimo_texto TEXT,
@@ -21,8 +21,8 @@ let http = (...a) => fetch(...a); // se cambia en las pruebas
 const ultimos10 = (t) => String(t || '').replace(/\D/g, '').slice(-10);
 const ahora = () => Math.floor(Date.now() / 1000);
 const cfg = () => config();
-// Cómo se conecta: 'qr' (como WhatsApp Web, con el mismo número) o 'meta' (plataforma oficial)
-const modo = () => (cfg().wa_modo === 'meta' ? 'meta' : 'qr');
+// Cómo se conecta: 'meta' (plataforma oficial; con coexistencia usa el mismo número de la app WhatsApp Business) o 'qr' (como WhatsApp Web)
+const modo = () => (cfg().wa_modo === 'qr' ? 'qr' : 'meta'); // por defecto: Meta con coexistencia (mismo número)
 const listo = () => { const c = cfg(); return c.wa_activo === '1' && (modo() === 'qr' || (!!c.wa_phone_id && !!c.wa_token)); };
 const empId = () => String((empresaActual() || {}).id || 0);
 function tokenVerificacion() {
@@ -30,9 +30,9 @@ function tokenVerificacion() {
   if (!t) { t = crypto.randomBytes(12).toString('hex'); db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('wa_verify', ?)").run(t); }
   return t;
 }
-const firmaValida = (raw, firma) => {
-  const s = cfg().wa_app_secret; if (!s) return true; // sin App Secret no se puede comprobar (se avisa en la configuración)
-  if (!firma || !raw) return false;
+const firmaValida = (raw, firma, secreto) => {
+  const s = secreto ?? cfg().wa_app_secret; if (!s) return true; // sin App Secret no se puede comprobar (se avisa en la configuración)
+  if (!firma || !Buffer.isBuffer(raw)) return false; // sin el cuerpo original no se puede comprobar
   const esperado = 'sha256=' + crypto.createHmac('sha256', s).update(raw).digest('hex');
   return esperado.length === String(firma).length && crypto.timingSafeEqual(Buffer.from(esperado), Buffer.from(String(firma)));
 };
@@ -82,6 +82,19 @@ async function recibir(body) {
     const v = ch.value || {};
     for (const s of v.statuses || []) db.prepare('UPDATE wa_mensajes SET estado = ?, error = ? WHERE wa_id = ?').run(s.status, s.errors ? JSON.stringify(s.errors).slice(0, 300) : null, s.id);
     const nombres = Object.fromEntries((v.contacts || []).map((x) => [x.wa_id, x.profile && x.profile.name]));
+    if (ch.field === 'smb_message_echoes') { // lo que contestaste desde la app WhatsApp Business (coexistencia)
+      for (const m of v.message_echoes || []) {
+        const { tipo, texto } = contenido(m);
+        await entrante({ telefono: m.to || 'u:' + m.to_user_id, id: m.id, tipo, texto, deMi: true });
+      }
+      continue;
+    }
+    if (ch.field === 'history') { guardarHistorial(v); continue; }
+    if (ch.field === 'account_update' && /PARTNER_REMOVED/.test(JSON.stringify(v))) {
+      db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('wa_activo', '0')").run();
+      db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('wa_error', ?)").run('Se desconectó AuraNet desde la app WhatsApp Business. Vuelve a conectarlo en Ajustes → WhatsApp con IA.');
+      continue;
+    }
     for (const m of v.messages || []) {
       let tipo = 'texto', texto = null, media = null;
       if (m.type === 'text') texto = m.text && m.text.body;
@@ -89,10 +102,21 @@ async function recibir(body) {
       else if (m.type === 'interactive') texto = (m.interactive.button_reply || m.interactive.list_reply || {}).title || null;
       else if (m.type === 'button') texto = m.button && m.button.text;
       else { tipo = m.type; texto = `[${m.type}]`; }
-      if (await entrante({ telefono: m.from, nombre: nombres[m.from], id: m.id, tipo, texto, media })) n++;
+      if (await entrante({ telefono: m.from || 'u:' + m.from_user_id, nombre: nombres[m.from], id: m.id, tipo, texto, media })) n++;
     }
   }
   return n;
+}
+const contenido = (m) => (m.type === 'text' ? { tipo: 'texto', texto: m.text && m.text.body } : m.type === 'image' ? { tipo: 'imagen', texto: (m.image && m.image.caption) || null } : { tipo: m.type || 'otro', texto: `[${m.type}]` });
+// Historial de la app (coexistencia): se guarda tal cual, sin IA y sin marcar como no leído
+function guardarHistorial(v) {
+  for (const h of v.history || []) for (const th of h.threads || []) for (const m of th.messages || []) {
+    const deMi = !!m.to && !m.from_user_id && m.from !== th.id;
+    const tel = th.id || (deMi ? m.to : m.from);
+    if (!tel) continue;
+    const chat = chatDe(String(tel), null), { tipo, texto } = contenido(m);
+    guardar(chat.id, { de: deMi ? 'humano' : 'cliente', tipo, texto, wa_id: m.id, estado: 'historial' });
+  }
 }
 function guardarMedia(id, buf) {
   const dir = path.join(DATA_DIR, 'whatsapp', empId()); fs.mkdirSync(dir, { recursive: true });
@@ -261,6 +285,36 @@ function avisarEquipo(chat, texto) {
   } catch { /* sin avisos */ }
 }
 
+// ---------- coexistencia: AuraNet como Tech Provider, cada empresa conecta su WhatsApp Business con el registro integrado ----------
+function appMeta() {
+  const c = Object.fromEntries(dbPrincipal.prepare("SELECT clave, valor FROM config WHERE clave LIKE 'saas_meta_%'").all().map((r) => [r.clave, r.valor]));
+  if (!c.saas_meta_verify) { c.saas_meta_verify = crypto.randomBytes(12).toString('hex'); dbPrincipal.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('saas_meta_verify', ?)").run(c.saas_meta_verify); }
+  return { appId: c.saas_meta_app_id || '', secreto: c.saas_meta_app_secret || '', configId: c.saas_meta_config_id || '', verify: c.saas_meta_verify, lista: !!(c.saas_meta_app_id && c.saas_meta_app_secret && c.saas_meta_config_id) };
+}
+async function graph(ruta, { token, metodo = 'GET', cuerpo } = {}) {
+  const r = await http(`${GRAPH}/${ruta}`, { method: metodo, headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(cuerpo ? { 'Content-Type': 'application/json' } : {}) }, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error((j.error && (j.error.error_user_msg || j.error.message)) || 'Meta respondió ' + r.status);
+  return j;
+}
+async function conectarCoexistencia({ code, waba_id, phone_number_id }) {
+  const a = appMeta(); if (!a.lista) throw new Error('Falta configurar la app de Meta de AuraNet');
+  if (!code || !waba_id) throw new Error('Meta no devolvió los datos de la conexión. Intenta de nuevo.');
+  const tk = await graph(`oauth/access_token?client_id=${encodeURIComponent(a.appId)}&client_secret=${encodeURIComponent(a.secreto)}&code=${encodeURIComponent(code)}`);
+  const token = tk.access_token; if (!token) throw new Error('Meta no dio el permiso de acceso');
+  let phoneId = phone_number_id, numero = null;
+  const nums = await graph(`${waba_id}/phone_numbers?fields=id,display_phone_number,verified_name`, { token }).catch(() => ({ data: [] }));
+  const n = (nums.data || []).find((x) => !phoneId || x.id === phoneId) || (nums.data || [])[0];
+  if (n) { phoneId = phoneId || n.id; numero = n.display_phone_number || null; }
+  if (!phoneId) throw new Error('No encontré el número en tu cuenta de WhatsApp Business');
+  await graph(`${waba_id}/subscribed_apps`, { token, metodo: 'POST' }); // que los mensajes lleguen a AuraNet
+  const up = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)');
+  for (const [k, v] of [['wa_modo', 'meta'], ['wa_coexistencia', '1'], ['wa_token', token], ['wa_phone_id', phoneId], ['wa_waba_id', waba_id], ['wa_numero', numero || ''], ['wa_activo', '1'], ['wa_error', '']]) up.run(k, v);
+  // Meta pide sincronizar contactos e historial en las primeras 24 horas (una vez cada uno)
+  for (const sync of ['smb_app_state_sync', 'history']) await graph(`${phoneId}/smb_app_data`, { token, metodo: 'POST', cuerpo: { messaging_product: 'whatsapp', sync_type: sync } }).catch((e) => console.error('WhatsApp sync', sync, e.message));
+  return { phoneId, numero };
+}
+
 // ---------- bandeja ----------
 const chats = () => db.prepare(`SELECT w.*, c.codigo, c.nombre cliente, u.nombre asignado FROM wa_chats w LEFT JOIN clientes c ON c.id = w.cliente_id LEFT JOIN usuarios u ON u.id = w.asignado_id
   ORDER BY (w.modo = 'humano' AND w.no_leidos > 0) DESC, w.ultimo DESC LIMIT 200`).all().map((x) => ({ ...x, abierta: modo() === 'qr' || !!(x.ventana_hasta && x.ventana_hasta > ahora()) }));
@@ -296,5 +350,5 @@ async function probarIA() {
   return (out.parts || []).map((p) => p.text || (p.functionCall ? '[' + p.functionCall.name + ']' : '')).join('').trim();
 }
 
-module.exports = { modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
+module.exports = { appMeta, conectarCoexistencia, modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
   _http: (f) => { http = f; } };
