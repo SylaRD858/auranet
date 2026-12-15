@@ -50,7 +50,7 @@
         const df = +f.dia_factura.value || 25, dc = +f.dia_corte.value || 6, n = +f.facturas_corte.value || 1;
         const pos = f.querySelector('[name=modalidad]:checked').value === 'pospago';
         const hoy = new Date(); let y = hoy.getFullYear(), m = hoy.getMonth();
-        let emi = en(y, m, df); if (emi > hoy) { m--; if (m < 0) { m = 11; y--; } emi = en(y, m, df); }
+        const emi = en(y, m, df); // el ejemplo siempre con la factura de este mes
         let vence = en(emi.getFullYear(), emi.getMonth(), dc); if (vence <= emi) vence = en(emi.getFullYear(), emi.getMonth() + 1, dc);
         const lim = new Date(vence); lim.setDate(lim.getDate() - 1);
         const per = new Date(vence.getFullYear(), vence.getMonth() - (pos ? 1 : 0), 1);
