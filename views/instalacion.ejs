@@ -1,0 +1,165 @@
+<%- include('partials/top', { titulo }) %>
+<% const CHIP = { venta: 'atraso', agendada: 'sim', instalada: 'activo', cancelada: 'retirado' };
+   const abierta = nueva || ['venta', 'agendada'].includes(i.estado);
+   const editable = nueva || (pu.editar && abierta);
+   const tel = String(i.telefono || '').replace(/\D/g, ''), wa = tel.length === 10 ? '1' + tel : tel;
+   const fd = (f) => f ? f.split('-').reverse().join('/') : ''; %>
+<style>
+  .ins-cab { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+  .ins-cab h2 { margin: 0; font-size: 20px; }
+  .ins-fila { display: grid; grid-template-columns: 1fr 110px 34px; gap: 6px; margin-bottom: 6px; align-items: center; }
+  .ins-eq { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--borde); }
+  .ins-eq:last-child { border-bottom: 0; }
+</style>
+<% if (error) { %><div class="aviso error"><%= error %></div><% } %>
+
+<% if (!nueva) { %>
+<div class="ins-cab">
+  <h2><%= i.nombre %></h2><span class="chip <%= CHIP[i.estado] %>"><%= ESTADOS[i.estado] %></span>
+  <% if (tel) { %><a class="btn peq" href="tel:<%= tel %>"><%- icono('Phone') %><%= i.telefono %></a><a class="btn peq" href="https://wa.me/<%= wa %>" target="_blank" rel="noopener"><%- icono('MessageCircle') %>WhatsApp</a><% } %>
+  <% if (i.lat != null) { %><a class="btn peq" href="https://www.google.com/maps/dir/?api=1&destination=<%= i.lat %>,<%= i.lng %>" target="_blank" rel="noopener"><%- icono('MapPin') %>Cómo llegar</a><% } %>
+  <a class="btn peq" href="/instalaciones" style="margin-left:auto">Volver</a>
+</div>
+<% if (i.estado === 'agendada') { %><div class="aviso info"><%- icono('CalendarClock') %><div>Agendada con <b><%= i.tecnico %></b> para el <b><%= fd(i.fecha) %></b><%= i.hora ? ' a las ' + i.hora : '' %><%= i.fecha < hoy ? ' (ya pasó la fecha)' : '' %>.</div></div><% } %>
+<% if (i.estado === 'cancelada') { %><div class="aviso error"><div>Cancelada<%= i.motivo ? ': ' + i.motivo : '' %>.</div></div><% } %>
+<% if (i.estado === 'instalada') { %>
+<div class="tarjeta"><div class="cab"><%- icono('CheckCircle2') %><h2>Instalada</h2></div><div class="cuerpo">
+  <div>El <%= String(i.instalada || '').slice(0, 16) %><%= i.tecnico ? ' por ' + i.tecnico : '' %>. Cliente: <% if (pu.verCliente) { %><a href="/clientes/<%= i.cliente_id %>"><%= i.cliente_codigo %> <%= i.cliente_nombre %></a><% } else { %><%= i.cliente_codigo %> <%= i.cliente_nombre %><% } %>.</div>
+  <% if (cierre) { %>
+    <% if (cierre.materialesTxt && cierre.materialesTxt.length) { %><div style="margin-top:6px"><b>Materiales</b> (<%= cierre.salida === 'almacen' ? 'del almacén' : 'del técnico' %>): <%= cierre.materialesTxt.join(', ') %></div><% } %>
+    <% if (cierre.equiposTxt && cierre.equiposTxt.length) { %><div style="margin-top:6px"><b>Equipos</b>: <%= cierre.equiposTxt.join(', ') %></div><% } %>
+  <% } %>
+  <% if (i.factura_id) { %><div style="margin-top:6px">Se facturó la instalación: <a href="/facturas/<%= i.factura_id %>/ver"><%= i.factura_numero %></a></div><% } %>
+</div></div>
+<% } %>
+<% } %>
+
+<% if (!editable) { %>
+<div class="tarjeta"><div class="cab"><%- icono('ClipboardList') %><h2>Datos</h2></div><div class="cuerpo">
+  <% [['Dirección', [i.direccion, i.sector].filter(Boolean).join(', ')], ['Referencia', i.referencia], ['Zona', i.zona], ['Plan', i.plan], ['Costo de la instalación', i.costo ? dinero(i.costo) : null], ['Nota', i.nota]].filter(x => x[1]).forEach(([k, v]) => { %>
+  <div style="padding:6px 0;border-bottom:1px solid var(--borde)"><div class="ayuda"><%= k %></div><div><%= v %></div></div>
+  <% }) %>
+</div></div>
+<% } else { %>
+<form method="post" action="<%= nueva ? '/instalaciones' : '/instalaciones/' + i.id %>">
+<div class="tarjeta"><div class="cab"><%- icono('ClipboardList') %><h2><%= nueva ? 'Datos de la venta' : 'Datos' %></h2></div><div class="cuerpo"><div class="campos">
+  <div class="campo"><label>Nombre *</label><input name="nombre" value="<%= i.nombre || '' %>" required></div>
+  <div class="campo"><label>Teléfono / WhatsApp *</label><input name="telefono" value="<%= i.telefono || '' %>" inputmode="tel" placeholder="809-000-0000" required></div>
+  <div class="campo ancho"><label>Dirección</label><input name="direccion" value="<%= i.direccion || '' %>" placeholder="Calle y número de la casa"></div>
+  <div class="campo"><label>Sector</label><input name="sector" value="<%= i.sector || '' %>" list="ins-sectores"><datalist id="ins-sectores"><% [...new Set(sectores.map(s => s.sector))].forEach(s => { %><option value="<%= s %>"><% }) %></datalist></div>
+  <div class="campo"><label>Zona</label><select name="zona_id"><option value="">—</option><% zonas.forEach(z => { %><option value="<%= z.id %>" <%= i.zona_id == z.id ? 'selected' : '' %>><%= z.nombre %></option><% }) %></select></div>
+  <div class="campo"><label>Plan que quiere</label><select name="plan_id"><option value="">—</option><% planes.forEach(p => { %><option value="<%= p.id %>" <%= i.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= dinero(p.precio) %></option><% }) %></select></div>
+  <div class="campo"><label>Costo de la instalación</label><input name="costo" inputmode="decimal" value="<%= i.costo != null ? i.costo : '' %>"></div>
+  <% if (pu.gestionar) { %>
+  <div class="campo"><label>Vendió <small class="ayuda">(comisión de venta)</small></label><select name="vendedor_id"><option value="">—</option><% equipo.forEach(u => { %><option value="<%= u.id %>" <%= i.vendedor_id == u.id ? 'selected' : '' %>><%= u.nombre %></option><% }) %></select></div>
+  <% } %>
+  <div class="campo ancho"><label>Referencia <small class="ayuda">(cómo llegar)</small></label><input name="referencia" value="<%= i.referencia || '' %>" placeholder="Frente al colmado, casa verde"></div>
+  <div class="campo ancho"><label>Nota</label><textarea name="nota" rows="2"><%= i.nota || '' %></textarea></div>
+  <%- include('partials/ubicacion', { lat: i.lat, lng: i.lng }) %>
+  <% if (nueva && pu.gestionar) { %>
+  <div class="campo"><label>Técnico <small class="ayuda">(opcional: agenda de una vez)</small></label><select name="tecnico_id"><option value="">— Después —</option><% equipo.forEach(u => { %><option value="<%= u.id %>" <%= i.tecnico_id == u.id ? 'selected' : '' %>><%= u.nombre %></option><% }) %></select></div>
+  <div class="campo"><label>Fecha</label><input type="date" name="fecha" value="<%= i.fecha || '' %>"></div>
+  <div class="campo"><label>Hora</label><input type="time" name="hora" value="<%= i.hora || '' %>"></div>
+  <% } %>
+</div>
+<div style="margin-top:12px"><button class="btn prim"><%- icono('Check') %><%= nueva ? 'Registrar la venta' : 'Guardar cambios' %></button></div>
+</div></div>
+</form>
+<% } %>
+
+<% if (!nueva && abierta) { %>
+  <% if (pu.gestionar) { %>
+  <div class="tarjeta"><div class="cab"><%- icono('CalendarClock') %><h2><%= i.estado === 'agendada' ? 'Cambiar técnico o fecha' : 'Agendar' %></h2></div><div class="cuerpo">
+    <form method="post" action="/instalaciones/<%= i.id %>/agendar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+      <div class="campo" style="margin:0"><label>Técnico</label><select name="tecnico_id" required><option value="">—</option><% equipo.forEach(u => { %><option value="<%= u.id %>" <%= i.tecnico_id == u.id ? 'selected' : '' %>><%= u.nombre %></option><% }) %></select></div>
+      <div class="campo" style="margin:0"><label>Fecha</label><input type="date" name="fecha" value="<%= i.fecha || hoy %>" required></div>
+      <div class="campo" style="margin:0"><label>Hora</label><input type="time" name="hora" value="<%= i.hora || '' %>"></div>
+      <button class="btn prim"><%- icono('Send') %><%= i.estado === 'agendada' ? 'Cambiar y avisar' : 'Agendar y avisar' %></button>
+    </form>
+    <div class="ayuda" style="margin-top:6px">Al técnico le llega el aviso al teléfono y por correo, con la dirección y el plan.</div>
+  </div></div>
+  <% } %>
+
+  <% if (pu.cerrar || pu.gestionar) { %>
+  <div class="tarjeta" id="cerrar"><div class="cab"><%- icono('UserCheck') %><h2>1. El cliente</h2></div><div class="cuerpo">
+    <% if (i.cliente_id) { %>
+      <div>✓ <% if (pu.verCliente) { %><a href="/clientes/<%= i.cliente_id %>"><%= i.cliente_codigo %> <%= i.cliente_nombre %></a><% } else { %><%= i.cliente_codigo %> <%= i.cliente_nombre %><% } %></div>
+    <% } else { %>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+        <% if (pu.crearCliente) { %><a class="btn prim" href="/clientes/nuevo?instalacion=<%= i.id %>"><%- icono('UserPlus') %>Crear el cliente</a><% } %>
+        <form method="post" action="/instalaciones/<%= i.id %>/cliente" style="display:flex;gap:6px;align-items:flex-end">
+          <div class="campo" style="margin:0"><label>O ya es cliente: su código</label><input name="cliente" placeholder="C0012" style="width:110px" required></div>
+          <button class="btn">Poner</button>
+        </form>
+      </div>
+      <div class="ayuda" style="margin-top:6px"><% if (pu.crearCliente) { %>"Crear el cliente" abre el formulario con sus datos ya puestos (y el plan, el vendedor y el técnico para las comisiones); ahí le pones el PPPoE o la IP como siempre.<% } else { %>Pídele a la oficina que cree el cliente, o pon aquí su código si ya existe.<% } %></div>
+    <% } %>
+  </div></div>
+
+  <% if (i.cliente_id && pu.cerrar) { %>
+  <form method="post" action="/instalaciones/<%= i.id %>/cerrar" id="f-cerrar">
+  <input type="hidden" name="materiales" id="ins-mats">
+  <div class="tarjeta"><div class="cab"><%- icono('Package') %><h2>2. Materiales y equipos</h2></div><div class="cuerpo">
+    <div class="campo" style="max-width:320px"><label>Los materiales salen de</label><select name="salida" id="ins-salida">
+      <% if (i.tecnico_id) { %><option value="tecnico">Lo que tiene <%= i.tecnico %></option><% } %><option value="almacen">El almacén</option></select></div>
+    <div id="ins-filas"></div>
+    <button type="button" class="btn peq" id="ins-mas"><%- icono('Plus') %>Agregar material</button>
+    <div class="ayuda" id="ins-nada" hidden>No hay materiales aquí. Entrégaselos al técnico en Inventario o elige el almacén.</div>
+    <h3 style="margin:16px 0 6px;font-size:15px">Equipos que dejó instalados</h3>
+    <% const eqs = [...(tecInv.equipos || []).map(e => ({ id: e.id, txt: [e.tipo, e.marca, e.modelo, e.serie || e.mac].filter(Boolean).join(' · '), de: 'técnico' })), ...disponibles.map(e => ({ ...e, de: 'almacén' }))]; %>
+    <% if (!eqs.length) { %><div class="ayuda">No hay equipos en el inventario para elegir.</div><% } %>
+    <div style="max-height:260px;overflow:auto">
+    <% eqs.forEach(e => { %><label class="ins-eq"><input type="checkbox" name="equipos" value="<%= e.id %>"><span><%= e.txt %> <small class="ayuda">(<%= e.de %>)</small></span></label><% }) %>
+    </div>
+  </div></div>
+  <div class="tarjeta"><div class="cab"><%- icono('FileText') %><h2>3. Cobro y cierre</h2></div><div class="cuerpo">
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="cobrar" value="1" <%= i.costo > 0 ? 'checked' : '' %> id="ins-cobrar"> Facturarle la instalación</label>
+    <div class="campo" style="max-width:200px;margin-top:6px" id="ins-monto"><label>Monto</label><input name="monto" inputmode="decimal" value="<%= i.costo || '' %>"></div>
+    <div class="campo"><label>Nota del técnico</label><textarea name="nota_cierre" rows="2" placeholder="Ej.: quedó con 150 m de drop, NAP 12 puerto 3"></textarea></div>
+    <span><button type="button" class="btn prim" onclick="this.parentNode.hidden=true;this.parentNode.nextElementSibling.hidden=false"><%- icono('CheckCircle2') %>Cerrar instalación</button></span>
+    <span hidden><b>¿Cerrar la instalación?</b> Se rebajan los materiales, los equipos quedan en el cliente<span id="ins-sicobro"> y se le hace la factura</span>. <button type="button" class="btn" onclick="this.parentNode.hidden=true;this.parentNode.previousElementSibling.hidden=false">No</button> <button class="btn prim">Sí, cerrar</button></span>
+  </div></div>
+  </form>
+  <script>
+  (function () {
+    const tec = <%- JSON.stringify((tecInv.materiales || []).map(m => ({ id: m.id, nombre: m.nombre, unidad: m.unidad, cantidad: m.cantidad }))) %>;
+    const alm = <%- JSON.stringify(almacen) %>;
+    const sal = document.getElementById('ins-salida'), filas = document.getElementById('ins-filas'), nada = document.getElementById('ins-nada');
+    const lista = () => (sal.value === 'almacen' ? alm : tec);
+    const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    function fila() {
+      const l = lista(); if (!l.length) { nada.hidden = false; return; }
+      const d = document.createElement('div'); d.className = 'ins-fila';
+      d.innerHTML = '<select>' + l.map((m) => '<option value="' + m.id + '">' + esc(m.nombre) + ' (hay ' + m.cantidad + ' ' + esc(m.unidad) + ')</option>').join('') + '</select><input inputmode="decimal" placeholder="Cantidad"><button type="button" class="btn peq" title="Quitar">✕</button>';
+      d.querySelector('button').onclick = () => d.remove();
+      filas.append(d);
+    }
+    sal.onchange = () => { filas.innerHTML = ''; nada.hidden = !!lista().length; if (lista().length) fila(); };
+    document.getElementById('ins-mas').onclick = fila;
+    sal.onchange();
+    const cob = document.getElementById('ins-cobrar'), mon = document.getElementById('ins-monto'), si = document.getElementById('ins-sicobro');
+    const vc = () => { mon.hidden = !cob.checked; si.hidden = !cob.checked; }; cob.onchange = vc; vc();
+    document.getElementById('f-cerrar').onsubmit = () => {
+      if (!cob.checked) { const h = document.createElement('input'); h.type = 'hidden'; h.name = 'cobrar'; h.value = '0'; document.getElementById('f-cerrar').append(h); }
+      document.getElementById('ins-mats').value = JSON.stringify([...filas.children].map((d) => ({ material_id: d.querySelector('select').value, cantidad: d.querySelector('input').value })).filter((x) => Number(String(x.cantidad).replace(/,/g, '')) > 0));
+    };
+  })();
+  </script>
+  <% } %>
+  <% } %>
+
+  <% if (pu.gestionar) { %>
+  <div style="margin:6px 0 20px">
+    <span><button type="button" class="btn" onclick="this.parentNode.hidden=true;this.parentNode.nextElementSibling.hidden=false"><%- icono('X') %>Cancelar esta instalación</button></span>
+    <form method="post" action="/instalaciones/<%= i.id %>/cancelar" hidden style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+      <div class="campo" style="margin:0"><label>Por qué</label><input name="motivo" maxlength="200" placeholder="Ej.: no hay NAP cerca" style="width:240px"></div>
+      <button type="button" class="btn" onclick="this.form.hidden=true;this.form.previousElementSibling.hidden=false">No</button><button class="btn rojo">Sí, cancelar</button>
+    </form>
+  </div>
+  <% } %>
+<% } %>
+<% if (!nueva && i.estado === 'cancelada' && pu.gestionar) { %>
+<form method="post" action="/instalaciones/<%= i.id %>/reabrir"><button class="btn"><%- icono('RotateCcw') %>Reabrir</button></form>
+<% } %>
+<% if (!nueva) { %><div class="ayuda" style="margin-top:14px">Vendió: <%= i.vendedor || '—' %> · Registrada el <%= String(i.creado || '').slice(0, 16) %><%= precio != null ? ' · Plan ' + i.plan + ': ' + dinero(precio) + ' al mes' : '' %></div><% } %>
+<%- include('partials/bottom') %>

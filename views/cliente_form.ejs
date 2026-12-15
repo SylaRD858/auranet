@@ -3,6 +3,7 @@
 <% const sinDatos = c.id && !puede('clientes.editar'), sinServ = c.id && !puede('clientes.editar_servicio'); %>
 <% if (sinDatos || sinServ) { %><div class="aviso info"><%- icono('Info') %><div><%= sinDatos ? 'Solo puedes cambiar el servicio de este cliente (plan, zona, router, IP, PPPoE).' : 'Solo puedes cambiar los datos personales de este cliente; el servicio lo ves pero no lo cambias.' %></div></div><% } %>
 <form method="post" action="<%= c.id ? '/clientes/' + c.id : '/clientes' %>">
+<% if (!c.id && c.instalacion) { %><input type="hidden" name="instalacion" value="<%= c.instalacion %>"><div class="aviso info" style="margin-bottom:12px">Cliente de la <a href="/instalaciones/<%= c.instalacion %>">instalación #<%= c.instalacion %></a>: ya puse sus datos. Al guardar vuelves a la instalación para cerrarla.</div><% } %>
 <div class="tarjeta"><div class="cab"><%- icono('User') %><h2>Datos del cliente</h2></div><div class="cuerpo"><div class="campos">
   <div class="campo"><label>Nombre completo *</label><input name="nombre" <%= sinDatos ? "disabled" : "" %> value="<%= c.nombre || '' %>" required></div>
   <div class="campo"><label>Cédula</label><input name="cedula" <%= sinDatos ? "disabled" : "" %> value="<%= c.cedula || '' %>" placeholder="000-0000000-0"></div>

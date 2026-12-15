@@ -32,6 +32,14 @@ const MODULOS = [
     ],
   },
   {
+    modulo: 'Instalaciones y ventas',
+    permisos: [
+      { clave: 'instalaciones.vender', nombre: 'Registrar ventas (ve las que vendió)' },
+      { clave: 'instalaciones.instalar', nombre: 'Instalar: ve las que le asignan y las cierra con materiales y equipos' },
+      { clave: 'instalaciones.ver', nombre: 'Ver todas, agendarlas con un técnico, editarlas y cancelarlas' },
+    ],
+  },
+  {
     modulo: 'WhatsApp',
     permisos: [{ clave: 'whatsapp.atender', nombre: 'Atender los chats de WhatsApp (bandeja) y recibir sus avisos' }],
   },
@@ -109,6 +117,7 @@ const MENU = [
       { texto: 'Clientes', url: '/clientes', icono: 'Users', permiso: 'clientes.ver' },
       { texto: 'Morosos', url: '/clientes?filtro=morosos', icono: 'AlertTriangle', permiso: 'clientes.ver' },
       { texto: 'Tickets', url: '/tickets', icono: 'LifeBuoy', permiso: ['tickets.ver', 'tickets.atender', 'tickets.crear'] },
+      { texto: 'Instalaciones', url: '/instalaciones', icono: 'Wrench', permiso: ['instalaciones.ver', 'instalaciones.vender', 'instalaciones.instalar'] },
       { texto: 'WhatsApp', url: '/whatsapp', icono: 'MessageCircle', permiso: 'whatsapp.atender' },
       { texto: 'Mapa', url: '/mapa', icono: 'Map', permiso: 'mapa.ver' },
       { texto: 'Buscar torre', url: '/torre', icono: 'Compass', permiso: 'mapa.ver' },

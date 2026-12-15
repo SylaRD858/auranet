@@ -772,6 +772,7 @@ app.get('/clientes/nuevo', permiso('clientes.crear'), async (req, res) => {
       } catch { /* se llena a mano */ }
     }
   }
+  if (q.instalacion) { const x = require('./instalaciones').prellenado(q.instalacion); if (x) { for (const [k, v] of Object.entries(x)) if (v != null && pre[k] == null) pre[k] = v; pre.instalacion = Number(q.instalacion); } }
   if (!pre.pppoe_password && config().pppoe_clave_defecto) pre.pppoe_password = config().pppoe_clave_defecto; // clave de siempre
   res.render('cliente_form', { c: pre, ...opcionesForm(), error: null });
 });
@@ -896,8 +897,10 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
       try { const sr = await sv.sincronizarCliente(id, req.usuario.id); extra = sr ? ` y creado en el MikroTik (${sr.pasos.join(' · ')})` : '. No se creó en el MikroTik: ponle un plan'; }
       catch (e) { extra = `. Ojo: no se pudo crear en el MikroTik (${e.message})`; }
     }
+    const insId = Number(req.body.instalacion) || null;
+    if (insId) { try { require('./instalaciones').vincular(insId, Number(id), req.usuario.id); } catch (e) { extra += `. Ojo: no se pudo poner en la instalación (${e.message})`; } }
     flash(req, 'ok', `Cliente ${d.codigo} creado${extra}. Clave del portal: ${clavePortal}${avisoRango(d)}`);
-    res.redirect(`/clientes/${id}`);
+    res.redirect(insId ? `/instalaciones/${insId}#cerrar` : `/clientes/${id}`);
   } catch (e) {
     const msg = /UNIQUE.*pppoe/.test(e.message) ? 'Ese usuario PPPoE ya está asignado a otro cliente' : e.message;
     res.render('cliente_form', { c: d, ...opcionesForm(), error: msg });
@@ -2606,6 +2609,84 @@ function ticketVisible(req, id) {
 const equipoAtiende = () => db.prepare('SELECT u.id, u.nombre, u.permisos_propios, r.permisos rol_permisos, r.sistema FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.activo = 1 ORDER BY u.nombre').all()
   .filter((u) => { if (u.sistema) return true; let p = permisosDeRol({ permisos: u.rol_permisos }); if (u.permisos_propios) { try { p = JSON.parse(u.permisos_propios); } catch { /* rol */ } } return p.includes('tickets.atender'); })
   .map((u) => ({ id: u.id, nombre: u.nombre }));
+// ---------- Instalaciones y ventas ----------
+const ins = require('./instalaciones');
+const PERM_INS = ['instalaciones.ver', 'instalaciones.vender', 'instalaciones.instalar'];
+const insTodas = (req) => tiene(req, 'instalaciones.ver');
+// Puede ver esta: todas, o la vendió/registró, o le toca instalarla
+const insMia = (req, i) => i && (insTodas(req) || [i.vendedor_id, i.creado_por, i.tecnico_id].includes(req.usuario.id));
+const insTecnicos = () => db.prepare('SELECT id, nombre FROM usuarios WHERE activo = 1 AND espejo_de IS NULL ORDER BY nombre').all();
+function insOpciones() {
+  const o = opcionesForm();
+  return { planes: o.planes, zonas: db.prepare('SELECT id, nombre FROM zonas ORDER BY nombre').all(), sectores: o.sectores, equipo: insTecnicos(), ESTADOS: ins.ESTADOS };
+}
+app.get('/instalaciones', permiso(...PERM_INS), (req, res) => {
+  const v = ['abiertas', 'venta', 'agendada', 'instalada', 'cancelada', 'todas'].includes(req.query.v) ? req.query.v : 'abiertas';
+  const q = String(req.query.q || '').trim().slice(0, 60);
+  const o = { usuarioId: req.usuario.id, verTodas: insTodas(req) };
+  res.render('instalaciones', { titulo: 'Instalaciones y ventas', v, q, lista: ins.lista({ ...o, estado: v === 'todas' ? null : v, q }), conteo: ins.conteo(o), hoy: sv.hoy(),
+    puedeVender: tiene(req, 'instalaciones.vender') || insTodas(req), ...insOpciones() });
+});
+app.get('/instalaciones/nueva', permiso('instalaciones.vender', 'instalaciones.ver'), (req, res) => {
+  res.render('instalacion', { titulo: 'Nueva venta', i: { vendedor_id: req.usuario.id, costo: Number(config().instalacion_costo) || 0 }, nueva: true, error: null, pu: { gestionar: insTodas(req) }, precio: null, ...insOpciones() });
+});
+app.post('/instalaciones', permiso('instalaciones.vender', 'instalaciones.ver'), (req, res) => {
+  const b = { ...req.body };
+  if (!insTodas(req)) { b.vendedor_id = req.usuario.id; delete b.tecnico_id; } // el vendedor no agenda
+  try {
+    const id = ins.crear(b, req.usuario.id);
+    flash(req, 'ok', `Venta #${id} registrada${ins.obtener(id).estado === 'agendada' ? ' y agendada (se le avisó al técnico)' : ''}`);
+    res.redirect(`/instalaciones/${id}`);
+  } catch (e) {
+    res.render('instalacion', { titulo: 'Nueva venta', i: { ...ins.leer(b), tecnico_id: b.tecnico_id, fecha: b.fecha, hora: b.hora }, nueva: true, error: e.message, pu: { gestionar: insTodas(req) }, precio: null, ...insOpciones() });
+  }
+});
+app.get('/instalaciones/:id', permiso(...PERM_INS), (req, res) => {
+  const i = ins.obtener(req.params.id);
+  if (!insMia(req, i)) return res.status(404).render('403', { mensaje: 'Instalación no encontrada' });
+  const esTec = i.tecnico_id === req.usuario.id && tiene(req, 'instalaciones.instalar');
+  const puede = { gestionar: insTodas(req), editar: insTodas(req) || (i.vendedor_id === req.usuario.id && i.estado === 'venta'), cerrar: insTodas(req) || esTec,
+    crearCliente: tiene(req, 'clientes.crear'), verCliente: tiene(req, 'clientes.ver') };
+  let tecInv = { materiales: [], equipos: [] }, almacen = [], disponibles = [];
+  if (ins.ABIERTAS.includes(i.estado) && puede.cerrar) {
+    try {
+      tecInv = (i.tecnico_id && inv.porTecnico().find((t) => t.id === i.tecnico_id)) || tecInv;
+      almacen = inv.materiales().filter((m) => m.almacen > 0).map((m) => ({ id: m.id, nombre: m.nombre, unidad: m.unidad, cantidad: Math.round(m.almacen * 100) / 100 }));
+      disponibles = inv.equipos({ estado: 'disponible' }).map((e) => ({ id: e.id, txt: [e.tipo, e.marca, e.modelo, e.serie || e.mac].filter(Boolean).join(' · ') }));
+    } catch { /* sin inventario */ }
+  }
+  let cierre = null; try { cierre = i.cierre ? JSON.parse(i.cierre) : null; } catch { /* viejo */ }
+  if (cierre) { const ms = inv.materiales(); cierre.materialesTxt = (cierre.materiales || []).map((x) => { const m = ms.find((y) => y.id === x.material_id); return m ? `${x.cantidad} ${m.unidad} ${m.nombre}` : null; }).filter(Boolean);
+    cierre.equiposTxt = (cierre.equipos || []).map((id) => { const e = inv.equipo(id); return e ? [e.tipo, e.marca, e.modelo, e.serie || e.mac].filter(Boolean).join(' · ') : null; }).filter(Boolean); }
+  res.render('instalacion', { titulo: `Instalación #${i.id}`, i, nueva: false, error: null, pu: puede, tecInv, almacen, disponibles, cierre, precio: ins.precioDe(i), hoy: sv.hoy(), ...insOpciones() });
+});
+const insAccion = (fn) => (req, res) => {
+  const i = ins.obtener(req.params.id);
+  if (!insMia(req, i)) return res.status(404).render('403', { mensaje: 'Instalación no encontrada' });
+  try { const msg = fn(req, i); if (msg) flash(req, 'ok', msg); } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(`/instalaciones/${i.id}`);
+};
+app.post('/instalaciones/:id', permiso(...PERM_INS), insAccion((req, i) => {
+  if (!(insTodas(req) || (i.vendedor_id === req.usuario.id && i.estado === 'venta'))) throw new Error('No puedes editar esta instalación');
+  const b = { ...req.body }; if (!insTodas(req)) b.vendedor_id = i.vendedor_id;
+  ins.editar(i.id, b, req.usuario.id); return 'Cambios guardados';
+}));
+app.post('/instalaciones/:id/agendar', permiso('instalaciones.ver'), insAccion((req, i) => { const n = ins.agendar(i.id, req.body, req.usuario.id); return `Agendada con ${n.tecnico}${n.tecnico_id !== req.usuario.id ? '; se le avisó' : ''}`; }));
+app.post('/instalaciones/:id/cancelar', permiso('instalaciones.ver'), insAccion((req, i) => { ins.cancelar(i.id, req.body.motivo, req.usuario.id); return 'Instalación cancelada'; }));
+app.post('/instalaciones/:id/reabrir', permiso('instalaciones.ver'), insAccion((req, i) => { ins.reabrir(i.id, req.usuario.id); return 'Instalación reabierta'; }));
+app.post('/instalaciones/:id/cliente', permiso(...PERM_INS), insAccion((req, i) => {
+  if (!(insTodas(req) || i.tecnico_id === req.usuario.id)) throw new Error('No puedes cambiar esta instalación');
+  const b = String(req.body.cliente || '').trim();
+  const c = db.prepare("SELECT id FROM clientes WHERE codigo = ? COLLATE NOCASE OR id = ?").get(b, Number(req.body.cliente_id) || -1);
+  if (!c) throw new Error('No encontré ese cliente. Pon su código, por ejemplo C0012');
+  ins.vincular(i.id, c.id, req.usuario.id); return 'Cliente puesto en la instalación';
+}));
+app.post('/instalaciones/:id/cerrar', permiso('instalaciones.instalar', 'instalaciones.ver'), insAccion((req, i) => {
+  if (!(insTodas(req) || i.tecnico_id === req.usuario.id)) throw new Error('Esta instalación le toca a otro técnico');
+  const n = ins.cerrar(i.id, req.body, req.usuario.id);
+  return `Instalación cerrada${n.factura_numero ? '. Se facturó la instalación: ' + n.factura_numero : ''}`;
+}));
+
 app.get('/tickets', permiso('tickets.ver', 'tickets.atender', 'tickets.crear'), (req, res) => {
   const filtro = ['abiertos', 'mios', 'sin_asignar', 'urgentes', 'resueltos', 'todos'].includes(req.query.filtro) ? req.query.filtro : 'abiertos';
   const q = String(req.query.q || '').trim();
@@ -4325,6 +4406,7 @@ if (require.main === module) {
   setTimeout(() => { try { require('./empresas').revisarZonas(); } catch (e) { console.error('Zonas:', e.message); } }, 5000);
   setTimeout(() => { try { require('./empresas').revisarPropios(); } catch (e) { console.error('Datos propios:', e.message); } }, 6000);
   setTimeout(() => require('./db').paraCadaEmpresa(() => fib.tiposFibra()), 7000); // tipos de fibra de ejemplo en cada empresa
+  setTimeout(() => require('./db').paraCadaEmpresa(() => require('./instalaciones').permisoTecnicos()), 8000); // los técnicos pueden cerrar instalaciones
   setTimeout(() => { try { sus.revisar(); } catch (e) { console.error('Mensualidad:', e.message); } }, 20000);
   setTimeout(() => { try { require('./empresas').aplicarLogosGuardados(); } catch (e) { console.error('Logos:', e.message); } }, 3000);
   // Una vez: los IP Binding creados como "regular" se pasan a "bypassed" (si no, al cliente le sale el hotspot)

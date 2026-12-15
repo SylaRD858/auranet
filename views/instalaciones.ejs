@@ -1,0 +1,35 @@
+<%- include('partials/top', { titulo: 'Instalaciones y ventas' }) %>
+<% const CHIP = { venta: 'atraso', agendada: 'sim', instalada: 'activo', cancelada: 'retirado' };
+   const fd = (f) => f ? f.split('-').reverse().join('/') : ''; %>
+<style>
+  .ins-tel { white-space: nowrap; }
+  @media (max-width: 700px) { .ins-t th:nth-child(4), .ins-t td:nth-child(4), .ins-t th:nth-child(5), .ins-t td:nth-child(5) { display: none; } }
+</style>
+<div class="stats">
+  <a class="stat" href="/instalaciones?v=venta"><span class="bola b-ambar"><%- icono('ClipboardList') %></span><div><div class="num"><%= conteo.venta %></div><div class="lbl">Vendidas por agendar</div></div></a>
+  <a class="stat" href="/instalaciones?v=agendada"><span class="bola b-azul"><%- icono('CalendarClock') %></span><div><div class="num"><%= conteo.agendada %></div><div class="lbl">Agendadas · <%= conteo.hoy %> para hoy</div></div></a>
+</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+  <div class="seg" style="flex-wrap:wrap">
+    <% [['abiertas', 'Pendientes'], ['venta', 'Por agendar'], ['agendada', 'Agendadas'], ['instalada', 'Instaladas'], ['cancelada', 'Canceladas'], ['todas', 'Todas']].forEach(([k, t]) => { %><a href="/instalaciones?v=<%= k %>" class="<%= v === k ? 'sel' : '' %>"><%= t %></a><% }) %>
+  </div>
+  <form method="get" style="display:flex;gap:6px;margin-left:auto"><input type="hidden" name="v" value="<%= v %>"><input name="q" value="<%= q %>" placeholder="Nombre, teléfono o sector" style="width:200px"><button class="btn"><%- icono('Search') %></button></form>
+  <% if (puedeVender) { %><a class="btn prim" href="/instalaciones/nueva"><%- icono('Plus') %>Nueva venta</a><% } %>
+</div>
+<div class="tarjeta"><div class="cuerpo sin">
+  <% if (!lista.length) { %><div class="vacio"><%= v === 'abiertas' ? 'No hay instalaciones pendientes.' : 'No hay nada aquí.' %><% if (puedeVender && v === 'abiertas') { %> Toca <b>Nueva venta</b> cuando cierres una.<% } %></div><% } else { %>
+  <table class="ins-t"><thead><tr><th>#</th><th>Persona</th><th>Estado</th><th>Plan</th><th>Vendió</th><th>Técnico y fecha</th></tr></thead><tbody>
+  <% lista.forEach(i => { %>
+    <tr onclick="location.href='/instalaciones/<%= i.id %>'" style="cursor:pointer">
+      <td><a href="/instalaciones/<%= i.id %>"><%= i.id %></a></td>
+      <td><b><%= i.nombre %></b><div class="ayuda"><span class="ins-tel"><%= i.telefono || '' %></span><%= i.sector ? ' · ' + i.sector : '' %><%= i.zona ? ' · ' + i.zona : '' %></div></td>
+      <td><span class="chip <%= CHIP[i.estado] %>"><%= ESTADOS[i.estado] %></span><% if (i.cliente_codigo) { %><div class="ayuda"><%= i.cliente_codigo %></div><% } %></td>
+      <td><%= i.plan || '—' %></td>
+      <td><%= i.vendedor || '—' %></td>
+      <td><%= i.tecnico || '—' %><% if (i.fecha) { %><div class="ayuda" style="<%= i.estado === 'agendada' && i.fecha < hoy ? 'color:var(--rojo);font-weight:600' : i.fecha === hoy ? 'color:var(--azul);font-weight:600' : '' %>"><%= i.fecha === hoy ? 'Hoy' : fd(i.fecha) %><%= i.hora ? ' · ' + i.hora : '' %><%= i.estado === 'agendada' && i.fecha < hoy ? ' · atrasada' : '' %></div><% } %></td>
+    </tr>
+  <% }) %>
+  </tbody></table>
+  <% } %>
+</div></div>
+<%- include('partials/bottom') %>
