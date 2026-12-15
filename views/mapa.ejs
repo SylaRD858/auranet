@@ -175,7 +175,7 @@
       const m = L.marker([a.lat, a.lng], { icon: iconoDe(a.tipo, a.error ? COL.caida : COL.antena, ICON[a.tipo] || ICON.ap), zIndexOffset: 500 }).bindPopup(() => popAntena(a)).bindTooltip(esc(a.nombre));
       capas.antenas.addLayer(m); porClave['antena:' + a.id] = m; puntos.push([a.lat, a.lng]);
       const otra = a.enlace_id && antPorId.get(a.enlace_id);
-      if (otra && !enTorre(otra) && conUbic(otra) && (a.id < otra.id || otra.enlace_id !== a.id)) capas.antenas.addLayer(L.polyline([[a.lat, a.lng], [otra.lat, otra.lng]], { color: a.error || otra.error ? COL.caida : COL.antena, weight: 4, opacity: .85 }).bindTooltip(esc(a.nombre) + ' ↔ ' + esc(otra.nombre)));
+      if (otra && (conUbic(otra) || enTorre(otra)) && (a.id < otra.id || otra.enlace_id !== a.id)) capas.antenas.addLayer(L.polyline([[a.lat, a.lng], lugar(otra)], { color: a.error || otra.error ? COL.caida : COL.antena, weight: 4, opacity: .85 }).bindTooltip(esc(a.nombre) + ' ↔ ' + esc(otra.nombre)));
     }
     for (const r of datos.routers.filter((r) => !document.getElementById('f-router').value || String(r.id) === document.getElementById('f-router').value)) {
       if (!conUbic(r)) { sin.push(['router', r]); continue; }
