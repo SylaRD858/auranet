@@ -36,7 +36,8 @@
   @keyframes cjflujo{from{background-position:0 0}to{background-position:12px 0}}
   #cj path.flujo{animation:cjraya .8s linear infinite;pointer-events:none}
   @keyframes cjraya{to{stroke-dashoffset:-16}}
-  #cj .cj-spl{width:100%;max-width:200px;align-self:center}
+  #cj .cj-spl{width:100%;max-width:200px;align-self:center;min-width:0}
+  #cj .cj-spl .cj-h span{min-width:0;overflow:hidden;text-overflow:ellipsis}
   #cj .cj-spl .cj-h{padding:0 8px}
   #cj .cj-spl .cj-h.ent{flex-direction:row}
   #cj .cj-spl .cj-h.ent .cj-p{margin:0 0 0 -15px}
@@ -55,6 +56,15 @@
   #cj .cj-dlg > div{background:var(--tarjeta,#fff);border-radius:12px;padding:14px;width:min(440px,100%);max-height:90vh;overflow:auto}
   #cj .cj-vacio{border:1px dashed #cbd5e1;border-radius:10px;padding:10px;color:#64748b;text-align:center}
   #cj .cj-cola{flex:none;width:22px;min-width:22px}
+  /* teléfono: tres columnas apretadas; el splitter compacto para que sus puntos no queden encima de los del cable */
+  @media (max-width:640px){
+    #cj .cj-lienzo{grid-template-columns:minmax(104px,1fr) 128px minmax(104px,1fr);gap:16px 26px;min-width:400px;padding:12px 12px 90px 10px}
+    #cj .cj-spl .cj-h{padding:0 6px;gap:3px}
+    #cj .cj-spl .cj-h small.perd{display:none}
+    #cj .cj-spl .cj-cola{width:12px;min-width:12px}
+    #cj .cj-spl .cj-cab-h small{display:none}
+    #cj .cj-mas small{display:none}
+  }
   #cj .cj-mas{max-width:200px;align-self:center;background:transparent;cursor:pointer;font:inherit;font-weight:600;color:#2563eb;width:100%}
   #cj .cj-mas:hover{background:#eff6ff;border-color:#93c5fd}
   #cj .cj-mas small{font-weight:400;color:#64748b}
@@ -153,7 +163,7 @@
     const orden = fam ? [2, 1] : Array.from({ length: s.salidas }, (_, i) => i + 1);
     for (const k of orden) {
       const kk = 's:' + s.id + ':' + k, q = pot(kk), et = fam ? (k === 1 ? Math.min(+fam[1], +fam[2]) : Math.max(+fam[1], +fam[2])) + ' %' : k + ' · ' + colorHilo(k).nombre;
-      h += '<div class="cj-h sal' + (sel === kk ? ' sel' : '') + '" data-k="' + kk + '"><span style="flex:1;white-space:nowrap">' + et + ' <small style="color:#64748b">−' + s.perdidas[k - 1] + '</small></span><span class="cj-db" style="color:' + X().colorDbm(q) + '">' + dbm(q) + '</span>' + cola(kk, q) + '<i class="cj-p' + (fusionDe(kk) ? ' usado' : '') + '" data-k="' + kk + '"></i></div>';
+      h += '<div class="cj-h sal' + (sel === kk ? ' sel' : '') + '" data-k="' + kk + '"><span style="flex:1;white-space:nowrap">' + et + ' <small class="perd" style="color:#64748b">−' + s.perdidas[k - 1] + '</small></span><span class="cj-db" style="color:' + X().colorDbm(q) + '">' + dbm(q) + '</span>' + cola(kk, q) + '<i class="cj-p' + (fusionDe(kk) ? ' usado' : '') + '" data-k="' + kk + '"></i></div>';
     }
     return h + '</div>';
   }
@@ -184,7 +194,7 @@
       + '<button type="button" class="btn peq" data-a="cerrar">✕</button></div>'
       + '<div class="cj-scroll"><div class="cj-lienzo"><svg class="cj-svg"></svg>'
       + '<div class="cj-col izq">' + (izq.map((x) => cuadroCable(x, abiertos)).join('') || '<div class="cj-vacio">Ningún cable trae potencia aquí</div>') + '</div>'
-      + '<div class="cj-col">' + (e.tipo === 'olt' ? cuadroOlt(e) : '') + sp.map(cuadroSplitter).join('') + (pe ? '<button type="button" class="cj-vacio cj-mas" data-a="spl">＋ ' + (sp.length ? 'Otro splitter' : 'Agregar splitter') + '<br><small>desbalanceado o balanceado</small></button>' : '') + '</div>'
+      + '<div class="cj-col cj-cen">' + (e.tipo === 'olt' ? cuadroOlt(e) : '') + sp.map(cuadroSplitter).join('') + (pe ? '<button type="button" class="cj-vacio cj-mas" data-a="spl">＋ ' + (sp.length ? 'Otro splitter' : 'Agregar splitter') + '<br><small>desbalanceado o balanceado</small></button>' : '') + '</div>'
       + '<div class="cj-col der">' + (der.map((x) => cuadroCable(x, abiertos)).join('') || '<div class="cj-vacio">Ningún cable sale de aquí. Dibuja en el mapa el cable que pasa o sale de esta caja (hasta 30 m).</div>') + '</div>'
       + (e.tipo === 'nap' ? cuadroNap(e) : '') + '</div></div>' + (pe ? '<div class="cj-barra" hidden></div>' : '');
     const s2 = raiz.querySelector('.cj-scroll'); s2.scrollTop = sy; s2.scrollLeft = sx;
