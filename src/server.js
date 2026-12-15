@@ -3838,13 +3838,19 @@ app.get('/clientes/:id/factura-otros', permiso('facturacion.gestionar'), (req, r
     WHERE l.tipo = 'otro' AND f.estado != 'anulada' AND l.id IN (SELECT MAX(id) FROM factura_lineas WHERE tipo = 'otro' GROUP BY concepto) ORDER BY l.concepto`).all();
   let mats = []; try { mats = db.prepare('SELECT nombre concepto, NULL precio FROM inv_materiales ORDER BY nombre').all(); } catch { /* sin inventario */ }
   const vistos = new Set(usados.map((x) => x.concepto.toLowerCase()));
-  res.render('factura_otros', { titulo: 'Factura de otros servicios', c, sugerencias: [...usados, ...mats.filter((m) => !vistos.has(m.concepto.toLowerCase()))] });
+  let tecnicos = [], materialesInv = []; try { const inv = require('./inventario'); materialesInv = inv.materiales().map((m) => ({ nombre: m.nombre, almacen: m.almacen, unidad: m.unidad })); tecnicos = inv.porTecnico().filter((t) => t.materiales.length).map((t) => ({ id: t.id, nombre: t.nombre })); } catch { /* sin inventario */ }
+  res.render('factura_otros', { titulo: 'Factura de otros servicios', c, sugerencias: [...usados, ...mats.filter((m) => !vistos.has(m.concepto.toLowerCase()))], materialesInv, tecnicos });
 });
 app.post('/clientes/:id/factura-otros', permiso('facturacion.gestionar'), express.json(), (req, res) => {
   try {
+    const inv = require('./inventario'), salida = req.body.salida && req.body.salida !== 'no' ? String(req.body.salida) : null;
+    let usados = [];
+    if (salida) { const prueba = inv.materiales(); for (const l of req.body.lineas || []) { const m = prueba.find((x) => x.nombre.trim().toLowerCase() === String(l.concepto || '').trim().toLowerCase()); const q = Number(String(l.cantidad ?? '').replace(/,/g, '')) || 0;
+      if (m && q > 0) { const tiene = salida === 'almacen' ? m.almacen : m.tecnicos[Number(salida)] || 0; if (q > tiene + 1e-9) throw new Error(`No alcanza ${m.nombre}: ${salida === 'almacen' ? 'en el almacén hay' : 'el técnico tiene'} ${Math.round(tiene * 100) / 100} ${m.unidad} y pusiste ${q}`); } } }
     const f = fac.facturaOtros(req.params.id, req.body);
-    registrar('Factura de otros servicios', { cliente_id: f.cliente_id, usuario_id: req.usuario.id, detalle: `${f.numero} ${f.descripcion} · RD$ ${f.monto}` });
-    flash(req, 'ok', `Factura ${f.numero} creada: ${f.descripcion}`);
+    if (salida) usados = inv.usarMateriales(req.body.lineas, salida, f.cliente_id, req.usuario.nombre, `Factura ${f.numero}`);
+    registrar('Factura de otros servicios', { cliente_id: f.cliente_id, usuario_id: req.usuario.id, detalle: `${f.numero} ${f.descripcion} · RD$ ${f.monto}${usados.length ? ' · inventario: ' + usados.map((u) => u.cantidad + ' ' + u.nombre).join(', ') : ''}` });
+    flash(req, 'ok', `Factura ${f.numero} creada: ${f.descripcion}` + (usados.length ? `. Se rebajó del inventario: ${usados.map((u) => u.cantidad + ' ' + u.unidad + ' de ' + u.nombre).join(', ')}.` : ''));
     res.json({ ok: true, id: f.id, ir: `/clientes/${f.cliente_id}` });
   } catch (e) { res.json({ error: e.message }); }
 });

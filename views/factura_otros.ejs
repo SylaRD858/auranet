@@ -29,6 +29,9 @@
         <div class="campo" style="grid-column:1/-1"><label class="check"><input type="checkbox" name="corte"> Si no la paga a tiempo, cuenta para cortarle el servicio</label>
           <div class="ayuda">Si no la marcas, queda como deuda pero no le corta el internet.</div></div>
         <div class="campo" style="grid-column:1/-1"><label>Nota (sale en la factura)</label><input name="nota" maxlength="300" placeholder="Ej.: se paga en 2 partes"></div>
+        <% if (materialesInv.length) { %><div class="campo" style="grid-column:1/-1" id="fo-inv"><label>Rebajar del inventario</label>
+          <select name="salida"><option value="almacen">Sí, del almacén</option><% tecnicos.forEach(t => { %><option value="<%= t.id %>">Sí, de lo que tiene <%= t.nombre %></option><% }) %><option value="no">No rebajar</option></select>
+          <div class="ayuda" id="fo-inv-txt">Los artículos que se llamen igual que un material del inventario se rebajan al guardar.</div></div><% } %>
       </div>
       <div>
         <div class="fo-tot">
@@ -70,9 +73,14 @@
   f.descuento.addEventListener('input', calc); f.itbis.addEventListener('change', calc);
   f.addEventListener('submit', async (e) => {
     e.preventDefault(); const m = document.getElementById('fo-msg'), b = document.getElementById('fo-ok'); m.hidden = true; b.disabled = true;
-    const r = await fetch(location.pathname, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titulo: f.titulo.value, lineas: lineas(), descuento: f.descuento.value, itbis: f.itbis.checked, corte: f.corte.checked, vence: f.vence.value, nota: f.nota.value }) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo conectar' }));
+    const r = await fetch(location.pathname, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ salida: f.salida ? f.salida.value : 'no', titulo: f.titulo.value, lineas: lineas(), descuento: f.descuento.value, itbis: f.itbis.checked, corte: f.corte.checked, vence: f.vence.value, nota: f.nota.value }) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo conectar' }));
     b.disabled = false; if (r.ok) location.href = r.ir; else { m.textContent = r.error; m.hidden = false; }
   });
+  // Qué artículos son materiales del inventario (se rebajan al guardar)
+  const MATS = <%- JSON.stringify(materialesInv).replace(/</g, '\\u003c') %>, invTxt = document.getElementById('fo-inv-txt');
+  function marcarInv() { if (!invTxt) return; const ls = lineas().map((l) => [l, MATS.find((m) => m.nombre.trim().toLowerCase() === l.concepto.toLowerCase())]).filter((x) => x[1] && x[0].cantidad > 0);
+    invTxt.innerHTML = ls.length ? 'Se rebaja: ' + ls.map(([l, m]) => '<b>' + l.cantidad + ' ' + m.unidad + '</b> de ' + m.nombre + ' <small>(en almacén: ' + m.almacen + ')</small>').join(', ') : 'Los artículos que se llamen igual que un material del inventario se rebajan al guardar.'; }
+  tb.addEventListener('input', marcarInv); tb.addEventListener('change', marcarInv);
   fila(); calc();
 })();
 </script>

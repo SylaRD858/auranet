@@ -331,6 +331,22 @@ function accionEquipo(id, accion, { tecnico_id, cliente_id, conexion_id, nota } 
   A[accion]();
   return equipo(e.id);
 }
+// Material usado en un cliente (factura de otros servicios, instalaciones). salida: 'almacen' o el id del técnico que lo tiene.
+// Primero revisa que alcance todo; si algo no alcanza, no se rebaja nada.
+function usarMateriales(items, salida, clienteId, quien, nota) {
+  const lista = materiales(), tec = salida && salida !== 'almacen' ? Number(salida) : null;
+  const usar = [];
+  for (const it of items || []) {
+    const m = it.material_id ? lista.find((x) => x.id === Number(it.material_id)) : lista.find((x) => x.nombre.trim().toLowerCase() === String(it.concepto || it.nombre || '').trim().toLowerCase());
+    const q = Number(String(it.cantidad ?? '').replace(/,/g, '')) || 0;
+    if (!m || !(q > 0)) continue;
+    const tiene = tec ? m.tecnicos[tec] || 0 : m.almacen;
+    if (q > tiene + 1e-9) throw new Error(`No alcanza ${m.nombre}: ${tec ? 'el técnico tiene' : 'en el almacén hay'} ${Math.round(tiene * 100) / 100} ${m.unidad} y pusiste ${q}`);
+    usar.push({ m, q });
+  }
+  for (const { m, q } of usar) mover({ tipo: 'uso', material_id: m.id, cantidad: q, tecnico_id: tec, cliente_id: clienteId || null, quien, nota: nota || null });
+  return usar.map(({ m, q }) => ({ id: m.id, nombre: m.nombre, unidad: m.unidad, cantidad: q }));
+}
 // Lo marcado en el inventario se refleja en ONU remotas (y al revés lo trae sincronizar)
 function marcarAcs(e, revision) {
   if (e.tipo !== 'onu' || !e.serie) return;
@@ -339,5 +355,5 @@ function marcarAcs(e, revision) {
   }
 }
 
-module.exports = { CATEGORIAS, gasto, totalesMes, TIPOS, ESTADOS, normSerie, normMac, sincronizar, equipos, equipo, conteo, materiales, porTecnico, movimientos, proveedores, compras, compra, precios,
+module.exports = { usarMateriales, CATEGORIAS, gasto, totalesMes, TIPOS, ESTADOS, normSerie, normMac, sincronizar, equipos, equipo, conteo, materiales, porTecnico, movimientos, proveedores, compras, compra, precios,
   entrada, guardarFoto, rutaFoto, entregar, devolverMaterial, accionEquipo, mover };
