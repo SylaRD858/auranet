@@ -42,7 +42,9 @@ En el cuadro flotante toca **Abrir la caja**. Se ve la caja como si la tuvieras 
 ## La central (donde están las OLT)
 En vez de poner cada OLT en el mapa, pones una **Central** (la **C**). En **Editar** eliges las **OLT del sistema** que están ahí (una o varias), con sus puertos PON y la potencia con la que salen. Así la central se une con sus ONU y esas OLT **ya no salen aparte** en el mapa.
 
-Al abrir la central ves a la izquierda cada OLT con sus PON, en el medio el **ODF** (si lo usas: botón **＋ ODF**) y a la derecha los **cables que salen**, uno o muchos. Conectas el PON al frente del ODF y la parte de atrás al hilo del cable; el ODF resta 0.5 dB. También puedes conectar el PON directo al hilo.
+Al abrir la central ves a la izquierda cada OLT con sus PON, en el medio el **ODF** (si lo usas: botón **＋ ODF**) y a la derecha los **cables que salen**, uno o muchos. Conectas el PON al frente del ODF y la parte de atrás al hilo del cable; el ODF resta 0.5 dB.
+
+En la central el ODF se ve chico: solo sus puertos usados y uno libre (para seguir conectando arrastrando). Con **Abrir** ves todos sus puertos en cuadritos, cada uno con lo que entra por el frente (▶, el PON) y lo que sale por atrás (◀, el hilo del cable) y su potencia. Toca un puerto para conectarlo o desconectarlo eligiendo de la lista. También puedes conectar el PON directo al hilo.
 
 Los splitters y ODF del medio se **ordenan** con ▲ y ▼ en su título (por ejemplo, subir un splitter para tenerlo junto al PON).
 

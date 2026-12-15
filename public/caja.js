@@ -30,7 +30,7 @@
   #cj .der .cj-p{margin-right:0;margin-left:-7px}
   #cj .cj-p.usado{border-color:#334155;background:#334155}
   #cj .cj-h.sel{background:#dbeafe}
-  #cj .cj-h.odf{padding:0 0 0 6px} #cj .cj-orden{display:inline-flex;gap:3px;margin-right:4px} #cj .cj-orden .btn{padding:2px 7px} #cj .cj-spl > .cj-cab-h{flex-wrap:wrap;row-gap:4px} #cj .cj-spl > .cj-cab-h > div:first-child{min-width:90px} @media (max-width:600px){#cj .cj-pw{display:none}}
+  #cj .cj-h.odf{padding:0 0 0 6px} #cj .cj-orden{display:inline-flex;gap:3px;margin-right:4px} #cj .cj-orden .btn{padding:2px 7px} #cj .cj-libre{opacity:.6;border-top:1px dashed var(--borde,#e2e8f0)} #cj .cj-spl > .cj-cab-h{flex-wrap:wrap;row-gap:4px} #cj .cj-spl > .cj-cab-h > div:first-child{min-width:90px} @media (max-width:600px){#cj .cj-pw{display:none}}
   #cj .cj-h.sel .cj-p{border-color:#2563eb;background:#2563eb;box-shadow:0 0 0 4px #2563eb44}
   /* la potencia corre en su dirección: rayitas que avanzan por el hilo y por la línea */
   #cj .cj-linea.viva{background-image:repeating-linear-gradient(90deg,#ffffffd0 0 4px,transparent 4px 12px);background-size:12px 100%;animation:cjflujo .8s linear infinite}
@@ -189,20 +189,66 @@
       return h + '</div>';
     }).join('');
   }
-  // ODF: cada puerto tiene un punto al frente (izquierda, del PON) y otro atrás (derecha, al cable)
+  // ODF en la central: caja chica con los puertos usados y uno libre; "Abrir" muestra todos sus puertos ordenados
+  const odfUsado = (s, i) => !!(fusionDe('s:' + s.id + ':' + i) || fusionDe('s:' + s.id + ':' + (1000 + i)));
+  function filaOdf(s, i) {
+    const kf = 's:' + s.id + ':' + i, kb = 's:' + s.id + ':' + (1000 + i), q = pot(kb) ?? pot(kf);
+    return '<div class="cj-h odf' + (sel === kf || sel === kb ? ' sel' : '') + '"><i class="cj-p' + (fusionDe(kf) ? ' usado' : '') + '" data-k="' + kf + '" data-lado="l" style="margin-right:6px"></i><span style="flex:1">Puerto ' + i + '</span>'
+      + '<span class="cj-db" style="color:' + X().colorDbm(q) + '">' + dbm(q) + '</span><i class="cj-p' + (fusionDe(kb) ? ' usado' : '') + '" data-k="' + kb + '" data-lado="r"></i></div>';
+  }
   function cuadroOdf(s) {
-    let h = '<div class="cj-caja cj-spl"><div class="cj-cab-h"><div style="flex:1"><b>' + esc(s.tipo) + '</b><small>' + (s.nombre ? esc(s.nombre) + ' · ' : '') + 'frente ← → atrás · −0.5 dB</small></div>'
+    const usados = []; for (let i = 1; i <= s.odf; i++) if (odfUsado(s, i)) usados.push(i);
+    let libre = 0; for (let i = 1; i <= s.odf; i++) if (!odfUsado(s, i)) { libre = i; break; }
+    let h = '<div class="cj-caja cj-spl"><div class="cj-cab-h"><div style="flex:1"><b>' + esc(s.nombre || s.tipo) + '</b><small>' + usados.length + ' de ' + s.odf + ' puertos usados</small></div>'
+      + '<button type="button" class="btn peq" data-odf-abrir="' + s.id + '" title="Ver todos sus puertos">Abrir</button>'
       + (X().puedeEditar() ? flechas(s) + '<button type="button" class="btn peq" data-bspl="' + s.id + '" title="Quitar ODF">✕</button>' : '') + '</div>';
-    for (let i = 1; i <= s.odf; i++) {
-      const kf = 's:' + s.id + ':' + i, kb = 's:' + s.id + ':' + (1000 + i), q = pot(kb) ?? pot(kf), usado = fusionDe(kf) || fusionDe(kb);
-      if (!usado && !mostrarOdf[s.id] && s.odf > 12 && i > 4) continue; // los grandes: se ven los usados y los primeros
-      h += '<div class="cj-h odf' + (sel === kf || sel === kb ? ' sel' : '') + '"><i class="cj-p' + (fusionDe(kf) ? ' usado' : '') + '" data-k="' + kf + '" data-lado="l" style="margin-right:6px"></i><span style="flex:1">Puerto ' + i + '</span>'
-        + '<span class="cj-db" style="color:' + X().colorDbm(q) + '">' + dbm(q) + '</span><i class="cj-p' + (fusionDe(kb) ? ' usado' : '') + '" data-k="' + kb + '" data-lado="r"></i></div>';
-    }
-    if (s.odf > 12) h += '<div class="cj-tubo" data-odf-todo="' + s.id + '">' + (mostrarOdf[s.id] ? '▾ Ver solo los usados' : '▸ Ver los ' + s.odf + ' puertos') + '</div>';
+    h += usados.map((i) => filaOdf(s, i)).join('');
+    if (libre && X().puedeEditar()) h += '<div class="cj-libre">' + filaOdf(s, libre) + '</div>';
+    if (!usados.length && !libre) h += '<div class="cj-vacio" style="margin:6px">Sin puertos</div>';
     return h + '</div>';
   }
-  const mostrarOdf = {};
+  // Puntas libres de la caja para elegir en el ODF abierto
+  function puntasLibres() {
+    const e = cajaE(), g = { pon: [], spl: [], cab: [] };
+    for (const o of (e.datos || {}).olts || []) for (let i = 1; i <= (o.puertos || 8); i++) { const k = 'pon:' + ((o.slot || 0) * 1000 + i); if (!fusionDe(k)) g.pon.push([k, nomOlt(o) + ' · PON ' + i]); }
+    for (const x of (D().splitters || []).filter((y) => y.elemento_id === eid && !y.odf)) for (let i = 0; i <= x.salidas; i++) { const k = 's:' + x.id + ':' + i; if (!fusionDe(k)) g.spl.push([k, 'Splitter ' + x.tipo + ' · ' + (i ? 'salida ' + i : 'entrada')]); }
+    for (const x of extremos()) for (let i = 1; i <= x.c.hilos; i++) { const k = 'c:' + x.c.id + ':' + i + ':' + x.lado; if (!fusionDe(k)) g.cab.push([k, nomCab(x.c) + ' · hilo ' + i + ' ' + colorHilo(i).nombre + (extremos().filter((y) => y.c.id === x.c.id).length > 1 ? (x.lado === 'ini' ? ' · lado A' : ' · lado B') : '')]); }
+    return g;
+  }
+  function abrirOdf(id) {
+    const s = spl(id); if (!s) return;
+    const otra = (k) => { const f = fusionDe(k); if (!f) return null; const o = clave(f, 'a') === k ? clave(f, 'b') : clave(f, 'a'); return o; };
+    const corto = (k) => { const p = desdeClave(k); if (p.t === 'pon') { const o = oltDeSlot(Math.floor(p.n / 1000)); return 'PON ' + (p.n % 1000) + (o ? ' · ' + esc(nomOlt(o)) : ''); } if (p.t === 'c') { const c = cable(p.cable); return esc(nomCab(c)) + ' · h' + p.hilo; } return nombrePunta(k); };
+    let usados = 0; for (let i = 1; i <= s.odf; i++) if (odfUsado(s, i)) usados++;
+    const tiles = Array.from({ length: s.odf }, (_, n) => { const i = n + 1, kf = 's:' + s.id + ':' + i, kb = 's:' + s.id + ':' + (1000 + i), fr = otra(kf), at = otra(kb), q = pot(kb) ?? pot(kf);
+      return '<div class="cj-puerto" data-odf-p="' + i + '" style="cursor:pointer;' + (fr || at ? 'border-color:#86efac;background:#f0fdf4' : '') + '"><div style="display:flex;justify-content:space-between;gap:4px"><b>' + i + '</b>' + (q != null ? '<small style="color:' + X().colorDbm(q) + '">' + dbm(q) + '</small>' : '') + '</div>'
+        + '<small style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="Frente">▶ ' + (fr ? corto(fr) : '<span style="color:#94a3b8">libre</span>') + '</small>'
+        + '<small style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="Atrás">◀ ' + (at ? corto(at) : '<span style="color:#94a3b8">libre</span>') + '</small></div>'; }).join('');
+    dialogo('<div style="display:flex;align-items:center;gap:8px"><h3 style="margin:0;flex:1">' + esc(s.nombre || s.tipo) + '</h3><button type="button" class="btn peq" data-x>✕</button></div>'
+      + '<p class="ayuda" style="margin:4px 0 0">' + usados + ' de ' + s.odf + ' usados · ▶ frente (lo que viene de la OLT) · ◀ atrás (el cable que sale)' + (X().puedeEditar() ? ' · toca un puerto para conectarlo' : '') + '</p>'
+      + '<div class="cj-puertos" style="padding:8px 0;max-height:65vh;overflow:auto">' + tiles + '</div>', (d) => {
+      d.firstChild.style.maxWidth = '720px'; d.firstChild.style.width = 'min(720px, calc(100vw - 24px))';
+      if (X().puedeEditar()) d.querySelectorAll('[data-odf-p]').forEach((t) => (t.onclick = () => { d.remove(); puertoOdf(s.id, Number(t.dataset.odfP)); }));
+    });
+  }
+  function puertoOdf(id, i) {
+    const s = spl(id), g = puntasLibres(), lados = [['f', 'Frente', 's:' + id + ':' + i, ['pon', 'spl', 'cab']], ['b', 'Atrás', 's:' + id + ':' + (1000 + i), ['cab', 'spl', 'pon']]];
+    const GRUPO = { pon: 'Puertos PON', spl: 'Splitters', cab: 'Cables' };
+    const parte = ([c, t, k, orden]) => { const f = fusionDe(k);
+      if (f) { const o = clave(f, 'a') === k ? clave(f, 'b') : clave(f, 'a'); return '<div class="campo"><label>' + t + '</label><div style="display:flex;gap:6px;align-items:center"><span style="flex:1">' + nombrePunta(o) + '</span><button type="button" class="btn peq rojo" data-quitar="' + f.id + '">Desconectar</button></div></div>'; }
+      return '<div class="campo"><label>' + t + '</label><div style="display:flex;gap:6px"><select data-lado-odf="' + c + '" style="flex:1;min-width:0"><option value="">— libre —</option>'
+        + orden.filter((x) => g[x].length).map((x) => '<optgroup label="' + GRUPO[x] + '">' + g[x].map(([v, n]) => '<option value="' + v + '">' + n + '</option>').join('') + '</optgroup>').join('') + '</select><button type="button" class="btn peq prim" data-con="' + c + '">Conectar</button></div></div>'; };
+    dialogo('<h3 style="margin-top:0">' + esc(s.nombre || s.tipo) + ' · puerto ' + i + '</h3>' + lados.map(parte).join('') + '<div class="ayuda" id="cj-err" style="color:#b91c1c"></div>'
+      + '<div class="pie-form"><button type="button" class="btn" data-volver>Volver al ODF</button></div>', (d) => {
+      const listo = async () => { d.remove(); await recargar(); puertoOdf(id, i); };
+      d.querySelector('[data-volver]').onclick = () => { d.remove(); abrirOdf(id); };
+      d.querySelectorAll('[data-quitar]').forEach((b) => (b.onclick = async () => { const r = await X().post('/fibra/fusiones/' + b.dataset.quitar + '/borrar'); if (r.error) return (d.querySelector('#cj-err').textContent = r.error); listo(); }));
+      d.querySelectorAll('[data-con]').forEach((b) => (b.onclick = async () => {
+        const c = b.dataset.con, v = d.querySelector('[data-lado-odf="' + c + '"]').value; if (!v) return (d.querySelector('#cj-err').textContent = 'Elige qué conectar');
+        const r = await X().post('/fibra/conectar', { elemento_id: eid, a: desdeClave(lados.find((x) => x[0] === c)[2]), b: desdeClave(v) });
+        if (r.error) return (d.querySelector('#cj-err').textContent = r.error); listo(); }));
+    });
+  }
   // ▲▼ para cambiar el orden de los componentes del medio
   function flechas(s) {
     const l = (D().splitters || []).filter((x) => x.elemento_id === eid); if (l.length < 2) return '';
@@ -235,7 +281,7 @@
     const s2 = raiz.querySelector('.cj-scroll'); s2.scrollTop = sy; s2.scrollLeft = sx;
     raiz.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => ({ cerrar: cerrarCaja, spl: nuevoSplitter, odf: nuevoOdf, parear: () => parear() })[b.dataset.a]()));
     raiz.querySelectorAll('[data-mspl]').forEach((b) => (b.onclick = async () => { const [id, dir] = b.dataset.mspl.split(':'); const r = await X().post('/fibra/splitters/' + id + '/mover', { dir: Number(dir) }); if (r.error) return aviso(esc(r.error)); recargar(); }));
-    raiz.querySelectorAll('[data-odf-todo]').forEach((t) => (t.onclick = () => { mostrarOdf[t.dataset.odfTodo] = !mostrarOdf[t.dataset.odfTodo]; pintar(); }));
+    raiz.querySelectorAll('[data-odf-abrir]').forEach((b) => (b.onclick = () => abrirOdf(Number(b.dataset.odfAbrir))));
     raiz.querySelectorAll('[data-tubo]').forEach((t) => (t.onclick = () => { abiertos[t.dataset.tubo] = t.dataset.ab !== '1'; pintar(); }));
     if (pe) raiz.querySelectorAll('[data-puerto]').forEach((t) => (t.onclick = () => puertoNap(Number(t.dataset.puerto))));
     raiz.querySelectorAll('[data-largo]').forEach((c) => (c.onchange = async () => { const r = await X().post('/fibra/pasa', { elemento_id: eid, cable: Number(c.dataset.largo), pasa: c.checked }); if (r.error) return aviso(esc(r.error)); recargar(); }));
