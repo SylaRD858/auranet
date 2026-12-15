@@ -33,6 +33,7 @@
   #cj .cj-h.sel .cj-p{border-color:#2563eb;background:#2563eb;box-shadow:0 0 0 4px #2563eb44}
   #cj .viva{animation:cjvivo 1.1s ease-in-out infinite}
   @keyframes cjvivo{0%,100%{opacity:1}50%{opacity:.25}}
+  #cj .cj-spl{width:100%;max-width:200px;align-self:center}
   #cj .cj-spl .cj-h{padding:0 8px}
   #cj .cj-spl .cj-h.ent{flex-direction:row}
   #cj .cj-spl .cj-h.ent .cj-p{margin:0 0 0 -15px}
@@ -51,7 +52,7 @@
   #cj .cj-dlg > div{background:var(--tarjeta,#fff);border-radius:12px;padding:14px;width:min(440px,100%);max-height:90vh;overflow:auto}
   #cj .cj-vacio{border:1px dashed #cbd5e1;border-radius:10px;padding:10px;color:#64748b;text-align:center}
   #cj .cj-cola{flex:none;width:22px;min-width:22px}
-  #cj .cj-mas{background:transparent;cursor:pointer;font:inherit;font-weight:600;color:#2563eb;width:100%}
+  #cj .cj-mas{max-width:200px;align-self:center;background:transparent;cursor:pointer;font:inherit;font-weight:600;color:#2563eb;width:100%}
   #cj .cj-mas:hover{background:#eff6ff;border-color:#93c5fd}
   #cj .cj-mas small{font-weight:400;color:#64748b}
   #cj .cj-p{touch-action:none;cursor:grab}
@@ -145,7 +146,9 @@
     let h = '<div class="cj-caja cj-spl"><div class="cj-cab-h"><div style="flex:1"><b>Splitter ' + esc(s.tipo) + '</b><small>' + (s.nombre ? esc(s.nombre) : fam ? 'desbalanceado' : 'balanceado') + '</small></div>'
       + (X().puedeEditar() ? '<button type="button" class="btn peq" data-bspl="' + s.id + '" title="Quitar splitter">✕</button>' : '') + '</div>';
     h += '<div class="cj-h ent' + (sel === ent ? ' sel' : '') + '" data-k="' + ent + '"><i class="cj-p' + (fusionDe(ent) ? ' usado' : '') + '" data-k="' + ent + '"></i>' + cola(ent, pot(ent)) + '<span style="flex:1">Entrada</span><span class="cj-db" style="color:' + X().colorDbm(pot(ent)) + '">' + dbm(pot(ent)) + '</span></div>';
-    for (let k = 1; k <= s.salidas; k++) {
+    // en el desbalanceado la rama grande (roja) va arriba y la chica (azul) abajo, que es la que baja al splitter de la NAP
+    const orden = fam ? [2, 1] : Array.from({ length: s.salidas }, (_, i) => i + 1);
+    for (const k of orden) {
       const kk = 's:' + s.id + ':' + k, q = pot(kk), et = fam ? (k === 1 ? Math.min(+fam[1], +fam[2]) : Math.max(+fam[1], +fam[2])) + ' %' : k + ' · ' + colorHilo(k).nombre;
       h += '<div class="cj-h sal' + (sel === kk ? ' sel' : '') + '" data-k="' + kk + '"><span style="flex:1;white-space:nowrap">' + et + ' <small style="color:#64748b">−' + s.perdidas[k - 1] + '</small></span><span class="cj-db" style="color:' + X().colorDbm(q) + '">' + dbm(q) + '</span>' + cola(kk, q) + '<i class="cj-p' + (fusionDe(kk) ? ' usado' : '') + '" data-k="' + kk + '"></i></div>';
     }
@@ -202,7 +205,12 @@
     let h = '';
     for (const f of fusAqui()) {
       const ka = clave(f, 'a'), kb = clave(f, 'b'), a = punto(ka), b = punto(kb); if (!a || !b) continue;
-      const d = Math.max(40, Math.min(140, Math.abs(a.x - b.x) / 2 + 20)), c1 = ctrl(a, d), c2 = ctrl(b, d);
+      const d = Math.max(40, Math.min(140, Math.abs(a.x - b.x) / 2 + 20));
+      let c1 = ctrl(a, d), c2 = ctrl(b, d);
+      // hacia el splitter de la NAP (abajo): sale un poco de lado y baja derecho, sin dar la vuelta
+      const baja = (p, q) => [p.x + (p.lado === 'r' ? 24 : p.lado === 'l' ? -24 : 0), p.y + Math.max(30, (q.y - p.y) * 0.6)];
+      if (b.lado === 't' && a.lado !== 't') { c1 = baja(a, b); c2 = [b.x, b.y - Math.max(30, (b.y - a.y) * 0.5)]; }
+      if (a.lado === 't' && b.lado !== 't') { c2 = baja(b, a); c1 = [a.x, a.y - Math.max(30, (a.y - b.y) * 0.5)]; }
       const ca = colorPunta(ka), cb = colorPunta(kb); let col = ca;
       if (ca !== cb) { const gid = 'cjg' + f.id; h += '<defs><linearGradient id="' + gid + '" gradientUnits="userSpaceOnUse" x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '"><stop offset="0" stop-color="' + ca + '"/><stop offset="1" stop-color="' + cb + '"/></linearGradient></defs>'; col = 'url(#' + gid + ')'; }
       const viva = pot(ka) != null && pot(kb) != null, dd = 'M' + a.x + ',' + a.y + ' C' + c1 + ' ' + c2 + ' ' + b.x + ',' + b.y;
