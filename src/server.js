@@ -2858,7 +2858,7 @@ app.get('/mapa/datos', permiso('mapa.ver'), (req, res) => {
       (SELECT COUNT(*) FROM facturas f WHERE f.cliente_id = c.id AND f.estado = 'pendiente' AND f.vence < ?) vencidas, x.id cx
     FROM cliente_conexiones x JOIN clientes c ON c.id = x.cliente_id LEFT JOIN planes p ON p.id = x.plan_id
     WHERE x.estado != 'retirado' AND c.estado != 'retirado' AND x.lat IS NOT NULL ${zonaSql(req)}`).all(hoy));
-  const antenas = db.prepare(`SELECT a.id, a.nombre, a.tipo, a.ip, a.lat, a.lng, a.zona_id, a.router_id, a.cliente_id, a.enlace_id, a.error, a.zonas_extra, a.modelo,
+  const antenas = db.prepare(`SELECT a.id, a.nombre, a.tipo, a.ip, a.lat, a.lng, a.zona_id, a.router_id, a.cliente_id, a.enlace_id, a.error, a.zonas_extra, a.modelo, a.torre_id,
       (SELECT COUNT(*) FROM estaciones s WHERE s.antena_id = a.id AND s.conectada = 1) conectados, a.ultima FROM antenas a`).all()
     .filter((a) => ant.visible(a, req.zonas))
     .map((a) => { let d = {}; try { d = JSON.parse(a.ultima || '{}'); } catch { /* nada */ } delete a.ultima; delete a.zonas_extra;
@@ -2867,7 +2867,12 @@ app.get('/mapa/datos', permiso('mapa.ver'), (req, res) => {
   const olts = tiene(req, 'olt.ver') ? db.prepare(`SELECT o.id, o.nombre, o.lat, o.lng, o.router_id, o.modelo,
       (SELECT COUNT(*) FROM onus u WHERE u.olt_id = o.id AND u.estado = 'en_linea') en_linea, (SELECT COUNT(*) FROM onus u WHERE u.olt_id = o.id) total FROM olts o`).all()
     .filter((o) => !o.router_id || routerOk(req, o.router_id)) : [];
-  res.json({ clientes, antenas, routers, olts, puedeUbicar: tiene(req, 'mapa.ubicar') });
+  // Las OLT que están dentro de una central de fibra salen solo como la central
+  const enCentral = fib.oltsEnCentral();
+  // Torres: las que tienen algún equipo que este usuario ve (o ninguno todavía)
+  const visiblesT = new Set(antenas.map((a) => a.torre_id).filter(Boolean)), todasT = new Set(db.prepare('SELECT DISTINCT torre_id t FROM antenas WHERE torre_id IS NOT NULL').all().map((x) => x.t));
+  const torres = tor.lista().filter((t) => visiblesT.has(t.id) || !todasT.has(t.id) && !req.zonas);
+  res.json({ clientes, antenas, routers, olts: olts.filter((o) => !enCentral.has(o.id)), torres, puedeUbicar: tiene(req, 'mapa.ubicar') });
 });
 // Buscar torre con la cámara (GPS + brújula), para orientar la antena del cliente.
 app.get('/torre', permiso('mapa.ver'), (req, res) => {
@@ -2877,7 +2882,19 @@ app.get('/torre', permiso('mapa.ver'), (req, res) => {
   try { const u = new URL(ref); if (u.host === req.get('host') && !u.pathname.startsWith('/torre')) volver = u.pathname + u.search; } catch { /* sin referer */ }
   res.render('torre', { ap, volver });
 });
-const TABLAS_MAPA = { cliente: 'clientes', antena: 'antenas', router: 'routers', olt: 'olts' };
+const TABLAS_MAPA = { cliente: 'clientes', antena: 'antenas', router: 'routers', olt: 'olts', torre: 'torres' };
+// ---------- torres (agrupan los AP en un solo punto del mapa) ----------
+const tor = require('./torres');
+const torreJson = (fn) => (req, res) => { try { res.json({ ok: true, ...(fn(req) || {}) }); } catch (e) { res.json({ error: e.message }); } };
+app.post('/mapa/torres', permiso('mapa.ubicar'), express.json(), torreJson((req) => ({ id: tor.guardar(null, req.body, req.usuario.id) })));
+app.post('/mapa/torres/agrupar', permiso('mapa.ubicar'), express.json(), torreJson((req) => tor.agrupar(Math.max(5, Math.min(200, Number(req.body.metros) || 30)), req.usuario.id)));
+app.post('/mapa/torres/:id', permiso('mapa.ubicar'), express.json(), torreJson((req) => ({ id: tor.guardar(req.params.id, req.body, req.usuario.id) })));
+app.post('/mapa/torres/:id/borrar', permiso('mapa.ubicar'), torreJson((req) => { tor.borrar(req.params.id, req.usuario.id); }));
+app.post('/mapa/torres/:id/equipo', permiso('mapa.ubicar'), express.json(), torreJson((req) => {
+  const a = db.prepare('SELECT * FROM antenas WHERE id = ?').get(Number(req.body.antena_id));
+  if (!a || !ant.visible(a, req.zonas)) throw new Error('No tienes acceso a ese equipo');
+  tor.ponerEquipo(a.id, req.body.quitar ? null : req.params.id);
+}));
 // ---------- fibra (FTTH) en el mapa ----------
 app.get('/fibra/datos', permiso('mapa.ver'), (req, res) => res.json({ ...fib.datos(), puedeEditar: tiene(req, 'fibra.gestionar') }));
 const fibraJson = (fn) => (req, res) => { try { res.json({ ok: true, ...(fn(req) || {}) }); } catch (e) { res.json({ error: e.message }); } };
@@ -2908,11 +2925,11 @@ app.post('/mapa/ubicar', permiso('mapa.ubicar'), (req, res) => {
   if (!tabla || !id) return res.status(400).json({ error: 'Datos incompletos' });
   const fila = db.prepare(`SELECT * FROM ${tabla} WHERE id = ?`).get(id);
   if (!fila) return res.status(404).json({ error: 'No existe' });
-  const permitido = tabla === 'clientes' ? zonaOk(req, id) : tabla === 'antenas' ? ant.visible(fila, req.zonas) : tabla === 'routers' ? routerOk(req, id) : (!fila.router_id || routerOk(req, fila.router_id));
+  const permitido = tabla === 'clientes' ? zonaOk(req, id) : tabla === 'antenas' ? ant.visible(fila, req.zonas) : tabla === 'routers' ? routerOk(req, id) : tabla === 'torres' ? true : (!fila.router_id || routerOk(req, fila.router_id));
   if (!permitido) return res.status(403).json({ error: 'No tienes acceso' });
   const k = req.body.quitar ? { lat: null, lng: null } : coords(req.body);
   if (!req.body.quitar && k.lat == null) return res.status(400).json({ error: 'Coordenadas no válidas' });
-  db.prepare(`UPDATE ${tabla} SET lat = ?, lng = ? WHERE id = ?`).run(k.lat, k.lng, id);
+  if (tabla === 'torres') tor.mover(id, k.lat, k.lng); else db.prepare(`UPDATE ${tabla} SET lat = ?, lng = ? WHERE id = ?`).run(k.lat, k.lng, id);
   registrar(k.lat == null ? 'Ubicación quitada' : 'Ubicación guardada', { usuario_id: req.usuario.id, cliente_id: tabla === 'clientes' ? id : null,
     detalle: `${fila.nombre || fila.codigo}${k.lat != null ? ` (${k.lat}, ${k.lng})` : ''}` });
   res.json({ ok: true, ...k });
@@ -4406,7 +4423,7 @@ if (require.main === module) {
   setTimeout(() => vpn.resincronizar().catch((e) => console.error('VPN:', e.message)), 15000);
   setTimeout(() => { try { require('./empresas').revisarZonas(); } catch (e) { console.error('Zonas:', e.message); } }, 5000);
   setTimeout(() => { try { require('./empresas').revisarPropios(); } catch (e) { console.error('Datos propios:', e.message); } }, 6000);
-  setTimeout(() => require('./db').paraCadaEmpresa(() => fib.tiposFibra()), 7000); // tipos de fibra de ejemplo en cada empresa
+  setTimeout(() => require('./db').paraCadaEmpresa(() => { fib.tiposFibra(); fib.unirOltUnica(); }), 7000); // tipos de fibra de ejemplo; la central se une a la única OLT
   setTimeout(() => require('./db').paraCadaEmpresa(() => { const x = require('./instalaciones'); x.permisoTecnicos(); x.permisoCobradores(); }), 8000); // los técnicos pueden cerrar instalaciones
   setTimeout(() => { try { sus.revisar(); } catch (e) { console.error('Mensualidad:', e.message); } }, 20000);
   setTimeout(() => { try { require('./empresas').aplicarLogosGuardados(); } catch (e) { console.error('Logos:', e.message); } }, 3000);

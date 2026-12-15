@@ -4,7 +4,7 @@
   const panel = document.getElementById('fibra-panel'); if (!panel) return;
   const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const $ = (s, r = document) => r.querySelector(s);
-  const LETRA = { olt: ['O', '#c2410c'], nap: ['N', '#2e9e5b'], mufa: ['M', '#f28c28'], reserva: ['R', '#7b4bd1'], poste: ['', '#6b7280'], splitter: ['S', '#0f9fa8'], otro: ['•', '#8a94a6'] };
+  const LETRA = { olt: ['C', '#c2410c'], nap: ['N', '#2e9e5b'], mufa: ['M', '#f28c28'], reserva: ['R', '#7b4bd1'], poste: ['', '#6b7280'], splitter: ['S', '#0f9fa8'], otro: ['•', '#8a94a6'] };
   const ESTILO = { troncal: { color: '#14213d', weight: 6 }, distribucion: { color: '#1f6feb', weight: 4 }, drop: { color: '#6b7280', weight: 2 } };
   let D = null, ver = localStorage.getItem('fibra_ver') || 'montado', modo = null;
   const capas = {}; const visibles = Object.assign({ olt: true }, JSON.parse(localStorage.getItem('fibra_capas') || 'null') || { cables: true, nap: true, mufa: true, reserva: true, poste: false, splitter: true, otro: true });
@@ -18,14 +18,14 @@
   const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json()).catch(() => ({ error: 'No se pudo conectar' }));
   // n < 1 es un puerto de splitter de caja (entrada), no un hilo: sin color
   const colorHilo = (n) => { if (!(n >= 1)) return { nombre: 'Puerto', hex: '#94a3b8', tubo: 0 }; const c = D.COLORES[(n - 1) % 12]; return { nombre: c[0], hex: c[1], tubo: Math.ceil(n / 12) }; };
-  const etH = (cab, n) => (cab < 0 ? (n ? 'salida ' + n : 'entrada') : 'h' + n);
+  const etH = (cab, n) => { if (cab < 0) { const x = (D.splitters || []).find((y) => y.id === -cab); if (x && x.odf) return n > 1000 ? 'atrás ' + (n - 1000) : 'puerto ' + n; return n ? 'salida ' + n : 'entrada'; } return 'h' + n; };
   const bolaHilo = (n) => { const c = colorHilo(n); return '<span title="' + c.nombre + '" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:' + c.hex + ';border:1px solid #0003;vertical-align:-2px"></span>'; };
   const nomSpl = (x) => { const m = /^(\d+\/\d+):(\d+)$/.exec(x || ''); return m ? m[1] + ' · ' + m[2] + '%' : x; };
   const potH = (cab, n) => (D.potencia && D.potencia.hilos[cab + ':' + n]) || null;
   const dbm = (x) => (x == null ? '—' : (x > 0 ? '+' : '') + x.toFixed(1) + ' dBm');
   const colorDbm = (x) => (x == null ? '#8a94a6' : x >= -24 ? '#15803d' : x >= -27 ? '#b45309' : '#b91c1c'); // lo que una ONU recibe bien, justo o mal
   const tipoFibra = (c) => (D.tipos || []).find((t) => t.id === c.tipo_fibra_id) || null;
-  const nomCable = (id) => { if (id < 0) { const s = (D.splitters || []).find((x) => x.id === -id); return 'Splitter ' + (s ? s.tipo : ''); } const c = D.cables.find((x) => x.id === id); return c ? (c.nombre || D.CABLES[c.tipo] + ' #' + c.id) : '?'; };
+  const nomCable = (id) => { if (id < 0) { const s = (D.splitters || []).find((x) => x.id === -id); return s && s.odf ? s.tipo : 'Splitter ' + (s ? s.tipo : ''); } const c = D.cables.find((x) => x.id === id); return c ? (c.nombre || D.CABLES[c.tipo] + ' #' + c.id) : '?'; };
   const conPot = (c) => c.hilos_info.some((h) => h.uso === 'potencia' || potH(c.id, h.n));
   const nombreHilo = (cab, n) => 'Hilo ' + n + ' · ' + (cab.hilos > 12 ? 'tubo ' + colorHilo(n).tubo + ' · ' : '') + colorHilo(n).nombre;
 
@@ -82,7 +82,7 @@
     const capa = (k, t, sw) => '<label class="mp-capa"><input type="checkbox" data-fcapa="' + k + '"' + (visibles[k] ? ' checked' : '') + '>' + sw + t + '<span class="n" id="fn-' + k + '"></span></label>';
     const bola = (k) => { const [l, c] = LETRA[k]; return '<span style="width:16px;height:16px;border-radius:' + (k === 'nap' ? '4px' : '50%') + ';background:' + c + ';color:#fff;font:700 10px system-ui;display:inline-grid;place-items:center;flex:none">' + l + '</span>'; };
     panel.innerHTML = '<h3>Fibra (FTTH)</h3><select id="f-ver" style="margin-bottom:6px">' + opts + '</select>'
-      + capa('cables', 'Cables', '<span style="width:16px;border-top:4px solid #1f6feb;flex:none"></span>') + capa('olt', 'OLT', bola('olt')) + capa('nap', 'NAP', bola('nap')) + capa('mufa', 'Mufas', bola('mufa'))
+      + capa('cables', 'Cables', '<span style="width:16px;border-top:4px solid #1f6feb;flex:none"></span>') + capa('olt', 'Centrales', bola('olt')) + capa('nap', 'NAP', bola('nap')) + capa('mufa', 'Mufas', bola('mufa'))
       + capa('reserva', 'Reservas', bola('reserva')) + capa('splitter', 'Splitters', bola('splitter')) + capa('poste', 'Postes', bola('poste')) + capa('otro', 'Otros', bola('otro'))
       + '<div class="ayuda" style="margin-top:4px;line-height:1.6"><span style="display:inline-block;width:18px;border-top:6px solid #14213d;vertical-align:middle"></span> troncal · <span style="display:inline-block;width:18px;border-top:4px solid #1f6feb;vertical-align:middle"></span> distribución · <span style="display:inline-block;width:18px;border-top:2px solid #6b7280;vertical-align:middle"></span> drop<br><span style="display:inline-block;width:18px;border-top:8px solid #f2c20099;vertical-align:middle"></span> lleva potencia · <span style="display:inline-block;width:18px;border-top:3px dashed #1f6feb;vertical-align:middle"></span> en diseño</div>'
       + (D.puedeEditar ? '<div style="display:grid;gap:6px;margin-top:10px"><button type="button" class="btn peq" id="f-elem">＋ Poner NAP, mufa, reserva, poste…</button><button type="button" class="btn peq" id="f-cable">✎ Dibujar cable</button><button type="button" class="btn peq prim" id="f-gps">● Grabar recorrido con el GPS</button><div style="display:flex;gap:6px"><button type="button" class="btn peq" id="f-proy" style="flex:1">Proyectos (' + D.proyectos.length + ')</button><button type="button" class="btn peq" id="f-tipos" style="flex:1">Tipos de fibra</button></div></div>' : '');
@@ -143,14 +143,12 @@
   function editarElemento(e) {
     const d = e.datos || {}, puede = D.puedeEditar;
     const pots = d.potencias || [];
-    const esp = { olt: '<div class="campo"><label>OLT del sistema</label><select name="olt_id"><option value="">—</option>' + (D.olts || []).map((o) => '<option value="' + o.id + '"' + (o.id === d.olt_id ? ' selected' : '') + '>' + esc(o.nombre) + '</option>').join('') + '</select></div>'
-        + '<div class="campo"><label>Puertos PON</label><input name="puertos" type="number" min="1" max="128" value="' + (d.puertos || 8) + '"></div>'
-        + '<div class="campo" style="grid-column:1/-1"><label>Potencia con la que sale (dBm)</label><input name="potencia" inputmode="decimal" value="' + (d.potencia ?? 5) + '" placeholder="Ej.: 5"><div class="ayuda">La de casi todos los PON. Si alguno sale distinto, pónselo abajo.</div></div>'
-        + '<div class="campo" style="grid-column:1/-1"><label>Por puerto (vacío = la de arriba)</label><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px">' + Array.from({ length: d.puertos || 8 }, (_, i) => '<input data-pp="' + i + '" inputmode="decimal" placeholder="PON ' + (i + 1) + '" value="' + (pots[i] ?? '') + '">').join('') + '</div></div>',
+    const esp = { olt: '<div class="campo" style="grid-column:1/-1"><label>OLT en esta central</label><div id="fe-olts"></div><button type="button" class="btn peq" id="fe-mas-olt" style="margin-top:6px">＋ Agregar otra OLT</button>'
+        + '<div class="ayuda">Elige la OLT que ya funciona en el sistema: así se une con sus ONU y deja de salir aparte en el mapa. El ODF y los cables que salen se ponen al abrir la central.</div></div>',
       nap: '<div class="campo"><label>Puertos</label><input name="puertos" type="number" min="1" max="64" value="' + (d.puertos || 8) + '"></div><div class="campo"><label>Splitter final</label><input name="splitter" value="' + esc(d.splitter || '1x' + (d.puertos || 8)) + '" placeholder="1x8"><div class="ayuda">Viene según los puertos; cámbialo solo si es otro.</div></div>',
       splitter: '<div class="campo"><label>Tipo</label><input name="splitter" value="' + esc(d.splitter || '1x8') + '"></div>', mufa: '<div class="campo"><label>Capacidad (fusiones)</label><input name="capacidad" type="number" value="' + (d.capacidad || '') + '"></div>',
       reserva: '<div class="campo"><label>Metros de reserva</label><input name="metros" type="number" value="' + (d.metros || '') + '"></div>', poste: '<div class="campo"><label>Número</label><input name="numero" value="' + esc(d.numero || '') + '"></div><div class="campo"><label>Dueño del poste</label><input name="dueno" value="' + esc(d.dueno || '') + '" placeholder="Ej.: Edenorte"></div>' }[e.tipo] || '';
-    let html = '<form id="fe"><div class="campos" style="grid-template-columns:1fr 1fr"><div class="campo"><label>Tipo</label><select name="tipo">' + Object.entries(D.TIPOS).map(([k, t]) => '<option value="' + k + '"' + (k === e.tipo ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>'
+    let html = '<form id="fe" data-id="' + (e.id || '') + '"><div class="campos" style="grid-template-columns:1fr 1fr"><div class="campo"><label>Tipo</label><select name="tipo">' + Object.entries(D.TIPOS).map(([k, t]) => '<option value="' + k + '"' + (k === e.tipo ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>'
       + '<div class="campo"><label>Nombre</label><input name="nombre" value="' + esc(e.nombre || '') + '" placeholder="Ej.: NAP 03 Calle Duarte"></div>' + esp
       + '<div class="campo" style="grid-column:1/-1"><label>Proyecto</label>' + selProy(e.proyecto_id) + '</div><div class="campo" style="grid-column:1/-1"><label>Notas</label><input name="notas" value="' + esc(e.notas || '') + '"></div></div>'
       + (puede ? '<div class="pie-form">' + (e.id ? '<button type="button" class="btn peq rojo" id="fe-borrar" style="margin-right:auto">Borrar</button>' : '') + '<button type="button" class="btn peq" data-cerrar>Cancelar</button><button class="btn prim">Guardar</button></div>' : '') + '</form>';
@@ -159,12 +157,41 @@
     ventana(e.id ? esc(e.nombre || D.TIPOS[e.tipo]) : 'Nueva ' + D.TIPOS[e.tipo].toLowerCase(), html, (f) => {
       const form = $('#fe', f);
       form.tipo.onchange = () => editarElemento({ ...e, ...leer(form), datos: d });
-      form.onsubmit = async (ev) => { ev.preventDefault(); const v = leer(form); if (v.tipo === 'olt') v.potencias = [...form.querySelectorAll('[data-pp]')].map((i) => i.value);
+      if (e.tipo === 'olt') pintarOlts(f, (d.olts && d.olts.length ? d.olts : [{ slot: 0, olt_id: d.olt_id || null, puertos: d.puertos || 8, potencia: d.potencia ?? 5, potencias: d.potencias || [] }]));
+      form.onsubmit = async (ev) => { ev.preventDefault(); const v = leer(form); if (v.tipo === 'olt') v.olts = leerOlts(f);
         const r = await post('/fibra/elementos', { ...v, id: e.id, lat: e.lat, lng: e.lng }); if (r.error) return msg(r.error); cerrar(); recargar(); };
       if ($('#fe-caja', f)) $('#fe-caja', f).onclick = () => { cerrar(); window.abrirCaja(e.id); };
       if (form.puertos && form.splitter) { let antes = form.puertos.value; form.puertos.oninput = () => { if (!form.splitter.value || form.splitter.value === '1x' + antes) form.splitter.value = '1x' + form.puertos.value; antes = form.puertos.value; }; }
       if ($('#fe-borrar', f)) $('#fe-borrar', f).onclick = async () => { if (!(await siNo('¿Borrar ' + (e.nombre || 'este elemento') + '? Se quitan sus fusiones y los clientes de sus puertos.'))) return; await post('/fibra/elementos/' + e.id + '/borrar'); cerrar(); recargar(); };
     });
+  }
+  // Lista de OLT de la central en el formulario (cada una con su slot fijo para no mover sus PON)
+  function filaOlt(o, i) {
+    const ps = o.potencias || [], n = o.puertos || 8, en = (D.olts || []).filter((x) => x.id === o.olt_id || !otrasCentrales().has(x.id));
+    return '<div class="fe-olt" data-slot="' + (o.slot ?? '') + '" style="border:1px solid var(--borde);border-radius:8px;padding:8px;margin-top:6px">'
+      + '<div style="display:flex;gap:6px;align-items:flex-end"><div class="campo" style="margin:0;flex:1"><label>OLT ' + (i + 1) + '</label><select data-o="olt_id"><option value="">— Sin unir al sistema —</option>' + en.map((x) => '<option value="' + x.id + '"' + (x.id === o.olt_id ? ' selected' : '') + '>' + esc(x.nombre) + (x.total ? ' · ' + x.en_linea + '/' + x.total + ' ONU' : '') + '</option>').join('') + '</select></div>'
+      + '<button type="button" class="btn peq" data-quitar-olt title="Quitar esta OLT">✕</button></div>'
+      + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px"><div class="campo" style="margin:0"><label>Puertos PON</label><input data-o="puertos" type="number" min="1" max="128" value="' + n + '"></div>'
+      + '<div class="campo" style="margin:0"><label>Sale con (dBm)</label><input data-o="potencia" inputmode="decimal" value="' + (o.potencia ?? 5) + '"></div></div>'
+      + '<details style="margin-top:6px"><summary class="ayuda" style="cursor:pointer">Potencia distinta en algún PON</summary><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:6px;margin-top:6px">'
+      + Array.from({ length: n }, (_, k) => '<input data-pp="' + k + '" inputmode="decimal" placeholder="PON ' + (k + 1) + '" value="' + (ps[k] ?? '') + '">').join('') + '</div></details></div>';
+  }
+  let centralEditando = null;
+  const otrasCentrales = () => { const r = new Set(); for (const x of D.elementos) if (x.tipo === 'olt' && x.id !== centralEditando) for (const o of (x.datos.olts || [])) if (o.olt_id) r.add(o.olt_id); return r; };
+  function leerOlts(f) {
+    return [...f.querySelectorAll('.fe-olt')].map((b) => ({ slot: b.dataset.slot === '' ? null : Number(b.dataset.slot), olt_id: Number(b.querySelector('[data-o=olt_id]').value) || null,
+      puertos: b.querySelector('[data-o=puertos]').value, potencia: b.querySelector('[data-o=potencia]').value, potencias: [...b.querySelectorAll('[data-pp]')].map((i) => i.value) }));
+  }
+  function pintarOlts(f, lista) {
+    const cont = $('#fe-olts', f); if (!cont) return;
+    centralEditando = Number(($('#fe', f).dataset.id)) || null;
+    cont.innerHTML = lista.map(filaOlt).join('');
+    cont.querySelectorAll('[data-quitar-olt]').forEach((b, i) => (b.onclick = async () => {
+      if (lista.length === 1) return msg('La central necesita al menos una OLT');
+      if (!(await siNo('¿Quitar esta OLT de la central? Se sueltan las conexiones de sus PON.'))) return;
+      const l = leerOlts(f); l.splice(i, 1); pintarOlts(f, l); }));
+    cont.querySelectorAll('[data-o=puertos]').forEach((x) => (x.onchange = () => pintarOlts(f, leerOlts(f))));
+    $('#fe-mas-olt', f).onclick = () => { const l = leerOlts(f); l.push({ slot: null, olt_id: null, puertos: 8, potencia: 5, potencias: [] }); pintarOlts(f, l); };
   }
   const cercanos = (e) => D.cables.map((c) => ({ c, d: Math.min(...c.puntos.map((p) => dist(p, [e.lat, e.lng]))) })).sort((a, b) => a.d - b.d).slice(0, 12).map((x) => x.c);
   function tiposFibra() {
@@ -214,10 +241,18 @@
   const filaHilo = (cab, n, extra) => '<span style="display:inline-flex;align-items:center;gap:4px;min-width:0">' + bolaHilo(cab < 0 ? 0 : n) + '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(nomCable(cab)) + '</span><b>' + etH(cab, n) + '</b>' + (extra || '') + '</span>';
   const etiquetaDbm = (x) => '<b style="color:' + colorDbm(x) + ';white-space:nowrap">' + dbm(x) + '</b>';
   function cuerpoOlt(e, d) {
-    const l = D.fusiones.filter((f) => f.elemento_id === e.id && !f.cable_a);
-    return '<div class="ayuda" style="margin-bottom:6px">' + (d.puertos || 8) + ' PON · sale con ' + dbm(d.potencia ?? 5) + (d.olt_id ? ' · ' + esc(((D.olts || []).find((o) => o.id === d.olt_id) || {}).nombre || '') : '') + '</div>'
-      + Array.from({ length: d.puertos || 8 }, (_, i) => { const sal = l.filter((f) => f.hilo_a === i + 1), pw = (d.potencias || [])[i] ?? d.potencia ?? 5;
-        return '<div style="display:grid;grid-template-columns:56px 1fr auto;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--borde)"><b>PON ' + (i + 1) + '</b><div>' + (sal.length ? sal.map((f) => filaHilo(f.cable_b, f.hilo_b, f.splitter ? ' <span class="chip sim">' + esc(nomSpl(f.splitter)) + '</span>' : '')).join('<br>') : '<span class="ayuda">Sin uso</span>') + '</div>' + etiquetaDbm(pw) + '</div>'; }).join('');
+    const l = D.fusiones.filter((f) => f.elemento_id === e.id && !f.cable_a), odf = (D.splitters || []).filter((x) => x.elemento_id === e.id && x.odf);
+    const salen = new Set(); (D.cajas[e.id] || []).forEach((x) => salen.add(x.cable));
+    let h = '<div class="ayuda" style="margin-bottom:6px">' + (d.olts || []).length + ' OLT' + ((d.olts || []).length === 1 ? '' : 's') + (odf.length ? ' · ' + odf.map((x) => esc(x.tipo)).join(', ') : '') + ' · ' + salen.size + ' cable' + (salen.size === 1 ? '' : 's') + '</div>';
+    for (const o of d.olts || []) {
+      const s0 = (D.olts || []).find((x) => x.id === o.olt_id), nom = o.nombre || (s0 && s0.nombre) || 'OLT sin unir al sistema';
+      h += '<div style="margin-top:8px;padding:6px 8px;border-radius:8px;background:#f8fafc;border:1px solid var(--borde)"><b>' + esc(nom) + '</b>' + (s0 ? ' <span class="ayuda">' + s0.en_linea + '/' + s0.total + ' ONU en línea · <a href="/olt">ver</a></span>' : '') + '</div>';
+      h += Array.from({ length: o.puertos || 8 }, (_, i) => { const k = (o.slot || 0) * 1000 + i + 1, sal = l.filter((f) => f.hilo_a === k), pw = (o.potencias || [])[i] ?? o.potencia ?? 5;
+        if (!sal.length) return '';
+        return '<div style="display:grid;grid-template-columns:56px 1fr auto;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--borde)"><b>PON ' + (i + 1) + '</b><div>' + sal.map((f) => filaHilo(f.cable_b, f.hilo_b, f.splitter ? ' <span class="chip sim">' + esc(nomSpl(f.splitter)) + '</span>' : '')).join('<br>') + '</div>' + etiquetaDbm(pw) + '</div>'; }).join('')
+        || '<div class="ayuda" style="padding:4px 0">Ningún PON conectado todavía. Ábrela para conectar.</div>';
+    }
+    return h;
   }
   function cuerpoNap(e, d) {
     const q = D.potencia.naps[e.id], ent = D.fusiones.find((x) => x.elemento_id === e.id && !x.cable_b), cl = D.enNap.filter((c) => c.nap_id === e.id), n = d.puertos || 8;
@@ -361,6 +396,6 @@
   }
 
   // para la caja gráfica (caja.js)
-  window.fibraCaja = { get D() { return D; }, recargar, siNo, post, colorHilo, colorDbm, nomSpl, puedeEditar: () => !!(D && D.puedeEditar) };
+  window.fibraCaja = { get D() { return D; }, recargar, siNo, post, colorHilo, colorDbm, nomSpl, puedeEditar: () => !!(D && D.puedeEditar), abrir: (id) => abrir(id), editar: (id) => editarElemento(D.elementos.find((x) => x.id === id)) };
   fetch('/fibra/datos').then((r) => r.json()).then((d) => { D = d; panelHtml(); pintar(); herramientas(); });
 })();

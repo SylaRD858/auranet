@@ -30,6 +30,7 @@
   #cj .der .cj-p{margin-right:0;margin-left:-7px}
   #cj .cj-p.usado{border-color:#334155;background:#334155}
   #cj .cj-h.sel{background:#dbeafe}
+  #cj .cj-h.odf{padding:0 0 0 6px} @media (max-width:600px){#cj .cj-pw{display:none}}
   #cj .cj-h.sel .cj-p{border-color:#2563eb;background:#2563eb;box-shadow:0 0 0 4px #2563eb44}
   /* la potencia corre en su dirección: rayitas que avanzan por el hilo y por la línea */
   #cj .cj-linea.viva{background-image:repeating-linear-gradient(90deg,#ffffffd0 0 4px,transparent 4px 12px);background-size:12px 100%;animation:cjflujo .8s linear infinite}
@@ -109,6 +110,7 @@
   function colorPunta(k) {
     const p = desdeClave(k);
     if (p.t === 'c') return colorHilo(p.hilo).hex;
+    if (p.t === 's' && spl(p.id) && spl(p.id).odf) return '#94a3b8';
     if (p.t === 's') { const s = spl(p.id), desb = s && /\//.test(s.tipo); if (!desb) return p.puerto ? colorHilo(p.puerto).hex : COLA.ent; return p.puerto === 0 ? COLA.ent : p.puerto === 1 ? COLA.chica : COLA.grande; }
     return p.t === 'pon' ? '#16a34a' : '#64748b';
   }
@@ -122,8 +124,9 @@
   function nombrePunta(k) {
     const p = desdeClave(k);
     if (p.t === 'c') { const c = cable(p.cable); return 'Hilo ' + p.hilo + ' (' + colorHilo(p.hilo).nombre + ') · ' + esc(nomCab(c)) + ' · ' + (p.lado === 'ini' ? 'lado A' : 'lado B'); }
+    if (p.t === 's' && spl(p.id) && spl(p.id).odf) { const s = spl(p.id); return esc(s.nombre || s.tipo) + ' · puerto ' + (p.puerto > 1000 ? p.puerto - 1000 + ' (atrás)' : p.puerto + ' (frente)'); }
     if (p.t === 's') { const s = spl(p.id); return 'Splitter ' + esc(s ? s.tipo : '') + ' · ' + (p.puerto ? 'salida ' + p.puerto : 'entrada'); }
-    if (p.t === 'pon') return 'PON ' + p.n;
+    if (p.t === 'pon') { const o = oltDeSlot(Math.floor(p.n / 1000)); return (o ? esc(nomOlt(o)) + ' · ' : '') + 'PON ' + (p.n % 1000); }
     return 'Splitter de la NAP';
   }
 
@@ -175,13 +178,31 @@
     }
     return h + '</div>';
   }
+  const oltDeSlot = (slot) => ((cajaE().datos || {}).olts || []).find((o) => (o.slot || 0) === slot);
+  const nomOlt = (o) => { const x = (D().olts || []).find((y) => y.id === o.olt_id); return o.nombre || (x ? x.nombre : 'OLT ' + ((o.slot || 0) + 1)); };
   function cuadroOlt(e) {
-    const d = e.datos || {}, n = d.puertos || 8;
-    let h = '<div class="cj-caja cj-spl"><div class="cj-cab-h"><div style="flex:1"><b>Puertos PON</b><small>' + n + ' PON</small></div></div>';
-    for (let i = 1; i <= n; i++) { const k = 'pon:' + i, q = (d.potencias || [])[i - 1] ?? d.potencia ?? 5, u = !!fusionDe(k);
-      h += '<div class="cj-h sal' + (sel === k ? ' sel' : '') + '" data-k="' + k + '"><span style="flex:1">PON ' + i + '</span><span class="cj-linea' + (u ? ' viva' : '') + '" style="background-color:#16a34a;max-width:24px"></span><span class="cj-db" style="color:#15803d">' + dbm(Number(q)) + '</span><i class="cj-p' + (u ? ' usado' : '') + '" data-k="' + k + '"></i></div>'; }
+    return ((e.datos || {}).olts || []).map((o) => {
+      const n = o.puertos || 8, x = (D().olts || []).find((y) => y.id === o.olt_id);
+      let h = '<div class="cj-caja cj-spl"><div class="cj-cab-h"><div style="flex:1;min-width:0"><b>' + esc(nomOlt(o)) + '</b><small>' + n + ' PON' + (x ? ' · ' + x.en_linea + '/' + x.total + ' ONU en línea' : ' · sin unir al sistema') + '</small></div></div>';
+      for (let i = 1; i <= n; i++) { const k = 'pon:' + ((o.slot || 0) * 1000 + i), q = (o.potencias || [])[i - 1] ?? o.potencia ?? 5, u = !!fusionDe(k);
+        h += '<div class="cj-h sal' + (sel === k ? ' sel' : '') + '" data-k="' + k + '"><span style="flex:1;white-space:nowrap"><span class="cj-pw">PON </span>' + i + '</span><span class="cj-linea' + (u ? ' viva' : '') + '" style="background-color:#16a34a;max-width:24px"></span><span class="cj-db" style="color:#15803d">' + dbm(Number(q)) + '</span><i class="cj-p' + (u ? ' usado' : '') + '" data-k="' + k + '"></i></div>'; }
+      return h + '</div>';
+    }).join('');
+  }
+  // ODF: cada puerto tiene un punto al frente (izquierda, del PON) y otro atrás (derecha, al cable)
+  function cuadroOdf(s) {
+    let h = '<div class="cj-caja cj-spl"><div class="cj-cab-h"><div style="flex:1"><b>' + esc(s.tipo) + '</b><small>' + (s.nombre ? esc(s.nombre) + ' · ' : '') + 'frente ← → atrás · −0.5 dB</small></div>'
+      + (X().puedeEditar() ? '<button type="button" class="btn peq" data-bspl="' + s.id + '" title="Quitar ODF">✕</button>' : '') + '</div>';
+    for (let i = 1; i <= s.odf; i++) {
+      const kf = 's:' + s.id + ':' + i, kb = 's:' + s.id + ':' + (1000 + i), q = pot(kb) ?? pot(kf), usado = fusionDe(kf) || fusionDe(kb);
+      if (!usado && !mostrarOdf[s.id] && s.odf > 12 && i > 4) continue; // los grandes: se ven los usados y los primeros
+      h += '<div class="cj-h odf' + (sel === kf || sel === kb ? ' sel' : '') + '"><i class="cj-p' + (fusionDe(kf) ? ' usado' : '') + '" data-k="' + kf + '" data-lado="l" style="margin-right:6px"></i><span style="flex:1">Puerto ' + i + '</span>'
+        + '<span class="cj-db" style="color:' + X().colorDbm(q) + '">' + dbm(q) + '</span><i class="cj-p' + (fusionDe(kb) ? ' usado' : '') + '" data-k="' + kb + '" data-lado="r"></i></div>';
+    }
+    if (!mostrarOdf[s.id] && s.odf > 12) h += '<div class="cj-tubo" data-odf-todo="' + s.id + '">▸ Ver los ' + s.odf + ' puertos</div>';
     return h + '</div>';
   }
+  const mostrarOdf = {};
   function cuadroNap(e) {
     const d = e.datos || {}, n = d.puertos || 8, q = D().potencia.naps[e.id], cl = D().enNap.filter((c) => c.nap_id === e.id);
     let h = '<div class="cj-caja cj-nap"><div class="cj-h ent' + (sel === 'nap' ? ' sel' : '') + '" data-k="nap"><i class="cj-p' + (fusionDe('nap') ? ' usado' : '') + '" data-k="nap"></i>'
@@ -198,15 +219,16 @@
     const sp = (D().splitters || []).filter((s) => s.elemento_id === eid), pe = X().puedeEditar();
     const scroll = raiz.querySelector('.cj-scroll'), sy = scroll ? scroll.scrollTop : 0, sx = scroll ? scroll.scrollLeft : 0;
     raiz.innerHTML = '<div class="cj-top"><h3>' + esc(e.nombre || D().TIPOS[e.tipo] + ' #' + e.id) + ' <small style="font-weight:400;color:#64748b">' + D().TIPOS[e.tipo] + '</small></h3>'
-      + (pe ? '<button type="button" class="btn peq" data-a="spl">＋ Splitter</button><button type="button" class="btn peq" data-a="parear">⇄ Parear</button>' : '')
+      + (pe && e.tipo === 'olt' ? '<button type="button" class="btn peq" data-a="odf">＋ ODF</button>' : '') + (pe ? '<button type="button" class="btn peq" data-a="spl">＋ Splitter</button><button type="button" class="btn peq" data-a="parear">⇄ Parear</button>' : '')
       + '<button type="button" class="btn peq" data-a="cerrar">✕</button></div>'
       + '<div class="cj-scroll"><div class="cj-lienzo"><svg class="cj-svg"></svg>'
-      + '<div class="cj-col izq">' + (izq.map((x) => cuadroCable(x, abiertos)).join('') || '<div class="cj-vacio">Ningún cable trae potencia aquí</div>') + '</div>'
-      + '<div class="cj-col cj-cen">' + (e.tipo === 'olt' ? cuadroOlt(e) : '') + sp.map(cuadroSplitter).join('') + (pe ? '<button type="button" class="cj-vacio cj-mas" data-a="spl">＋ ' + (sp.length ? 'Otro splitter' : 'Agregar splitter') + '<br><small>desbalanceado o balanceado</small></button>' : '') + '</div>'
+      + '<div class="cj-col izq">' + (e.tipo === 'olt' ? cuadroOlt(e) + izq.map((x) => cuadroCable(x, abiertos)).join('') : izq.map((x) => cuadroCable(x, abiertos)).join('') || '<div class="cj-vacio">Ningún cable trae potencia aquí</div>') + '</div>'
+      + '<div class="cj-col cj-cen">' + sp.map((x) => (x.odf ? cuadroOdf(x) : cuadroSplitter(x))).join('') + (pe && e.tipo === 'olt' && !sp.some((x) => x.odf) ? '<button type="button" class="cj-vacio cj-mas" data-a="odf">＋ Agregar ODF<br><small>si el PON pasa por un patch panel</small></button>' : '') + (pe ? '<button type="button" class="cj-vacio cj-mas" data-a="spl">＋ ' + (sp.length ? 'Otro splitter' : 'Agregar splitter') + '<br><small>desbalanceado o balanceado</small></button>' : '') + '</div>'
       + '<div class="cj-col der">' + (der.map((x) => cuadroCable(x, abiertos)).join('') || '<div class="cj-vacio">Ningún cable sale de aquí. Dibuja en el mapa el cable que pasa o sale de esta caja (hasta 30 m).</div>') + '</div>'
       + (e.tipo === 'nap' ? cuadroNap(e) : '') + '</div></div>' + (pe ? '<div class="cj-barra" hidden></div>' : '');
     const s2 = raiz.querySelector('.cj-scroll'); s2.scrollTop = sy; s2.scrollLeft = sx;
-    raiz.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => ({ cerrar: cerrarCaja, spl: nuevoSplitter, parear: () => parear() })[b.dataset.a]()));
+    raiz.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => ({ cerrar: cerrarCaja, spl: nuevoSplitter, odf: nuevoOdf, parear: () => parear() })[b.dataset.a]()));
+    raiz.querySelectorAll('[data-odf-todo]').forEach((t) => (t.onclick = () => { mostrarOdf[t.dataset.odfTodo] = true; pintar(); }));
     raiz.querySelectorAll('[data-tubo]').forEach((t) => (t.onclick = () => { abiertos[t.dataset.tubo] = t.dataset.ab !== '1'; pintar(); }));
     if (pe) raiz.querySelectorAll('[data-puerto]').forEach((t) => (t.onclick = () => puertoNap(Number(t.dataset.puerto))));
     raiz.querySelectorAll('[data-largo]').forEach((c) => (c.onchange = async () => { const r = await X().post('/fibra/pasa', { elemento_id: eid, cable: Number(c.dataset.largo), pasa: c.checked }); if (r.error) return aviso(esc(r.error)); recargar(); }));
@@ -214,6 +236,7 @@
     raiz.querySelectorAll('[data-bspl]').forEach((b) => (b.onclick = async () => { if (!(await X().siNo('¿Quitar este splitter? Se quitan sus fusiones.'))) return; const r = await X().post('/fibra/splitters/' + b.dataset.bspl + '/borrar'); if (r.error) return aviso(r.error); recargar(); }));
     if (pe) raiz.querySelectorAll('.cj-h[data-k]').forEach((r) => (r.onclick = () => { if (arrastre.hecho) { arrastre.hecho = false; return; } tocar(r.dataset.k); }));
     if (pe) raiz.querySelectorAll('.cj-p[data-k]').forEach((p) => (p.onpointerdown = (ev) => empezarArrastre(ev, p.dataset.k)));
+    if (pe) raiz.querySelectorAll('.cj-h.odf .cj-p').forEach((p) => (p.onclick = (ev) => { ev.stopPropagation(); if (arrastre.hecho) { arrastre.hecho = false; return; } tocar(p.dataset.k); }));
     lineas();
     if (sel) aviso('Elegiste <b>' + nombrePunta(sel) + '</b>. Toca el hilo o puerto con el que se fusiona.', [['Cancelar', () => { sel = null; pintar(); }]]);
   }
@@ -222,7 +245,7 @@
     const lz = raiz.querySelector('.cj-lienzo'), svg = raiz.querySelector('.cj-svg'); if (!lz || !svg) return;
     const R = lz.getBoundingClientRect(); svg.setAttribute('width', lz.scrollWidth); svg.setAttribute('height', lz.scrollHeight);
     const punto = (k) => { const el = lz.querySelector('.cj-p[data-k="' + k + '"]'); if (!el) return null; const r = el.getBoundingClientRect(), fila = el.closest('.cj-h');
-      const lado = fila.classList.contains('ent') && fila.closest('.cj-nap') ? 't' : fila.classList.contains('ent') ? 'l' : fila.classList.contains('sal') ? 'r' : fila.closest('.der') ? 'l' : 'r';
+      const lado = el.dataset.lado ? el.dataset.lado : fila.classList.contains('ent') && fila.closest('.cj-nap') ? 't' : fila.classList.contains('ent') ? 'l' : fila.classList.contains('sal') ? 'r' : fila.closest('.der') ? 'l' : 'r';
       return { x: r.left + r.width / 2 - R.left, y: r.top + r.height / 2 - R.top, lado }; };
     const ctrl = (p, d) => (p.lado === 'r' ? [p.x + d, p.y] : p.lado === 'l' ? [p.x - d, p.y] : [p.x, p.y - d]);
     let h = '';
@@ -306,6 +329,14 @@
       + '<div class="pie-form"><button type="button" class="btn" data-x>Cancelar</button><button class="btn prim">Agregar</button></div></form>', (d) => {
       const f = d.querySelector('form');
       f.onsubmit = async (ev) => { ev.preventDefault(); const r = await X().post('/fibra/splitters', { elemento_id: eid, tipo: f.tipo.value, nombre: f.nombre.value }); if (r.error) { d.querySelector('#cj-err').textContent = r.error; return; } d.remove(); recargar(); };
+    });
+  }
+  function nuevoOdf() {
+    dialogo('<h3 style="margin-top:0">ODF en la central</h3><form class="campos" style="grid-template-columns:1fr"><div class="campo"><label>Puertos</label><select name="puertos">' + [12, 24, 48, 72, 96, 144].map((n) => '<option' + (n === 24 ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></div>'
+      + '<div class="campo"><label>Nombre (opcional)</label><input name="nombre" placeholder="Ej.: ODF rack 1"></div><div class="ayuda">Al frente conectas el PON (con el patch cord) y atrás el hilo del cable que sale. Resta 0.5 dB.</div><div class="ayuda" id="cj-err" style="color:#b91c1c"></div>'
+      + '<div class="pie-form"><button type="button" class="btn" data-x>Cancelar</button><button class="btn prim">Agregar</button></div></form>', (d) => {
+      const f = d.querySelector('form');
+      f.onsubmit = async (ev) => { ev.preventDefault(); const r = await X().post('/fibra/splitters', { elemento_id: eid, tipo: 'odf', puertos: f.puertos.value, nombre: f.nombre.value }); if (r.error) { d.querySelector('#cj-err').textContent = r.error; return; } d.remove(); recargar(); };
     });
   }
   // Poner o quitar el cliente de un puerto de la NAP

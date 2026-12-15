@@ -22,6 +22,13 @@
   .pop-acc { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
   .pop-acc a, .pop-acc button { font-size: 12px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--borde); background: #fff; color: inherit; text-decoration: none; cursor: pointer; }
   .mp-btn-panel { display: none; }
+  /* secciones plegables con casilla para el paquete completo */
+  .mp-sec > h3 { display: flex; align-items: center; cursor: pointer; user-select: none; }
+  .mp-sec > h3 .mp-todo { margin-right: 8px !important; }
+  .mp-sec > h3::after { content: '▾'; margin-left: auto; font-size: 13px; transition: transform .15s; }
+  .mp-sec.plegado > h3::after { transform: rotate(-90deg); }
+  .mp-sec.plegado > :not(h3) { display: none !important; }
+  .mp-sec > h3 .mp-todo { width: 16px; height: 16px; margin: 0; flex: none; }
   @media (max-width: 860px) {
     .mapa-cont { grid-template-columns: 1fr; height: auto; }
     #mapa { height: 80vh; min-height: 480px; }
@@ -43,7 +50,8 @@
       <label class="mp-capa"><input type="checkbox" data-capa="olts" checked><span class="bolita" style="background:#7b4bd1;border-radius:3px"></span>OLT<span class="n" id="n-olts"></span></label>
     </div>
     <div class="mp-sec" id="fibra-panel"></div>
-    <div class="mp-sec"><a class="btn prim" href="/torre" style="width:100%;justify-content:center"><%- icono('Compass') %>Buscar torre con la cámara</a></div>
+    <div class="mp-sec" style="display:grid;gap:6px"><a class="btn prim" href="/torre" style="width:100%;justify-content:center"><%- icono('Compass') %>Buscar torre con la cámara</a>
+      <div id="torre-btns" style="display:none;gap:6px"><button type="button" class="btn peq" id="torre-nueva" style="flex:1;justify-content:center"><%- icono('RadioTower') %>Poner torre</button><button type="button" class="btn peq" id="torre-agrupar" style="flex:1;justify-content:center" title="Junta en una torre los AP y enlaces que están a menos de 30 m">Agrupar AP cercanos</button></div></div>
     <div class="mp-sec"><h3>Filtrar</h3>
       <select id="f-zona" style="margin-bottom:6px"><option value="">Todas las zonas</option><% zonas.forEach(z => { %><option value="<%= z.id %>"><%= z.nombre %></option><% }) %></select>
       <select id="f-router"><option value="">Todos los routers</option><% routers.forEach(r => { %><option value="<%= r.id %>"><%= r.nombre %></option><% }) %></select>
@@ -64,7 +72,7 @@
 (function () {
   const COL = { activo: '#2e9e5b', moroso: '#e0a100', suspendido: '#d64545', antena: '#1f6feb', router: '#14213d', olt: '#7b4bd1', caida: '#8a94a6' };
   const ICON = { ap: <%- json(icono('RadioTower')) %>, ptp: <%- json(icono('Radio')) %>, cpe: <%- json(icono('Wifi')) %>, router: <%- json(icono('Router')) %>, olt: <%- json(icono('Cable')) %> };
-  const TIPOS = { ap: 'Torre (AP)', ptp: 'Enlace', cpe: 'Antena de cliente' };
+  const TIPOS = { ap: 'AP', ptp: 'Enlace', cpe: 'Antena de cliente' };
   const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const bps = (n) => { if (n == null) return '—'; const u = ['bps', 'Kbps', 'Mbps', 'Gbps']; let i = 0; while (n >= 1000 && i < 3) { n /= 1000; i++; } return n.toFixed(i ? (n < 10 ? 2 : 1) : 0) + ' ' + u[i]; };
   const foco = <%- json(foco) %>;
@@ -106,7 +114,19 @@
       + (a.error ? '<div style="color:#d64545">Sin conexión</div>' : (a.senal != null ? '<div>Señal: <b>' + a.senal + ' dBm</b></div>' : ''))
       + (a.tipo === 'ap' ? '<div>Conectados: <b>' + a.conectados + '</b></div>' : '')
       + (a.consumo && a.consumo.bajada != null ? '<div>Consumo: ↓ ' + bps(a.consumo.bajada) + ' · ↑ ' + bps(a.consumo.subida) + '</div>' : '')
-      + '<div class="pop-acc"><a href="/antenas/' + a.id + '">Ver antena</a>' + llegar(a) + mover('antena', a.id) + '</div>';
+      + '<div class="pop-acc"><a href="/antenas/' + a.id + '">Ver antena</a>' + llegar(a) + mover('antena', a.id) + (datos.puedeUbicar && ['ap', 'ptp'].includes(a.tipo) && datos.torres.length ? '<button type="button" data-a-torre="' + a.id + '">Poner en una torre</button>' : '') + '</div>';
+  }
+  // Torre: un solo punto con sus AP y enlaces adentro
+  const equiposDe = (t) => datos.antenas.filter((a) => a.torre_id === t.id);
+  function popTorre(t) {
+    const eq = equiposDe(t), pu = datos.puedeUbicar, cx = eq.reduce((s, a) => s + (a.conectados || 0), 0), caidos = eq.filter((a) => a.error).length;
+    const sueltos = pu ? datos.antenas.filter((a) => !a.torre_id && ['ap', 'ptp'].includes(a.tipo)).map((a) => ({ a, d: conUbic(a) ? mapa.distance([a.lat, a.lng], [t.lat, t.lng]) : 1e9 })).sort((x, y) => x.d - y.d).slice(0, 40) : [];
+    return '<div class="pop-t" data-torre-nom="' + t.id + '">' + esc(t.nombre) + '</div><div>' + eq.length + ' equipo' + (eq.length === 1 ? '' : 's') + ' · <b>' + cx + '</b> cliente' + (cx === 1 ? '' : 's') + ' conectado' + (cx === 1 ? '' : 's') + (caidos ? ' · <b style="color:#d64545">' + caidos + ' sin conexión</b>' : '') + '</div>'
+      + '<div style="margin-top:6px;max-height:220px;overflow:auto">' + (eq.map((a) => '<div style="display:flex;gap:6px;align-items:center;padding:5px 0;border-top:1px solid var(--borde)"><span style="color:' + (a.error ? COL.caida : COL.antena) + ';display:inline-flex;width:16px">' + (ICON[a.tipo] || ICON.ap) + '</span>'
+        + '<div style="flex:1;min-width:0"><a href="/antenas/' + a.id + '"><b>' + esc(a.nombre) + '</b></a><br><small>' + (TIPOS[a.tipo] || '') + ' · ' + esc(a.ip) + (a.error ? ' · <span style="color:#d64545">sin conexión</span>' : a.tipo === 'ap' ? ' · ' + a.conectados + ' conectados' : a.senal != null ? ' · ' + a.senal + ' dBm' : '') + '</small></div>'
+        + (pu ? '<button type="button" data-torre-quitar="' + t.id + ':' + a.id + '" title="Sacar de la torre">✕</button>' : '') + '</div>').join('') || '<div class="ayuda" style="padding:4px 0">Todavía no tiene equipos.</div>') + '</div>'
+      + (pu && sueltos.length ? '<div style="display:flex;gap:6px;margin-top:6px"><select data-torre-sel="' + t.id + '" style="flex:1;min-width:0;font-size:12px;padding:4px"><option value="">＋ Agregar AP o enlace…</option>' + sueltos.map((x) => '<option value="' + x.a.id + '">' + esc(x.a.nombre) + (x.d < 1e9 ? ' · ' + (x.d < 1000 ? Math.round(x.d) + ' m' : (x.d / 1000).toFixed(1) + ' km') : ' · sin ubicación') + '</option>').join('') + '</select><button type="button" data-torre-add="' + t.id + '">Agregar</button></div>' : '')
+      + '<div class="pop-acc">' + llegar(t) + mover('torre', t.id) + (pu ? '<button type="button" data-torre-ren="' + t.id + '">Cambiar nombre</button><button type="button" data-torre-borrar="' + t.id + '">Borrar torre</button>' : '') + '</div>';
   }
   function popRouter(r) { return '<div class="pop-t">' + esc(r.nombre) + '</div><div>Router' + (r.vpn_ip ? ' · VPN ' + esc(r.vpn_ip) : '') + '</div><div class="pop-acc"><a href="/routers/' + r.id + '/ver">Ver router</a>' + llegar(r) + mover('router', r.id) + '</div>'; }
   function popOlt(o) { return '<div class="pop-t">' + esc(o.nombre) + '</div><div>OLT' + (o.modelo ? ' ' + esc(o.modelo) : '') + ' · ' + o.en_linea + '/' + o.total + ' ONU en línea</div><div class="pop-acc"><a href="/olt">Ver OLT</a>' + llegar(o) + mover('olt', o.id) + '</div>'; }
@@ -120,22 +140,41 @@
   function pintar(ajustar) {
     Object.values(capas).forEach((c) => c.clearLayers()); porClave = {};
     const n = { activo: 0, moroso: 0, suspendido: 0, antenas: 0, routers: 0, olts: 0 }, sin = [], puntos = [];
-    const antPorId = new Map(datos.antenas.map((a) => [a.id, a]));
+    const antPorId = new Map(datos.antenas.map((a) => [a.id, a])), torPorId = new Map((datos.torres || []).map((t) => [t.id, t]));
+    // un equipo en una torre se dibuja en la torre
+    const enTorre = (a) => a && a.torre_id && torPorId.get(a.torre_id) && conUbic(torPorId.get(a.torre_id)) ? torPorId.get(a.torre_id) : null;
+    const lugar = (a) => { const t = enTorre(a); return t ? [t.lat, t.lng] : [a.lat, a.lng]; };
     for (const c of datos.clientes.filter(pasaFiltro)) {
       if (!conUbic(c)) { sin.push(['cliente', c]); continue; }
       const est = estadoCli(c); n[est]++;
       const m = L.circleMarker([c.lat, c.lng], { radius: 7, color: '#fff', weight: 2, fillColor: COL[est], fillOpacity: 1 }).bindPopup(() => popCliente(c)).bindTooltip(esc(c.nombre));
       capas[est].addLayer(m); if (!c.cx) porClave['cliente:' + c.id] = m; puntos.push([c.lat, c.lng]);
       const ap = c.ap && antPorId.get(c.ap);
-      if (ap && conUbic(ap)) capas.lineas.addLayer(L.polyline([[c.lat, c.lng], [ap.lat, ap.lng]], { color: c.conectada ? '#8a94a6' : '#d64545', weight: 1.5, dashArray: '4 4', opacity: .8 }));
+      if (ap && (conUbic(ap) || enTorre(ap))) capas.lineas.addLayer(L.polyline([[c.lat, c.lng], lugar(ap)], { color: c.conectada ? '#8a94a6' : '#d64545', weight: 1.5, dashArray: '4 4', opacity: .8 }));
+    }
+    for (const t of datos.torres || []) {
+      if (!conUbic(t)) continue;
+      const eq = equiposDe(t), vis = eq.filter(pasaFiltro); if (eq.length && !vis.length) continue;
+      n.antenas++;
+      const caido = eq.length && eq.every((a) => a.error), algo = eq.some((a) => a.error), cx = eq.reduce((s, a) => s + (a.conectados || 0), 0);
+      const ic = L.divIcon({ className: '', html: '<div class="icono-mapa" style="background:' + (caido ? COL.caida : COL.antena) + ';width:36px;height:36px;position:relative">' + ICON.ap
+        + '<span style="position:absolute;top:-7px;right:-9px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:' + (algo ? '#d64545' : '#14213d') + ';color:#fff;font:700 10px/18px system-ui;text-align:center;border:2px solid #fff">' + eq.length + '</span></div>', iconSize: [36, 36], iconAnchor: [18, 18], popupAnchor: [0, -16] });
+      const m = L.marker([t.lat, t.lng], { icon: ic, zIndexOffset: 600 }).bindPopup(() => popTorre(t), { maxWidth: 320 }).bindTooltip(esc(t.nombre) + ' · ' + eq.length + ' equipos · ' + cx + ' conectados');
+      capas.antenas.addLayer(m); porClave['torre:' + t.id] = m; puntos.push([t.lat, t.lng]);
     }
     for (const a of datos.antenas.filter(pasaFiltro)) {
+      const otraT = a.enlace_id && antPorId.get(a.enlace_id);
+      if (enTorre(a)) { // va dentro de su torre; solo se dibuja la línea del enlace
+        if (otraT && (conUbic(otraT) || enTorre(otraT)) && (a.id < otraT.id || otraT.enlace_id !== a.id) && enTorre(otraT) !== enTorre(a)) capas.antenas.addLayer(L.polyline([lugar(a), lugar(otraT)], { color: a.error || otraT.error ? COL.caida : COL.antena, weight: 4, opacity: .85 }).bindTooltip(esc(a.nombre) + ' ↔ ' + esc(otraT.nombre)));
+        porClave['antena:' + a.id] = porClave['torre:' + a.torre_id];
+        continue;
+      }
       if (!conUbic(a)) { if (a.tipo !== 'cpe') sin.push(['antena', a]); continue; }
       n.antenas++;
       const m = L.marker([a.lat, a.lng], { icon: iconoDe(a.tipo, a.error ? COL.caida : COL.antena, ICON[a.tipo] || ICON.ap), zIndexOffset: 500 }).bindPopup(() => popAntena(a)).bindTooltip(esc(a.nombre));
       capas.antenas.addLayer(m); porClave['antena:' + a.id] = m; puntos.push([a.lat, a.lng]);
       const otra = a.enlace_id && antPorId.get(a.enlace_id);
-      if (otra && conUbic(otra) && (a.id < otra.id || otra.enlace_id !== a.id)) capas.antenas.addLayer(L.polyline([[a.lat, a.lng], [otra.lat, otra.lng]], { color: a.error || otra.error ? COL.caida : COL.antena, weight: 4, opacity: .85 }).bindTooltip(esc(a.nombre) + ' ↔ ' + esc(otra.nombre)));
+      if (otra && !enTorre(otra) && conUbic(otra) && (a.id < otra.id || otra.enlace_id !== a.id)) capas.antenas.addLayer(L.polyline([[a.lat, a.lng], [otra.lat, otra.lng]], { color: a.error || otra.error ? COL.caida : COL.antena, weight: 4, opacity: .85 }).bindTooltip(esc(a.nombre) + ' ↔ ' + esc(otra.nombre)));
     }
     for (const r of datos.routers.filter((r) => !document.getElementById('f-router').value || String(r.id) === document.getElementById('f-router').value)) {
       if (!conUbic(r)) { sin.push(['router', r]); continue; }
@@ -163,9 +202,11 @@
   let ubicando = null;
   const aviso = document.getElementById('aviso');
   function empezarUbicar(clave) {
-    const [tipo, id] = clave.split(':'); const lista = { cliente: datos.clientes, antena: datos.antenas, router: datos.routers, olt: datos.olts }[tipo];
+    if (clave === 'torre:nueva') { ubicando = { tipo: 'torre', nueva: true, x: { nombre: 'la torre nueva' } }; mapa.closePopup();
+      document.getElementById('aviso-txt').textContent = 'Toca en el mapa dónde está la torre'; clearTimeout(avisoT); botonesAviso(true); aviso.style.display = 'flex'; mapa.getContainer().style.cursor = 'crosshair'; return; }
+    const [tipo, id] = clave.split(':'); const lista = { cliente: datos.clientes, antena: datos.antenas, router: datos.routers, olt: datos.olts, torre: datos.torres }[tipo];
     const x = lista.find((y) => String(y.id) === id); if (!x) return;
-    ubicando = { tipo, x }; mapa.closePopup();
+    ubicando = { tipo, x }; mapa.closePopup(); clearTimeout(avisoT); botonesAviso(true);
     document.getElementById('aviso-txt').textContent = 'Toca en el mapa dónde está ' + x.nombre;
     aviso.style.display = 'flex'; mapa.getContainer().style.cursor = 'crosshair';
     document.getElementById('mapa').scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -173,9 +214,10 @@
   function terminarUbicar() { ubicando = null; aviso.style.display = 'none'; mapa.getContainer().style.cursor = ''; }
   async function guardar(lat, lng) {
     const u = ubicando; terminarUbicar();
+    if (u.nueva) { const r = await postJ('/mapa/torres', { lat, lng }); if (r.error) return aviso2(r.error); await recargarDatos(); const m = porClave['torre:' + r.id]; if (m) m.openPopup(); return; }
     const r = await fetch('/mapa/ubicar', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ tipo: u.tipo, id: u.x.id, lat, lng }) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo guardar' }));
     if (r.error) return alert(r.error);
-    u.x.lat = r.lat; u.x.lng = r.lng; pintar(false);
+    u.x.lat = r.lat; u.x.lng = r.lng; if (u.tipo === 'torre') equiposDe(u.x).forEach((a) => { a.lat = r.lat; a.lng = r.lng; }); pintar(false);
     const m = porClave[u.tipo + ':' + u.x.id]; if (m) { mapa.setView([r.lat, r.lng], Math.max(mapa.getZoom(), 16)); m.openPopup(); }
   }
   mapa.on('click', (e) => { if (ubicando) guardar(e.latlng.lat, e.latlng.lng); });
@@ -187,6 +229,65 @@
     empezarUbicar(b.dataset.ubicar || b.dataset.mover);
   });
 
+  const postJ = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json()).catch(() => ({ error: 'No se pudo conectar' }));
+  const botonesAviso = (si) => ['aviso-gps', 'aviso-cancelar'].forEach((id) => (document.getElementById(id).style.display = si ? '' : 'none'));
+  let avisoT = null;
+  const aviso2 = (t) => { const x = document.getElementById('aviso-txt'); x.textContent = t; botonesAviso(false); aviso.style.display = 'flex'; clearTimeout(avisoT); avisoT = setTimeout(() => { if (!ubicando) aviso.style.display = 'none'; botonesAviso(true); }, 3500); };
+  const siNo = (t) => (window.fibraCaja && window.fibraCaja.siNo ? window.fibraCaja.siNo(t) : Promise.resolve(true));
+  async function recargarDatos() { datos = await fetch('/mapa/datos').then((r) => r.json()); pintar(false); }
+  async function reabrirTorre(id) { await recargarDatos(); const m = porClave['torre:' + id]; if (m) m.openPopup(); }
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-torre-add],[data-torre-quitar],[data-torre-borrar],[data-torre-ren],[data-a-torre]'); if (!b) return;
+    if (b.dataset.torreAdd) { const sel = document.querySelector('[data-torre-sel="' + b.dataset.torreAdd + '"]'); if (!sel || !sel.value) return;
+      const r = await postJ('/mapa/torres/' + b.dataset.torreAdd + '/equipo', { antena_id: sel.value }); if (r.error) return aviso2(r.error); return reabrirTorre(b.dataset.torreAdd); }
+    if (b.dataset.torreQuitar) { const [t, a] = b.dataset.torreQuitar.split(':'); const r = await postJ('/mapa/torres/' + t + '/equipo', { antena_id: a, quitar: 1 }); if (r.error) return aviso2(r.error); return reabrirTorre(t); }
+    if (b.dataset.torreBorrar) { const t = datos.torres.find((x) => String(x.id) === b.dataset.torreBorrar);
+      if (!(await siNo('¿Borrar la torre ' + (t ? t.nombre : '') + '? Sus equipos no se borran: quedan sueltos en el mapa.'))) return;
+      const r = await postJ('/mapa/torres/' + b.dataset.torreBorrar + '/borrar'); if (r.error) return aviso2(r.error); mapa.closePopup(); return recargarDatos(); }
+    if (b.dataset.torreRen) { const tit = document.querySelector('[data-torre-nom="' + b.dataset.torreRen + '"]'); if (!tit) return; const t = datos.torres.find((x) => String(x.id) === b.dataset.torreRen);
+      tit.innerHTML = '<form data-torre-form="' + t.id + '" style="display:flex;gap:4px"><input name="nombre" value="' + esc(t.nombre) + '" maxlength="60" style="flex:1;min-width:0;font-size:13px;padding:4px"><button style="font-size:12px">Guardar</button></form>';
+      const f = tit.querySelector('form'); f.nombre.focus(); f.nombre.select();
+      f.onsubmit = async (ev) => { ev.preventDefault(); const r = await postJ('/mapa/torres/' + t.id, { nombre: f.nombre.value }); if (r.error) return aviso2(r.error); reabrirTorre(t.id); }; return; }
+    if (b.dataset.aTorre) { const a = datos.antenas.find((x) => String(x.id) === b.dataset.aTorre); if (!a) return;
+      const cerca = datos.torres.filter(conUbic).map((t) => ({ t, d: conUbic(a) ? mapa.distance([a.lat, a.lng], [t.lat, t.lng]) : 0 })).sort((x, y) => x.d - y.d);
+      b.outerHTML = '<span style="display:flex;gap:4px;width:100%"><select data-a-torre-sel style="flex:1;font-size:12px">' + cerca.map((x) => '<option value="' + x.t.id + '">' + esc(x.t.nombre) + (x.d ? ' · ' + Math.round(x.d) + ' m' : '') + '</option>').join('') + '</select><button type="button" data-a-torre-ok="' + a.id + '">Poner</button></span>'; }
+  });
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-a-torre-ok]'); if (!b) return; const t = b.parentNode.querySelector('select').value;
+    const r = await postJ('/mapa/torres/' + t + '/equipo', { antena_id: b.dataset.aTorreOk }); if (r.error) return aviso2(r.error); reabrirTorre(t);
+  });
+  // Secciones del panel: se pliegan tocando el título (se recuerda) y la casilla del título prende o apaga todo el paquete
+  const PLEG = (() => { try { return JSON.parse(localStorage.getItem('mapa_plegado') || '{}'); } catch { return {}; } })();
+  const panelEl = document.getElementById('panel');
+  const nomSec = (sec) => sec.id || (sec.querySelector('h3') ? sec.querySelector('h3').textContent.trim() : '');
+  const casillas = (sec) => [...sec.querySelectorAll('input[data-capa],input[data-fcapa]')];
+  function prepararSecciones() {
+    panelEl.querySelectorAll('.mp-sec').forEach((sec) => {
+      const h = sec.querySelector(':scope > h3'); if (!h) return;
+      sec.classList.toggle('plegado', !!PLEG[nomSec(sec)]);
+      const cs = casillas(sec); if (!cs.length) return;
+      let t = h.querySelector('.mp-todo'); if (!t) { t = document.createElement('input'); t.type = 'checkbox'; t.className = 'mp-todo'; t.title = 'Mostrar u ocultar todo'; h.prepend(t); }
+      const on = cs.filter((c) => c.checked).length; t.checked = on === cs.length; t.indeterminate = on > 0 && on < cs.length;
+    });
+  }
+  panelEl.addEventListener('click', (e) => {
+    const t = e.target.closest('.mp-todo');
+    if (t) { e.stopPropagation(); const sec = t.closest('.mp-sec'); casillas(sec).forEach((c) => { if (c.checked !== t.checked) { c.checked = t.checked; c.dispatchEvent(new Event('change', { bubbles: true })); } }); setTimeout(prepararSecciones, 0); return; }
+    const h = e.target.closest('.mp-sec > h3'); if (!h) return;
+    const sec = h.parentNode; sec.classList.toggle('plegado'); PLEG[nomSec(sec)] = sec.classList.contains('plegado');
+    try { localStorage.setItem('mapa_plegado', JSON.stringify(PLEG)); } catch { /* sin almacenamiento */ }
+  });
+  panelEl.addEventListener('change', (e) => { if (e.target.matches('input[data-capa],input[data-fcapa]')) setTimeout(prepararSecciones, 0); });
+  new MutationObserver(() => prepararSecciones()).observe(document.getElementById('fibra-panel'), { childList: true });
+  prepararSecciones();
+
+  document.getElementById('torre-nueva').onclick = () => empezarUbicar('torre:nueva');
+  document.getElementById('torre-agrupar').onclick = async () => {
+    if (!(await siNo('¿Juntar en torres los AP y enlaces que están a menos de 30 m entre ellos? Los que ya están en una torre no se tocan.'))) return;
+    const r = await postJ('/mapa/torres/agrupar', { metros: 30 }); if (r.error) return aviso2(r.error);
+    aviso2(r.nuevas || r.puestos ? r.nuevas + ' torre(s) nueva(s), ' + r.puestos + ' equipo(s) agrupado(s)' : 'No hay AP juntos para agrupar'); recargarDatos();
+  };
+
   // Capas y filtros
   document.querySelectorAll('[data-capa]').forEach((c) => c.onchange = () => { const g = capas[c.dataset.capa]; c.checked ? g.addTo(mapa) : g.remove(); });
   ['f-zona', 'f-router'].forEach((id) => document.getElementById(id).onchange = () => pintar(true));
@@ -195,7 +296,7 @@
   const buscar = document.getElementById('buscar'), res = document.getElementById('resultados');
   buscar.oninput = () => {
     const q = buscar.value.trim().toLowerCase(); if (q.length < 2) { res.innerHTML = ''; return; }
-    const items = [...datos.clientes.map((c) => ['cliente', c, c.nombre + ' ' + c.codigo + ' ' + (c.ip || '')]), ...datos.antenas.map((a) => ['antena', a, a.nombre + ' ' + a.ip]), ...datos.routers.map((r) => ['router', r, r.nombre])]
+    const items = [...datos.clientes.map((c) => ['cliente', c, c.nombre + ' ' + c.codigo + ' ' + (c.ip || '')]), ...datos.antenas.map((a) => ['antena', a, a.nombre + ' ' + a.ip]), ...datos.routers.map((r) => ['router', r, r.nombre]), ...(datos.torres || []).map((t) => ['torre', t, t.nombre])]
       .filter(([, , t]) => t.toLowerCase().includes(q)).slice(0, 12);
     res.innerHTML = items.map(([t, x]) => '<button type="button" class="mp-item" data-ir="' + t + ':' + x.id + '"><span><b>' + esc(x.nombre) + '</b><br><small>' + (conUbic(x) ? 'Ver en el mapa' : 'Sin ubicación' + (datos.puedeUbicar ? ' · tocar para ubicar' : '')) + '</small></span></button>').join('') || '<small class="ayuda">Nada encontrado</small>';
   };
@@ -206,7 +307,7 @@
   });
 
   fetch('/mapa/datos').then((r) => r.json()).then((d) => {
-    datos = d; pintar(true);
+    datos = d; pintar(true); if (d.puedeUbicar) document.getElementById('torre-btns').style.display = 'flex';
     if (foco) { const m = porClave[foco.tipo + ':' + foco.id]; if (m) { mapa.setView(m.getLatLng(), 17); m.openPopup(); } else if (d.puedeUbicar) empezarUbicar(foco.tipo + ':' + foco.id); }
   });
 })();

@@ -28,7 +28,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS fibra_splitters (id INTEGER PRIMARY KEY, ele
   creado TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
 for (const c of ['nap_id', 'nap_puerto']) if (!db.prepare('PRAGMA table_info(clientes)').all().some((x) => x.name === c)) db.exec(`ALTER TABLE clientes ADD COLUMN ${c} INTEGER`);
 
-const TIPOS = { olt: 'OLT', nap: 'NAP', mufa: 'Mufa', reserva: 'Reserva', poste: 'Poste', splitter: 'Splitter', otro: 'Otro' };
+// 'olt' es la Central: adentro van una o varias OLT del sistema, ODF y los cables que salen
+const TIPOS = { olt: 'Central', nap: 'NAP', mufa: 'Mufa', reserva: 'Reserva', poste: 'Poste', splitter: 'Splitter', otro: 'Otro' };
 const CABLES = { troncal: 'Troncal', distribucion: 'Distribución', drop: 'Drop (al cliente)' };
 const USOS = { libre: 'Libre', potencia: 'Lleva potencia', reservado: 'Reservado', danado: 'Dañado' };
 // Código de colores de los hilos (TIA-598): se repite en cada tubo de 12
@@ -56,7 +57,19 @@ function splitterDe(t) {
 // Splitter de los puertos de la NAP: el que se le puso, o si no, 1xN según sus puertos (estimado)
 const splitterNap = (e) => { const d = e.datos || {}; return d.splitter && !splitterDe(d.splitter).error ? d.splitter : '1x' + (d.puertos || 8); };
 const perdidaSplitter = (t) => { const x = splitterDe(t); return x && !x.error ? x.perdida || 0 : 0; };
-const salidasSplitter = (t) => { const x = splitterDe(t); return x && !x.error ? x.salidas : 0; };
+const salidasSplitter0 = (t) => { const x = splitterDe(t); return x && !x.error ? x.salidas : 0; };
+// ODF (patch panel) de la central: "ODF 24". Cada puerto tiene frente (k, hacia la OLT) y atrás (1000 + k, hacia el cable).
+const odfDe = (t) => { const m = /^ODF\s*(\d{1,3})$/i.exec(String(t || '').trim()); return m ? Number(m[1]) : 0; };
+const PERDIDA_ODF = 0.5;
+const salidasSplitter = (t) => odfDe(t) || salidasSplitter0(t);
+// OLT dentro de la central. Cada una tiene un "slot" fijo; el PON se guarda como slot * 1000 + puerto (la primera, slot 0, queda como antes).
+function oltsDe(e) {
+  const d = (typeof e.datos === 'string' ? (() => { try { return JSON.parse(e.datos || '{}'); } catch { return {}; } })() : e.datos) || {};
+  if (Array.isArray(d.olts)) return d.olts;
+  return [{ slot: 0, olt_id: d.olt_id || null, puertos: d.puertos || 8, potencia: d.potencia ?? 5, potencias: d.potencias || [] }];
+}
+const ponDe = (h) => ({ slot: Math.floor(h / 1000), n: h % 1000 });
+function ponValido(e, h) { const { slot, n } = ponDe(h), o = oltsDe(e).find((x) => x.slot === slot); return !!(o && n >= 1 && n <= (o.puertos || 8)); }
 // Lista para elegir en las fusiones
 const SPLITTERS = [...[2, 4, 8, 16, 32, 64].map((n) => ({ v: '1x' + n, t: '1x' + n + ' (−' + PERDIDA.splitter[n] + ' dB)' })),
   ...Object.entries(DESB).flatMap(([c, [pc, pg]]) => [{ v: `${c}/${100 - c}:${c}`, t: `${c}/${100 - c} · rama ${c}% (−${pc} dB)`, desb: true }, { v: `${c}/${100 - c}:${100 - c}`, t: `${c}/${100 - c} · rama ${100 - c}% (−${pg} dB)`, desb: true }])];
@@ -106,8 +119,10 @@ function datos() {
   const fusiones = db.prepare('SELECT * FROM fibra_fusiones ORDER BY id').all();
   const enNap = db.prepare("SELECT id, codigo, nombre, estado, nap_id, nap_puerto FROM clientes WHERE nap_id IS NOT NULL AND estado != 'retirado'").all();
   const tipos = tiposFibra();
-  let olts = []; try { olts = db.prepare('SELECT id, nombre FROM olts ORDER BY nombre').all(); } catch { /* sin OLT */ }
-  const splitters = db.prepare('SELECT * FROM fibra_splitters ORDER BY id').all().map((x) => ({ ...x, salidas: salidasSplitter(x.tipo), perdidas: Array.from({ length: salidasSplitter(x.tipo) }, (_, i) => perdidaSalida(x.tipo, i + 1)) }));
+  let olts = []; try { olts = db.prepare(`SELECT o.id, o.nombre, o.modelo, (SELECT COUNT(*) FROM onus u WHERE u.olt_id = o.id AND u.estado = 'en_linea') en_linea,
+    (SELECT COUNT(*) FROM onus u WHERE u.olt_id = o.id) total, (SELECT MAX(pon) FROM onus u WHERE u.olt_id = o.id) pons FROM olts o ORDER BY o.nombre`).all(); } catch { /* sin OLT */ }
+  const splitters = db.prepare('SELECT * FROM fibra_splitters ORDER BY id').all().map((x) => { const no = odfDe(x.tipo); return no ? { ...x, odf: no, salidas: no, perdidas: [] } : { ...x, salidas: salidasSplitter(x.tipo), perdidas: Array.from({ length: salidasSplitter(x.tipo) }, (_, i) => perdidaSalida(x.tipo, i + 1)) }; });
+  for (const e of elementos) if (e.tipo === 'olt') e.datos = { ...e.datos, olts: oltsDe(e) }; // la central siempre con su lista de OLT
   const pasan = db.prepare('SELECT * FROM fibra_pasan').all();
   return { proyectos, elementos, cables, fusiones, enNap, tipos, olts, splitters, pasan, cajas: cajasDe(elementos, cables, fusiones, pasan), potencia: potencias(elementos, cables, fusiones, tipos, splitters, pasan), SPLITTERS, TIPOS, CABLES, USOS, COLORES, PERDIDA };
 }
@@ -191,6 +206,7 @@ function ladosDe(c, e, cajas) {
 }
 // La luz sale de la OLT y viaja por los hilos. En cada caja donde el hilo tiene una fusión con lado, se corta ahí y sigue solo
 // por las fusiones (y los splitters de la caja). Las fusiones viejas, sin lado, no cortan: el hilo sigue derecho como antes.
+function oltNombre(id) { try { const o = db.prepare('SELECT nombre FROM olts WHERE id = ?').get(id); return o ? o.nombre : null; } catch { return null; } }
 function potencias(elementos, cables, fusiones, tipos, splitters = [], pasan = []) {
   const E = new Map(elementos.map((e) => [e.id, e])), C = new Map(cables.map((c) => [c.id, c])), T = new Map(tipos.map((t) => [t.id, t]));
   const S = new Map(splitters.map((x) => [x.id, x]));
@@ -222,6 +238,10 @@ function potencias(elementos, cables, fusiones, tipos, splitters = [], pasan = [
     marcar(e.id, p.t === 'c' ? 'c:' + p.cable + ':' + p.hilo + ':' + (p.lado || 'x') : p.k, dbm);
     if (p.t === 'c') return salir(p.cable, p.hilo, e, p.lado === 'fin' ? 1 : p.lado === 'ini' ? -1 : 0, dbm, origen);
     if (p.t === 'nap') { if (e.tipo === 'nap') { const sal = dbm - perdidaSplitter(splitterNap(e)); if (!naps[e.id] || naps[e.id].entrada < dbm) naps[e.id] = { entrada: r2(dbm + PERDIDA.fusion), salida: r2(sal), origen }; } return; }
+    if (p.t === 's' && odfDe((S.get(p.id) || {}).tipo)) { // ODF: del frente pasa atrás (y al revés) con la pérdida del conector
+      const otro = p.puerto > 1000 ? p.puerto - 1000 : p.puerto + 1000, q = { t: 's', id: p.id, puerto: otro, k: 's:' + p.id + ':' + otro }, v = dbm - PERDIDA_ODF;
+      marcar(e.id, q.k, v); cruzar(e, q, v, origen, null); return;
+    }
     if (p.t === 's' && p.puerto === 0) {
       const sp = S.get(p.id); if (!sp) return;
       for (let k = 1; k <= salidasSplitter(sp.tipo); k++) { const v = dbm - perdidaSalida(sp.tipo, k); marcar(e.id, 's:' + sp.id + ':' + k, v); cruzar(e, { t: 's', id: sp.id, puerto: k, k: 's:' + sp.id + ':' + k }, v, origen, null); }
@@ -277,9 +297,11 @@ function potencias(elementos, cables, fusiones, tipos, splitters = [], pasan = [
     const e = E.get(f.elemento_id); if (!e || e.tipo !== 'olt') continue;
     for (const s of ['a', 'b']) {
       const p = punta(f, s, e); if (p.t !== 'pon') continue;
-      const d = e.datos || {}, base = num((d.potencias || [])[p.n - 1]) ?? num(d.potencia) ?? 5;
+      const { slot, n } = ponDe(p.n), o = oltsDe(e).find((x) => x.slot === slot); if (!o) continue;
+      const base = num((o.potencias || [])[n - 1]) ?? num(o.potencia) ?? 5;
       marcar(e.id, p.k, base);
-      entrar(e, punta(f, s === 'a' ? 'b' : 'a', e), base - PERDIDA.fusion - perdidaSplitter(f.splitter), `${e.nombre || 'OLT'} · PON ${p.n}`, f);
+      const nomO = o.nombre || (o.olt_id && oltNombre(o.olt_id)) || 'OLT ' + (slot + 1);
+      entrar(e, punta(f, s === 'a' ? 'b' : 'a', e), base - PERDIDA.fusion - perdidaSplitter(f.splitter), `${e.nombre || 'Central'} · ${nomO} · PON ${n}`, f);
     }
   }
   return { hilos, naps, enElemento, puntas, llegan, entran };
@@ -332,15 +354,35 @@ function borrarProyecto(id, { conTodo = false } = {}) {
 
 // ---------- elementos ----------
 function guardarElemento(id, v, quien) {
+  if (id && v.tipo !== 'olt') { const a = db.prepare('SELECT tipo FROM fibra_elementos WHERE id = ?').get(Number(id)); if (a && a.tipo === 'olt') db.prepare('DELETE FROM fibra_fusiones WHERE elemento_id = ? AND cable_a = 0').run(Number(id)); }
   const tipo = TIPOS[v.tipo] ? v.tipo : 'otro';
   const lat = num(v.lat), lng = num(v.lng);
   if (lat == null || lng == null) throw new Error('Falta la ubicación');
   const d = {};
   if (tipo === 'olt') {
-    d.olt_id = num(v.olt_id) || null; d.puertos = Math.max(1, Math.min(128, Math.round(num(v.puertos) || 8)));
-    d.potencia = num(v.potencia) ?? 5;
-    let ps = v.potencias; if (typeof ps === 'string') ps = ps.split(',');
-    d.potencias = Array.from({ length: d.puertos }, (_, i) => { const x = Array.isArray(ps) ? num(ps[i]) : null; return x == null || x === d.potencia ? null : x; });
+    let lista = v.olts; if (typeof lista === 'string') { try { lista = JSON.parse(lista); } catch { lista = null; } }
+    if (!Array.isArray(lista)) lista = [{ slot: 0, olt_id: v.olt_id, puertos: v.puertos, potencia: v.potencia, potencias: v.potencias }];
+    const antes = id ? db.prepare('SELECT * FROM fibra_elementos WHERE id = ?').get(Number(id)) : null;
+    const viejas = antes && antes.tipo === 'olt' ? oltsDe(antes) : [];
+    let sig = Math.max(-1, ...viejas.map((o) => o.slot), ...lista.map((o) => (Number.isInteger(o.slot) ? o.slot : -1))) + 1;
+    const usados = new Set();
+    d.olts = lista.slice(0, 16).map((o) => {
+      const slot = Number.isInteger(o.slot) && o.slot >= 0 ? o.slot : sig++;
+      const puertos = Math.max(1, Math.min(128, Math.round(num(o.puertos) || 8))), potencia = num(o.potencia) ?? 5;
+      let ps = o.potencias; if (typeof ps === 'string') ps = ps.split(',');
+      const oid = num(o.olt_id) || null;
+      if (oid && usados.has(oid)) throw new Error('Pusiste la misma OLT dos veces');
+      if (oid) usados.add(oid);
+      return { slot, olt_id: oid, nombre: txt(o.nombre, 40), puertos, potencia, potencias: Array.from({ length: puertos }, (_, i) => { const x = Array.isArray(ps) ? num(ps[i]) : null; return x == null || x === potencia ? null : x; }) };
+    });
+    if (!d.olts.length) throw new Error('La central necesita al menos una OLT');
+    // Una OLT del sistema está en una sola central
+    for (const oid of usados) {
+      const otra = db.prepare("SELECT id, nombre, datos FROM fibra_elementos WHERE tipo = 'olt' AND id != ?").all(Number(id) || 0).find((x) => oltsDe(x).some((o) => o.olt_id === oid));
+      if (otra) throw new Error('Esa OLT ya está en la central ' + (otra.nombre || '#' + otra.id));
+    }
+    // Las OLT que se quitaron (o los PON que sobran) sueltan sus conexiones
+    if (antes) for (const f of db.prepare('SELECT * FROM fibra_fusiones WHERE elemento_id = ? AND cable_a = 0').all(antes.id)) if (!ponValido({ datos: d }, f.hilo_a)) db.prepare('DELETE FROM fibra_fusiones WHERE id = ?').run(f.id);
   }
   if (tipo === 'nap') { d.puertos = Math.max(1, Math.min(64, Math.round(num(v.puertos) || 8))); d.splitter = txt(v.splitter, 20) || '1x' + d.puertos; } // la NAP ya trae su splitter según los puertos
   if (tipo === 'splitter') d.splitter = txt(v.splitter, 20) || '1x8';
@@ -359,6 +401,23 @@ function borrarElemento(id) {
   db.prepare('DELETE FROM fibra_elementos WHERE id = ?').run(Number(id));
 }
 
+// OLT del sistema que ya están dentro de una central (en el mapa salen solo como la central)
+function oltsEnCentral() {
+  const r = new Map();
+  for (const e of db.prepare("SELECT * FROM fibra_elementos WHERE tipo = 'olt'").all()) for (const o of oltsDe(e)) if (o.olt_id) r.set(o.olt_id, e);
+  return r;
+}
+// Si hay una sola OLT en el sistema y una sola central sin OLT unida, se unen solas (una vez)
+function unirOltUnica() {
+  let olts = []; try { olts = db.prepare('SELECT id FROM olts').all(); } catch { return; }
+  const cs = db.prepare("SELECT * FROM fibra_elementos WHERE tipo = 'olt'").all();
+  if (olts.length !== 1 || cs.length !== 1) return;
+  const c = cs[0], l = oltsDe(c);
+  if (l.some((o) => o.olt_id) || l.length !== 1) return;
+  l[0].olt_id = olts[0].id;
+  const d = JSON.parse(c.datos || '{}'); delete d.olt_id; delete d.puertos; delete d.potencia; delete d.potencias; d.olts = l;
+  db.prepare('UPDATE fibra_elementos SET datos = ? WHERE id = ?').run(JSON.stringify(d), c.id);
+}
 // ---------- cables ----------
 function guardarCable(id, v, quien) {
   const antes = id ? db.prepare('SELECT * FROM fibra_cables WHERE id = ?').get(Number(id)) : null;
@@ -390,9 +449,9 @@ function fusionar(v) {
   if (spl) { const x = splitterDe(spl); if (x.error) throw new Error(x.error); if (x.desb && x.rama == null) throw new Error('Di por cuál rama sale (la del ' + x.familia.replace('/', '% o la del ') + '%)'); }
   // Puerto PON de la OLT → hilo de un cable
   if (v.puerto != null && v.puerto !== '') {
-    if (e.tipo !== 'olt') throw new Error('Los puertos PON son de la OLT');
+    if (e.tipo !== 'olt') throw new Error('Los puertos PON son de la central');
     const p = Math.round(num(v.puerto)), cb = db.prepare('SELECT * FROM fibra_cables WHERE id = ?').get(Number(v.cable_b)), hb = Math.round(num(v.hilo_b));
-    if (!(p >= 1 && p <= (dE.puertos || 8))) throw new Error('Ese puerto PON no existe');
+    if (!ponValido(e, p)) throw new Error('Ese puerto PON no existe');
     if (!cb || !(hb >= 1 && hb <= cb.hilos)) throw new Error('Elige el cable y el hilo');
     const usados = db.prepare('SELECT * FROM fibra_fusiones WHERE elemento_id = ? AND cable_a = 0 AND hilo_a = ?').all(e.id, p);
     if (usados.length && !(spl && cabeEnSplitter(spl, usados))) throw new Error(`El PON ${p} ya tiene salida (para sacar varias, usa el mismo splitter en todas)`);
@@ -427,11 +486,12 @@ function fusionar(v) {
 // ---------- caja gráfica: conectar dos puntas, parear en lote, splitters de caja ----------
 function leerPunta(e, x) {
   x = x || {};
-  if (x.t === 'pon') { const n = Math.round(num(x.n)); if (e.tipo !== 'olt' || !(n >= 1 && n <= ((JSON.parse(e.datos || '{}').puertos) || 8))) throw new Error('Ese puerto PON no existe'); return { cable: 0, hilo: n, lado: null, t: 'pon' }; }
+  if (x.t === 'pon') { const n = Math.round(num(x.n)); if (e.tipo !== 'olt' || !ponValido(e, n)) throw new Error('Ese puerto PON no existe'); return { cable: 0, hilo: n, lado: null, t: 'pon' }; }
   if (x.t === 'nap') { if (e.tipo !== 'nap') throw new Error('Solo la NAP tiene splitter de puertos'); return { cable: 0, hilo: 1, lado: null, t: 'nap' }; }
   if (x.t === 's') {
     const sp = db.prepare('SELECT * FROM fibra_splitters WHERE id = ? AND elemento_id = ?').get(Number(x.id), e.id); if (!sp) throw new Error('Ese splitter no está en esta caja');
-    const p = Math.round(num(x.puerto)); if (!(p >= 0 && p <= salidasSplitter(sp.tipo))) throw new Error('Ese puerto del splitter no existe');
+    const p = Math.round(num(x.puerto)), no = odfDe(sp.tipo);
+    if (no ? !((p >= 1 && p <= no) || (p >= 1001 && p <= 1000 + no)) : !(p >= 0 && p <= salidasSplitter(sp.tipo))) throw new Error(no ? 'Ese puerto del ODF no existe' : 'Ese puerto del splitter no existe');
     return { cable: -sp.id, hilo: p, lado: null, t: 's' };
   }
   const c = db.prepare('SELECT * FROM fibra_cables WHERE id = ?').get(Number(x.cable)); if (!c) throw new Error('Cable no encontrado');
@@ -472,6 +532,8 @@ function parear(v) {
 }
 function guardarSplitterCaja(v) {
   const e = db.prepare('SELECT * FROM fibra_elementos WHERE id = ?').get(Number(v.elemento_id)); if (!e) throw new Error('Caja no encontrada');
+  const no = odfDe(v.tipo) || (String(v.tipo || '').toLowerCase() === 'odf' ? Math.round(num(v.puertos) || 24) : 0);
+  if (no) { if (!(no >= 1 && no <= 144)) throw new Error('El ODF tiene de 1 a 144 puertos'); return Number(db.prepare('INSERT INTO fibra_splitters (elemento_id, tipo, nombre) VALUES (?, ?, ?)').run(e.id, 'ODF ' + no, txt(v.nombre, 40)).lastInsertRowid); }
   const x = splitterDe(v.tipo); if (!x || x.error) throw new Error((x && x.error) || 'Elige el splitter');
   return Number(db.prepare('INSERT INTO fibra_splitters (elemento_id, tipo, nombre) VALUES (?, ?, ?)').run(e.id, x.familia, txt(v.nombre, 40)).lastInsertRowid);
 }
@@ -500,4 +562,4 @@ function ponerEnPuerto(napId, puerto, codigo) {
   return c;
 }
 
-module.exports = { tiposFibra, pasaDeLargo, conectar, parear, guardarSplitterCaja, borrarSplitterCaja, potencias, cajasDe, guardarTipo, borrarTipo, perdidaSplitter, TIPOS, CABLES, USOS, COLORES, colorHilo, datos, guardarProyecto, borrarProyecto, guardarElemento, borrarElemento, guardarCable, borrarCable, fusionar, borrarFusion, ponerEnPuerto };
+module.exports = { unirOltUnica, oltsDe, odfDe, ponDe, oltsEnCentral, tiposFibra, pasaDeLargo, conectar, parear, guardarSplitterCaja, borrarSplitterCaja, potencias, cajasDe, guardarTipo, borrarTipo, perdidaSplitter, TIPOS, CABLES, USOS, COLORES, colorHilo, datos, guardarProyecto, borrarProyecto, guardarElemento, borrarElemento, guardarCable, borrarCable, fusionar, borrarFusion, ponerEnPuerto };

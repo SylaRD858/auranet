@@ -15,3 +15,14 @@ En **Mapa** ves los clientes con un color según cómo están (al día, con fact
 - **Buscar torre**: te dice cuál torre o AP le queda mejor a una casa nueva.
 
 La parte de **fibra** del mapa tiene su propia guía. → [Mapa FTTH](/ayuda/mapa-ftth)
+
+## Torres
+Una **torre** junta en un solo punto del mapa los AP y enlaces que están montados en ella. El número en la esquina dice cuántos equipos tiene (en rojo si alguno está sin conexión).
+
+- **Poner torre**: tocas el botón y luego el lugar en el mapa.
+- **Agrupar AP cercanos**: junta solo en torres los AP y enlaces que están a menos de 30 m entre ellos.
+- Al tocar la torre ves cada AP con sus clientes conectados; ahí los **agregas**, los **sacas** (✕), le cambias el nombre, la mueves (sus equipos se mueven con ella) o la borras (sus equipos quedan sueltos).
+- Las líneas de los clientes salen desde la torre.
+
+## El panel
+Cada sección (**Mostrar**, **Fibra**, **Filtrar**…) se **encoge o se abre tocando su título**, y se queda como la dejaste. La casilla al lado del título prende o apaga **todo el paquete** de una vez.

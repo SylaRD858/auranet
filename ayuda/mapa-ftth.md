@@ -14,7 +14,7 @@ En **Mapa**, en el panel de la izquierda, está **Fibra (FTTH)**. Para dibujar h
 **Poner NAP, mufa, reserva, poste…**: eliges qué es y tocas el mapa (o usas **Mi ubicación**). Cada uno pide sus datos: puertos y splitter de la NAP, metros de la reserva, número y dueño del poste…
 
 ## Herramientas sobre el mapa
-A la derecha del mapa tienes los botones para montar sin bajar al panel: **✎ Cable**, **N** (NAP), **M** (mufa), **＋** (reserva, poste, OLT, splitter…) y **●** (grabar el recorrido con el GPS). En el teléfono salen solo los iconos.
+A la derecha del mapa tienes los botones para montar sin bajar al panel: **✎ Cable**, **N** (NAP), **M** (mufa), **＋** (central, reserva, poste, splitter…) y **●** (grabar el recorrido con el GPS). En el teléfono salen solo los iconos.
 
 ## Dibujar un cable
 **Dibujar cable**: vas tocando el mapa punto por punto y luego **Terminar**. Elige el **tipo de fibra** y se ponen solos los hilos y el uso (troncal, distribución o drop).
@@ -28,7 +28,7 @@ A la derecha del mapa tienes los botones para montar sin bajar al panel: **✎ C
 **Proyectos** sirve para diseñar un sector antes de montarlo: lo que dibujas sale **punteado**. Cuando lo montes, márcalo **Montado**. Arriba del panel eliges ver lo montado, todo, o un solo proyecto.
 
 ## Cuadro flotante
-Al tocar una mufa, NAP u OLT se abre **por dentro**: fusiones, splitters, puertos y la potencia en cada punto.
+Al tocar una mufa, NAP o central se abre **por dentro**: fusiones, splitters, puertos y la potencia en cada punto.
 
 ## Abrir la caja (fusiones tocando)
 En el cuadro flotante toca **Abrir la caja**. Se ve la caja como si la tuvieras en la mano:
@@ -38,3 +38,10 @@ En el cuadro flotante toca **Abrir la caja**. Se ve la caja como si la tuvieras 
 - **⇄ Parear**: une varios hilos de una vez, en orden (por ejemplo, del troncal los hilos 13 a 24 con los 1 a 12 del ramal).
 - **Puertos de la NAP**: toca un puerto para poner el código del cliente, cambiarlo o **liberarlo**. Cada puerto muestra la potencia estimada que le llega a la ONU.
 - En los hilos y líneas **con potencia corren unas rayitas en la dirección de la luz** (desde donde viene hacia donde va); los que no tienen potencia se quedan lisos. Todo cable que pasa por una caja **entra en ella**: la potencia llega por el lado que entra y **solo sigue por los hilos que fusiones**. Una caja **encima del cable** (a menos de 8 m) lo corta; una que solo está **cerca** (de 8 a 30 m, por ejemplo en la otra acera o la esquina) lo deja **pasar de largo** y sus hilos siguen derecho. Puedes cambiarlo con la casilla **Pasa de largo** en el cuadro del cable.
+
+## La central (donde están las OLT)
+En vez de poner cada OLT en el mapa, pones una **Central** (la **C**). En **Editar** eliges las **OLT del sistema** que están ahí (una o varias), con sus puertos PON y la potencia con la que salen. Así la central se une con sus ONU y esas OLT **ya no salen aparte** en el mapa.
+
+Al abrir la central ves a la izquierda cada OLT con sus PON, en el medio el **ODF** (si lo usas: botón **＋ ODF**) y a la derecha los **cables que salen**, uno o muchos. Conectas el PON al frente del ODF y la parte de atrás al hilo del cable; el ODF resta 0.5 dB. También puedes conectar el PON directo al hilo.
+
+Si en el sistema hay una sola OLT y una sola central, se unen solas.
