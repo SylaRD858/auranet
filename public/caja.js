@@ -50,6 +50,7 @@
   #cj .cj-dlg{position:fixed;inset:0;background:#0f172a66;display:grid;place-items:center;z-index:1260;padding:12px}
   #cj .cj-dlg > div{background:var(--tarjeta,#fff);border-radius:12px;padding:14px;width:min(440px,100%);max-height:90vh;overflow:auto}
   #cj .cj-vacio{border:1px dashed #cbd5e1;border-radius:10px;padding:10px;color:#64748b;text-align:center}
+  #cj .cj-cola{flex:none;width:22px;min-width:22px}
   #cj .cj-mas{background:transparent;cursor:pointer;font:inherit;font-weight:600;color:#2563eb;width:100%}
   #cj .cj-mas:hover{background:#eff6ff;border-color:#93c5fd}
   #cj .cj-mas small{font-weight:400;color:#64748b}
@@ -84,6 +85,15 @@
     const P = puntas(); if (P[k] != null) return P[k];
     const m = /^c:(\d+):(\d+):/.exec(k); return m ? P['c:' + m[1] + ':' + m[2] + ':x'] ?? null : null;
   }
+  // Colores de las colas del splitter desbalanceado: entra blanco, la rama chica (menos potencia) azul, la grande rojo
+  const COLA = { ent: '#f4f4f4', chica: '#1f6feb', grande: '#d64545' };
+  function colorPunta(k) {
+    const p = desdeClave(k);
+    if (p.t === 'c') return colorHilo(p.hilo).hex;
+    if (p.t === 's') { const s = spl(p.id), desb = s && /\//.test(s.tipo); if (!desb) return p.puerto ? '#64748b' : '#94a3b8'; return p.puerto === 0 ? COLA.ent : p.puerto === 1 ? COLA.chica : COLA.grande; }
+    return p.t === 'pon' ? '#16a34a' : '#64748b';
+  }
+  const cola = (k, q) => '<span class="cj-linea cj-cola' + (q != null ? ' viva' : '') + '" style="background:' + colorPunta(k) + '"></span>';
   const dbm = (x) => (x == null ? '' : (x > 0 ? '+' : '') + x.toFixed(1));
   const desdeClave = (k) => { const p = k.split(':');
     if (p[0] === 'c') return { t: 'c', cable: +p[1], hilo: +p[2], lado: p[3] };
@@ -133,10 +143,10 @@
     const ent = 's:' + s.id + ':0', fam = /^(\d+)\/(\d+)$/.exec(s.tipo);
     let h = '<div class="cj-caja cj-spl"><div class="cj-cab-h"><div style="flex:1"><b>Splitter ' + esc(s.tipo) + '</b><small>' + (s.nombre ? esc(s.nombre) : fam ? 'desbalanceado' : 'balanceado') + '</small></div>'
       + (X().puedeEditar() ? '<button type="button" class="btn peq" data-bspl="' + s.id + '" title="Quitar splitter">✕</button>' : '') + '</div>';
-    h += '<div class="cj-h ent' + (sel === ent ? ' sel' : '') + '" data-k="' + ent + '"><i class="cj-p' + (fusionDe(ent) ? ' usado' : '') + '" data-k="' + ent + '"></i><span style="flex:1">Entrada</span><span class="cj-db" style="color:' + X().colorDbm(pot(ent)) + '">' + dbm(pot(ent)) + '</span></div>';
+    h += '<div class="cj-h ent' + (sel === ent ? ' sel' : '') + '" data-k="' + ent + '"><i class="cj-p' + (fusionDe(ent) ? ' usado' : '') + '" data-k="' + ent + '"></i>' + cola(ent, pot(ent)) + '<span style="flex:1">Entrada</span><span class="cj-db" style="color:' + X().colorDbm(pot(ent)) + '">' + dbm(pot(ent)) + '</span></div>';
     for (let k = 1; k <= s.salidas; k++) {
       const kk = 's:' + s.id + ':' + k, q = pot(kk), et = fam ? (k === 1 ? Math.min(+fam[1], +fam[2]) : Math.max(+fam[1], +fam[2])) + ' %' : 'Salida ' + k;
-      h += '<div class="cj-h sal' + (sel === kk ? ' sel' : '') + '" data-k="' + kk + '"><span style="flex:1;white-space:nowrap">' + et + ' <small style="color:#64748b">−' + s.perdidas[k - 1] + '</small></span><span class="cj-db" style="color:' + X().colorDbm(q) + '">' + dbm(q) + '</span><i class="cj-p' + (fusionDe(kk) ? ' usado' : '') + '" data-k="' + kk + '"></i></div>';
+      h += '<div class="cj-h sal' + (sel === kk ? ' sel' : '') + '" data-k="' + kk + '"><span style="flex:1;white-space:nowrap">' + et + ' <small style="color:#64748b">−' + s.perdidas[k - 1] + '</small></span><span class="cj-db" style="color:' + X().colorDbm(q) + '">' + dbm(q) + '</span>' + cola(kk, q) + '<i class="cj-p' + (fusionDe(kk) ? ' usado' : '') + '" data-k="' + kk + '"></i></div>';
     }
     return h + '</div>';
   }
@@ -192,7 +202,8 @@
     for (const f of fusAqui()) {
       const ka = clave(f, 'a'), kb = clave(f, 'b'), a = punto(ka), b = punto(kb); if (!a || !b) continue;
       const d = Math.max(40, Math.min(140, Math.abs(a.x - b.x) / 2 + 20)), c1 = ctrl(a, d), c2 = ctrl(b, d);
-      const pa = desdeClave(ka), pb = desdeClave(kb), col = pa.t === 'c' ? colorHilo(pa.hilo).hex : pb.t === 'c' ? colorHilo(pb.hilo).hex : '#475569';
+      const ca = colorPunta(ka), cb = colorPunta(kb); let col = ca;
+      if (ca !== cb) { const gid = 'cjg' + f.id; h += '<defs><linearGradient id="' + gid + '" gradientUnits="userSpaceOnUse" x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '"><stop offset="0" stop-color="' + ca + '"/><stop offset="1" stop-color="' + cb + '"/></linearGradient></defs>'; col = 'url(#' + gid + ')'; }
       const viva = pot(ka) != null && pot(kb) != null, dd = 'M' + a.x + ',' + a.y + ' C' + c1 + ' ' + c2 + ' ' + b.x + ',' + b.y;
       h += '<path d="' + dd + '" stroke="#0f172a33" stroke-width="6" fill="none"/><path data-f="' + f.id + '" class="' + (viva ? 'viva' : '') + '" d="' + dd + '" stroke="' + col + '" stroke-width="3.5" fill="none" stroke-linecap="round"/>';
       if (f.splitter) h += '<text x="' + (a.x + b.x) / 2 + '" y="' + ((a.y + b.y) / 2 - 6) + '" font-size="10" text-anchor="middle" fill="#0f172a" stroke="#fff" stroke-width="3" paint-order="stroke">' + esc(X().nomSpl(f.splitter)) + '</text>';
