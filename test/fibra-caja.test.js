@@ -66,6 +66,14 @@ test('un cable que solo pasa por una caja sin fusiones sigue derecho', () => {
   assert.ok(q.puntas[nap]['c:' + cab + ':1:ini'] != null && q.puntas[nap]['c:' + cab + ':1:fin'] != null);
 });
 
+test('una NAP pegada a la OLT ve el cable entrar desde la OLT y salir', () => {
+  const { olt, cab } = mk();
+  const nap1 = fib.guardarElemento(null, { tipo: 'nap', nombre: 'NAP-01', lat: 19.0, lng: -69.9999, puertos: 8 }); // ~10 m de la OLT
+  const d = D();
+  assert.deepStrictEqual(d.cajas[nap1].find((x) => x.cable === cab).lados, ['ini', 'fin']);
+  assert.deepStrictEqual(d.cajas[olt].find((x) => x.cable === cab).lados, ['fin']);
+});
+
 test('parear 4 hilos de un cable a otro, todo o nada', () => {
   const { nap, cab } = mk();
   const ramal = fib.guardarCable(null, { nombre: 'Ramal', hilos: 12, puntos: [[19.0, -69.99525], [19.003, -69.99525]] });

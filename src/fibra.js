@@ -158,9 +158,16 @@ function punta(f, s, E) {
   return E && E.tipo === 'olt' ? { t: 'pon', n: h, k: 'pon:' + h } : { t: 'nap', k: 'nap' };
 }
 const LADO_CERCA = 15, CAJA_CERCA = 30;
-function ladosDe(c, e) {
+// Lados del cable en una caja. Si la caja está cerca de una punta del cable, el cable termina (o empieza) ahí, salvo que otra caja
+// esté todavía más cerca de esa punta: entonces la punta es de esa otra caja (ej. la OLT) y por esta el cable pasa.
+function ladosDe(c, e, cajas) {
   const { pos, d } = posYdist(c.puntos, [e.lat, e.lng]), m = c.metros || largo(c.puntos);
-  const lados = pos < LADO_CERCA ? ['fin'] : m - pos < LADO_CERCA ? ['ini'] : ['ini', 'fin'];
+  if (!cajas) cajas = db.prepare('SELECT * FROM fibra_elementos').all().filter((x) => ES_CAJA.includes(x.tipo));
+  const otras = () => cajas.filter((x) => x.id !== e.id).map((x) => posYdist(c.puntos, [x.lat, x.lng])).filter((x) => x.d <= CAJA_CERCA);
+  let ini = true, fin = true;
+  if (pos < LADO_CERCA && !otras().some((x) => x.pos < pos)) ini = false;
+  if (m - pos < LADO_CERCA && !otras().some((x) => x.pos > pos)) fin = false;
+  const lados = ini && fin ? ['ini', 'fin'] : ini ? ['ini'] : fin ? ['fin'] : [pos < m / 2 ? 'fin' : 'ini'];
   return { pos, d, lados };
 }
 // La luz sale de la OLT y viaja por los hilos. En cada caja donde el hilo tiene una fusión con lado, se corta ahí y sigue solo
@@ -261,7 +268,7 @@ function cajasDe(elementos, cables, fusiones) {
   const out = {}, cajas = elementos.filter((e) => ES_CAJA.includes(e.tipo));
   const fusionados = new Set(); for (const f of fusiones) { if (f.cable_a > 0) fusionados.add(f.elemento_id + ':' + f.cable_a); if (f.cable_b > 0) fusionados.add(f.elemento_id + ':' + f.cable_b); }
   for (const c of cables) {
-    const en = cajas.map((e) => ({ e, ...ladosDe(c, e) })).filter((x) => x.d <= CAJA_CERCA || fusionados.has(x.e.id + ':' + c.id));
+    const en = cajas.map((e) => ({ e, ...ladosDe(c, e, cajas) })).filter((x) => x.d <= CAJA_CERCA || fusionados.has(x.e.id + ':' + c.id));
     for (const x of en) {
       const hacia = {};
       const antes = en.filter((y) => y !== x && y.d <= CAJA_CERCA && y.pos < x.pos).sort((p, q) => q.pos - p.pos)[0];
