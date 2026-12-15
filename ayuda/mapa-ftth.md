@@ -13,6 +13,9 @@ En **Mapa**, en el panel de la izquierda, está **Fibra (FTTH)**. Para dibujar h
 ## Poner elementos
 **Poner NAP, mufa, reserva, poste…**: eliges qué es y tocas el mapa (o usas **Mi ubicación**). Cada uno pide sus datos: puertos y splitter de la NAP, metros de la reserva, número y dueño del poste…
 
+## Herramientas sobre el mapa
+A la derecha del mapa tienes los botones para montar sin bajar al panel: **✎ Cable**, **N** (NAP), **M** (mufa), **＋** (reserva, poste, OLT, splitter…) y **●** (grabar el recorrido con el GPS). En el teléfono salen solo los iconos.
+
 ## Dibujar un cable
 **Dibujar cable**: vas tocando el mapa punto por punto y luego **Terminar**. Elige el **tipo de fibra** y se ponen solos los hilos y el uso (troncal, distribución o drop).
 

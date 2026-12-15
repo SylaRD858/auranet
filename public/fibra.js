@@ -91,6 +91,26 @@
     panel.querySelectorAll('[data-fcapa]').forEach((c) => (c.onchange = () => { visibles[c.dataset.fcapa] = c.checked; localStorage.setItem('fibra_capas', JSON.stringify(visibles)); pintar(); }));
     if (D.puedeEditar) { $('#f-elem').onclick = () => elegirTipo((t) => ubicarNuevo(t)); $('#f-cable').onclick = dibujarCable; $('#f-gps').onclick = grabar; $('#f-proy').onclick = proyectos; $('#f-tipos').onclick = tiposFibra; }
   }
+  // Herramientas de montar sobre el mismo mapa, para no tener que bajar hasta el panel (sobre todo en el teléfono)
+  let herr = null;
+  function herramientas() {
+    if (!D.puedeEditar || herr) return;
+    const H = L.Control.extend({ options: { position: 'topright' }, onAdd() {
+      const d = L.DomUtil.create('div', 'leaflet-bar fibra-herr');
+      const b = (id, t, ico) => '<a href="#" role="button" data-h="' + id + '" title="' + t + '">' + ico + '<span>' + t + '</span></a>';
+      const letra = (k) => { const [l, c] = LETRA[k]; return '<i style="background:' + c + ';border-radius:' + (k === 'nap' ? '4px' : '50%') + '">' + l + '</i>'; };
+      d.innerHTML = b('cable', 'Cable', '<i style="background:#1f6feb;border-radius:3px">✎</i>') + b('nap', 'NAP', letra('nap')) + b('mufa', 'Mufa', letra('mufa')) + b('mas', 'Más…', '<i style="background:#64748b;border-radius:50%">＋</i>') + b('gps', 'GPS', '<i style="background:#dc2626;border-radius:50%">●</i>');
+      L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d);
+      d.querySelectorAll('[data-h]').forEach((x) => L.DomEvent.on(x, 'click', (ev) => { L.DomEvent.preventDefault(ev); if (modo) finModo();
+        ({ cable: () => dibujarCable(), nap: () => ubicarNuevo('nap'), mufa: () => ubicarNuevo('mufa'), mas: () => elegirTipo((t) => ubicarNuevo(t)), gps: grabar })[x.dataset.h](); }));
+      return d; } });
+    herr = new H(); herr.addTo(mapa);
+    const css = document.createElement('style');
+    css.textContent = '.fibra-herr a{display:flex!important;align-items:center;gap:6px;width:auto!important;height:34px!important;line-height:34px!important;padding:0 10px 0 6px;font:600 13px system-ui;color:#0f172a!important;text-decoration:none;white-space:nowrap}'
+      + '.fibra-herr i{font-style:normal;width:20px;height:20px;display:inline-grid;place-items:center;color:#fff;font:700 11px system-ui;flex:none}'
+      + '@media (max-width:640px){.fibra-herr span{display:none}.fibra-herr a{padding:0 7px!important;justify-content:center}}';
+    document.head.append(css);
+  }
   const proyActual = () => (/^\d+$/.test(ver) ? Number(ver) : '');
 
   // ---------- ventana de edición ----------
@@ -342,5 +362,5 @@
 
   // para la caja gráfica (caja.js)
   window.fibraCaja = { get D() { return D; }, recargar, siNo, post, colorHilo, colorDbm, nomSpl, puedeEditar: () => !!(D && D.puedeEditar) };
-  fetch('/fibra/datos').then((r) => r.json()).then((d) => { D = d; panelHtml(); pintar(); });
+  fetch('/fibra/datos').then((r) => r.json()).then((d) => { D = d; panelHtml(); pintar(); herramientas(); });
 })();
