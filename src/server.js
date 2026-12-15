@@ -548,6 +548,7 @@ function listaClientes(q, filtro, req) {
   }
   return db.prepare(`SELECT c.*, p.nombre plan, ${PRECIO()} precio, r.nombre router, z.nombre zona_nombre,
     (SELECT COALESCE(SUM(monto - pagado),0) FROM facturas f WHERE f.cliente_id = c.id AND f.estado = 'pendiente') deuda,
+    (SELECT COUNT(*) FROM facturas f WHERE f.cliente_id = c.id AND f.estado = 'pendiente' AND f.vence <= date('now','localtime')) vencidas,
     (SELECT p2.nombre FROM pruebas_plan pr JOIN planes p2 ON p2.id = pr.plan_id WHERE pr.cliente_id = c.id AND pr.estado = 'activa') en_prueba
     FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN routers r ON r.id = c.router_id LEFT JOIN zonas z ON z.id = c.zona_id
     WHERE ${cond.join(' AND ')} ORDER BY c.nombre LIMIT 500`).all(...args);
@@ -997,6 +998,7 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const cs = srv ? { ...c, conexion_id: srv.id, codigo: srv.codigo, pppoe_usuario: srv.pppoe_usuario, pppoe_password: srv.pppoe_password, wifi_nombre: srv.wifi_nombre, wifi_clave: srv.wifi_clave, conexion: srv.conexion } : c;
   const remoto = eqRemoto ? { e: eqRemoto, r: acs.resumen(eqRemoto), pend: acs.pendienteWifi(eqRemoto), tareas: acs.tareas(eqRemoto.id, 5), deseado: (() => { try { return JSON.parse(eqRemoto.wifi_deseado || '{}'); } catch { return {}; } })() } : null;
   const archivosOnu = tiene(req, 'clientes.editar_servicio') ? plantillas.lista() : [];
+  c.vencidas = fac.vencidas(c.id).length;
   res.render('cliente', { remoto, archivosOnu, srv, cs, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), promesa: cob.promesaActiva(c.id), reconexion: fac.reconexionPendiente(c.id), prueba, planesPrueba, planActual, planSugerido, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
     contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_estado rec_estado, rk.puede_consultar rec_consultar
       FROM contactos_cliente k LEFT JOIN clientes r ON r.id = k.cliente_ref LEFT JOIN contactos_cliente rk ON rk.cliente_id = k.cliente_ref AND rk.cliente_ref = k.cliente_id

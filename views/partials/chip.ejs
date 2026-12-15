@@ -1,3 +1,4 @@
-<% const atrasado = c.estado === 'activo' && c.pagado_hasta && c.pagado_hasta < hoy; %>
+<%# Atrasado = tiene facturas vencidas sin pagar. (Un cliente sin facturas todavía, por ejemplo uno recién importado, no está atrasado.) %>
+<% const atrasado = c.estado === 'activo' && (c.vencidas != null ? c.vencidas > 0 : c.pagado_hasta && c.pagado_hasta < hoy); %>
 <span class="chip <%= c.estado %>"><%= c.estado === 'activo' ? 'Activo' : c.estado === 'suspendido' ? 'Suspendido' : 'Retirado' %></span>
-<% if (atrasado) { %><span class="chip atraso">Atrasado</span><% } %>
+<% if (atrasado) { %><span class="chip atraso" title="Tiene <%= c.vencidas || '' %> factura<%= c.vencidas === 1 ? '' : 's' %> vencida<%= c.vencidas === 1 ? '' : 's' %> sin pagar">Atrasado</span><% } %>
