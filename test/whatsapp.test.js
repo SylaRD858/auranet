@@ -23,7 +23,7 @@ const msg = (from, id, extra) => ({ entry: [{ changes: [{ value: { contacts: [{ 
 const texto = (from, id, t) => msg(from, id, { type: 'text', text: { body: t } });
 
 test('configuración y cliente', () => {
-  set('wa_activo', '1'); set('wa_phone_id', '123'); set('wa_token', 'tok'); set('wa_gemini_clave', 'g'); set('nombre_empresa', 'Mi ISP');
+  set('wa_modo', 'meta'); set('wa_activo', '1'); set('wa_phone_id', '123'); set('wa_token', 'tok'); set('wa_gemini_clave', 'g'); set('nombre_empresa', 'Mi ISP');
   const id = Number(db.prepare("INSERT INTO clientes (codigo, nombre, telefono, estado) VALUES ('C0001', 'Ana Pérez', '809-555-1234', 'activo')").run().lastInsertRowid);
   po.nuevoPin(id);
   db.prepare("INSERT INTO facturas (numero, cliente_id, periodo, descripcion, monto, emision, vence) VALUES ('F-1', ?, '2026-12', 'Internet', 900, date('now'), date('now','+5 day'))").run(id);
@@ -86,4 +86,56 @@ test('firma de Meta', () => {
   const raw = Buffer.from('{"a":1}'), f = 'sha256=' + require('crypto').createHmac('sha256', 'secreto').update(raw).digest('hex');
   assert.strictEqual(wa.firmaValida(raw, f), true);
   assert.strictEqual(wa.firmaValida(raw, 'sha256=00'), false);
+});
+
+// ---------- por código QR (WhatsApp simulado) ----------
+test('QR: escanear, contestar como persona, callarse si contestas desde el teléfono e ignorar grupos e historial', async () => {
+  process.env.WA_SIN_ESPERA = '1';
+  set('wa_modo', 'qr'); set('wa_app_secret', ''); db.exec("UPDATE wa_chats SET modo = 'ia', asignado_id = NULL");
+  const qr = require('../src/whatsapp_qr');
+  const salida = [], handlers = {};
+  let n = 0;
+  qr._crear(() => ({
+    ev: { on: (e, f) => (handlers[e] = f) },
+    user: { id: '18095550000:3@s.whatsapp.net' },
+    sendPresenceUpdate: async (p, jid) => salida.push({ presencia: p, jid }),
+    sendMessage: async (jid, m) => { salida.push({ jid, texto: m.text }); return { key: { id: 'OUT' + (++n) } }; },
+    end: () => {}, logout: async () => {},
+  }));
+  await qr.conectar(0);
+  await handlers['connection.update']({ qr: 'codigo-de-prueba' });
+  assert.strictEqual(qr.estadoDe(0).estado, 'esperando_qr');
+  assert.match(qr.estadoDe(0).qr, /^data:image\/png;base64,/);
+  await handlers['connection.update']({ connection: 'open' });
+  assert.strictEqual(qr.estadoDe(0).estado, 'conectado');
+  const ahora = Math.floor(Date.now() / 1000);
+  const llega = (id, extra) => qr.recibir('0', require('../src/whatsapp_qr')._conexiones.get('0'), { type: 'notify', messages: [{ key: { remoteJid: '123456789@lid', remoteJidAlt: '18095551234@s.whatsapp.net', id, ...extra.key }, pushName: 'Ana', messageTimestamp: extra.ts || ahora, message: extra.message }] });
+  gem.push([{ text: 'Hola Ana 👋' }]);
+  await llega('IN1', { message: { conversation: 'hola' } });
+  const env = salida.filter((x) => x.texto);
+  assert.strictEqual(env.at(-1).texto, 'Hola Ana 👋');
+  assert.strictEqual(env.at(-1).jid, '123456789@lid', 'contesta al mismo chat');
+  assert.ok(salida.some((x) => x.presencia === 'composing'), 'muestra escribiendo…');
+  const chat = db.prepare("SELECT * FROM wa_chats WHERE telefono = '18095551234'").get();
+  assert.ok(chat.cliente_id, 'el teléfono real se tomó de remoteJidAlt');
+  // lo que mandó AuraNet vuelve como fromMe: no cuenta como respuesta tuya
+  await llega('OUT' + n, { key: { fromMe: true }, message: { conversation: 'Hola Ana 👋' } });
+  assert.strictEqual(db.prepare('SELECT modo FROM wa_chats WHERE id = ?').get(chat.id).modo, 'ia');
+  // contestas tú desde el teléfono: la IA se calla
+  await llega('PHONE1', { key: { fromMe: true }, message: { conversation: 'Hola Ana, soy Eucar' } });
+  assert.strictEqual(db.prepare('SELECT modo FROM wa_chats WHERE id = ?').get(chat.id).modo, 'humano');
+  const antes = salida.filter((x) => x.texto).length;
+  await llega('IN2', { message: { conversation: 'gracias' } });
+  assert.strictEqual(salida.filter((x) => x.texto).length, antes, 'la IA no contesta');
+  // grupos e historial viejo no se tocan
+  const chats = db.prepare('SELECT COUNT(*) n FROM wa_chats').get().n;
+  await qr.recibir('0', qr._conexiones.get('0'), { type: 'notify', messages: [{ key: { remoteJid: '1203630@g.us', id: 'G1' }, message: { conversation: 'grupo' } }] });
+  await llega('OLD1', { ts: ahora - 86400, message: { conversation: 'viejo' } });
+  assert.strictEqual(db.prepare('SELECT COUNT(*) n FROM wa_chats').get().n, chats);
+  assert.strictEqual(db.prepare("SELECT COUNT(*) n FROM wa_mensajes WHERE wa_id IN ('G1','OLD1')").get().n, 0);
+  // desde la bandeja también sale por QR
+  await wa.contestar(chat.id, 'Te escribo desde AuraNet', null);
+  assert.strictEqual(salida.at(-1).texto, 'Te escribo desde AuraNet');
+  await qr.desconectar(0);
+  await assert.rejects(() => wa.contestar(chat.id, 'otra', null), /no está conectado/);
 });

@@ -1,0 +1,118 @@
+// WhatsApp por código QR (como WhatsApp Web), con Baileys. AuraNet queda como un "dispositivo vinculado" del número de la
+// empresa. No es oficial: WhatsApp puede bloquear el número si lo ve como un robot. Para bajar el riesgo: solo se contesta a
+// quien escribe, se espera y se muestra "escribiendo…" antes de contestar, y nada de envíos masivos.
+const fs = require('fs'), path = require('path');
+const { DATA_DIR, conEmpresa, config, empresas } = require('./db');
+
+const conexiones = new Map(); // empresa ('0' = principal) → { sock, qr, estado, numero, error, desde, propios }
+let crear = null; // makeWASocket (se cambia en las pruebas)
+const carpeta = (emp) => path.join(DATA_DIR, 'whatsapp-sesion', String(emp));
+const conCtx = (emp, fn) => conEmpresa(Number(emp) || null, fn);
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function libreria() {
+  const B = await import('@whiskeysockets/baileys');
+  return { ...B, makeWASocket: crear || B.makeWASocket || B.default };
+}
+const estadoDe = (emp) => { const c = conexiones.get(String(emp)); return c ? { estado: c.estado, numero: c.numero, error: c.error, qr: c.qr } : { estado: fs.existsSync(carpeta(emp)) ? 'apagado' : 'sin_vincular' }; };
+
+async function conectar(emp) {
+  emp = String(emp);
+  const viejo = conexiones.get(emp);
+  if (viejo && ['conectado', 'conectando', 'esperando_qr'].includes(viejo.estado)) return estadoDe(emp);
+  const c = { sock: null, qr: null, estado: 'conectando', numero: null, error: null, desde: Math.floor(Date.now() / 1000), propios: new Set(), intentos: viejo ? viejo.intentos || 0 : 0, parar: false };
+  conexiones.set(emp, c);
+  const B = await libreria();
+  fs.mkdirSync(carpeta(emp), { recursive: true });
+  const { state, saveCreds } = await B.useMultiFileAuthState(carpeta(emp));
+  let version; try { version = (await B.fetchLatestBaileysVersion()).version; } catch { /* la que trae la librería */ }
+  const logger = require('pino')({ level: 'silent' });
+  const sock = B.makeWASocket({ auth: state, logger, ...(version ? { version } : {}), browser: B.Browsers ? B.Browsers.ubuntu('AuraNet') : ['AuraNet', 'Chrome', '1.0'],
+    markOnlineOnConnect: false, syncFullHistory: false, printQRInTerminal: false, generateHighQualityLinkPreview: false });
+  c.sock = sock;
+  sock.ev.on('creds.update', saveCreds);
+  sock.ev.on('connection.update', async (u) => {
+    if (u.qr) { c.qr = await require('qrcode').toDataURL(u.qr, { margin: 1, width: 280 }); c.estado = 'esperando_qr'; }
+    if (u.connection === 'open') {
+      c.estado = 'conectado'; c.qr = null; c.error = null; c.intentos = 0; c.desde = Math.floor(Date.now() / 1000);
+      c.numero = String((sock.user && sock.user.id) || '').split(':')[0].split('@')[0] || null;
+      conCtx(emp, () => require('./db').db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('wa_error', '')").run());
+    }
+    if (u.connection === 'close') {
+      const codigo = u.lastDisconnect && u.lastDisconnect.error && u.lastDisconnect.error.output ? u.lastDisconnect.error.output.statusCode : 0;
+      c.sock = null;
+      if (c.parar) { c.estado = 'apagado'; return; }
+      if (codigo === (B.DisconnectReason || {}).loggedOut || codigo === 401) { // lo desvincularon desde el teléfono
+        c.estado = 'sin_vincular'; c.qr = null; c.error = 'Se cerró la sesión desde el teléfono. Vuelve a escanear el código.';
+        fs.rmSync(carpeta(emp), { recursive: true, force: true }); return;
+      }
+      if (codigo === 440) { c.estado = 'error'; c.error = 'Otra conexión con esta sesión la reemplazó.'; return; }
+      c.intentos++; c.estado = 'conectando';
+      c.error = 'Se perdió la conexión, reconectando…';
+      await esperar(Math.min(60000, 3000 * c.intentos));
+      conexiones.delete(emp); conectar(emp).catch((e) => console.error('WhatsApp QR:', e.message));
+    }
+  });
+  sock.ev.on('messages.upsert', (ev) => conCtx(emp, () => recibir(emp, c, ev)).catch((e) => console.error('WhatsApp QR mensajes:', e.message)));
+  return estadoDe(emp);
+}
+
+// Mensajes que llegan (de clientes, o los que tú mandas desde el teléfono)
+async function recibir(emp, c, ev) {
+  const wa = require('./whatsapp');
+  for (const m of ev.messages || []) {
+    const k = m.key || {}, jid = k.remoteJid || '';
+    if (!jid || /@g\.us$|@broadcast$|@newsletter$/.test(jid) || jid === 'status@broadcast') continue; // grupos, estados, canales
+    const ts = Number(m.messageTimestamp && (m.messageTimestamp.low ?? m.messageTimestamp)) || 0;
+    if (ts && ts < c.desde - 120) continue; // historial viejo al conectar
+    const msg = m.message || {};
+    const cont = msg.ephemeralMessage ? msg.ephemeralMessage.message : msg.viewOnceMessage ? msg.viewOnceMessage.message : msg;
+    let tipo = 'texto', texto = cont.conversation || (cont.extendedTextMessage && cont.extendedTextMessage.text) || null, media = null;
+    if (cont.imageMessage) {
+      tipo = 'imagen'; texto = cont.imageMessage.caption || null;
+      try { const B = await libreria(); const buf = await B.downloadMediaMessage(m, 'buffer', {}); media = wa.guardarMedia(k.id, buf); } catch { /* sin foto */ }
+    } else if (!texto) {
+      const otro = Object.keys(cont).find((x) => /Message$/.test(x) && !/^(protocol|reaction|senderKeyDistribution|messageContextInfo)/.test(x));
+      if (!otro) continue; tipo = otro.replace(/Message$/, ''); texto = `[${tipo}]`;
+    }
+    const tel = (k.remoteJidAlt && /@s\.whatsapp\.net$/.test(k.remoteJidAlt) ? k.remoteJidAlt : jid).split('@')[0].split(':')[0];
+    if (k.fromMe) {
+      if (c.propios.has(k.id)) continue; // lo mandó AuraNet
+      await wa.entrante({ telefono: tel, jid, id: k.id, tipo, texto, media, deMi: true });
+    } else {
+      await wa.entrante({ telefono: tel, jid, nombre: m.pushName || null, id: k.id, tipo, texto, media });
+    }
+  }
+}
+
+// Envía un texto como una persona: "escribiendo…" unos segundos y después el mensaje
+async function enviarTexto(emp, jid, texto) {
+  const c = conexiones.get(String(emp));
+  if (!c || !c.sock || c.estado !== 'conectado') throw new Error('WhatsApp no está conectado. Revisa la conexión en Ajustes → WhatsApp con IA.');
+  try { await c.sock.sendPresenceUpdate('composing', jid); } catch { /* nada */ }
+  await esperar(process.env.WA_SIN_ESPERA ? 0 : Math.min(7000, 1200 + String(texto).length * 35 + Math.random() * 1500));
+  try { await c.sock.sendPresenceUpdate('paused', jid); } catch { /* nada */ }
+  const r = await c.sock.sendMessage(jid, { text: texto });
+  const id = r && r.key && r.key.id; if (id) c.propios.add(id);
+  return id || null;
+}
+
+async function desconectar(emp, { cerrarSesion = false } = {}) {
+  emp = String(emp);
+  const c = conexiones.get(emp);
+  if (c) { c.parar = true; try { if (cerrarSesion && c.sock) await c.sock.logout(); else if (c.sock) c.sock.end(undefined); } catch { /* ya estaba cerrada */ } }
+  conexiones.delete(emp);
+  if (cerrarSesion) fs.rmSync(carpeta(emp), { recursive: true, force: true });
+}
+
+// Al arrancar AuraNet: reconecta las empresas que ya estaban vinculadas
+async function iniciarTodas() {
+  for (const id of [0, ...empresas().map((e) => e.id)]) {
+    try {
+      const cfg = conCtx(id, () => config());
+      if (cfg.wa_activo === '1' && cfg.wa_modo === 'qr' && fs.existsSync(path.join(carpeta(id), 'creds.json'))) await conectar(id);
+    } catch (e) { console.error('WhatsApp QR al iniciar:', e.message); }
+  }
+}
+
+module.exports = { conectar, desconectar, estadoDe, enviarTexto, iniciarTodas, recibir, _crear: (f) => { crear = f; }, _conexiones: conexiones };

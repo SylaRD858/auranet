@@ -13,10 +13,15 @@
 <div class="tarjeta"><div class="cab"><%- icono('Bot') %><h2>Conexión</h2><% if (cfg.wa_activo === '1') { %><span class="chip activo">Encendido</span><% } else { %><span class="chip retirado">Apagado</span><% } %></div><div class="cuerpo"><div class="campos" style="grid-template-columns:1fr">
   <div class="campo"><label class="check"><input type="checkbox" name="wa_activo" value="1" <%= cfg.wa_activo === '1' ? 'checked' : '' %>> Recibir y contestar los WhatsApp en AuraNet</label></div>
   <div class="campo"><label class="check"><input type="checkbox" name="wa_ia" value="1" <%= cfg.wa_ia !== '0' ? 'checked' : '' %>> Que la IA conteste sola (si lo apagas, todo va a la bandeja para que conteste tu equipo)</label></div>
+  <div class="campo"><label>Cómo se conecta</label>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:4px 0"><input type="radio" name="wa_modo" value="qr" <%= modoWa === 'qr' ? 'checked' : '' %> onchange="this.form.requestSubmit()" style="margin-top:3px"><span><b>Con código QR</b>: tu mismo número, como WhatsApp Web. Gratis.</span></label>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:4px 0"><input type="radio" name="wa_modo" value="meta" <%= modoWa === 'meta' ? 'checked' : '' %> onchange="this.form.requestSubmit()" style="margin-top:3px"><span><b>Plataforma oficial de Meta</b>: número aparte, sin riesgo de bloqueo, Meta cobra por mensaje.</span></label></div>
+  <% if (modoWa === 'meta') { %>
   <h3 style="margin:8px 0 0;font-size:15px">Meta (WhatsApp Business)</h3>
   <div class="campo"><label>Identificador del número (Phone number ID)</label><input name="wa_phone_id" value="<%= cfg.wa_phone_id || '' %>" autocomplete="off" placeholder="Ej.: 123456789012345"></div>
   <div class="campo"><label>Token de acceso permanente <%- cfg.wa_token ? '<span class="chip activo">guardado</span>' : '' %></label><input name="wa_token" type="password" autocomplete="new-password" placeholder="<%= cfg.wa_token ? '(sin cambios)' : 'EAAG…' %>"></div>
   <div class="campo"><label>Clave secreta de la app (App Secret) <%- cfg.wa_app_secret ? '<span class="chip activo">guardada</span>' : '<span class="chip atraso">recomendada</span>' %></label><input name="wa_app_secret" type="password" autocomplete="new-password" placeholder="<%= cfg.wa_app_secret ? '(sin cambios)' : 'Para comprobar que los mensajes vienen de Meta' %>"></div>
+  <% } %>
   <h3 style="margin:8px 0 0;font-size:15px">La IA (Google Gemini)</h3>
   <div class="campo"><label>Clave de Gemini <%- cfg.wa_gemini_clave ? '<span class="chip activo">guardada</span>' : '' %></label><input name="wa_gemini_clave" type="password" autocomplete="new-password" placeholder="<%= cfg.wa_gemini_clave ? '(sin cambios)' : 'AIza…' %>">
     <div class="ayuda">Gratis en <b>aistudio.google.com</b> → Get API key. En el plan gratis Google puede usar las conversaciones para mejorar sus modelos.</div></div>
@@ -28,6 +33,51 @@
 </form>
 </div>
 <div>
+<% if (modoWa === 'qr') { %>
+<div class="tarjeta" id="wq"><div class="cab"><%- icono('QrCode') %><h2>Tu WhatsApp</h2><span class="chip" id="wq-chip">…</span></div><div class="cuerpo">
+  <div id="wq-cuerpo" class="ayuda">Cargando…</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+    <button type="button" class="btn prim" id="wq-conectar"><%- icono('QrCode') %>Conectar</button>
+    <button type="button" class="btn" id="wq-pausar"><%- icono('Pause') %>Pausar</button>
+    <span id="wq-d1"><button type="button" class="btn rojo" onclick="this.parentNode.hidden=true;document.getElementById('wq-d2').hidden=false"><%- icono('Unlink') %>Desvincular</button></span>
+    <span id="wq-d2" hidden><small>¿Desvincular? Tendrás que volver a escanear.</small> <button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('wq-d1').hidden=false">No</button> <button type="button" class="btn peq rojo" id="wq-desvincular">Sí</button></span>
+  </div>
+</div></div>
+<div class="tarjeta" style="margin-top:16px"><div class="cab"><%- icono('TriangleAlert') %><h2>Antes de conectarlo</h2></div><div class="cuerpo">
+  <p style="margin-top:0">La conexión por QR <b>no es oficial</b>: WhatsApp puede <b>bloquear el número</b> si lo ve como un robot. Para bajar el riesgo, AuraNet:</p>
+  <ul style="margin:0;padding-left:20px;line-height:1.7">
+    <li>Solo <b>contesta</b> a quien escribe primero; nunca manda mensajes masivos (los avisos de cobro van por correo).</li>
+    <li>Espera unos segundos y muestra <b>"escribiendo…"</b> antes de cada respuesta.</li>
+    <li>Si le contestas a un cliente desde tu teléfono, <b>la IA se calla</b> en ese chat.</li>
+    <li>Ignora los grupos, los estados y los canales.</li>
+  </ul>
+  <p class="ayuda">Tu teléfono sigue funcionando normal: AuraNet es un dispositivo vinculado más (como WhatsApp Web). Para desconectarlo también puedes ir a <b>WhatsApp → Dispositivos vinculados</b> en el teléfono. Si dejas el teléfono apagado o sin internet muchos días, WhatsApp desvincula los dispositivos.</p>
+  <p class="ayuda" style="margin-bottom:0"><b>Costo: gratis.</b> No pasa por Meta, así que no hay cobro por mensaje. La IA de Gemini en su plan gratis tampoco cuesta.</p>
+</div></div>
+<script>
+(function () {
+  const chip = document.getElementById('wq-chip'), cu = document.getElementById('wq-cuerpo');
+  const T = { conectado: ['Conectado', 'activo'], esperando_qr: ['Esperando que escanees', 'atraso'], conectando: ['Conectando…', 'atraso'], apagado: ['Pausado', 'retirado'], sin_vincular: ['Sin vincular', 'retirado'], error: ['Con problema', 'suspendido'] };
+  let cada = null;
+  const pintar = (e) => {
+    const t = T[e.estado] || [e.estado, '']; chip.textContent = t[0]; chip.className = 'chip ' + t[1];
+    if (e.estado === 'conectado') cu.innerHTML = '<p style="margin:0;font-size:16px">✅ Conectado al número <b>+' + (e.numero || '') + '</b>.</p><p class="ayuda">Los mensajes que te escriban aparecen en la bandeja (menú <a href="/whatsapp">WhatsApp</a>) y la IA contesta.</p>';
+    else if (e.estado === 'esperando_qr' && e.qr) cu.innerHTML = '<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center"><img src="' + e.qr + '" alt="Código QR" style="width:240px;height:240px;border:1px solid var(--borde);border-radius:8px"><ol style="margin:0;padding-left:18px;line-height:1.7"><li>Abre WhatsApp en el teléfono de tu número.</li><li>Toca <b>⋮</b> o <b>Ajustes</b> → <b>Dispositivos vinculados</b>.</li><li>Toca <b>Vincular un dispositivo</b> y escanea este código.</li></ol></div><p class="ayuda">El código cambia cada poco tiempo; esta página lo actualiza sola.</p>';
+    else if (e.estado === 'conectando') cu.innerHTML = '<p style="margin:0">Conectando con WhatsApp…</p>' + (e.error ? '<p class="ayuda">' + e.error + '</p>' : '');
+    else cu.innerHTML = (e.error ? '<div class="aviso error" style="margin:0 0 8px"><div>' + e.error + '</div></div>' : '') + '<p style="margin:0">' + (e.estado === 'apagado' ? 'La conexión está pausada. Toca <b>Conectar</b> para seguir con la misma vinculación.' : 'Toca <b>Conectar</b> y escanea el código con tu teléfono.') + '</p>';
+    document.getElementById('wq-pausar').hidden = !['conectado', 'conectando', 'esperando_qr'].includes(e.estado);
+    document.getElementById('wq-conectar').hidden = ['conectado', 'conectando', 'esperando_qr'].includes(e.estado);
+    clearTimeout(cada); if (['esperando_qr', 'conectando'].includes(e.estado)) cada = setTimeout(leer, 2500); else cada = setTimeout(leer, 15000);
+  };
+  const leer = () => fetch('/whatsapp/qr.json').then((r) => r.json()).then(pintar).catch(() => {});
+  const accion = (u) => fetch(u, { method: 'POST' }).then((r) => r.json()).then(pintar);
+  document.getElementById('wq-conectar').onclick = () => { cu.innerHTML = 'Preparando el código…'; accion('/whatsapp/qr/conectar'); };
+  document.getElementById('wq-pausar').onclick = () => accion('/whatsapp/qr/pausar');
+  document.getElementById('wq-desvincular').onclick = () => { document.getElementById('wq-d2').hidden = true; document.getElementById('wq-d1').hidden = false; accion('/whatsapp/qr/desvincular'); };
+  pintar(<%- JSON.stringify(qr) %>);
+})();
+</script>
+<% } else { %>
 <div class="tarjeta"><div class="cab"><%- icono('ListChecks') %><h2>Cómo conectarlo</h2></div><div class="cuerpo">
   <ol class="wc-pasos">
     <li>Entra a <b>developers.facebook.com</b> → <b>Crear app</b> → tipo <b>Empresa</b> → agrega el producto <b>WhatsApp</b>.</li>
@@ -57,6 +107,7 @@
   <h3 style="margin:14px 0 6px;font-size:15px">Este mes</h3>
   <div><%= uso.recibidos %> recibidos · <%= uso.enviados %> enviados (<%= uso.gratis %> gratis<%= uso.cobrados ? ', ' + uso.cobrados + ' cobrados' : '' %>) · costo aproximado <b><%= uso.costo ? usd(uso.costo) : 'US$ 0.00' %></b></div>
 </div></div>
+<% } %>
 </div>
 </div>
 <%- include('partials/bottom') %>

@@ -16,6 +16,7 @@ const fib = require('./fibra');
 const po = require('./portal');
 const correo = require('./correo');
 const wa = require('./whatsapp');
+const waQr = require('./whatsapp_qr');
 const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
 const sv = require('./servicios');
@@ -1293,7 +1294,7 @@ app.post('/whatsapp/webhook/:emp', express.raw({ type: '*/*', limit: '3mb' }), (
     conEmpresa(emp, () => wa.recibir(body)).catch((e) => console.error('WhatsApp webhook:', e.message));
   });
 });
-app.get('/whatsapp', permiso('whatsapp.atender'), (req, res) => res.render('whatsapp', { titulo: 'WhatsApp', listo: wa.listo(), chatInicial: Number(req.query.chat) || null }));
+app.get('/whatsapp', permiso('whatsapp.atender'), (req, res) => res.render('whatsapp', { titulo: 'WhatsApp', listo: wa.listo() && (wa.modo() !== 'qr' || waQr.estadoDe((empresaActual() || {}).id || 0).estado === 'conectado'), chatInicial: Number(req.query.chat) || null }));
 app.get('/whatsapp/chats.json', permiso('whatsapp.atender'), (req, res) => res.json({ chats: wa.chats(), pendientes: wa.pendientes() }));
 app.get('/whatsapp/chats/:id.json', permiso('whatsapp.atender'), (req, res) => { const d = wa.abrir(req.params.id); if (!d) return res.status(404).json({ error: 'No existe' }); res.json(d); });
 app.post('/whatsapp/chats/:id/enviar', permiso('whatsapp.atender'), express.json(), async (req, res) => {
@@ -1304,12 +1305,28 @@ app.post('/whatsapp/chats/:id/ia', permiso('whatsapp.atender'), (req, res) => { 
 app.get('/whatsapp/media/:archivo', permiso('whatsapp.atender'), (req, res) => { const f = wa.rutaMedia(req.params.archivo); if (!fs.existsSync(f)) return res.sendStatus(404); res.sendFile(f); });
 app.get('/whatsapp/configuracion', permiso('config.gestionar'), (req, res) => {
   const e = empresaActual(), n = db.prepare("SELECT COUNT(*) n FROM clientes WHERE estado != 'retirado'").get().n;
-  res.render('whatsapp_config', { titulo: 'WhatsApp con IA', T: wa.TARIFAS, uso: wa.usoMes(), clientes: n, est: [100, 300, 500, 1000, n].map((x) => ({ x, ...wa.estimado(x) })),
+  res.render('whatsapp_config', { titulo: 'WhatsApp con IA', modoWa: wa.modo(), qr: waQr.estadoDe(empWa()), T: wa.TARIFAS, uso: wa.usoMes(), clientes: n, est: [100, 300, 500, 1000, n].map((x) => ({ x, ...wa.estimado(x) })),
     webhook: (req.get('x-forwarded-proto') || req.protocol) + '://' + req.get('host') + '/whatsapp/webhook/' + (e ? e.id : 0), verify: wa.tokenVerificacion(), modelo: wa.MODELO });
+});
+const empWa = () => (empresaActual() || {}).id || 0;
+app.get('/whatsapp/qr.json', permiso('config.gestionar'), (req, res) => res.json(waQr.estadoDe(empWa())));
+app.post('/whatsapp/qr/conectar', permiso('config.gestionar'), async (req, res) => {
+  const up = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)'); up.run('wa_modo', 'qr'); up.run('wa_activo', '1');
+  try { res.json(await waQr.conectar(empWa())); } catch (e) { res.json({ estado: 'error', error: e.message }); }
+});
+app.post('/whatsapp/qr/pausar', permiso('config.gestionar'), async (req, res) => {
+  db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('wa_activo', '0')").run();
+  await waQr.desconectar(empWa()); registrar('WhatsApp pausado', { usuario_id: req.usuario.id }); res.json(waQr.estadoDe(empWa()));
+});
+app.post('/whatsapp/qr/desvincular', permiso('config.gestionar'), async (req, res) => {
+  db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('wa_activo', '0')").run();
+  await waQr.desconectar(empWa(), { cerrarSesion: true }); registrar('WhatsApp desvinculado', { usuario_id: req.usuario.id }); res.json(waQr.estadoDe(empWa()));
 });
 app.post('/whatsapp/configuracion', permiso('config.gestionar'), async (req, res) => {
   const b = req.body, up = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)');
+  if (b.wa_modo) up.run('wa_modo', b.wa_modo === 'meta' ? 'meta' : 'qr');
   up.run('wa_activo', b.wa_activo ? '1' : '0'); up.run('wa_ia', b.wa_ia ? '1' : '0');
+  if (b.wa_modo === 'meta' || !b.wa_activo) waQr.desconectar(empWa()).catch(() => {}); // al pasar a Meta o apagar, se suelta el QR
   up.run('wa_phone_id', String(b.wa_phone_id || '').trim().slice(0, 40)); up.run('wa_gemini_modelo', String(b.wa_gemini_modelo || '').trim().slice(0, 60));
   up.run('wa_horario', String(b.wa_horario || '').trim().slice(0, 120)); up.run('wa_info', String(b.wa_info || '').trim().slice(0, 1000));
   for (const k of ['wa_token', 'wa_app_secret', 'wa_gemini_clave']) if (String(b[k] || '').trim()) up.run(k, String(b[k]).trim().slice(0, 600)); // vacío = no se cambia
@@ -4223,6 +4240,7 @@ const PORT = process.env.PORT || 3000;
 if (require.main === module) {
   tr.iniciar();
   acs.iniciar();
+  setTimeout(() => waQr.iniciarTodas().catch((e) => console.error('WhatsApp QR:', e.message)), 5000); // vuelve a conectar el WhatsApp vinculado
   pl.iniciar();
   ant.iniciar();
   olt.iniciar();

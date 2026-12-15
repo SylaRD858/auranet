@@ -24,7 +24,7 @@
   .wa-vacio { margin: auto; color: #64748b; text-align: center; padding: 20px; }
   @media (max-width: 800px) { .wa { grid-template-columns: 1fr; height: auto; } .wa.abierto .wa-lista { display: none; } .wa:not(.abierto) .wa-chat { display: none; } .wa-chat { height: calc(100vh - 130px); } }
 </style>
-<% if (!listo) { %><div class="aviso"><div>WhatsApp no está conectado todavía. <% if (puede('config.gestionar')) { %><a href="/whatsapp/configuracion">Configúralo aquí</a>.<% } else { %>Pídele al administrador que lo configure.<% } %></div></div><% } %>
+<% if (!listo) { %><div class="aviso"><div>WhatsApp no está conectado ahora mismo (si es por QR, puede que el teléfono esté sin internet o lo desvincularon). <% if (puede('config.gestionar')) { %><a href="/whatsapp/configuracion">Configúralo aquí</a>.<% } else { %>Pídele al administrador que lo configure.<% } %></div></div><% } %>
 <div class="wa" id="wa">
   <div class="wa-lista"><div class="wa-cab"><h3>Chats</h3><span class="ayuda" id="wa-pend"></span></div><div class="items" id="wa-items"><div class="wa-vacio">Cargando…</div></div></div>
   <div class="wa-chat" id="wa-chat"><div class="wa-vacio">Elige un chat</div></div>

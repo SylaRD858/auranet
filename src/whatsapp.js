@@ -10,6 +10,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS wa_mensajes (id INTEGER PRIMARY KEY, chat_id
   tipo TEXT NOT NULL DEFAULT 'texto', texto TEXT, media TEXT, wa_id TEXT UNIQUE, estado TEXT, error TEXT, usuario_id INTEGER,
   creado TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
 db.exec('CREATE INDEX IF NOT EXISTS wa_mensajes_chat ON wa_mensajes (chat_id, id)');
+if (!db.prepare('PRAGMA table_info(wa_chats)').all().some((c) => c.name === 'jid')) db.exec('ALTER TABLE wa_chats ADD COLUMN jid TEXT'); // a quién contestar por QR
 
 const GRAPH = 'https://graph.facebook.com/v22.0';
 const MODELO = 'gemini-flash-lite-latest';
@@ -20,7 +21,9 @@ let http = (...a) => fetch(...a); // se cambia en las pruebas
 const ultimos10 = (t) => String(t || '').replace(/\D/g, '').slice(-10);
 const ahora = () => Math.floor(Date.now() / 1000);
 const cfg = () => config();
-const listo = () => { const c = cfg(); return c.wa_activo === '1' && !!c.wa_phone_id && !!c.wa_token; };
+// Cómo se conecta: 'qr' (como WhatsApp Web, con el mismo número) o 'meta' (plataforma oficial)
+const modo = () => (cfg().wa_modo === 'meta' ? 'meta' : 'qr');
+const listo = () => { const c = cfg(); return c.wa_activo === '1' && (modo() === 'qr' || (!!c.wa_phone_id && !!c.wa_token)); };
 const empId = () => String((empresaActual() || {}).id || 0);
 function tokenVerificacion() {
   let t = cfg().wa_verify;
@@ -55,48 +58,65 @@ function guardar(chatId, m) {
 const historial = (chatId, n = 20) => db.prepare('SELECT * FROM wa_mensajes WHERE chat_id = ? ORDER BY id DESC LIMIT ?').all(chatId, n).reverse();
 
 // ---------- recibir (webhook) ----------
+// Un mensaje que llega (de Meta o del QR) o que tú mandaste desde el teléfono (deMi)
+async function entrante({ telefono, jid = null, nombre = null, id = null, tipo = 'texto', texto = null, media = null, deMi = false }) {
+  const chat = chatDe(String(telefono), nombre);
+  if (jid && chat.jid !== jid) db.prepare('UPDATE wa_chats SET jid = ? WHERE id = ?').run(jid, chat.id);
+  if (deMi) { // contestaste desde el teléfono: se guarda y la IA se calla en este chat
+    if (!guardar(chat.id, { de: 'humano', tipo, texto, media, wa_id: id, estado: 'enviado' })) return null;
+    if (chat.modo !== 'humano') { db.prepare("UPDATE wa_chats SET modo = 'humano', motivo = 'Contestaste desde el teléfono', no_leidos = 0 WHERE id = ?").run(chat.id); guardar(chat.id, { de: 'sistema', texto: 'Contestaste desde el teléfono: la IA se calla en este chat' }); }
+    else db.prepare('UPDATE wa_chats SET no_leidos = 0 WHERE id = ?').run(chat.id);
+    return null;
+  }
+  if (!guardar(chat.id, { de: 'cliente', tipo, texto, media, wa_id: id })) return null; // repetido
+  db.prepare('UPDATE wa_chats SET no_leidos = no_leidos + 1, ventana_hasta = ? WHERE id = ?').run(ahora() + 24 * 3600, chat.id);
+  const actual = db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(chat.id);
+  if (actual.modo === 'ia' && cfg().wa_ia !== '0') await responder(actual).catch((e) => console.error('WhatsApp IA:', e.message));
+  else avisarEquipo(actual, 'Mensaje nuevo de ' + (actual.nombre || actual.telefono));
+  return actual.id;
+}
+// Webhook de Meta
 async function recibir(body) {
-  const nuevos = [];
+  let n = 0;
   for (const e of (body && body.entry) || []) for (const ch of e.changes || []) {
     const v = ch.value || {};
     for (const s of v.statuses || []) db.prepare('UPDATE wa_mensajes SET estado = ?, error = ? WHERE wa_id = ?').run(s.status, s.errors ? JSON.stringify(s.errors).slice(0, 300) : null, s.id);
     const nombres = Object.fromEntries((v.contacts || []).map((x) => [x.wa_id, x.profile && x.profile.name]));
     for (const m of v.messages || []) {
-      const chat = chatDe(m.from, nombres[m.from]);
       let tipo = 'texto', texto = null, media = null;
       if (m.type === 'text') texto = m.text && m.text.body;
       else if (m.type === 'image') { tipo = 'imagen'; texto = (m.image && m.image.caption) || null; media = await bajarMedia(m.image && m.image.id).catch(() => null); }
       else if (m.type === 'interactive') texto = (m.interactive.button_reply || m.interactive.list_reply || {}).title || null;
       else if (m.type === 'button') texto = m.button && m.button.text;
       else { tipo = m.type; texto = `[${m.type}]`; }
-      const id = guardar(chat.id, { de: 'cliente', tipo, texto, media, wa_id: m.id });
-      if (!id) continue;
-      db.prepare('UPDATE wa_chats SET no_leidos = no_leidos + 1, ventana_hasta = ? WHERE id = ?').run(ahora() + 24 * 3600, chat.id);
-      nuevos.push(chat.id);
+      if (await entrante({ telefono: m.from, nombre: nombres[m.from], id: m.id, tipo, texto, media })) n++;
     }
   }
-  for (const id of [...new Set(nuevos)]) {
-    const chat = db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(id);
-    if (chat.modo === 'ia' && cfg().wa_ia !== '0') await responder(chat).catch((e) => console.error('WhatsApp IA:', e.message));
-    else avisarEquipo(chat, 'Mensaje nuevo de ' + (chat.nombre || chat.telefono));
-  }
-  return nuevos.length;
+  return n;
+}
+function guardarMedia(id, buf) {
+  const dir = path.join(DATA_DIR, 'whatsapp', empId()); fs.mkdirSync(dir, { recursive: true });
+  const f = String(id || Date.now()).replace(/\W/g, '') + '.jpg'; fs.writeFileSync(path.join(dir, f), buf); return f;
 }
 async function bajarMedia(mediaId) {
   if (!mediaId) return null;
   const t = cfg().wa_token, h = { Authorization: 'Bearer ' + t };
   const info = await (await http(`${GRAPH}/${mediaId}`, { headers: h })).json();
   if (!info.url) return null;
-  const buf = Buffer.from(await (await http(info.url, { headers: h })).arrayBuffer());
-  const dir = path.join(DATA_DIR, 'whatsapp', empId()); fs.mkdirSync(dir, { recursive: true });
-  const f = mediaId.replace(/\W/g, '') + '.jpg'; fs.writeFileSync(path.join(dir, f), buf);
-  return f;
+  return guardarMedia(mediaId, Buffer.from(await (await http(info.url, { headers: h })).arrayBuffer()));
 }
 const rutaMedia = (f) => path.join(DATA_DIR, 'whatsapp', empId(), path.basename(String(f || '')));
 
 // ---------- enviar ----------
 async function enviar(chat, texto, { de = 'ia', usuarioId = null } = {}) {
   texto = String(texto || '').trim().slice(0, 4000); if (!texto) return null;
+  if (modo() === 'qr') {
+    let id;
+    try { id = await require('./whatsapp_qr').enviarTexto(empId(), chat.jid || chat.telefono + '@s.whatsapp.net', texto); }
+    catch (e) { guardar(chat.id, { de, texto, estado: 'error', error: e.message, usuario_id: usuarioId }); throw e; }
+    guardar(chat.id, { de, texto, wa_id: id, estado: 'enviado', usuario_id: usuarioId });
+    return true;
+  }
   if (!chat.ventana_hasta || chat.ventana_hasta < ahora()) throw new Error('Pasaron más de 24 horas desde el último mensaje del cliente: WhatsApp no deja escribirle hasta que él vuelva a escribir.');
   const c = cfg();
   const r = await http(`${GRAPH}/${c.wa_phone_id}/messages`, { method: 'POST', headers: { Authorization: 'Bearer ' + c.wa_token, 'Content-Type': 'application/json' },
@@ -243,13 +263,13 @@ function avisarEquipo(chat, texto) {
 
 // ---------- bandeja ----------
 const chats = () => db.prepare(`SELECT w.*, c.codigo, c.nombre cliente, u.nombre asignado FROM wa_chats w LEFT JOIN clientes c ON c.id = w.cliente_id LEFT JOIN usuarios u ON u.id = w.asignado_id
-  ORDER BY (w.modo = 'humano' AND w.no_leidos > 0) DESC, w.ultimo DESC LIMIT 200`).all().map((x) => ({ ...x, abierta: !!(x.ventana_hasta && x.ventana_hasta > ahora()) }));
+  ORDER BY (w.modo = 'humano' AND w.no_leidos > 0) DESC, w.ultimo DESC LIMIT 200`).all().map((x) => ({ ...x, abierta: modo() === 'qr' || !!(x.ventana_hasta && x.ventana_hasta > ahora()) }));
 function abrir(id) {
   const chat = db.prepare('SELECT w.*, c.codigo, c.nombre cliente FROM wa_chats w LEFT JOIN clientes c ON c.id = w.cliente_id WHERE w.id = ?').get(Number(id));
   if (!chat) return null;
   db.prepare('UPDATE wa_chats SET no_leidos = 0 WHERE id = ?').run(chat.id);
   const mensajes = db.prepare('SELECT m.*, u.nombre usuario FROM wa_mensajes m LEFT JOIN usuarios u ON u.id = m.usuario_id WHERE m.chat_id = ? ORDER BY m.id DESC LIMIT 200').all(chat.id).reverse();
-  return { chat: { ...chat, abierta: !!(chat.ventana_hasta && chat.ventana_hasta > ahora()) }, mensajes };
+  return { chat: { ...chat, abierta: modo() === 'qr' || !!(chat.ventana_hasta && chat.ventana_hasta > ahora()) }, mensajes };
 }
 function tomar(id, usuarioId) { db.prepare("UPDATE wa_chats SET modo = 'humano', asignado_id = ? WHERE id = ?").run(usuarioId, Number(id)); guardar(Number(id), { de: 'sistema', texto: 'Una persona tomó el chat' }); }
 function devolverIA(id) { db.prepare("UPDATE wa_chats SET modo = 'ia', asignado_id = NULL, motivo = NULL WHERE id = ?").run(Number(id)); guardar(Number(id), { de: 'sistema', texto: 'Devuelto a la IA' }); }
@@ -276,5 +296,5 @@ async function probarIA() {
   return (out.parts || []).map((p) => p.text || (p.functionCall ? '[' + p.functionCall.name + ']' : '')).join('').trim();
 }
 
-module.exports = { TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
+module.exports = { modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
   _http: (f) => { http = f; } };
