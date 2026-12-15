@@ -20,6 +20,7 @@
   <% } %>
 </div></div>
 <script>
+  const EMPRESA = <%- JSON.stringify((typeof cfg !== 'undefined' && cfg.nombre_empresa) || 'la empresa') %>; // el nombre de la empresa en la que estás
 (() => {
   const $ = (s, r = document) => r.querySelector(s), esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const ROUTERS = <%- json(routers) %>;
@@ -46,10 +47,10 @@
     const eq = (E.equipos || []).filter((x) => x.activo && !ipsPpp.has(x.ip));
     const eqCli = eq.filter((x) => x.cliente || (x.asignado && x.asignado.tipo === 'cliente')), eqRed = eq.filter((x) => !x.cliente && ((x.asignado && x.asignado.tipo !== 'cliente') || x.antena)), eqSin = eq.filter((x) => !x.cliente && !x.asignado && !x.antena);
     const clientes = pppCli.length + eqCli.length;
-    resumen.innerHTML = stat(clientes, 'Clientes de AuraNet', 'b-verde', 'g-cli') + stat(pppSin.length, 'PPPoE sin cliente', 'b-ambar', 'g-ppp') + stat(eqRed.length, 'Equipos de la red', 'b-azul', 'g-red') + stat(eqSin.length, 'Sin identificar', 'b-rojo', 'g-sin');
+    resumen.innerHTML = stat(clientes, 'Clientes de ' + esc(EMPRESA), 'b-verde', 'g-cli') + stat(pppSin.length, 'PPPoE sin cliente', 'b-ambar', 'g-ppp') + stat(eqRed.length, 'Equipos de la red', 'b-azul', 'g-red') + stat(eqSin.length, 'Sin identificar', 'b-rojo', 'g-sin');
     let h = '';
     // 1. Clientes
-    h += '<div class="cn-grupo" id="g-cli"><h3>Clientes de AuraNet <span class="n">' + clientes + '</span></h3>';
+    h += '<div class="cn-grupo" id="g-cli"><h3>Clientes de ' + esc(EMPRESA) + ' <span class="n">' + clientes + '</span></h3>';
     if (!clientes) h += '<div class="vacio">Ningún cliente conectado en este momento.</div>';
     else h += '<div style="overflow-x:auto"><table class="cn-tabla"><thead><tr><th>Cliente</th><th>Cómo</th><th>IP</th><th>MAC</th><th>Tiempo</th></tr></thead><tbody>'
       + pppCli.map((u) => { const c = u.cliente || u.conexion; return '<tr><td><a href="/clientes/' + c.id + '">' + esc(c.nombre) + '</a> <small>' + esc(c.codigo) + '</small>' + (u.cliente && u.cliente.estado !== 'activo' ? ' <span class="chip ' + esc(u.cliente.estado) + '">' + esc(u.cliente.estado) + '</span>' : '') + (u.cliente && u.cliente.otroRouter ? ' <span class="chip atraso" title="En AuraNet está en otro router">otro router</span>' : '') + '</td><td>PPPoE <small>' + esc(u.usuario) + '</small></td><td>' + esc(u.ip) + '</td><td><small>' + esc(u.mac) + '</small></td><td><small>' + esc(u.tiempo) + '</small></td></tr>'; }).join('')
@@ -59,7 +60,7 @@
     // 2. PPPoE sin cliente
     if (r.servicio !== 'cola') {
       h += '<div class="cn-grupo" id="g-ppp"><h3>Usuarios PPPoE conectados sin cliente <span class="n">' + pppSin.length + '</span></h3>';
-      if (!pppSin.length) h += '<div class="vacio">Todos los PPPoE conectados son clientes de AuraNet.</div>';
+      if (!pppSin.length) h += '<div class="vacio">Todos los PPPoE conectados son clientes de ' + esc(EMPRESA) + '.</div>';
       else h += '<p class="ayuda" style="margin:0 0 6px">Están conectados en el router pero no son de ningún cliente: créale su cliente o di de quién es.' + (P.usuarios.filter((u) => !u.cliente && !u.conexion).length > 1 ? ' Para pasarlos todos de una vez usa <a href="/routers/' + r.id + '/importar">Importar clientes</a>.' : '') + '</p><div style="overflow-x:auto"><table class="cn-tabla"><thead><tr><th>Usuario</th><th>Perfil / plan</th><th>IP</th><th>MAC</th><th>Tiempo</th><th></th></tr></thead><tbody>'
         + pppSin.map((u, i) => '<tr data-p="' + i + '"><td><b>' + esc(u.usuario) + '</b>' + (u.comentario ? '<br><small>' + esc(u.comentario) + '</small>' : '') + (u.sinSecret ? '<br><small>sin usuario en el router (RADIUS)</small>' : '') + '</td><td>' + esc(u.perfil || '—') + (u.plan ? '<br><small>' + esc(u.plan) + '</small>' : '') + '</td><td>' + esc(u.ip) + '</td><td><small>' + esc(u.mac) + '</small></td><td><small>' + esc(u.tiempo) + '</small></td><td><div class="cn-acc">'
           + (P.puedeCrear && !u.sinSecret ? '<a class="btn peq prim" href="/clientes/nuevo?router=' + r.id + '&secreto=' + encodeURIComponent(u.usuario) + '">Crear cliente</a>' : '')
