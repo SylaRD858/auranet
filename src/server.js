@@ -2596,6 +2596,7 @@ app.post('/fibra/cables/:id/borrar', permiso('fibra.gestionar'), fibraJson((req)
 app.post('/fibra/fusiones', permiso('fibra.gestionar'), express.json(), fibraJson((req) => ({ id: fib.fusionar(req.body) })));
 app.post('/fibra/fusiones/:id/borrar', permiso('fibra.gestionar'), fibraJson((req) => { fib.borrarFusion(req.params.id); }));
 app.post('/fibra/conectar', permiso('fibra.gestionar'), express.json(), fibraJson((req) => ({ id: fib.conectar(req.body) })));
+app.post('/fibra/pasa', permiso('fibra.gestionar'), express.json(), fibraJson((req) => { fib.pasaDeLargo(req.body); }));
 app.post('/fibra/parear', permiso('fibra.gestionar'), express.json(), fibraJson((req) => ({ n: fib.parear(req.body) })));
 app.post('/fibra/splitters', permiso('fibra.gestionar'), express.json(), fibraJson((req) => ({ id: fib.guardarSplitterCaja(req.body) })));
 app.post('/fibra/splitters/:id/borrar', permiso('fibra.gestionar'), fibraJson((req) => { fib.borrarSplitterCaja(req.params.id); }));

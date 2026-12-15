@@ -21,6 +21,8 @@ columna('fibra_fusiones', 'splitter', 'TEXT'); // la fusión pasa por un splitte
 // Lado del cable en la caja: 'ini' (hacia donde empieza el dibujo) o 'fin'. NULL = fusión vieja (no corta el hilo).
 columna('fibra_fusiones', 'lado_a', 'TEXT'); columna('fibra_fusiones', 'lado_b', 'TEXT');
 // Splitters dentro de una caja (NAP, mufa, OLT). En una fusión se guardan como cable = -id, hilo = puerto (0 = entrada).
+// Cables que pasan cerca de una caja sin entrar en ella: por esa caja sus hilos siguen derecho
+db.exec('CREATE TABLE IF NOT EXISTS fibra_pasan (elemento_id INTEGER NOT NULL, cable_id INTEGER NOT NULL, PRIMARY KEY (elemento_id, cable_id))');
 db.exec(`CREATE TABLE IF NOT EXISTS fibra_splitters (id INTEGER PRIMARY KEY, elemento_id INTEGER NOT NULL, tipo TEXT NOT NULL, nombre TEXT,
   creado TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
 for (const c of ['nap_id', 'nap_puerto']) if (!db.prepare('PRAGMA table_info(clientes)').all().some((x) => x.name === c)) db.exec(`ALTER TABLE clientes ADD COLUMN ${c} INTEGER`);
@@ -105,7 +107,8 @@ function datos() {
   const tipos = tiposFibra();
   let olts = []; try { olts = db.prepare('SELECT id, nombre FROM olts ORDER BY nombre').all(); } catch { /* sin OLT */ }
   const splitters = db.prepare('SELECT * FROM fibra_splitters ORDER BY id').all().map((x) => ({ ...x, salidas: salidasSplitter(x.tipo), perdidas: Array.from({ length: salidasSplitter(x.tipo) }, (_, i) => perdidaSalida(x.tipo, i + 1)) }));
-  return { proyectos, elementos, cables, fusiones, enNap, tipos, olts, splitters, cajas: cajasDe(elementos, cables, fusiones), potencia: potencias(elementos, cables, fusiones, tipos, splitters), SPLITTERS, TIPOS, CABLES, USOS, COLORES, PERDIDA };
+  const pasan = db.prepare('SELECT * FROM fibra_pasan').all();
+  return { proyectos, elementos, cables, fusiones, enNap, tipos, olts, splitters, pasan, cajas: cajasDe(elementos, cables, fusiones), potencia: potencias(elementos, cables, fusiones, tipos, splitters, pasan), SPLITTERS, TIPOS, CABLES, USOS, COLORES, PERDIDA };
 }
 
 // ---------- tipos de fibra (catálogo para elegir al desplegar) ----------
@@ -172,7 +175,7 @@ function ladosDe(c, e, cajas) {
 }
 // La luz sale de la OLT y viaja por los hilos. En cada caja donde el hilo tiene una fusión con lado, se corta ahí y sigue solo
 // por las fusiones (y los splitters de la caja). Las fusiones viejas, sin lado, no cortan: el hilo sigue derecho como antes.
-function potencias(elementos, cables, fusiones, tipos, splitters = []) {
+function potencias(elementos, cables, fusiones, tipos, splitters = [], pasan = []) {
   const E = new Map(elementos.map((e) => [e.id, e])), C = new Map(cables.map((c) => [c.id, c])), T = new Map(tipos.map((t) => [t.id, t]));
   const S = new Map(splitters.map((x) => [x.id, x]));
   const aten = (c) => { const t = T.get(c.tipo_fibra_id); return t ? t.atenuacion : 0.35; };
@@ -183,8 +186,10 @@ function potencias(elementos, cables, fusiones, tipos, splitters = []) {
   const cajasT = elementos.filter((e) => ES_CAJA.includes(e.tipo)), cercaC = new Map();
   const cerca = (c) => { if (!cercaC.has(c.id)) cercaC.set(c.id, cajasT.filter((e) => posYdist(c.puntos, [e.lat, e.lng]).d <= CAJA_CERCA).map((e) => e.id)); return cercaC.get(c.id); };
   // fusiones por elemento y por punta, y elementos con fusiones en cada hilo
-  const porPunta = new Map(), enHilo = new Map(), abiertos = new Set();
-  for (const f of fusiones) { if (f.cable_a > 0 && f.lado_a) abiertos.add(f.elemento_id + ':' + f.cable_a); if (f.cable_b > 0 && f.lado_b) abiertos.add(f.elemento_id + ':' + f.cable_b); }
+  // Un cable que pasa por una caja entra en ella: sus hilos solo siguen si se fusionan. Siguen derecho si se marcó
+  // "pasa de largo" o si la caja tiene fusiones de antes (sin lado) de ese cable, para no cortar lo que ya estaba.
+  const porPunta = new Map(), enHilo = new Map(), deLargo = new Set(pasan.map((x) => x.elemento_id + ':' + x.cable_id));
+  for (const f of fusiones) { if (f.cable_a > 0 && !f.lado_a) deLargo.add(f.elemento_id + ':' + f.cable_a); if (f.cable_b > 0 && !f.lado_b) deLargo.add(f.elemento_id + ':' + f.cable_b); }
   for (const f of fusiones) {
     const e = E.get(f.elemento_id); if (!e) continue;
     for (const s of ['a', 'b']) {
@@ -235,8 +240,8 @@ function potencias(elementos, cables, fusiones, tipos, splitters = []) {
         const aquiF = porPunta.get(e.id + '|c:' + cab + ':' + h) || [];
         const ll = (llegan[e.id] = llegan[e.id] || {}); if (!ll[cab]) ll[cab] = llega;
         if (!aquiF.length) {
-          // cable abierto en esta caja (ya tiene fusiones con lado aquí): el hilo sin fusión se queda en el lado que entra
-          if (abiertos.has(e.id + ':' + cab)) { marcar(e.id, 'c:' + cab + ':' + h + ':' + llega, aqui); fin[d] = p; break; }
+          // el cable entra a esta caja: el hilo sin fusión se queda en el lado que entra
+          if (!deLargo.has(e.id + ':' + cab)) { marcar(e.id, 'c:' + cab + ':' + h + ':' + llega, aqui); fin[d] = p; break; }
           marcar(e.id, 'c:' + cab + ':' + h + ':ini', aqui); marcar(e.id, 'c:' + cab + ':' + h + ':fin', aqui); continue; // pasa derecho
         }
         if (!aquiF.some((x) => !x.p.lado || x.p.lado === llega) && !aquiF.some((x) => x.p.lado)) continue;
@@ -328,6 +333,7 @@ function guardarElemento(id, v, quien) {
 function borrarElemento(id) {
   db.prepare('DELETE FROM fibra_fusiones WHERE elemento_id = ?').run(Number(id));
   db.prepare('DELETE FROM fibra_splitters WHERE elemento_id = ?').run(Number(id));
+  db.prepare('DELETE FROM fibra_pasan WHERE elemento_id = ?').run(Number(id));
   db.prepare('UPDATE clientes SET nap_id = NULL, nap_puerto = NULL WHERE nap_id = ?').run(Number(id));
   db.prepare('DELETE FROM fibra_elementos WHERE id = ?').run(Number(id));
 }
@@ -350,6 +356,7 @@ function guardarCable(id, v, quien) {
   return Number(db.prepare('INSERT INTO fibra_cables (proyecto_id, nombre, tipo, hilos, puntos, metros, hilos_info, notas, tipo_fibra_id, grabado, quien) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(...vals, tfId, v.grabado ? 1 : 0, quien || null).lastInsertRowid);
 }
 function borrarCable(id) {
+  db.prepare('DELETE FROM fibra_pasan WHERE cable_id = ?').run(Number(id));
   db.prepare('DELETE FROM fibra_fusiones WHERE cable_a = ? OR cable_b = ?').run(Number(id), Number(id));
   db.prepare('DELETE FROM fibra_cables WHERE id = ?').run(Number(id));
 }
@@ -447,6 +454,12 @@ function guardarSplitterCaja(v) {
   const x = splitterDe(v.tipo); if (!x || x.error) throw new Error((x && x.error) || 'Elige el splitter');
   return Number(db.prepare('INSERT INTO fibra_splitters (elemento_id, tipo, nombre) VALUES (?, ?, ?)').run(e.id, x.familia, txt(v.nombre, 40)).lastInsertRowid);
 }
+function pasaDeLargo(v) {
+  const e = Number(v.elemento_id), c = Number(v.cable);
+  if (!db.prepare('SELECT 1 FROM fibra_elementos WHERE id = ?').get(e) || !db.prepare('SELECT 1 FROM fibra_cables WHERE id = ?').get(c)) throw new Error('No encontré la caja o el cable');
+  if (v.pasa) db.prepare('INSERT OR IGNORE INTO fibra_pasan (elemento_id, cable_id) VALUES (?, ?)').run(e, c);
+  else db.prepare('DELETE FROM fibra_pasan WHERE elemento_id = ? AND cable_id = ?').run(e, c);
+}
 function borrarSplitterCaja(id) {
   db.prepare('DELETE FROM fibra_fusiones WHERE cable_a = ? OR cable_b = ?').run(-Number(id), -Number(id));
   db.prepare('DELETE FROM fibra_splitters WHERE id = ?').run(Number(id));
@@ -467,4 +480,4 @@ function ponerEnPuerto(napId, puerto, codigo) {
   return c;
 }
 
-module.exports = { conectar, parear, guardarSplitterCaja, borrarSplitterCaja, potencias, cajasDe, guardarTipo, borrarTipo, perdidaSplitter, TIPOS, CABLES, USOS, COLORES, colorHilo, datos, guardarProyecto, borrarProyecto, guardarElemento, borrarElemento, guardarCable, borrarCable, fusionar, borrarFusion, ponerEnPuerto };
+module.exports = { pasaDeLargo, conectar, parear, guardarSplitterCaja, borrarSplitterCaja, potencias, cajasDe, guardarTipo, borrarTipo, perdidaSplitter, TIPOS, CABLES, USOS, COLORES, colorHilo, datos, guardarProyecto, borrarProyecto, guardarElemento, borrarElemento, guardarCable, borrarCable, fusionar, borrarFusion, ponerEnPuerto };

@@ -55,6 +55,8 @@
   #cj .cj-dlg{position:fixed;inset:0;background:#0f172a66;display:grid;place-items:center;z-index:1260;padding:12px}
   #cj .cj-dlg > div{background:var(--tarjeta,#fff);border-radius:12px;padding:14px;width:min(440px,100%);max-height:90vh;overflow:auto}
   #cj .cj-vacio{border:1px dashed #cbd5e1;border-radius:10px;padding:10px;color:#64748b;text-align:center}
+  #cj .cj-largo{display:flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap;color:#475569;margin-top:3px;cursor:pointer}
+  #cj .cj-largo input{margin:0}
   #cj .cj-cola{flex:none;width:22px;min-width:22px}
   /* teléfono: tres columnas apretadas; el splitter compacto para que sus puntos no queden encima de los del cable */
   @media (max-width:640px){
@@ -79,6 +81,7 @@
   const puntas = () => (D().potencia.puntas || {})[eid] || {};
   const cablesAqui = () => (D().cajas || {})[eid] || [];
   const cable = (id) => D().cables.find((c) => c.id === id);
+  const deLargo = (cab) => (D().pasan || []).some((x) => x.elemento_id === eid && x.cable_id === cab);
   const spl = (id) => (D().splitters || []).find((s) => s.id === id);
   const nomCab = (c) => (c ? c.nombre || D().CABLES[c.tipo] + ' #' + c.id : '?');
   const colorHilo = (n) => X().colorHilo(n);
@@ -142,7 +145,9 @@
   }
   function cuadroCable(x, abiertos) {
     const c = x.c, n = c.hilos, tubos = Math.ceil(n / 12);
-    let h = '<div class="cj-caja"><div class="cj-cab-h"><div style="flex:1;min-width:0"><b title="' + esc(nomCab(c)) + '">' + esc(nomCab(c)) + '</b><small>' + textoExt(x) + '</small><small>' + n + ' hilos</small></div>'
+    let h = '<div class="cj-caja"><div class="cj-cab-h"><div style="flex:1;min-width:0"><b title="' + esc(nomCab(c)) + '">' + esc(nomCab(c)) + '</b><small>' + textoExt(x) + '</small><small>' + n + ' hilos</small>'
+      + (!x.solo && x.entra ? '<label class="cj-largo" title="Márcalo si el cable pasa cerca sin entrar a la caja: sus hilos siguen derecho"><input type="checkbox" data-largo="' + c.id + '"' + (deLargo(c.id) ? ' checked' : '') + (X().puedeEditar() ? '' : ' disabled') + '> Pasa de largo</label>' : '')
+      + (!x.solo && !x.entra && deLargo(c.id) ? '<small style="color:#b45309">Pasa de largo: los hilos siguen derecho</small>' : '') + '</div>'
       + (X().puedeEditar() ? '<button type="button" class="btn peq" data-parear="' + c.id + ':' + x.lado + '" title="Parear fibra a fibra">⇄</button>' : '') + '</div>';
     for (let t = 1; t <= tubos; t++) {
       const desde = (t - 1) * 12 + 1, hasta = Math.min(n, t * 12);
@@ -201,6 +206,7 @@
     raiz.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => ({ cerrar: cerrarCaja, spl: nuevoSplitter, parear: () => parear() })[b.dataset.a]()));
     raiz.querySelectorAll('[data-tubo]').forEach((t) => (t.onclick = () => { abiertos[t.dataset.tubo] = t.dataset.ab !== '1'; pintar(); }));
     if (pe) raiz.querySelectorAll('[data-puerto]').forEach((t) => (t.onclick = () => puertoNap(Number(t.dataset.puerto))));
+    raiz.querySelectorAll('[data-largo]').forEach((c) => (c.onchange = async () => { const r = await X().post('/fibra/pasa', { elemento_id: eid, cable: Number(c.dataset.largo), pasa: c.checked }); if (r.error) return aviso(esc(r.error)); recargar(); }));
     raiz.querySelectorAll('[data-parear]').forEach((b) => (b.onclick = () => parear(b.dataset.parear)));
     raiz.querySelectorAll('[data-bspl]').forEach((b) => (b.onclick = async () => { if (!(await X().siNo('¿Quitar este splitter? Se quitan sus fusiones.'))) return; const r = await X().post('/fibra/splitters/' + b.dataset.bspl + '/borrar'); if (r.error) return aviso(r.error); recargar(); }));
     if (pe) raiz.querySelectorAll('.cj-h[data-k]').forEach((r) => (r.onclick = () => { if (arrastre.hecho) { arrastre.hecho = false; return; } tocar(r.dataset.k); }));

@@ -10,7 +10,7 @@ const viejo = require('./fibra-viejo')(fib.perdidaSplitter);
 // Troncal recto de oeste a este, ~1 km; OLT en el oeste, NAP a la mitad
 const P0 = [19.0, -70.0], P1 = [19.0, -69.9905];
 const mk = () => {
-  db.exec('DELETE FROM fibra_fusiones; DELETE FROM fibra_elementos; DELETE FROM fibra_cables; DELETE FROM fibra_splitters');
+  db.exec('DELETE FROM fibra_fusiones; DELETE FROM fibra_elementos; DELETE FROM fibra_cables; DELETE FROM fibra_splitters; DELETE FROM fibra_pasan');
   const olt = fib.guardarElemento(null, { tipo: 'olt', nombre: 'OLT', lat: P0[0], lng: P0[1], potencia: 5, puertos: 4 });
   const nap = fib.guardarElemento(null, { tipo: 'nap', nombre: 'NAP-04', lat: 19.0, lng: -69.99525, puertos: 8, splitter: '1x8' });
   const cab = fib.guardarCable(null, { nombre: 'Troncal', hilos: 12, puntos: [P0, P1] });
@@ -59,11 +59,17 @@ test('fusiones viejas (sin lado) dan la misma potencia que antes', () => {
   for (const k of Object.keys(o.naps)) { assert.ok(Math.abs(n.naps[k].entrada - o.naps[k].entrada) < 0.011); assert.ok(Math.abs(n.naps[k].salida - o.naps[k].salida) < 0.011); }
 });
 
-test('un cable que solo pasa por una caja sin fusiones sigue derecho', () => {
+test('en una caja sin fusiones el hilo no sigue, salvo que el cable pase de largo', () => {
   const { olt, nap, cab } = mk();
   fib.conectar({ elemento_id: olt, a: { t: 'pon', n: 1 }, b: { t: 'c', cable: cab, hilo: 1, lado: 'fin' } });
-  const q = D().potencia;
-  assert.ok(q.puntas[nap]['c:' + cab + ':1:ini'] != null && q.puntas[nap]['c:' + cab + ':1:fin'] != null);
+  let q = D().potencia;
+  assert.ok(q.puntas[nap]['c:' + cab + ':1:ini'] != null, 'llega');
+  assert.strictEqual(q.puntas[nap]['c:' + cab + ':1:fin'], undefined, 'no sigue sin fusión');
+  fib.pasaDeLargo({ elemento_id: nap, cable: cab, pasa: true });
+  q = D().potencia;
+  assert.ok(q.puntas[nap]['c:' + cab + ':1:fin'] != null, 'pasa de largo: sigue');
+  fib.pasaDeLargo({ elemento_id: nap, cable: cab, pasa: false });
+  assert.strictEqual(D().potencia.puntas[nap]['c:' + cab + ':1:fin'], undefined);
 });
 
 test('una NAP pegada a la OLT ve el cable entrar desde la OLT y salir', () => {
