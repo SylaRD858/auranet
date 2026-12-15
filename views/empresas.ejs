@@ -205,5 +205,5 @@ document.querySelectorAll('.subir-logo').forEach((inp) => inp.addEventListener('
   }).catch((e) => { est.textContent = e.message; });
 }));
 </script>
-<script src="/static/logo-subir.js"></script>
+<script src="/static/logo-subir.js?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></script>
 <%- include('partials/bottom') %>

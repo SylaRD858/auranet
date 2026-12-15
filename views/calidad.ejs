@@ -125,7 +125,7 @@
 <% } %>
 
 <% if (apSel && hist.length >= 2) { %>
-<script src="/static/graficos.js"></script>
+<script src="/static/graficos.js?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></script>
 <script>
   const G = Grafico, h = <%- JSON.stringify(hist) %>;
   G.lineas(document.getElementById('g-uso'), { ts: h.map(x => x.ts), alto: 220, area: true, fmtValor: v => Math.round(v) + '%',

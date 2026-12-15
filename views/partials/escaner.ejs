@@ -16,7 +16,7 @@
   .esc-cod small { display: block; font: 11px system-ui; opacity: .75; }
   #esc-lector video { width: 100% !important; }
 </style>
-<script src="/static/vendor/html5-qrcode.min.js"></script>
+<script src="/static/vendor/html5-qrcode.min.js?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);

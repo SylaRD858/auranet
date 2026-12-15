@@ -92,6 +92,7 @@ app.use((req, res, next) => {
   res.locals.icono = icono;
   res.locals.amarreTexto = mk.amarreTexto;
   res.locals.version = VERSION;
+  res.locals.verQ = encodeURIComponent(VERSION.split(' ')[0] || ''); // para que el navegador baje los .js nuevos tras cada actualización
   // Se calcula al dibujar la página (ya con el usuario identificado).
   res.locals.caidosAhora = () => {
     try {

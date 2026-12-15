@@ -56,7 +56,7 @@
 <div class="pie-form"><span class="ayuda" id="resumen"></span><button type="button" class="btn prim" id="b-guardar"><%- icono('Save') %>Guardar entrada</button></div>
 </form>
 <%- include('partials/escaner') %>
-<script src="/static/factura-leer.js"></script>
+<script src="/static/factura-leer.js?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></script>
 <script>
 (() => {
   const MATS = <%- json(materiales.map(m => ({ id: m.id, nombre: m.nombre, unidad: m.unidad, costo: m.costo }))) %>, TIPOS = <%- json(TIPOS) %>;

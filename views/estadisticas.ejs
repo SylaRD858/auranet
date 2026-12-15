@@ -40,7 +40,7 @@
     </tbody></table><% } %></div></div>
 </div>
 
-<script src="/static/graficos.js"></script>
+<script src="/static/graficos.js?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></script>
 <script>
   const G = Grafico, C = G.COLORES, et = <%- json(etiquetas) %>;
   G.barras(document.getElementById('g-altas'), { enteros: true, etiquetas: et, series: [{ nombre: 'Nuevos', color: C.bajada, valores: <%- json(altas) %> }, { nombre: 'Retirados', color: C.subida, valores: <%- json(bajas) %> }] });

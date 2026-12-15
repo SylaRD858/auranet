@@ -87,7 +87,7 @@
 })();
 </script><% } %>
 <style>@media (max-width: 1100px) { .diseno { grid-template-columns: 1fr !important; } } @media (max-width: 700px) { .diseno-t { grid-template-columns: 1fr !important; } .diseno-t iframe { width: 100% !important; } }</style>
-<script src="/static/logo-subir.js"></script>
+<script src="/static/logo-subir.js?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></script>
 <script>
 (() => {
   const est = document.getElementById('logo-estado'), arch = document.getElementById('logo-archivo'), tam = document.getElementById('logo-tam');

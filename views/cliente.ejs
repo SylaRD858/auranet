@@ -122,7 +122,7 @@
     </div>
     <% } %>
   </div>
-  <script src="/static/graficos.js"></script>
+  <script src="/static/graficos.js?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></script>
   <script>
   (function () {
     const G = Grafico, C = G.COLORES, id = <%= c.id %>, SERV = <%- json(consumoServicios) %>;
@@ -427,7 +427,7 @@
     <% } %>
   </div></div>
   <% if (onus.some(u => u.hist.length > 1)) { %>
-  <script src="/static/graficos.js"></script>
+  <script src="/static/graficos.js?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></script>
   <script>(function () { const G = Grafico, H = <%- json(onus.map(u => u.hist)) %>;
     document.querySelectorAll('.g-onu').forEach((el) => { const h = H[el.dataset.i];
       G.lineas(el, { ts: h.map((x) => x.t), alto: 110, area: false, fmtValor: (v) => v.toFixed(2) + ' dBm', fmtEje: G.tiempo('hora'), fmtTiempo: G.tiempo('diahora'), negativos: true,

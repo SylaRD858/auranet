@@ -58,8 +58,8 @@
     <div class="mp-aviso" id="aviso"><span id="aviso-txt"></span><button type="button" id="aviso-gps">Mi ubicación</button><button type="button" id="aviso-cancelar">Cancelar</button></div>
   </div>
 </div>
-<script src="/static/leaflet/leaflet.js"></script>
-<script src="/static/mapa-fondos.js"></script>
+<script src="/static/leaflet/leaflet.js?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></script>
+<script src="/static/mapa-fondos.js?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></script>
 <script>
 (function () {
   const COL = { activo: '#2e9e5b', moroso: '#e0a100', suspendido: '#d64545', antena: '#1f6feb', router: '#14213d', olt: '#7b4bd1', caida: '#8a94a6' };
@@ -211,6 +211,6 @@
   });
 })();
 </script>
-<script src="/static/fibra.js"></script>
-<script src="/static/caja.js"></script>
+<script src="/static/fibra.js?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></script>
+<script src="/static/caja.js?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></script>
 <%- include('partials/bottom') %>

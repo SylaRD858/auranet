@@ -63,7 +63,7 @@
 </dl></div></div>
 </div>
 <% if (hist.length) { %>
-<script src="/static/graficos.js"></script>
+<script src="/static/graficos.js?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></script>
 <script>
   const G = Grafico, h = <%- json(hist) %>, r = <%- json(rango) %>;
   G.lineas(document.getElementById('g-senal'), { ts: h.map(x => x.t), alto: 240, area: false, fmtValor: v => Math.round(v) + ' dBm',

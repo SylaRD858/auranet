@@ -73,7 +73,7 @@
 <% if (d.trafico) { %>
 <div class="tarjeta"><div class="cab"><%- icono('Activity') %><h2>Tráfico de la red · últimas 24 horas</h2><a href="/trafico" class="btn peq">Ver detalle</a></div>
   <div class="cuerpo"><div id="g-red"></div></div></div>
-<script src="/static/graficos.js"></script>
+<script src="/static/graficos.js?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></script>
 <script>
   (function () { const G = Grafico, r = <%- json(d.trafico) %>;
     G.lineas(document.getElementById('g-red'), { ts: r.ts, fmtValor: G.bps, fmtEje: G.tiempo('hora'), fmtTiempo: G.tiempo('diahora'), alto: 220, tabla: false,
@@ -97,7 +97,7 @@
   <% } %>
 </div>
 <% if (d.tickets) { %>
-<script src="/static/graficos.js"></script>
+<script src="/static/graficos.js?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></script>
 <script>
   (function () { const G = Grafico, s = <%- json(d.tickets.serie) %>;
     G.lineas(document.getElementById('g-tickets'), { ts: s.ts, fmtValor: v => String(Math.round(v)), enteros: true, fmtEje: G.tiempo('dia'), fmtTiempo: G.tiempo('dia'), alto: 200, area: false,

@@ -229,7 +229,8 @@
     }
     const [l, col] = LETRA[e.tipo] || LETRA.otro, p = proyecto(e.proyecto_id), d = e.datos || {};
     let h = '<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--borde);position:sticky;top:0;background:inherit"><span style="width:24px;height:24px;border-radius:6px;background:' + col + ';color:#fff;display:grid;place-items:center;font-weight:700">' + l + '</span><div style="flex:1;min-width:0"><b>' + esc(e.nombre || D.TIPOS[e.tipo]) + '</b><div class="ayuda">' + D.TIPOS[e.tipo] + (p ? ' · ' + esc(p.nombre) : '') + '</div></div><button type="button" class="btn peq" data-cc>✕</button></div><div style="padding:10px 12px">';
-    if (e.tipo === 'olt') h += cuerpoOlt(e, d); else if (e.tipo === 'nap') h += cuerpoNap(e, d); else h += cuerpoMufa(e);
+    try { if (e.tipo === 'olt') h += cuerpoOlt(e, d); else if (e.tipo === 'nap') h += cuerpoNap(e, d); else h += cuerpoMufa(e); }
+    catch (err) { console.error('Caja ' + e.id + ':', err); h += '<div class="ayuda">No se pudo mostrar el resumen de esta caja. Ábrela para verla completa.</div>'; }
     h += '<button type="button" class="btn prim" style="width:100%;margin-top:12px" data-caja="' + e.id + '">Abrir la caja</button>';
     h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + '<button type="button" class="btn peq" data-fx="elem:' + e.id + '">' + (D.puedeEditar ? 'Editar' : 'Ver datos') + '</button>' + (D.puedeEditar ? '<button type="button" class="btn peq" data-fx="mover:' + e.id + '">Mover</button>' : '') + '<a class="btn peq" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + e.lat + ',' + e.lng + '">Cómo llegar</a></div></div>';
     caja.innerHTML = h; caja.hidden = false;

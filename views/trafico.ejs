@@ -59,7 +59,7 @@
   <% }) %></tbody></table><% } %>
   </div></div>
 
-<script src="/static/graficos.js"></script>
+<script src="/static/graficos.js?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></script>
 <script>
   const G = Grafico, C = G.COLORES;
   const rango = <%- json(rango) %>;
