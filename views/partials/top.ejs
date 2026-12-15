@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><%= typeof titulo !== 'undefined' ? titulo + ' · ' : '' %><%= cfg.nombre_empresa %></title>
-<link rel="icon" href="/static/favicon.png"><link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="/static/favicon.png"><link rel="stylesheet" href="/static/app.css?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>">
 <link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0f1b3d"><link rel="apple-touch-icon" href="/static/icono-192.png">
 </head>
 <body>

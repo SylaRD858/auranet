@@ -1,4 +1,4 @@
-<% if (esCliente) { %><!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ayuda</title><link rel="stylesheet" href="/static/app.css"></head><body style="padding:16px"><a href="/mi-cuenta">← Mi cuenta</a><% } else { %><%- include('partials/top', { titulo: 'Ayuda' }) %><% } %>
+<% if (esCliente) { %><!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ayuda</title><link rel="stylesheet" href="/static/app.css?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></head><body style="padding:16px"><a href="/mi-cuenta">← Mi cuenta</a><% } else { %><%- include('partials/top', { titulo: 'Ayuda' }) %><% } %>
 <%- include('partials/ayuda_estilo') %>
 <div class="ay-wrap">
   <h1 style="margin:0 0 4px">Manual de AuraNet</h1>

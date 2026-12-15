@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mi cuenta · <%= cfg.nombre_empresa %></title><link rel="icon" href="/static/favicon.png"><link rel="stylesheet" href="/static/app.css"></head>
+<title>Mi cuenta · <%= cfg.nombre_empresa %></title><link rel="icon" href="/static/favicon.png"><link rel="stylesheet" href="/static/app.css?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></head>
 <body>
 <div class="portal-top"><div class="in">
   <div class="marca"><img src="/static/icono.png" class="logo-img" alt=""><%= cfg.nombre_empresa %></div>
