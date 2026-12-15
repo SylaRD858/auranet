@@ -158,7 +158,8 @@ function lecturaFallida(tipo, eq, error) {
         }
         db.prepare('UPDATE vig_caidas SET ticket_id = ? WHERE id = ?').run(ticketId, caidaId);
       } catch (er) { console.error('Ticket de caída:', er.message); }
-      tk.avisar(interesados(routerDe(tipo, eq)), { ticketId, titulo: `🔴 URGENTE · ${eq.nombre} está caído`, texto: `Sin respuesta desde ${hora(e.primer_fallo)}. ${msg}`, url: url(tipo, eq.id), urgente: true });
+      // Alarma de emergencia a quien la tiene prendida para este tipo de equipo; a los demás, el aviso urgente de siempre
+      require('./alarmas').alarmar(interesados(routerDe(tipo, eq)), { caidaId, tipo, ticketId, titulo: `🔴 URGENTE · ${eq.nombre} está caído`, texto: `Sin respuesta desde ${hora(e.primer_fallo)}. ${msg}`, url: url(tipo, eq.id) });
     }
   }
   guardar(e);

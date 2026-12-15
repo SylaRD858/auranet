@@ -1,0 +1,48 @@
+<%- include('partials/top', { titulo: 'Alarmas y notificaciones' }) %>
+<div class="tarjeta"><div class="cab"><%- icono('Bell') %><h2>Notificaciones en este equipo</h2></div><div class="cuerpo">
+  <p class="ayuda" style="margin-top:0">Hay que activarlas <b>en cada celular o computadora</b> donde las quieras recibir. Tienes <%= nPush %> equipo<%= nPush === 1 ? '' : 's' %> con notificaciones activas.</p>
+  <div id="ma-push" class="ayuda">Revisando este equipo…</div>
+</div></div>
+
+<form method="post" action="/mis-alarmas">
+<div class="tarjeta"><div class="cab"><%- icono('Siren') %><h2>Alarma de emergencia</h2></div><div class="cuerpo">
+  <p class="ayuda" style="margin-top:0">Cuando se cae un equipo, la pantalla se pone roja y suena una alarma hasta que tocas <b>Lo vi</b>. En el celular llega un aviso que no se quita solo y se repite hasta que lo veas. Esto es solo para ti: cada persona del equipo elige lo suyo.</p>
+  <div class="campo"><label>Que suene la alarma cuando se cae</label>
+    <label class="check"><input type="checkbox" name="routers" value="1" <%= p.routers ? 'checked' : '' %>> Un <b>servidor</b> (router)</label>
+    <label class="check"><input type="checkbox" name="antenas" value="1" <%= p.antenas ? 'checked' : '' %>> Un <b>AP o enlace</b></label>
+    <div class="ayuda">Lo que no marques te llega como aviso urgente normal, sin alarma.</div></div>
+  <div class="campos" style="grid-template-columns:repeat(auto-fit,minmax(230px,1fr))">
+    <div class="campo"><label>Sonido</label><div style="display:flex;gap:6px"><select name="sonido" id="ma-sonido" style="flex:1">
+      <% Object.entries(SONIDOS).forEach(([k, t]) => { %><option value="<%= k %>" <%= p.sonido === k ? 'selected' : '' %>><%= t %></option><% }) %></select>
+      <button type="button" class="btn peq" id="ma-oir">▶ Oír</button></div>
+      <div class="ayuda">Suena con la página abierta. Con la página cerrada, el celular usa su sonido de notificación.</div></div>
+    <div class="campo"><label>Repetir el aviso al celular</label><select name="repetir">
+      <% REPETIR.forEach((m) => { %><option value="<%= m %>" <%= p.repetir === m ? 'selected' : '' %>><%= m ? 'Cada ' + m + ' minutos hasta que lo vea' : 'No repetir' %></option><% }) %></select></div>
+  </div>
+  <label class="check"><input type="checkbox" name="vibrar" value="1" <%= p.vibrar ? 'checked' : '' %>> Vibrar fuerte</label>
+  <div class="pie-form"><button type="button" class="btn" id="ma-probar"><%- icono('Send') %>Mandarme una prueba</button><button class="btn prim">Guardar</button></div>
+  <div class="ayuda" id="ma-res"></div>
+</div></div>
+</form>
+<script>
+(function () {
+  const caja = document.getElementById('ma-push');
+  const soporta = 'serviceWorker' in navigator && 'PushManager' in window && window.Notification;
+  const esIos = /iPhone|iPad/.test(navigator.userAgent), instalada = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  async function pintar() {
+    if (!soporta) { caja.innerHTML = esIos && !instalada ? 'En el iPhone primero toca <b>Compartir</b> → <b>Agregar a pantalla de inicio</b>, abre el sistema desde ese icono y vuelve aquí.' : 'Este navegador no permite notificaciones. Usa Chrome en Android o la app agregada a la pantalla de inicio en iPhone.'; return; }
+    if (Notification.permission === 'denied') { caja.innerHTML = '<span style="color:var(--rojo)">Las notificaciones están bloqueadas para este sitio.</span> Actívalas en los ajustes del navegador (el candado junto a la dirección → Notificaciones → Permitir) y vuelve aquí.'; return; }
+    const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' }), s = await reg.pushManager.getSubscription();
+    caja.innerHTML = s ? '<span style="color:var(--verde)">✓ Este equipo recibe notificaciones.</span>' : '<button type="button" class="btn prim" id="ma-activar">🔔 Activar notificaciones en este equipo</button>';
+    const a = document.getElementById('ma-activar'); if (a) a.onclick = async () => { a.disabled = true; if (window.activarPush) await window.activarPush(); pintar(); };
+  }
+  pintar();
+  document.getElementById('ma-oir').onclick = () => { const t = document.getElementById('ma-sonido').value; if (t === 'ninguno') { if (navigator.vibrate) navigator.vibrate([900, 250, 900]); return; } if (window.sonarAlarma) window.sonarAlarma(t, true); };
+  document.getElementById('ma-probar').onclick = async () => {
+    const r = document.getElementById('ma-res'); r.textContent = 'Enviando…';
+    await fetch('/mis-alarmas/probar', { method: 'POST' });
+    r.textContent = 'Listo. Si no te llega en unos segundos, guarda primero y revisa que este equipo tenga las notificaciones activas (arriba).';
+  };
+})();
+</script>
+<%- include('partials/bottom') %>

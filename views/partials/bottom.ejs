@@ -20,7 +20,40 @@
       n.onclick = () => { window.focus(); location.href = a.url || '/tickets'; };
     }
     ultimoMax = d.max; sessionStorage.setItem('avisoMax', d.max);
+    alarma(d.alarmas || [], d.alarma || {});
   }
+
+  // ---- alarma de emergencia: pantalla roja y sirena hasta que se toque "Lo vi" ----
+  let ctx = null, sonando = null, capa = null, cada = null;
+  const audio = () => { try { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); } catch { /* sin audio */ } return ctx; };
+  ['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, () => audio(), { once: true, capture: true })); // el navegador solo deja sonar después de tocar algo
+  function tono(f1, f2, dur, tipo, vol) {
+    const c = audio(); if (!c || c.state !== 'running') return false;
+    const o = c.createOscillator(), g = c.createGain(), t = c.currentTime; o.type = tipo; o.frequency.setValueAtTime(f1, t); if (f2) o.frequency.linearRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + dur + 0.02); return true;
+  }
+  const SON = { sirena: [() => { tono(650, 1300, 0.55, 'sawtooth', 0.35); setTimeout(() => tono(1300, 650, 0.55, 'sawtooth', 0.35), 560); }, 1150],
+    pitido: [() => { tono(1050, 0, 0.18, 'square', 0.3); setTimeout(() => tono(1050, 0, 0.18, 'square', 0.3), 260); setTimeout(() => tono(1050, 0, 0.18, 'square', 0.3), 520); }, 1100],
+    campana: [() => { tono(880, 0, 1.1, 'sine', 0.5); setTimeout(() => tono(1320, 0, 0.9, 'sine', 0.25), 40); }, 1500] };
+  window.sonarAlarma = (tipo, una) => { const x = SON[tipo]; if (!x) return false; const ok = tono(1, 0, 0.01, 'sine', 0.0001); x[0](); if (una) return ok; clearInterval(sonando); sonando = setInterval(x[0], x[1]); return ok; };
+  const callar = () => { clearInterval(sonando); sonando = null; };
+  function alarma(l, p) {
+    const vistas = JSON.parse(sessionStorage.getItem('alarmasVistas') || '[]'); l = l.filter((a) => !vistas.includes(a.caida_id));
+    clearInterval(cada); cada = l.length ? setInterval(estado, 10000) : null; // mientras suena se revisa más seguido
+    if (!l.length) { callar(); if (capa) { capa.remove(); capa = null; } return; }
+    if (!capa) { capa = document.createElement('div'); capa.id = 'alarma'; document.body.append(capa); }
+    const min = (t) => Math.max(1, Math.round((Date.now() / 1000 - t) / 60));
+    capa.innerHTML = '<div class="al-caja"><div class="al-ico">🚨</div><h2>' + (l.length > 1 ? l.length + ' equipos caídos' : 'Equipo caído') + '</h2>'
+      + l.map((a) => '<div class="al-item"><b>' + esc(a.titulo.replace(/^🔴\s*URGENTE\s*·\s*/, '')) + '</b><span>' + esc(a.texto || '') + ' · hace ' + min(a.creada) + ' min</span>' + (a.url ? '<a href="' + esc(a.url) + '" data-ver="' + a.caida_id + '">Ver</a>' : '') + '</div>').join('')
+      + '<button type="button" class="al-ok">Lo vi · callar la alarma</button><div class="al-sin" hidden>Toca la pantalla para que suene la alarma</div><a class="al-conf" href="/mis-alarmas">Cambiar el sonido o qué me suena</a></div>';
+    const ver = async (ids) => { const v = [...vistas, ...ids]; sessionStorage.setItem('alarmasVistas', JSON.stringify(v)); await Promise.all(ids.map((id) => fetch('/alarmas/' + id + '/vista', { method: 'POST' }).catch(() => {}))); };
+    capa.querySelector('.al-ok').onclick = async () => { callar(); const ids = l.map((a) => a.caida_id); capa.remove(); capa = null; await ver(ids); };
+    capa.querySelectorAll('[data-ver]').forEach((a) => (a.onclick = () => { callar(); ver([Number(a.dataset.ver)]); }));
+    if (!sonando && p.sonido !== 'ninguno') { const ok = window.sonarAlarma(p.sonido || 'sirena');
+      if (!ok) { capa.querySelector('.al-sin').hidden = false; capa.addEventListener('pointerdown', () => { audio(); setTimeout(() => window.sonarAlarma(p.sonido || 'sirena'), 50); capa.querySelector('.al-sin').hidden = true; }, { once: true }); } }
+    if (p.vibrar !== false && navigator.vibrate) navigator.vibrate([900, 250, 900, 250, 900]);
+  }
+  if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.alarma) estado(); });
   btn.onclick = (e) => { e.stopPropagation(); caja.hidden = !caja.hidden; if (!caja.hidden) pintarPush(); };
   document.addEventListener('click', (e) => { if (!caja.hidden && !caja.contains(e.target)) caja.hidden = true; });
   document.getElementById('marcar-leidos').onclick = async () => { await fetch('/avisos/leidos', { method: 'POST' }); estado(); };
@@ -33,8 +66,8 @@
     if (!soporta) { pie.innerHTML = /iPhone|iPad/.test(navigator.userAgent) ? '<small>En iPhone: toca Compartir → "Agregar a pantalla de inicio", abre el sistema desde ese icono y activa aquí las notificaciones.</small>' : '<small>Este navegador no permite notificaciones.</small>'; return; }
     const reg = await registro(); const sus = await reg.pushManager.getSubscription(); conPush = !!sus;
     if (Notification.permission === 'denied') { pie.innerHTML = '<small>Las notificaciones están bloqueadas para este sitio. Actívalas en los ajustes del navegador.</small>'; return; }
-    pie.innerHTML = sus ? '<small>✓ Este equipo recibe notificaciones.</small> <button type="button" class="enlace" id="push-probar">Probar</button> · <button type="button" class="enlace" id="push-quitar">Quitar</button>'
-      : '<button type="button" class="btn peq prim" id="push-activar">Activar notificaciones en este equipo</button>';
+    pie.innerHTML = (sus ? '<small>✓ Este equipo recibe notificaciones.</small> <button type="button" class="enlace" id="push-probar">Probar</button> · <button type="button" class="enlace" id="push-quitar">Quitar</button>'
+      : '<button type="button" class="btn peq prim" id="push-activar">Activar notificaciones en este equipo</button>') + '<div style="margin-top:6px"><a href="/mis-alarmas">🚨 Alarmas de caídas y notificaciones</a></div>';
     const act = document.getElementById('push-activar');
     if (act) act.onclick = async () => {
       act.disabled = true;
@@ -52,7 +85,30 @@
     const pr = document.getElementById('push-probar');
     if (pr) pr.onclick = () => fetch('/push/probar', { method: 'POST' });
   }
-  if (soporta) registro().then((r) => r.pushManager.getSubscription()).then((s) => { conPush = !!s; }).catch(() => {});
+  // Aviso arriba para activar las notificaciones en este celular (si no están activas). "Ahora no" lo esconde 3 días.
+  const esIos = /iPhone|iPad/.test(navigator.userAgent), instalada = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  function banner(html) {
+    if (Number(localStorage.getItem('pushBannerNo') || 0) > Date.now() || document.getElementById('push-banner')) return;
+    const b = document.createElement('div'); b.id = 'push-banner'; b.innerHTML = html + '<button type="button" class="enlace" data-no>Ahora no</button>';
+    const main = document.querySelector('main.contenido'); if (!main) return; main.prepend(b);
+    b.querySelector('[data-no]').onclick = () => { localStorage.setItem('pushBannerNo', Date.now() + 3 * 864e5); b.remove(); };
+    const a = b.querySelector('[data-activar]'); if (a) a.onclick = async () => { a.disabled = true; await activarPush(); b.remove(); };
+  }
+  async function activarPush() {
+    try {
+      if (await Notification.requestPermission() !== 'granted') throw new Error('No diste permiso');
+      const reg = await registro(), { clave } = await fetch('/push/clave').then((r) => r.json());
+      const s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(clave) });
+      await fetch('/push/suscribir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sus: s.toJSON() }) });
+      await fetch('/push/probar', { method: 'POST' }); conPush = true; return true;
+    } catch (e) { alert('No se pudieron activar: ' + e.message); return false; }
+  }
+  window.activarPush = activarPush;
+  if (soporta) registro().then((r) => r.pushManager.getSubscription()).then((s) => {
+    conPush = !!s;
+    if (!s && Notification.permission !== 'denied') banner('<span>🔔 <b>Activa las notificaciones en este ' + (/Mobi|Android|iPhone/.test(navigator.userAgent) ? 'celular' : 'equipo') + '</b> para recibir las averías y la <b>alarma si se cae un servidor</b>.</span><button type="button" class="btn peq prim" data-activar>Activar</button>');
+  }).catch(() => {});
+  else if (esIos && !instalada) banner('<span>🔔 Para recibir notificaciones y alarmas en el iPhone: toca <b>Compartir</b> → <b>Agregar a pantalla de inicio</b> y abre el sistema desde ese icono.</span>');
   estado(); setInterval(() => { if (!document.hidden) estado(); }, 30000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) estado(); });
 })();

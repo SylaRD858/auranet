@@ -2809,7 +2809,28 @@ app.get('/avisos/estado', (req, res) => {
   if (!req.usuario) return res.status(401).json({});
   const n = db.prepare('SELECT COUNT(*) n FROM avisos WHERE usuario_id = ? AND leido = 0').get(req.usuario.id).n;
   const ultimos = db.prepare('SELECT id, titulo, texto, url, leido, fecha FROM avisos WHERE usuario_id = ? ORDER BY fecha DESC, id DESC LIMIT 12').all(req.usuario.id);
-  res.json({ n, ultimos, max: ultimos.length ? ultimos[0].id : 0 });
+  const al = require('./alarmas');
+  res.json({ n, ultimos, max: ultimos.length ? ultimos[0].id : 0, alarmas: al.activas(req.usuario.id), alarma: al.prefs(req.usuario.id) });
+});
+// ---------- alarmas de emergencia (cada usuario elige) ----------
+app.get('/mis-alarmas', (req, res) => {
+  if (!req.usuario) return res.redirect('/login');
+  const al = require('./alarmas');
+  res.render('mis_alarmas', { titulo: 'Alarmas y notificaciones', p: al.prefs(req.usuario.id), SONIDOS: al.SONIDOS, REPETIR: al.REPETIR,
+    nPush: db.prepare('SELECT COUNT(*) n FROM push_suscripciones WHERE usuario_id = ?').get(req.usuario.id).n });
+});
+app.post('/mis-alarmas', (req, res) => {
+  if (!req.usuario) return res.redirect('/login');
+  require('./alarmas').guardarPrefs(req.usuario.id, req.body);
+  flash(req, 'ok', 'Listo, guardado'); res.redirect('/mis-alarmas');
+});
+app.post('/mis-alarmas/probar', (req, res) => {
+  if (!req.usuario) return res.status(401).json({});
+  require('./alarmas').probar(req.usuario.id).catch(() => {}); res.json({ ok: true });
+});
+app.post('/alarmas/:id/vista', (req, res) => {
+  if (!req.usuario) return res.status(401).json({});
+  require('./alarmas').vista(req.params.id, req.usuario.id); res.json({ ok: true });
 });
 app.post('/avisos/leidos', (req, res) => {
   if (!req.usuario) return res.status(401).json({});
@@ -4415,6 +4436,8 @@ app.use((req, res) => res.status(404).render('403', { mensaje: 'Página no encon
 setInterval(() => paraCadaEmpresa(() => sv.corteAutomatico()), 60 * 60 * 1000);
 // Correos: cada minuto se envía lo que está en cola; cada hora se revisan recordatorios y facturas vencidas
 setInterval(() => paraCadaEmpresa(() => correo.enviarPendientes()), 60 * 1000);
+// Alarmas de caídas sin ver: se repiten al celular cada tantos minutos (lo elige cada usuario)
+setInterval(() => paraCadaEmpresa(() => { try { require('./alarmas').repetir(); } catch (e) { if (!/no such table/.test(e.message)) console.error('Alarmas:', e.message); } }), 60 * 1000);
 setInterval(() => paraCadaEmpresa(() => correo.revisarAvisos()), 60 * 60 * 1000);
 
 // Mensualidad de las empresas: cada hora revisa si ya toca facturar el mes

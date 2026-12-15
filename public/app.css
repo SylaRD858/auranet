@@ -579,3 +579,17 @@ details.otras-empresas > summary::-webkit-details-marker { display: none; }
 details.otras-empresas > summary::after { content: '▸'; margin-left: 8px; }
 details.otras-empresas[open] > summary::after { content: '▾'; }
 details.otras-empresas[open] > summary .ayuda:last-child { display: none; }
+/* Alarma de emergencia (equipo caído) */
+#alarma { position: fixed; inset: 0; z-index: 3000; display: grid; place-items: center; padding: 16px; background: rgba(127, 29, 29, .92); animation: al-latir 1s infinite; }
+@keyframes al-latir { 0%, 100% { background: rgba(127, 29, 29, .92); } 50% { background: rgba(220, 38, 38, .92); } }
+#alarma .al-caja { background: #fff; border-radius: 16px; padding: 20px; width: min(440px, 100%); text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,.4); }
+#alarma .al-ico { font-size: 54px; line-height: 1; }
+#alarma h2 { margin: 6px 0 12px; color: #b91c1c; font-size: 22px; }
+#alarma .al-item { text-align: left; border: 1px solid #fecaca; background: #fef2f2; border-radius: 10px; padding: 10px; margin-bottom: 8px; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; }
+#alarma .al-item span { grid-column: 1; font-size: 13px; color: #7f1d1d; }
+#alarma .al-item a { grid-row: 1 / span 2; grid-column: 2; font-weight: 700; }
+#alarma .al-ok { width: 100%; margin-top: 8px; padding: 14px; border: 0; border-radius: 12px; background: #b91c1c; color: #fff; font: 700 17px system-ui; cursor: pointer; }
+#alarma .al-sin { margin-top: 8px; color: #b91c1c; font-weight: 600; }
+#alarma .al-conf { display: block; margin-top: 10px; font-size: 13px; }
+#push-banner { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 14px; border-radius: 10px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; font-size: 14px; }
+#push-banner > span { flex: 1; min-width: 200px; }

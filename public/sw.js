@@ -5,16 +5,22 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { titulo: 'Aviso', texto: e.data && e.data.text() }; }
-  e.waitUntil(self.registration.showNotification(d.titulo || 'Aviso', {
-    body: d.texto || '',
-    icon: '/static/icono-192.png',
-    badge: '/static/insignia.png',
-    tag: d.tag || undefined,
-    renotify: !!d.tag,
-    requireInteraction: !!d.urgente,
-    vibrate: d.urgente ? [200, 100, 200, 100, 400] : [150, 80, 150],
-    data: { url: d.url || '/tickets' },
-  }));
+  // Alarma de emergencia (servidor caído): vibra largo, no se quita sola y la página abierta hace sonar la sirena
+  const vib = d.alarma ? (d.vibrar === false ? [] : [900, 250, 900, 250, 900, 250, 900, 250, 900]) : d.urgente ? [200, 100, 200, 100, 400] : [150, 80, 150];
+  e.waitUntil(Promise.all([
+    self.registration.showNotification(d.titulo || 'Aviso', {
+      body: d.texto || '',
+      icon: '/static/icono-192.png',
+      badge: '/static/insignia.png',
+      tag: d.tag || undefined,
+      renotify: !!d.tag,
+      requireInteraction: !!(d.urgente || d.alarma),
+      silent: false,
+      vibrate: vib,
+      data: { url: d.url || '/tickets' },
+    }),
+    d.alarma ? self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cs) => cs.forEach((c) => c.postMessage({ alarma: true }))) : null,
+  ]));
 });
 
 self.addEventListener('notificationclick', (e) => {
