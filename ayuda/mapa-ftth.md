@@ -44,7 +44,9 @@ En vez de poner cada OLT en el mapa, pones una **Central** (la **C**). En **Edit
 
 Al abrir la central ves a la izquierda cada OLT con sus PON, en el medio el **ODF** (si lo usas: botón **＋ ODF**) y a la derecha los **cables que salen**, uno o muchos. Conectas el PON al frente del ODF y la parte de atrás al hilo del cable; el ODF resta 0.5 dB.
 
-En la central el ODF se ve chico: solo sus puertos usados y uno libre (para seguir conectando arrastrando). Con **Abrir** ves todos sus puertos en cuadritos, cada uno con lo que entra por el frente (▶, el PON) y lo que sale por atrás (◀, el hilo del cable) y su potencia. Toca un puerto para conectarlo o desconectarlo eligiendo de la lista. También puedes conectar el PON directo al hilo.
+En la central el ODF se ve chico: solo sus puertos usados y uno libre (para seguir conectando arrastrando). Con **Abrir** ves todos sus puertos en cuadritos, cada uno con lo que entra por el frente (▶, el PON) y lo que sale por atrás (◀, el hilo del cable) y su potencia. Toca un puerto para conectarlo o desconectarlo eligiendo de la lista.
+
+El ODF lleva el **código de colores** como los hilos: puerto 1 azul, 2 naranja, 3 verde… y se repite cada 12. Para conectar muchos de una vez usa **⇄ Parear**: sirve para los PON de la OLT, el frente o la parte de atrás del ODF y los hilos de los cables. Por ejemplo, PON 1 a 8 con el frente del ODF 1 a 8, y la parte de atrás del ODF 1 a 8 con los hilos 1 a 8 del cable. Antes de parear ves la lista con los colores de cada pareja. También puedes conectar el PON directo al hilo.
 
 Los splitters y ODF del medio se **ordenan** con ▲ y ▼ en su título (por ejemplo, subir un splitter para tenerlo junto al PON).
 

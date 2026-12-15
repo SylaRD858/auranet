@@ -52,3 +52,15 @@ test('una sola OLT en el sistema y una sola central sin OLT: se unen solas', () 
   assert.strictEqual(l[0].olt_id, o); assert.strictEqual(l[0].potencias[1], 6.5, 'conserva la potencia por PON');
   assert.ok(fib.oltsEnCentral().has(o));
 });
+
+test('parear en lote: PON de la OLT con el frente del ODF y el atrás del ODF con el cable', () => {
+  db.exec('DELETE FROM fibra_fusiones; DELETE FROM fibra_elementos; DELETE FROM fibra_cables; DELETE FROM fibra_splitters');
+  const c = fib.guardarElemento(null, { tipo: 'olt', nombre: 'Central', lat: P0[0], lng: P0[1], olts: [{ puertos: 8, potencia: 5 }] });
+  const cab = fib.guardarCable(null, { nombre: 'Sale', hilos: 12, puntos: [P0, P1] });
+  const odf = fib.guardarSplitterCaja({ elemento_id: c, tipo: 'odf', puertos: 24 });
+  assert.strictEqual(fib.parear({ elemento_id: c, a: { t: 'pon', slot: 0, desde: 1 }, b: { t: 'odf', id: odf, cara: 'f', desde: 1 }, cantidad: 8 }), 8);
+  assert.strictEqual(fib.parear({ elemento_id: c, a: { t: 'odf', id: odf, cara: 'b', desde: 1 }, b: { cable: cab, lado: 'fin', desde: 1 }, cantidad: 8 }), 8);
+  const q = fib.datos().potencia.puntas[c];
+  assert.ok(Math.abs(q['c:' + cab + ':8:fin'] - (5 - 0.1 - 0.5 - 0.1)) < 0.01, 'el PON 8 llega al hilo 8');
+  assert.throws(() => fib.parear({ elemento_id: c, a: { t: 'pon', slot: 0, desde: 1 }, b: { t: 'odf', id: odf, cara: 'f', desde: 9 }, cantidad: 2 }), /PON 1 con ODF 9/);
+});

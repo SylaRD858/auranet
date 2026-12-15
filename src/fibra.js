@@ -517,6 +517,13 @@ function conectar(v) {
   return Number(db.prepare('INSERT INTO fibra_fusiones (elemento_id, cable_a, hilo_a, lado_a, cable_b, hilo_b, lado_b, nota) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
     .run(e.id, a.cable, a.hilo, a.lado, b.cable, b.hilo, b.lado, txt(v.nota, 120)).lastInsertRowid);
 }
+// Lado de un pareo: hilos de un cable, PON de una OLT de la central, o frente/atrás de un ODF
+function grupoPunta(X, n) {
+  if (X.t === 'pon') return { t: 'pon', n: (Math.round(num(X.slot)) || 0) * 1000 + n };
+  if (X.t === 'odf') return { t: 's', id: Number(X.id), puerto: (X.cara === 'b' ? 1000 : 0) + n };
+  return { t: 'c', cable: X.cable, lado: X.lado, hilo: n };
+}
+const grupoNombre = (X, n) => (X.t === 'pon' ? 'PON ' + n : X.t === 'odf' ? 'ODF ' + n : 'Hilo ' + n);
 function parear(v) {
   const n = Math.round(num(v.cantidad)), A = v.a || {}, B = v.b || {};
   if (!(n >= 1 && n <= 288)) throw new Error('¿Cuántos hilos?');
@@ -524,8 +531,8 @@ function parear(v) {
   db.exec('BEGIN');
   try {
     for (let i = 0; i < n; i++) {
-      try { conectar({ elemento_id: v.elemento_id, a: { t: 'c', cable: A.cable, lado: A.lado, hilo: da + i }, b: { t: 'c', cable: B.cable, lado: B.lado, hilo: dbb + i } }); }
-      catch (err) { throw new Error(`Hilo ${da + i} con ${dbb + i}: ${err.message}`); }
+      try { conectar({ elemento_id: v.elemento_id, a: grupoPunta(A, da + i), b: grupoPunta(B, dbb + i) }); }
+      catch (err) { throw new Error(`${grupoNombre(A, da + i)} con ${grupoNombre(B, dbb + i)}: ${err.message}`); }
     }
     db.exec('COMMIT');
   } catch (err) { db.exec('ROLLBACK'); throw err; }

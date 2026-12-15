@@ -560,3 +560,11 @@ table tr[hidden], table.movil tr[hidden] { display: none !important; }
 
 /* Los mapas (Leaflet) se quedan dentro de su caja: sus capas y botones no tapan el menú ni la barra de arriba */
 .leaflet-container { z-index: 0; isolation: isolate; }
+/* Barra de arriba en el teléfono: que siempre quepa (el botón de salir no se sale de la pantalla) */
+@media (max-width: 600px) {
+  .superior { padding: 0 10px; gap: 6px; }
+  .superior .titulo { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sel-empresa > summary { padding: 7px 8px; }
+  .sel-empresa > summary > span, .sel-empresa > summary > .ic:last-child { display: none; }
+  .perfil { gap: 6px; }
+}

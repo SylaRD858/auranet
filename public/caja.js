@@ -55,7 +55,7 @@
   #cj .cj-barra .btn{flex:none}
   #cj .cj-barra span{flex:1;min-width:0}
   #cj .cj-dlg{position:fixed;inset:0;background:#0f172a66;display:grid;place-items:center;z-index:1260;padding:12px}
-  #cj .cj-dlg > div{background:var(--tarjeta,#fff);border-radius:12px;padding:14px;width:min(440px,100%);max-height:90vh;overflow:auto}
+  #cj .cj-dlg > div{background:var(--tarjeta,#fff);border-radius:12px;padding:14px;width:min(440px,100%);max-height:90vh;overflow:auto;box-sizing:border-box;min-width:0;max-width:calc(100vw - 24px)} #cj .cj-dlg .campo{min-width:0} #cj .cj-dlg select{width:100%;min-width:0;max-width:100%}
   #cj .cj-vacio{border:1px dashed #cbd5e1;border-radius:10px;padding:10px;color:#64748b;text-align:center}
   #cj .cj-largo{display:flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap;color:#475569;margin-top:3px;cursor:pointer}
   #cj .cj-largo input{margin:0}
@@ -110,7 +110,7 @@
   function colorPunta(k) {
     const p = desdeClave(k);
     if (p.t === 'c') return colorHilo(p.hilo).hex;
-    if (p.t === 's' && spl(p.id) && spl(p.id).odf) return '#94a3b8';
+    if (p.t === 's' && spl(p.id) && spl(p.id).odf) return colorHilo(p.puerto > 1000 ? p.puerto - 1000 : p.puerto).hex; // el ODF lleva el código de colores por puerto
     if (p.t === 's') { const s = spl(p.id), desb = s && /\//.test(s.tipo); if (!desb) return p.puerto ? colorHilo(p.puerto).hex : COLA.ent; return p.puerto === 0 ? COLA.ent : p.puerto === 1 ? COLA.chica : COLA.grande; }
     return p.t === 'pon' ? '#16a34a' : '#64748b';
   }
@@ -194,6 +194,7 @@
   function filaOdf(s, i) {
     const kf = 's:' + s.id + ':' + i, kb = 's:' + s.id + ':' + (1000 + i), q = pot(kb) ?? pot(kf);
     return '<div class="cj-h odf' + (sel === kf || sel === kb ? ' sel' : '') + '"><i class="cj-p' + (fusionDe(kf) ? ' usado' : '') + '" data-k="' + kf + '" data-lado="l" style="margin-right:6px"></i><span style="flex:1">Puerto ' + i + '</span>'
+      + '<span class="cj-linea' + (q != null ? ' viva' : '') + '" style="background-color:' + colorHilo(i).hex + ';max-width:22px;margin-right:4px" title="' + colorHilo(i).nombre + '"></span>'
       + '<span class="cj-db" style="color:' + X().colorDbm(q) + '">' + dbm(q) + '</span><i class="cj-p' + (fusionDe(kb) ? ' usado' : '') + '" data-k="' + kb + '" data-lado="r"></i></div>';
   }
   function cuadroOdf(s) {
@@ -221,13 +222,14 @@
     const corto = (k) => { const p = desdeClave(k); if (p.t === 'pon') { const o = oltDeSlot(Math.floor(p.n / 1000)); return 'PON ' + (p.n % 1000) + (o ? ' · ' + esc(nomOlt(o)) : ''); } if (p.t === 'c') { const c = cable(p.cable); return esc(nomCab(c)) + ' · h' + p.hilo; } return nombrePunta(k); };
     let usados = 0; for (let i = 1; i <= s.odf; i++) if (odfUsado(s, i)) usados++;
     const tiles = Array.from({ length: s.odf }, (_, n) => { const i = n + 1, kf = 's:' + s.id + ':' + i, kb = 's:' + s.id + ':' + (1000 + i), fr = otra(kf), at = otra(kb), q = pot(kb) ?? pot(kf);
-      return '<div class="cj-puerto" data-odf-p="' + i + '" style="cursor:pointer;' + (fr || at ? 'border-color:#86efac;background:#f0fdf4' : '') + '"><div style="display:flex;justify-content:space-between;gap:4px"><b>' + i + '</b>' + (q != null ? '<small style="color:' + X().colorDbm(q) + '">' + dbm(q) + '</small>' : '') + '</div>'
+      return '<div class="cj-puerto" data-odf-p="' + i + '" style="cursor:pointer;border-left:5px solid ' + colorHilo(i).hex + ';' + (fr || at ? 'border-color:#86efac;border-left-color:' + colorHilo(i).hex + ';background:#f0fdf4' : '') + '"><div style="display:flex;justify-content:space-between;gap:4px"><b title="' + colorHilo(i).nombre + '">' + i + ' <small style="font-weight:400;color:#64748b">' + colorHilo(i).nombre + '</small></b>' + (q != null ? '<small style="color:' + X().colorDbm(q) + '">' + dbm(q) + '</small>' : '') + '</div>'
         + '<small style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="Frente">▶ ' + (fr ? corto(fr) : '<span style="color:#94a3b8">libre</span>') + '</small>'
         + '<small style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="Atrás">◀ ' + (at ? corto(at) : '<span style="color:#94a3b8">libre</span>') + '</small></div>'; }).join('');
-    dialogo('<div style="display:flex;align-items:center;gap:8px"><h3 style="margin:0;flex:1">' + esc(s.nombre || s.tipo) + '</h3><button type="button" class="btn peq" data-x>✕</button></div>'
+    dialogo('<div style="display:flex;align-items:center;gap:8px"><h3 style="margin:0;flex:1">' + esc(s.nombre || s.tipo) + '</h3>' + (X().puedeEditar() ? '<button type="button" class="btn peq" data-odf-parear>⇄ Parear</button>' : '') + '<button type="button" class="btn peq" data-x>✕</button></div>'
       + '<p class="ayuda" style="margin:4px 0 0">' + usados + ' de ' + s.odf + ' usados · ▶ frente (lo que viene de la OLT) · ◀ atrás (el cable que sale)' + (X().puedeEditar() ? ' · toca un puerto para conectarlo' : '') + '</p>'
       + '<div class="cj-puertos" style="padding:8px 0;max-height:65vh;overflow:auto">' + tiles + '</div>', (d) => {
       d.firstChild.style.maxWidth = '720px'; d.firstChild.style.width = 'min(720px, calc(100vw - 24px))';
+      const pb = d.querySelector('[data-odf-parear]'); if (pb) pb.onclick = () => { d.remove(); parear('o:' + s.id + ':f'); };
       if (X().puedeEditar()) d.querySelectorAll('[data-odf-p]').forEach((t) => (t.onclick = () => { d.remove(); puertoOdf(s.id, Number(t.dataset.odfP)); }));
     });
   }
@@ -405,22 +407,46 @@
       setTimeout(() => f.cliente.focus(), 50);
     });
   }
+  // Pareo en lote, en orden y con sus colores: hilos de cable, PON de una OLT de la central, frente o atrás de un ODF
+  function gruposPareo() {
+    const g = [], e = cajaE();
+    for (const x of extremos()) g.push({ v: 'c:' + x.c.id + ':' + x.lado, t: esc(nomCab(x.c)) + ' · ' + (x.entra ? 'entra' : 'sale') + (x.hacia ? ' (' + esc(x.hacia) + ')' : '') + ' · ' + x.c.hilos + 'h', n: x.c.hilos, k: (i) => 'c:' + x.c.id + ':' + i + ':' + x.lado, envio: (d) => ({ cable: x.c.id, lado: x.lado, desde: d }), u: 'hilo' });
+    if (e.tipo === 'olt') for (const o of (e.datos || {}).olts || []) { const sl = o.slot || 0; g.push({ v: 'p:' + sl, t: 'PON de ' + esc(nomOlt(o)) + ' · ' + (o.puertos || 8), n: o.puertos || 8, k: (i) => 'pon:' + (sl * 1000 + i), envio: (d) => ({ t: 'pon', slot: sl, desde: d }), u: 'PON' }); }
+    for (const x of (D().splitters || []).filter((y) => y.elemento_id === eid && y.odf)) for (const [cara, nom] of [['f', 'frente'], ['b', 'atrás']])
+      g.push({ v: 'o:' + x.id + ':' + cara, t: esc(x.nombre || x.tipo) + ' · ' + nom, n: x.odf, k: (i) => 's:' + x.id + ':' + ((cara === 'b' ? 1000 : 0) + i), envio: (d) => ({ t: 'odf', id: x.id, cara, desde: d }), u: 'puerto' });
+    return g;
+  }
   function parear(pre) {
-    const ex = extremos(); if (ex.length < 2) return aviso('Para parear hacen falta dos cables (o los dos lados de uno que pasa).');
-    const op = (v) => ex.map((x) => { const k = x.c.id + ':' + x.lado; return '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + esc(nomCab(x.c)) + ' · ' + (x.entra ? 'entra' : 'sale') + (x.hacia ? ' (' + esc(x.hacia) + ')' : '') + ' · ' + x.c.hilos + 'h</option>'; }).join('');
-    const a0 = pre || ex[0].c.id + ':' + ex[0].lado, b0 = (ex.find((x) => x.c.id + ':' + x.lado !== a0 && x.c.id !== Number(a0.split(':')[0])) || ex.find((x) => x.c.id + ':' + x.lado !== a0)).c.id + ':';
-    const b0k = ex.find((x) => (x.c.id + ':' + x.lado).startsWith(b0)); const bv = b0k.c.id + ':' + b0k.lado;
-    // primer hilo libre de un extremo
-    const libre = (v) => { const [c, l] = v.split(':'), cab = cable(Number(c)); for (let i = 1; i <= cab.hilos; i++) if (!fusionDe('c:' + c + ':' + i + ':' + l)) return i; return 1; };
-    dialogo('<h3 style="margin-top:0">Parear fibra a fibra</h3><p class="ayuda" style="margin-top:0">Une hilo con hilo, en orden: el primero con el primero, el segundo con el segundo…</p><form class="campos" style="grid-template-columns:1fr 90px">'
-      + '<div class="campo"><label>De</label><select name="a">' + op(a0) + '</select></div><div class="campo"><label>Desde hilo</label><input name="da" type="number" min="1" value="' + libre(a0) + '"></div>'
-      + '<div class="campo"><label>Con</label><select name="b">' + op(bv) + '</select></div><div class="campo"><label>Desde hilo</label><input name="db" type="number" min="1" value="' + libre(bv) + '"></div>'
-      + '<div class="campo"><label>Cuántos hilos</label><input name="n" type="number" min="1" max="288" value="12"></div><div></div><div class="ayuda" id="cj-err" style="grid-column:1/-1;color:#b91c1c"></div>'
+    const g = gruposPareo(); if (g.length < 2) return aviso('Para parear hacen falta dos grupos: dos cables, o la OLT y el ODF, o el ODF y un cable.');
+    const G = (v) => g.find((x) => x.v === v) || g[0];
+    // si viene de un cable, su v es "cable:lado" (botón ⇄ del cable)
+    if (pre && /^\d+:/.test(pre)) pre = 'c:' + pre;
+    const a0 = G(pre).v;
+    // por defecto: OLT → ODF frente → ODF atrás → cable
+    const sugerido = (v) => { const x = G(v); if (x.v.startsWith('p:')) return (g.find((y) => /^o:\d+:f$/.test(y.v)) || g.find((y) => y.v !== v)).v;
+      if (/^o:\d+:f$/.test(x.v)) return (g.find((y) => y.v.startsWith('p:')) || g.find((y) => y.v !== v)).v;
+      if (/^o:\d+:b$/.test(x.v)) return (g.find((y) => y.v.startsWith('c:')) || g.find((y) => y.v !== v)).v;
+      return (g.find((y) => y.v !== v && y.v.split(':')[1] !== x.v.split(':')[1]) || g.find((y) => y.v !== v)).v; };
+    const b0 = sugerido(a0);
+    const libre = (v) => { const x = G(v); for (let i = 1; i <= x.n; i++) if (!fusionDe(x.k(i))) return i; return 1; };
+    const op = (v) => g.map((x) => '<option value="' + x.v + '"' + (x.v === v ? ' selected' : '') + '>' + x.t + '</option>').join('');
+    dialogo('<h3 style="margin-top:0">Parear en orden</h3><p class="ayuda" style="margin-top:0">Une uno con uno, en orden y con sus colores: el primero con el primero, el segundo con el segundo… Sirve para hilos de cables, los PON de la OLT y el frente o atrás del ODF.</p><form class="campos" style="grid-template-columns:minmax(0,1fr) 80px">'
+      + '<div class="campo"><label>De</label><select name="a">' + op(a0) + '</select></div><div class="campo"><label>Desde</label><input name="da" type="number" min="1" value="' + libre(a0) + '"></div>'
+      + '<div class="campo"><label>Con</label><select name="b">' + op(b0) + '</select></div><div class="campo"><label>Desde</label><input name="db" type="number" min="1" value="' + libre(b0) + '"></div>'
+      + '<div class="campo"><label>Cuántos</label><input name="n" type="number" min="1" max="288" value="12"></div><div></div><div id="cj-muestra" style="grid-column:1/-1"></div><div class="ayuda" id="cj-err" style="grid-column:1/-1;color:#b91c1c"></div>'
       + '<div class="pie-form" style="grid-column:1/-1"><button type="button" class="btn" data-x>Cancelar</button><button class="btn prim">Parear</button></div></form>', (d) => {
-      const f = d.querySelector('form'), tope = () => { const ca = cable(Number(f.a.value.split(':')[0])), cb = cable(Number(f.b.value.split(':')[0])); f.n.value = Math.max(1, Math.min(ca.hilos - f.da.value + 1, cb.hilos - f.db.value + 1, 12)); };
-      f.a.onchange = () => { f.da.value = libre(f.a.value); tope(); }; f.b.onchange = () => { f.db.value = libre(f.b.value); tope(); }; tope();
-      f.onsubmit = async (ev) => { ev.preventDefault(); const [ca, la] = f.a.value.split(':'), [cb, lb] = f.b.value.split(':');
-        const r = await X().post('/fibra/parear', { elemento_id: eid, a: { cable: +ca, lado: la, desde: +f.da.value }, b: { cable: +cb, lado: lb, desde: +f.db.value }, cantidad: +f.n.value });
+      const f = d.querySelector('form');
+      // cuántos seguidos están libres en los dos lados (para no chocar con lo que ya está conectado)
+      const seguidos = (X, d) => { let n = 0; while (d + n <= X.n && !fusionDe(X.k(d + n))) n++; return n; };
+      const tope = () => { const A = G(f.a.value), B = G(f.b.value); f.n.value = Math.max(1, Math.min(seguidos(A, +f.da.value), seguidos(B, +f.db.value), Math.max(A.n, B.n) >= 12 ? 12 : Math.max(A.n, B.n))); muestra(); };
+      // vista previa con los colores de cada pareja
+      const muestra = () => { const A = G(f.a.value), B = G(f.b.value), n = Math.min(+f.n.value || 0, 24), bola = (c) => '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + c + ';border:1px solid #0003"></span>';
+        d.querySelector('#cj-muestra').innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px">' + Array.from({ length: n }, (_, i) => { const x = +f.da.value + i, y = +f.db.value + i;
+          return '<span style="white-space:nowrap">' + bola(colorPunta(A.k(x))) + ' ' + x + ' → ' + bola(colorPunta(B.k(y))) + ' ' + y + '</span>'; }).join('') + (+f.n.value > 24 ? ' …' : '') + '</div>'; };
+      f.a.onchange = () => { f.da.value = libre(f.a.value); tope(); }; f.b.onchange = () => { f.db.value = libre(f.b.value); tope(); };
+      f.da.oninput = f.db.oninput = tope; f.n.oninput = muestra; tope();
+      f.onsubmit = async (ev) => { ev.preventDefault();
+        const r = await X().post('/fibra/parear', { elemento_id: eid, a: G(f.a.value).envio(+f.da.value), b: G(f.b.value).envio(+f.db.value), cantidad: +f.n.value });
         if (r.error) { d.querySelector('#cj-err').textContent = r.error; return; } d.remove(); recargar(); };
     });
   }
