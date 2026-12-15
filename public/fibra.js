@@ -16,7 +16,9 @@
   const enDiseno = (x) => { const p = proyecto(x.proyecto_id); return !!(p && p.estado === 'proyecto'); };
   const visible = (x) => (ver === 'todo' ? true : ver === 'montado' ? !enDiseno(x) : String(x.proyecto_id) === ver);
   const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json()).catch(() => ({ error: 'No se pudo conectar' }));
-  const colorHilo = (n) => { const c = D.COLORES[(n - 1) % 12]; return { nombre: c[0], hex: c[1], tubo: Math.ceil(n / 12) }; };
+  // n < 1 es un puerto de splitter de caja (entrada), no un hilo: sin color
+  const colorHilo = (n) => { if (!(n >= 1)) return { nombre: 'Puerto', hex: '#94a3b8', tubo: 0 }; const c = D.COLORES[(n - 1) % 12]; return { nombre: c[0], hex: c[1], tubo: Math.ceil(n / 12) }; };
+  const etH = (cab, n) => (cab < 0 ? (n ? 'salida ' + n : 'entrada') : 'h' + n);
   const bolaHilo = (n) => { const c = colorHilo(n); return '<span title="' + c.nombre + '" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:' + c.hex + ';border:1px solid #0003;vertical-align:-2px"></span>'; };
   const nomSpl = (x) => { const m = /^(\d+\/\d+):(\d+)$/.exec(x || ''); return m ? m[1] + ' · ' + m[2] + '%' : x; };
   const selSpl = (txt) => '<select name="splitter"><option value="">' + txt + '</option><optgroup label="Balanceados">' + (D.SPLITTERS || []).filter((x) => !x.desb).map((x) => '<option value="' + x.v + '">' + x.t + '</option>').join('')
@@ -236,7 +238,7 @@
     caja.querySelector('[data-caja]').onclick = () => window.abrirCaja && window.abrirCaja(e.id);
   }
   function cerrarCaja() { abiertoId = null; if (caja) caja.hidden = true; }
-  const filaHilo = (cab, n, extra) => '<span style="display:inline-flex;align-items:center;gap:4px;min-width:0">' + bolaHilo(n) + '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(nomCable(cab)) + '</span><b>h' + n + '</b>' + (extra || '') + '</span>';
+  const filaHilo = (cab, n, extra) => '<span style="display:inline-flex;align-items:center;gap:4px;min-width:0">' + bolaHilo(cab < 0 ? 0 : n) + '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(nomCable(cab)) + '</span><b>' + etH(cab, n) + '</b>' + (extra || '') + '</span>';
   const etiquetaDbm = (x) => '<b style="color:' + colorDbm(x) + ';white-space:nowrap">' + dbm(x) + '</b>';
   function cuerpoOlt(e, d) {
     const l = D.fusiones.filter((f) => f.elemento_id === e.id && !f.cable_a);
@@ -263,10 +265,10 @@
     // se agrupan por los dos cables
     const grupos = {}; fus.forEach((f) => { const k = f.cable_a + '>' + f.cable_b; (grupos[k] = grupos[k] || []).push(f); });
     return Object.values(grupos).map((g) => '<div style="margin-top:6px;border:1px solid var(--borde);border-radius:8px;overflow:hidden"><div style="display:grid;grid-template-columns:1fr 64px 1fr;background:#f8fafc;padding:4px 8px;font-weight:600"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(nomCable(g[0].cable_a)) + '</span><span></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right">' + esc(nomCable(g[0].cable_b)) + '</span></div>'
-      + g.map((f) => { const pa = pAqui(f.cable_a, f.hilo_a) ?? pAqui(f.cable_b, f.hilo_b), ca = colorHilo(f.hilo_a).hex, cb = colorHilo(f.hilo_b).hex;
-        return '<div style="display:grid;grid-template-columns:1fr 64px 1fr;align-items:center;padding:3px 8px;border-top:1px solid var(--borde)"><span>' + bolaHilo(f.hilo_a) + ' h' + f.hilo_a + (pa != null ? ' ' + etiquetaDbm(pa) : '') + '</span>'
+      + g.map((f) => { const pa = pAqui(f.cable_a, f.hilo_a) ?? pAqui(f.cable_b, f.hilo_b), ca = colorHilo(f.cable_a < 0 ? 0 : f.hilo_a).hex, cb = colorHilo(f.cable_b < 0 ? 0 : f.hilo_b).hex;
+        return '<div style="display:grid;grid-template-columns:1fr 64px 1fr;align-items:center;padding:3px 8px;border-top:1px solid var(--borde)"><span>' + bolaHilo(f.cable_a < 0 ? 0 : f.hilo_a) + ' ' + etH(f.cable_a, f.hilo_a) + (pa != null ? ' ' + etiquetaDbm(pa) : '') + '</span>'
           + '<span title="' + (f.splitter ? 'Splitter ' + esc(nomSpl(f.splitter)) : 'Fusión') + '" style="height:4px;border-radius:2px;background:linear-gradient(90deg,' + ca + ',' + cb + ');position:relative">' + (f.splitter ? '<span style="position:absolute;left:50%;top:-8px;transform:translateX(-50%);font-size:9px;white-space:nowrap;background:#fff;border:1px solid var(--borde);border-radius:4px;padding:0 2px">' + esc(nomSpl(f.splitter)) + '</span>' : '') + '</span>'
-          + '<span style="text-align:right">' + bolaHilo(f.hilo_b) + ' h' + f.hilo_b + (potH(f.cable_b, f.hilo_b) && potH(f.cable_b, f.hilo_b).elemento === e.id ? ' ' + etiquetaDbm(potH(f.cable_b, f.hilo_b).entrada) : '') + '</span></div>'; }).join('') + '</div>').join('');
+          + '<span style="text-align:right">' + bolaHilo(f.cable_b < 0 ? 0 : f.hilo_b) + ' ' + etH(f.cable_b, f.hilo_b) + (potH(f.cable_b, f.hilo_b) && potH(f.cable_b, f.hilo_b).elemento === e.id ? ' ' + etiquetaDbm(potH(f.cable_b, f.hilo_b).entrada) : '') + '</span></div>'; }).join('') + '</div>').join('');
   }
   function cuerpoMufa(e) {
     const fus = D.fusiones.filter((f) => f.elemento_id === e.id && f.cable_a && f.cable_b), d = e.datos || {};

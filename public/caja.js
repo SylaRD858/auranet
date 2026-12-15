@@ -50,6 +50,11 @@
   #cj .cj-dlg{position:fixed;inset:0;background:#0f172a66;display:grid;place-items:center;z-index:1260;padding:12px}
   #cj .cj-dlg > div{background:var(--tarjeta,#fff);border-radius:12px;padding:14px;width:min(440px,100%);max-height:90vh;overflow:auto}
   #cj .cj-vacio{border:1px dashed #cbd5e1;border-radius:10px;padding:10px;color:#64748b;text-align:center}
+  #cj .cj-mas{background:transparent;cursor:pointer;font:inherit;font-weight:600;color:#2563eb;width:100%}
+  #cj .cj-mas:hover{background:#eff6ff;border-color:#93c5fd}
+  #cj .cj-mas small{font-weight:400;color:#64748b}
+  #cj .cj-p{touch-action:none;cursor:grab}
+  #cj .cj-h.meta{background:#dcfce7}
   `;
   document.head.append(css);
 
@@ -162,7 +167,7 @@
       + '<button type="button" class="btn peq" data-a="cerrar">✕</button></div>'
       + '<div class="cj-scroll"><div class="cj-lienzo"><svg class="cj-svg"></svg>'
       + '<div class="cj-col izq">' + (izq.map((x) => cuadroCable(x, abiertos)).join('') || '<div class="cj-vacio">Ningún cable trae potencia aquí</div>') + '</div>'
-      + '<div class="cj-col">' + (e.tipo === 'olt' ? cuadroOlt(e) : '') + sp.map(cuadroSplitter).join('') + (pe && !sp.length ? '<div class="cj-vacio">Agrega un splitter con <b>＋ Splitter</b></div>' : '') + '</div>'
+      + '<div class="cj-col">' + (e.tipo === 'olt' ? cuadroOlt(e) : '') + sp.map(cuadroSplitter).join('') + (pe ? '<button type="button" class="cj-vacio cj-mas" data-a="spl">＋ ' + (sp.length ? 'Otro splitter' : 'Agregar splitter') + '<br><small>desbalanceado o balanceado</small></button>' : '') + '</div>'
       + '<div class="cj-col der">' + (der.map((x) => cuadroCable(x, abiertos)).join('') || '<div class="cj-vacio">Ningún cable sale de aquí. Dibuja en el mapa el cable que pasa o sale de esta caja (hasta 30 m).</div>') + '</div>'
       + (e.tipo === 'nap' ? cuadroNap(e) : '') + '</div></div>' + (pe ? '<div class="cj-barra" hidden></div>' : '');
     const s2 = raiz.querySelector('.cj-scroll'); s2.scrollTop = sy; s2.scrollLeft = sx;
@@ -170,7 +175,8 @@
     raiz.querySelectorAll('[data-tubo]').forEach((t) => (t.onclick = () => { abiertos[t.dataset.tubo] = t.dataset.ab !== '1'; pintar(); }));
     raiz.querySelectorAll('[data-parear]').forEach((b) => (b.onclick = () => parear(b.dataset.parear)));
     raiz.querySelectorAll('[data-bspl]').forEach((b) => (b.onclick = async () => { if (!(await X().siNo('¿Quitar este splitter? Se quitan sus fusiones.'))) return; const r = await X().post('/fibra/splitters/' + b.dataset.bspl + '/borrar'); if (r.error) return aviso(r.error); recargar(); }));
-    if (pe) raiz.querySelectorAll('.cj-h[data-k]').forEach((r) => (r.onclick = () => tocar(r.dataset.k)));
+    if (pe) raiz.querySelectorAll('.cj-h[data-k]').forEach((r) => (r.onclick = () => { if (arrastre.hecho) { arrastre.hecho = false; return; } tocar(r.dataset.k); }));
+    if (pe) raiz.querySelectorAll('.cj-p[data-k]').forEach((p) => (p.onpointerdown = (ev) => empezarArrastre(ev, p.dataset.k)));
     lineas();
     if (sel) aviso('Elegiste <b>' + nombrePunta(sel) + '</b>. Toca el hilo o puerto con el que se fusiona.', [['Cancelar', () => { sel = null; pintar(); }]]);
   }
@@ -220,6 +226,25 @@
     ocultarAviso(); recargar();
   }
 
+  // Arrastrar desde el punto de un hilo hasta otro hilo o puerto (en teléfono y en PC)
+  const arrastre = { hecho: false };
+  function empezarArrastre(ev, k) {
+    if (fusionDe(k)) return; // ocupado: se toca para verlo o quitarlo
+    const lz = raiz.querySelector('.cj-lienzo'), svg = raiz.querySelector('.cj-svg'), R0 = () => lz.getBoundingClientRect();
+    const el = ev.target, r = el.getBoundingClientRect(), a = { x: r.left + r.width / 2 - R0().left, y: r.top + r.height / 2 - R0().top };
+    const linea = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    linea.setAttribute('stroke', '#2563eb'); linea.setAttribute('stroke-width', '3'); linea.setAttribute('fill', 'none'); linea.setAttribute('stroke-dasharray', '6 4'); svg.append(linea);
+    let movio = false, meta = null;
+    const filaEn = (x, y) => { const t = document.elementFromPoint(x, y); const f = t && t.closest('#cj .cj-h[data-k]'); return f && f.dataset.k !== k ? f : null; };
+    const mover = (e) => { const R = R0(), dx = e.clientX - r.left, dy = e.clientY - r.top; if (Math.abs(dx) + Math.abs(dy) > 8) movio = true; if (!movio) return;
+      linea.setAttribute('d', 'M' + a.x + ',' + a.y + ' L' + (e.clientX - R.left) + ',' + (e.clientY - R.top));
+      const f = filaEn(e.clientX, e.clientY); if (meta && meta !== f) meta.classList.remove('meta'); meta = f; if (f) f.classList.add('meta'); };
+    const soltar = (e) => { document.removeEventListener('pointermove', mover); document.removeEventListener('pointerup', soltar); linea.remove(); if (meta) meta.classList.remove('meta');
+      if (!movio) return; arrastre.hecho = true; setTimeout(() => (arrastre.hecho = false), 400);
+      const f = filaEn(e.clientX, e.clientY); if (!f) return; sel = k; tocar(f.dataset.k); };
+    document.addEventListener('pointermove', mover); document.addEventListener('pointerup', soltar);
+    ev.preventDefault();
+  }
   function dialogo(html, alAbrir) {
     const d = document.createElement('div'); d.className = 'cj-dlg'; d.innerHTML = '<div>' + html + '</div>'; raiz.append(d);
     d.addEventListener('click', (ev) => { if (ev.target === d) d.remove(); });
@@ -257,7 +282,8 @@
     });
   }
 
-  async function recargar() { await X().recargar(); if (raiz && !raiz.hidden) pintar(); }
+  // aunque algo del mapa falle al redibujarse, la caja se vuelve a pintar con los datos nuevos
+  async function recargar() { try { await X().recargar(); } catch (e) { console.error('Mapa FTTH:', e); } if (raiz && !raiz.hidden) pintar(); }
   function cerrarCaja() { if (raiz) raiz.hidden = true; eid = null; sel = null; document.body.style.overflow = ''; }
   window.abrirCaja = function (id) {
     if (!raiz) { raiz = document.createElement('div'); raiz.id = 'cj'; document.body.append(raiz); window.addEventListener('resize', () => { if (raiz && !raiz.hidden) lineas(); }); }
