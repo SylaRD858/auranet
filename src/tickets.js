@@ -143,6 +143,7 @@ function avisar(usuarioIds, { ticketId, titulo, texto, url, urgente }) {
     db.prepare('INSERT INTO avisos (usuario_id, ticket_id, titulo, texto, url, fecha) VALUES (?, ?, ?, ?, ?, ?)').run(uid, ticketId || null, titulo, texto || null, url || null, t);
     enviarPush(uid, { titulo, texto, url, urgente, tag: ticketId ? `ticket-${ticketId}` : undefined }).catch(() => {});
   }
+  try { require('./correo').personal([...new Set(usuarioIds)], titulo, texto, url); } catch (e) { console.error('Correo al personal:', e.message); } // también por correo
 }
 
 // Técnicos que deben enterarse de un ticket: el asignado; si no hay, todos los que atienden tickets en esa zona.

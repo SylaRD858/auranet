@@ -87,6 +87,7 @@ async function registrarPago(cliente_id, { monto, metodo, referencia, nota, fact
       reconexion = { error: e.message };
     }
   }
+  try { require('./correo').recibo(pago_id); } catch (e) { console.error('Correo del recibo:', e.message); }
   return { pago_id, pagado_hasta: c.pagado_hasta, aplicadas: res.aplicadas, saldo: res.saldo, deuda: fac.deuda(cliente_id), reconexion, promesa };
 }
 
@@ -114,6 +115,7 @@ async function corteAutomatico() {
   for (const c of morososParaCorte()) {
     try {
       await suspenderCliente(c.id, null, 'Corte automático por falta de pago');
+      try { require('./correo').corte(c.id); } catch (e) { console.error('Correo de corte:', e.message); }
       // Cobro de reconexión (solo en los cortes por falta de pago, no en los manuales)
       try { const rx = fac.cobrarReconexion(c); if (rx) registrar('Cargo por reconexión', { cliente_id: c.id, detalle: `${rx.numero} · ${rx.monto}` }); } catch (e) { registrar('Error en cargo de reconexión', { cliente_id: c.id, detalle: e.message }); }
       res.push({ cliente: c.codigo, ok: true });

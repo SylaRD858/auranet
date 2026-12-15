@@ -14,6 +14,7 @@ const cob = require('./cobros');
 const nom = require('./nomina');
 const fib = require('./fibra');
 const po = require('./portal');
+const correo = require('./correo');
 const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
 const sv = require('./servicios');
@@ -175,12 +176,22 @@ app.use((req, res, next) => {
     req.esAdminPrincipal = !!req.session.principalId || (!empresaActual() && !!u.sistema);
     res.locals.esAdminPrincipal = req.esAdminPrincipal;
     if (req.esAdminPrincipal) res.locals.empresasMenu = empresas();
+    guardarUrlPublica(req);
   } else if (req.session.clienteId) {
     req.cliente = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.session.clienteId);
     res.locals.cliente = req.cliente;
   }
   next();
 });
+
+// La dirección con la que se entra a AuraNet (para los enlaces de los correos al portal)
+const urlsVistas = new Map();
+function guardarUrlPublica(req) {
+  const host = req.get('host') || ''; if (!host || /^(localhost|127\.|\[::1\])/.test(host)) return;
+  const url = (req.get('x-forwarded-proto') || req.protocol) + '://' + host, k = String((empresaActual() || {}).id || 0);
+  if (urlsVistas.get(k) === url) return; urlsVistas.set(k, url);
+  try { db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('url_publica', ?)").run(url); } catch { /* nada */ }
+}
 
 // Mensualidad de la empresa: aviso si debe; pasados los días de gracia su equipo no entra (sus clientes siguen navegando).
 app.use((req, res, next) => {
@@ -1221,6 +1232,31 @@ app.post('/clientes/:id/pin-nuevo', permiso('clientes.editar'), (req, res) => {
   registrar('PIN del portal cambiado', { cliente_id: Number(req.params.id), usuario_id: req.usuario.id });
   flash(req, 'ok', `PIN nuevo del portal: ${pin}`);
   volver(req, res, `/clientes/${req.params.id}`);
+});
+function guardarCorreo(b) {
+  const up = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)');
+  up.run('correo_activo', b.correo_activo ? '1' : '0'); up.run('correo_usuario', String(b.correo_usuario || '').trim().slice(0, 120)); up.run('correo_nombre', String(b.correo_nombre || '').trim().slice(0, 60));
+  if (String(b.correo_clave || '').trim()) up.run('correo_clave', String(b.correo_clave).replace(/\s+/g, '').slice(0, 40)); // vacío = no se cambia
+  for (const k of ['correo_factura', 'correo_recibo', 'correo_recordatorio', 'correo_vencida', 'correo_corte', 'correo_personal']) up.run(k, b[k] ? '1' : '0');
+  up.run('correo_dias', String(Math.max(1, Math.min(15, Number(b.correo_dias) || 3))));
+}
+app.post('/configuracion/correo-prueba', permiso('config.gestionar'), async (req, res) => {
+  if ('correo_usuario' in req.body) guardarCorreo(req.body); // guarda lo escrito antes de probar
+  const para = (req.usuario.email || config().correo_usuario || '').trim();
+  try { await correo.probar(para); flash(req, 'ok', `Correo de prueba enviado a ${para}. Revisa la bandeja (y la de spam).`); }
+  catch (e) { flash(req, 'error', 'No se pudo enviar: ' + e.message + (/535|534|auth|credentials/i.test(e.message) ? '. Revisa el Gmail y que la contraseña sea una "contraseña de aplicación" (no la normal).' : '')); }
+  res.redirect('/configuracion#correo');
+});
+app.post('/clientes/:id/acceso-correo', permiso('clientes.editar'), (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    let c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
+    if (!c.portal_pin) { po.nuevoPin(id); c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id); }
+    correo.acceso(c, po.mensajeAcceso(c, config(), urlPortal(req)));
+    registrar('Acceso al portal enviado por correo', { cliente_id: id, usuario_id: req.usuario.id, detalle: c.email });
+    flash(req, 'ok', `Acceso enviado a ${c.email}.`);
+  } catch (e) { flash(req, 'error', e.message); }
+  volver(req, res, `/clientes/${id}`);
 });
 app.post('/configuracion/portal-pines', permiso('config.gestionar'), (req, res) => {
   const n = po.pinsFaltantes();
@@ -3349,6 +3385,7 @@ app.post('/equipo', permiso('staff.gestionar'), (req, res) => {
         .run(b.nombre, b.usuario, bcrypt.hashSync(b.clave, 10), b.rol_id, activo);
     }
     const uid = b.id ? Number(b.id) : Number(db.prepare('SELECT id FROM usuarios WHERE usuario = ?').get(b.usuario).id);
+    if ('email' in b) { const em = String(b.email || '').trim(); if (em && !correo.valido(em)) throw new Error('Ese correo no es válido'); db.prepare('UPDATE usuarios SET email = ? WHERE id = ?').run(em || null, uid); }
     const zs = [].concat(b.zonas || []).map(Number).filter(Boolean);
     const rs = [].concat(b.routers || []).map(Number).filter(Boolean);
     db.prepare('UPDATE usuarios SET routers = ? WHERE id = ?').run(rs.length ? JSON.stringify(rs) : null, uid);
@@ -3398,7 +3435,7 @@ app.get('/historial', permiso('historial.ver'), (req, res) => {
 });
 
 app.get('/configuracion', permiso('config.gestionar'), (req, res) => {
-  res.render('configuracion', { sinPin: db.prepare("SELECT COUNT(*) n FROM clientes WHERE estado != 'retirado' AND portal_pin IS NULL AND portal_propia = 0").get().n, sinWifi: sinWifi().length, morosos: sv.morososParaCorte(), copias: respaldos.estado(), codigoScript: respaldos.codigoScript() });
+  res.render('configuracion', { correoEstado: correo.resumen(), sinPin: db.prepare("SELECT COUNT(*) n FROM clientes WHERE estado != 'retirado' AND portal_pin IS NULL AND portal_propia = 0").get().n, sinWifi: sinWifi().length, morosos: sv.morososParaCorte(), copias: respaldos.estado(), codigoScript: respaldos.codigoScript() });
 });
 // ---------- copias de seguridad ----------
 // Las copias de seguridad son de todo el sistema (todas las empresas): solo se manejan desde la empresa principal
@@ -3447,6 +3484,7 @@ app.post('/configuracion', permiso('config.gestionar'), (req, res) => {
   set.run(b.reconectar_al_pagar ? '1' : '0', 'reconectar_al_pagar');
   { const up = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)'); up.run('reconexion_activo', b.reconexion_activo ? '1' : '0');
     up.run('reconexion_monto', String(Math.max(0, Number(String(b.reconexion_monto || '').replace(/,/g, '')) || 0))); }
+  if ('correo_usuario' in b) guardarCorreo(b);
   if ('wifi_prefijo' in b) {
     const up = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)');
     up.run('wifi_auto', b.wifi_auto ? '1' : '0'); up.run('wifi_prefijo', String(b.wifi_prefijo || '').trim().slice(0, 20) || String(config().nombre_empresa || 'Mi WiFi').slice(0, 20));
@@ -4113,6 +4151,9 @@ app.use((req, res) => res.status(404).render('403', { mensaje: 'Página no encon
 
 // Corte automático: revisa cada hora (solo actúa si está encendido en Configuración).
 setInterval(() => paraCadaEmpresa(() => sv.corteAutomatico()), 60 * 60 * 1000);
+// Correos: cada minuto se envía lo que está en cola; cada hora se revisan recordatorios y facturas vencidas
+setInterval(() => paraCadaEmpresa(() => correo.enviarPendientes()), 60 * 1000);
+setInterval(() => paraCadaEmpresa(() => correo.revisarAvisos()), 60 * 60 * 1000);
 
 // Mensualidad de las empresas: cada hora revisa si ya toca facturar el mes
 setInterval(() => { try { sus.revisar(); } catch (e) { console.error('Mensualidad:', e.message); } }, 60 * 60 * 1000);

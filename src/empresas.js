@@ -334,7 +334,7 @@ function revisarZonas() {
 // Claves de tus equipos, tus cuentas de banco, tu WhatsApp… Cada empresa arranca con lo suyo: clave PPPoE al azar,
 // WiFi con su nombre, y lo demás vacío para que lo llene.
 const PRIVADOS = ['cpe_usuario', 'cpe_clave_m', 'cpe_clave_ac', 'fac_formas_pago', 'fac_cobertura', 'fac_oficina', 'fac_lema', 'fac_notas',
-  'sus_whatsapp', 'sus_consulta', 'sus_titulo', 'sus_mensaje', 'ticket_encabezado', 'wifi_clave_defecto'];
+  'sus_whatsapp', 'sus_consulta', 'sus_titulo', 'sus_mensaje', 'ticket_encabezado', 'wifi_clave_defecto', 'correo_activo', 'correo_usuario', 'correo_clave', 'correo_nombre', 'correo_error'];
 const SOLO_PRINCIPAL = /^(saas_|vapid_)/;
 const claveAzar = () => String(100000 + require('crypto').randomInt(900000));
 const prefijoWifi = (nombre) => String(nombre || 'Mi WiFi').replace(/\s+(SRL|S\.R\.L\.?|EIRL|SAS|Solutions?|Comunicaciones|Networks?)$/i, '').trim().slice(0, 20) || 'Mi WiFi';

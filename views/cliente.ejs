@@ -556,6 +556,7 @@
     <% if (puede('clientes.editar')) { %>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <form method="post" action="/clientes/<%= c.id %>/acceso-wa" target="_blank"><button class="btn wa"><%- icono('MessageCircle') %>Enviar acceso por WhatsApp</button></form>
+      <% if (c.email) { %><form method="post" action="/clientes/<%= c.id %>/acceso-correo"><button class="btn"><%- icono('Mail') %>Enviar por correo</button></form><% } %>
       <span id="pin-1"><button type="button" class="btn" onclick="this.parentNode.hidden=true;document.getElementById('pin-2').hidden=false"><%- icono('RefreshCw') %>Nuevo PIN</button></span>
       <span id="pin-2" hidden><small>¿Cambiarle el PIN? El de antes deja de servir.</small> <button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('pin-1').hidden=false">No</button>
         <form method="post" action="/clientes/<%= c.id %>/pin-nuevo" style="display:inline"><button class="btn peq prim">Sí, cambiar</button></form></span>

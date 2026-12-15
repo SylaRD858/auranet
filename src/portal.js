@@ -71,7 +71,6 @@ function reportarPago(c, v) {
   if (buf) { const f = id + '.jpg'; fs.writeFileSync(path.join(carpeta(), f), buf); db.prepare('UPDATE pagos_reportados SET foto = ? WHERE id = ?').run(f, id); }
   registrar('Pago reportado por el cliente', { cliente_id: c.id, detalle: `${monto}${v.referencia ? ' · ref ' + v.referencia : ''}` });
   try { require('./tickets').avisar(conPermiso('pagos.registrar'), { titulo: '💵 Pago reportado', texto: `${c.codigo} ${c.nombre} reportó un pago de ${monto}. Revísalo para confirmarlo.`, url: '/pagos/reportados' }); } catch { /* sin avisos */ }
-  try { require('./correo').avisarPersonal('pagos.registrar', 'Pago reportado por un cliente', `${c.codigo} ${c.nombre} reportó un pago de ${monto}. Entra a Pagos reportados para confirmarlo.`); } catch { /* sin correo */ }
   return id;
 }
 const reportados = (estado = 'pendiente') => db.prepare(`SELECT r.*, c.codigo, c.nombre, c.telefono, u.nombre revisor FROM pagos_reportados r JOIN clientes c ON c.id = r.cliente_id
@@ -106,7 +105,6 @@ function reportarAveria(c, v) {
   if (abierto) throw new Error(`Ya tienes una avería reportada (${abierto.numero}). Te avisamos cuando la atendamos.`);
   const tk = require('./tickets').crear({ cliente_id: c.id, categoria: v.categoria, descripcion: ('Reportado por el cliente en su portal. ' + String(v.descripcion || '').trim()).slice(0, 500),
     reporta_nombre: c.nombre, reporta_relacion: 'Cliente (portal)', reporta_telefono: String(v.telefono || c.telefono || '').trim() || null }, null);
-  try { require('./correo').avisarPersonal('tickets.atender', `Avería reportada ${tk.numero}`, `${c.codigo} ${c.nombre}: ${AVERIAS[v.categoria]}. ${String(v.descripcion || '').trim()}`); } catch { /* sin correo */ }
   return tk;
 }
 const misAverias = (clienteId) => db.prepare("SELECT numero, categoria, estado, creado, actualizado FROM tickets WHERE cliente_id = ? ORDER BY id DESC LIMIT 5").all(clienteId);

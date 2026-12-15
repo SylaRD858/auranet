@@ -118,6 +118,9 @@ const CONFIG_INICIAL = {
   fac_rnc: '',
   fac_telefono: '',
   fac_email: '',
+  // Correos con el Gmail de la empresa (contraseña de aplicación). Cada aviso se puede apagar.
+  correo_activo: '0', correo_usuario: '', correo_clave: '', correo_nombre: '', correo_error: '', url_publica: '',
+  correo_factura: '1', correo_recibo: '1', correo_recordatorio: '1', correo_dias: '3', correo_vencida: '1', correo_corte: '1', correo_personal: '1',
   fac_web: '',
   fac_cobertura: '',
   fac_formas_pago: '',

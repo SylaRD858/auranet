@@ -43,6 +43,34 @@
   <div class="campo"><label>WhatsApp <small class="ayuda">(si es distinto del teléfono)</small></label><input name="sus_whatsapp" value="<%= cfg.sus_whatsapp %>" placeholder="809-000-0000"></div>
   <div class="campo"><label class="check" style="margin-top:26px"><input type="checkbox" name="sus_consulta" value="1" <%= cfg.sus_consulta === '1' ? 'checked' : '' %>> Dejar que el cliente consulte cuánto debe con su cédula o código</label></div>
 </div></div></div>
+<div class="tarjeta" id="correo"><div class="cab"><%- icono('Mail') %><h2>Correos</h2><% if (cfg.correo_activo === '1') { %><span class="chip activo">Encendido</span><% } %></div><div class="cuerpo"><div class="campos">
+  <div class="campo ancho"><div class="ayuda">AuraNet envía los correos con el <b>Gmail de tu empresa</b>. Es gratis (hasta unos 500 al día). Google no deja usar la contraseña normal: necesitas una <b>contraseña de aplicación</b>.
+    <details style="margin-top:6px"><summary style="cursor:pointer">Cómo sacar la contraseña de aplicación</summary><ol style="margin:6px 0 0 18px;padding:0">
+      <li>Entra a tu cuenta de Google → <b>Seguridad</b> y activa la <b>Verificación en 2 pasos</b> (si no la tienes).</li>
+      <li>Busca <b>Contraseñas de aplicaciones</b> (en myaccount.google.com/apppasswords).</li>
+      <li>Ponle un nombre, por ejemplo <i>AuraNet</i>, y toca <b>Crear</b>.</li>
+      <li>Copia la clave de 16 letras que te da y pégala aquí abajo.</li></ol></details></div></div>
+  <% if (cfg.correo_error) { %><div class="campo ancho"><div class="aviso error" style="margin:0"><div><%= cfg.correo_error %></div></div></div><% } %>
+  <div class="campo"><label>Gmail de la empresa</label><input name="correo_usuario" type="email" value="<%= cfg.correo_usuario || '' %>" placeholder="tuempresa@gmail.com" autocomplete="off"></div>
+  <div class="campo"><label>Contraseña de aplicación <%- cfg.correo_clave ? '<span class="chip activo">guardada</span>' : '' %></label><input name="correo_clave" type="password" autocomplete="new-password" placeholder="<%= cfg.correo_clave ? '(sin cambios)' : 'xxxx xxxx xxxx xxxx' %>"></div>
+  <div class="campo"><label>Nombre que ve el cliente</label><input name="correo_nombre" maxlength="60" value="<%= cfg.correo_nombre || '' %>" placeholder="<%= cfg.nombre_empresa %>"></div>
+  <div class="campo"><label class="check" style="margin-top:26px"><input type="checkbox" name="correo_activo" value="1" <%= cfg.correo_activo === '1' ? 'checked' : '' %>> Enviar correos</label></div>
+  <div class="campo ancho"><label>Qué se envía</label>
+    <% const ch = (k, t) => '<label class="check"><input type="checkbox" name="' + k + '" value="1"' + (cfg[k] !== '0' ? ' checked' : '') + '> ' + t + '</label>'; %>
+    <div style="display:grid;gap:4px">
+      <%- ch('correo_factura', 'Al cliente: su <b>factura</b> cuando se genera') %>
+      <%- ch('correo_recibo', 'Al cliente: el <b>recibo</b> cuando paga') %>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><%- ch('correo_recordatorio', 'Al cliente: <b>recordatorio</b>') %> <input name="correo_dias" type="number" min="1" max="15" value="<%= cfg.correo_dias || 3 %>" style="width:64px"> <span>días antes de que venza</span></div>
+      <%- ch('correo_vencida', 'Al cliente: aviso de <b>factura vencida</b>') %>
+      <%- ch('correo_corte', 'Al cliente: aviso de <b>corte</b> cuando se le suspende') %>
+      <%- ch('correo_personal', 'Al personal: los <b>avisos</b> (pagos reportados, tickets, caídas…) a quien tenga correo en Equipo') %>
+    </div>
+    <div class="ayuda">Solo les llega a los clientes que tienen correo en su ficha. El acceso al portal se envía desde la ficha del cliente.</div></div>
+  <div class="campo ancho" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <button class="btn peq" formaction="/configuracion/correo-prueba" formmethod="post" formnovalidate><%- icono('Send') %>Enviar un correo de prueba</button>
+    <small class="ayuda">Guarda lo escrito y manda la prueba a <%= usuario.email || cfg.correo_usuario || 'tu Gmail' %>.<% if (correoEstado) { %> Últimas 24 h: <%= correoEstado.hoy || 0 %> enviados<%= correoEstado.pendientes ? ', ' + correoEstado.pendientes + ' en cola' : '' %><%= correoEstado.errores ? ', ' + correoEstado.errores + ' con error' : '' %>.<% } %></small>
+  </div>
+</div></div></div>
 <div class="tarjeta"><div class="cab"><%- icono('KeyRound') %><h2>Antenas de clientes</h2></div><div class="cuerpo"><div class="campos">
   <div class="campo ancho"><div class="ayuda">Para reiniciar la antena de un cliente desde el sistema. Se guardan solo en tu servidor y nunca se muestran. Deja la clave vacía para no cambiarla.</div></div>
   <div class="campo"><label>Usuario</label><input name="cpe_usuario" value="<%= cfg.cpe_usuario || 'ubnt' %>" autocomplete="off"></div>

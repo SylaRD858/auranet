@@ -184,6 +184,7 @@ function facturarCliente(c, fecha = hoy()) {
     db.prepare('UPDATE clientes SET saldo_favor = saldo_favor - ? WHERE id = ?').run(usa, c.id);
   }
   actualizarPagadoHasta(c.id);
+  try { require('./correo').factura(f); } catch (e) { console.error('Correo de la factura:', e.message); }
   return f;
 }
 
