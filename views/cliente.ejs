@@ -551,9 +551,17 @@
   <% } %>
   <% if (puede('clientes.editar') || puede('clientes.retirar')) { %>
   <div class="tarjeta"><div class="cab"><%- icono('KeyRound') %><h2>Portal del cliente</h2></div><div class="cuerpo">
-    <p class="ayuda" style="margin-top:0">Entra en la misma página de acceso con su cédula, código o usuario PPPoE.</p>
+    <p class="ayuda" style="margin-top:0">Entra en <b>/portal</b> con su teléfono<%= c.telefono ? ' (' + c.telefono + ')' : '' %> o su código <b><%= c.codigo %></b> y su PIN.</p>
+    <div style="margin-bottom:10px"><% if (c.portal_pin) { %>PIN: <b style="font-size:18px;letter-spacing:2px"><%= c.portal_pin %></b><% } else if (c.portal_propia) { %><span class="ayuda">El cliente puso su propia contraseña.</span><% } else { %><span class="ayuda">Todavía no tiene PIN.</span><% } %></div>
     <% if (puede('clientes.editar')) { %>
-    <form method="post" action="/clientes/<%= c.id %>/clave-portal" style="display:flex;gap:8px"><input name="clave" placeholder="Nueva clave" required><button class="btn">Cambiar</button></form>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <form method="post" action="/clientes/<%= c.id %>/acceso-wa" target="_blank"><button class="btn wa"><%- icono('MessageCircle') %>Enviar acceso por WhatsApp</button></form>
+      <span id="pin-1"><button type="button" class="btn" onclick="this.parentNode.hidden=true;document.getElementById('pin-2').hidden=false"><%- icono('RefreshCw') %>Nuevo PIN</button></span>
+      <span id="pin-2" hidden><small>¿Cambiarle el PIN? El de antes deja de servir.</small> <button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('pin-1').hidden=false">No</button>
+        <form method="post" action="/clientes/<%= c.id %>/pin-nuevo" style="display:inline"><button class="btn peq prim">Sí, cambiar</button></form></span>
+    </div>
+    <details style="margin-top:10px"><summary class="ayuda" style="cursor:pointer">Ponerle una clave a mano</summary>
+    <form method="post" action="/clientes/<%= c.id %>/clave-portal" style="display:flex;gap:8px;margin-top:6px"><input name="clave" placeholder="Nueva clave" required><button class="btn">Cambiar</button></form></details>
     <% } %>
     <% if (puede('clientes.retirar') && c.estado !== 'retirado') { %>
     <form method="post" action="/clientes/<%= c.id %>/retirar" onsubmit="return confirm('¿Retirar este cliente? Se cortará el servicio.')" style="margin-top:14px"><button class="btn rojo peq"><%- icono('UserX') %>Retirar cliente</button></form>

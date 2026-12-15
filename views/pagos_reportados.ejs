@@ -1,0 +1,49 @@
+<%- include('partials/top', { titulo: 'Pagos reportados' }) %>
+<style>
+  .pr { display: grid; grid-template-columns: 120px 1fr; gap: 14px; padding: 14px; border-bottom: 1px solid var(--borde); }
+  .pr:last-child { border-bottom: 0; }
+  .pr img { width: 120px; height: 120px; object-fit: cover; border-radius: 8px; border: 1px solid var(--borde); cursor: zoom-in; background: #f8fafc; }
+  .pr .sin-foto { width: 120px; height: 120px; border-radius: 8px; border: 1px dashed var(--borde); display: grid; place-items: center; color: #94a3b8; font-size: 12px; text-align: center; }
+  .pr h3 { margin: 0 0 4px; font-size: 16px; }
+  .pr .acc { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; margin-top: 10px; }
+  .pr .acc input { width: 130px; }
+  #pr-grande { position: fixed; inset: 0; background: #0f172ae6; z-index: 1300; display: grid; place-items: center; padding: 16px; cursor: zoom-out; }
+  #pr-grande img { max-width: 100%; max-height: 100%; border-radius: 8px; }
+  @media (max-width: 600px) { .pr { grid-template-columns: 84px 1fr; } .pr img, .pr .sin-foto { width: 84px; height: 84px; } }
+</style>
+<p class="ayuda" style="margin-top:0">Pagos que los clientes reportaron desde su portal con el comprobante. Revisa que el dinero haya llegado a tu cuenta y confírmalo: ahí se registra el pago como siempre (aplica a sus facturas y reconecta si estaba cortado).</p>
+<div class="seg" style="flex-wrap:wrap;margin-bottom:12px">
+  <% [['pendiente', 'Por confirmar' + (pendientes ? ' (' + pendientes + ')' : '')], ['confirmado', 'Confirmados'], ['rechazado', 'Rechazados'], ['todos', 'Todos']].forEach(([k, t]) => { %><a href="/pagos/reportados?v=<%= k %>" class="<%= v === k ? 'sel' : '' %>"><%= t %></a><% }) %>
+</div>
+<div class="tarjeta"><div class="cuerpo sin">
+  <% if (!lista.length) { %><div class="vacio"><%= v === 'pendiente' ? 'No hay pagos por confirmar.' : 'No hay pagos aquí.' %></div><% } %>
+  <% lista.forEach(r => { %>
+  <div class="pr">
+    <div><% if (r.foto) { %><img src="/pagos/reportados/<%= r.id %>/foto" alt="Comprobante" loading="lazy" data-grande><% } else { %><div class="sin-foto">Sin foto</div><% } %></div>
+    <div style="min-width:0">
+      <h3><a href="/clientes/<%= r.cliente_id %>"><%= r.codigo %> · <%= r.nombre %></a></h3>
+      <div><b style="font-size:18px"><%= dinero(r.monto) %></b> <span class="chip <%= r.estado === 'confirmado' ? 'activo' : r.estado === 'rechazado' ? 'suspendido' : 'atraso' %>"><%= r.estado === 'confirmado' ? 'Confirmado' : r.estado === 'rechazado' ? 'Rechazado' : 'Por confirmar' %></span></div>
+      <div class="ayuda"><%= r.creado %><%= r.referencia ? ' · Ref. ' + r.referencia : '' %><%= r.facturas.length ? ' · ' + r.facturas.length + ' factura' + (r.facturas.length > 1 ? 's' : '') : '' %><%= r.telefono ? ' · ' + r.telefono : '' %></div>
+      <% if (r.nota) { %><div style="margin-top:4px">“<%= r.nota %>”</div><% } %>
+      <% if (r.estado !== 'pendiente') { %><div class="ayuda" style="margin-top:4px"><%= r.estado === 'confirmado' ? 'Confirmado' : 'Rechazado' %> por <%= r.revisor || '—' %> · <%= r.revisado || '' %><%= r.motivo ? ' · ' + r.motivo : '' %><% if (r.pago_id) { %> · <a href="/pagos/<%= r.pago_id %>/recibo">Ver recibo</a><% } %></div><% } %>
+      <% if (r.estado === 'pendiente') { %>
+      <div class="acc">
+        <form method="post" action="/pagos/reportados/<%= r.id %>/confirmar" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+          <div class="campo" style="margin:0"><label>Monto que llegó</label><input name="monto" inputmode="decimal" value="<%= r.monto %>"></div>
+          <button class="btn prim"><%- icono('Check') %>Confirmar y registrar</button>
+        </form>
+        <span data-rech><button type="button" class="btn" onclick="this.parentNode.hidden=true;this.parentNode.nextElementSibling.hidden=false"><%- icono('X') %>Rechazar</button></span>
+        <form method="post" action="/pagos/reportados/<%= r.id %>/rechazar" hidden style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+          <div class="campo" style="margin:0"><label>Por qué (lo ve el cliente)</label><input name="motivo" maxlength="200" placeholder="Ej.: no ha llegado a la cuenta" style="width:220px"></div>
+          <button type="button" class="btn" onclick="this.form.hidden=true;this.form.previousElementSibling.hidden=false">No</button><button class="btn rojo">Sí, rechazar</button>
+        </form>
+      </div>
+      <% } %>
+    </div>
+  </div>
+  <% }) %>
+</div></div>
+<script>
+document.querySelectorAll('[data-grande]').forEach((i) => (i.onclick = () => { const d = document.createElement('div'); d.id = 'pr-grande'; d.innerHTML = '<img src="' + i.src + '" alt="">'; d.onclick = () => d.remove(); document.body.append(d); }));
+</script>
+<%- include('partials/bottom') %>

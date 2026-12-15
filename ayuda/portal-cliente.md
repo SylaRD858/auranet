@@ -1,18 +1,18 @@
 ---
-titulo: Mi cuenta: ver mis facturas y pagos
-resumen: Para clientes: entrar al portal y qué se puede hacer.
+titulo: Mi cuenta: ver lo que debo, reportar pagos y averías
+resumen: Para clientes: entrar al portal con el teléfono y el PIN, y qué se puede hacer.
 grupo: Portal del cliente
 para: clientes
-rutas: /mi-cuenta
+rutas: /mi-cuenta, /portal
 orden: 1
 ---
-Desde **Mi cuenta** puedes:
-- ver **tu plan** y tu **consumo**,
-- ver **tus facturas** e imprimirlas,
-- ver **tus pagos**,
-- **cambiar tu contraseña**.
+## Entrar
+Entra en **/portal** con **tu teléfono** (o tu código de cliente) y el **PIN de 6 números** que te enviamos por WhatsApp o correo. Si cambias tu contraseña, desde entonces entras con ella.
 
-## Para entrar
-En la misma página de entrada, como **usuario** pon tu **cédula, tu código de cliente** (sale en tu factura, ej.: C0012) **o tu usuario PPPoE**, y la **clave del portal** que te dio la oficina.
-
-> ¿Olvidaste la clave? Escríbele a la oficina por WhatsApp y te ponen una nueva.
+## Qué puedes hacer
+- Ver si tu servicio está **activo** y **cuánto debes**.
+- **Reportar un pago**: marca las facturas que pagaste, sube la **foto del comprobante** de la transferencia (o escribe su número) y envía. Queda **por confirmar** hasta que lo revisemos; cuando lo confirmamos se registra y, si estabas cortado, se te reconecta.
+- **Reportar una avería**: elige qué te pasa y envía. Ves su estado en **Mis averías**.
+- Ver **tu WiFi** (nombre y clave).
+- Ver tus **facturas**, tus **pagos** y tu **consumo**.
+- Escribirnos por **WhatsApp**.

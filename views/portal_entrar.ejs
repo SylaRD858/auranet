@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mi cuenta · <%= cfg.nombre_empresa %></title><link rel="icon" href="/static/favicon.png"><link rel="stylesheet" href="/static/app.css?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>">
+<style>
+  .pe { max-width: 400px; margin: 0 auto; padding: 28px 20px; }
+  .pe .tarjeta { padding: 22px; }
+  .pe h1 { margin: 0 0 4px; font-size: 24px; }
+  .pe input { font-size: 18px; padding: 12px; }
+  .pe .pin { letter-spacing: 6px; text-align: center; }
+  .pe button.prim { width: 100%; justify-content: center; padding: 12px; font-size: 16px; }
+</style></head>
+<body>
+<div class="portal-top"><div class="in"><div class="marca"><img src="/static/icono.png" class="logo-img" alt=""><%= cfg.nombre_empresa %></div></div></div>
+<div class="pe">
+  <h1>Mi cuenta</h1>
+  <p class="ayuda" style="margin-top:0">Mira lo que debes, tus facturas, reporta un pago o una avería y ve tu WiFi.</p>
+  <% if (error) { %><div class="aviso error"><div><%= error %></div></div><% } %>
+  <div class="tarjeta">
+    <form method="post" action="/login">
+      <input type="hidden" name="portal" value="1">
+      <div class="campo"><label>Tu teléfono o tu código de cliente</label><input name="usuario" value="<%= dato || '' %>" inputmode="tel" autocomplete="username" placeholder="Ej.: 809 555 1234" required autofocus></div>
+      <div class="campo" style="margin-top:12px"><label>PIN</label><input name="clave" type="password" class="pin" inputmode="numeric" autocomplete="current-password" placeholder="••••••" required></div>
+      <div class="ayuda" style="margin:6px 0 14px">El PIN de 6 números te llegó por WhatsApp o correo. Si lo cambiaste, usa tu contraseña.</div>
+      <button class="btn prim">Entrar</button>
+    </form>
+  </div>
+  <p class="ayuda" style="text-align:center;margin-top:16px">¿No tienes tu PIN? Pídelo a <%= cfg.nombre_empresa %><%= cfg.fac_telefono ? ' al ' + cfg.fac_telefono : '' %>.</p>
+</div>
+</body></html>

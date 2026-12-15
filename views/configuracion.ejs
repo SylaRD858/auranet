@@ -22,6 +22,13 @@
     <span id="wr-2" hidden><small>¿Armarle el WiFi a <%= sinWifi %>?</small> <button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('wr-1').hidden=false">No</button>
       <button class="btn peq prim" formaction="/configuracion/wifi-rellenar" formmethod="post" formnovalidate>Sí, armarlo</button></span>
   </div><% } %>
+  <% if (sinPin) { %><div class="campo ancho" id="portal" style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:10px">
+    <div><strong><%= sinPin %> cliente<%= sinPin > 1 ? 's' : '' %> sin PIN para su portal</strong> (Mi cuenta).</div>
+    <div class="ayuda" style="margin:4px 0 8px">Se le crea a cada uno un PIN de 6 números para entrar con su teléfono o código. No se toca a los que pusieron su propia contraseña. Después se lo envías desde su ficha con "Enviar acceso por WhatsApp".</div>
+    <span id="pp-1"><button type="button" class="btn peq prim" onclick="this.parentNode.hidden=true;document.getElementById('pp-2').hidden=false"><%- icono('KeyRound') %>Crear PIN a los que no tienen</button></span>
+    <span id="pp-2" hidden><small>¿Crear el PIN a <%= sinPin %>?</small> <button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('pp-1').hidden=false">No</button>
+      <button class="btn peq prim" formaction="/configuracion/portal-pines" formmethod="post" formnovalidate>Sí, crearlos</button></span>
+  </div><% } %>
   <div class="campo"><label>Clave PPPoE por defecto</label><input name="pppoe_clave_defecto" value="<%= cfg.pppoe_clave_defecto || '' %>" autocomplete="off">
     <div class="ayuda">Se pone sola en cada cliente nuevo (la puedes cambiar ahí mismo). Si un cliente no tiene clave en AuraNet, al sincronizar no se le toca la que tiene en el MikroTik.</div></div>
 </div>

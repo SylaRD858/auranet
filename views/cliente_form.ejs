@@ -92,7 +92,7 @@
     <div class="ayuda">Usa "Propia" solo para clientes con un trato distinto al de su zona.</div></div>
   <div class="campo"><label>Pagado hasta (si viene de otro sistema)</label><input name="pagado_hasta" type="date" value="<%= c.pagado_hasta || '' %>">
     <div class="ayuda">No se le factura el período que ya tiene pagado.</div></div>
-  <% if (!c.id) { %><div class="campo"><label>Clave del portal del cliente</label><input name="clave_portal" placeholder="Por defecto: su cédula"></div><% } %>
+  <% if (!c.id) { %><div class="campo"><label>Clave del portal del cliente</label><input name="clave_portal" placeholder="Vacío = PIN de 6 números"></div><% } %>
   <% if (typeof equipoNomina !== 'undefined' && equipoNomina.length) { %>
   <div class="campo"><label>Vendido por <small class="ayuda">(comisión de venta)</small></label><select name="vendedor_id"><option value="">— Nadie —</option><% equipoNomina.forEach(u => { %><option value="<%= u.id %>" <%= Number(c.vendedor_id) === u.id ? 'selected' : '' %>><%= u.nombre %></option><% }) %></select></div>
   <div class="campo"><label>Instalado por <small class="ayuda">(comisión de instalación)</small></label><select name="instalador_id"><option value="">— Nadie —</option><% equipoNomina.forEach(u => { %><option value="<%= u.id %>" <%= Number(c.instalador_id) === u.id ? 'selected' : '' %>><%= u.nombre %></option><% }) %></select></div>

@@ -1,6 +1,20 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mi cuenta · <%= cfg.nombre_empresa %></title><link rel="icon" href="/static/favicon.png"><link rel="stylesheet" href="/static/app.css?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></head>
+<title>Mi cuenta · <%= cfg.nombre_empresa %></title><link rel="icon" href="/static/favicon.png"><link rel="stylesheet" href="/static/app.css?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"><style>
+  .pt-acciones { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 16px 16px; }
+  .pt-acciones .btn { flex: 1 1 140px; justify-content: center; padding: 11px; }
+  .pt-cuentas { background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-size: 14px; }
+  .pt-fac { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--borde); font-weight: 400; }
+  .pt-fac b { margin-left: auto; }
+  .pt-opc { display: grid; gap: 6px; } .pt-opc label { display: flex; gap: 8px; align-items: center; font-weight: 400; padding: 8px; border: 1px solid var(--borde); border-radius: 8px; }
+  .pt-rep { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--borde); }
+  .pt-rep > span:first-child { flex: 1; }
+  @media (max-width: 600px) {
+    .portal table td, .portal table th { word-break: normal; overflow-wrap: normal; }
+    .pt-fx th:nth-child(2), .pt-fx td:nth-child(2), .pt-px th:nth-child(2), .pt-px td:nth-child(2), .pt-px th:nth-child(3), .pt-px td:nth-child(3) { display: none; }
+    .pt-fx td:first-child { text-transform: capitalize; }
+  }
+</style></head>
 <body>
 <div class="portal-top"><div class="in">
   <div class="marca"><img src="/static/icono.png" class="logo-img" alt=""><%= cfg.nombre_empresa %></div>
@@ -9,29 +23,60 @@
 <div class="portal">
   <% if (flash) { %><div class="aviso <%= flash.tipo %>"><div><%= flash.texto %></div></div><% } %>
   <h1 style="margin-top:0">Hola, <%= c.nombre.split(' ')[0] %></h1>
-  <% const atrasado = c.pagado_hasta && c.pagado_hasta < hoy; const ok = c.estado === 'activo'; %>
+  <% const atrasado = c.pagado_hasta && c.pagado_hasta < hoy; const ok = c.estado === 'activo'; const pend = facturas.filter(f => f.estado === 'pendiente'); %>
   <div class="tarjeta"><div class="cuerpo estado-grande">
     <span class="bola <%= ok ? 'b-verde' : 'b-rojo' %>"><%- icono(ok ? 'Wifi' : 'WifiOff') %></span>
-    <div><h2><%= ok ? 'Tu servicio está activo' : 'Tu servicio está suspendido' %></h2>
-      <div class="ayuda"><%= ok ? (atrasado ? 'Tienes un pago pendiente desde el ' + fecha(c.pagado_hasta) : 'Pagado hasta el ' + fecha(c.pagado_hasta)) : 'Realiza tu pago para reconectar. Pendiente desde el ' + fecha(c.pagado_hasta) %></div></div>
-  </div></div>
-  <div class="dos">
-    <div class="tarjeta ficha"><div class="cab"><%- icono('Gauge') %><h2>Mi plan</h2></div><div class="cuerpo"><dl>
-      <dt>Plan</dt><dd><%= plan ? plan.nombre : '—' %></dd>
-      <% if (plan) { %><dt>Velocidad</dt><dd><%= plan.bajada %> / <%= plan.subida %></dd><dt>Mensualidad</dt><dd><%= dinero(plan.precio) %></dd><% } %>
-      <dt>Código</dt><dd><%= c.codigo %></dd>
-    </dl></div></div>
-    <a class="btn" href="/ayuda/portal-cliente" style="margin-bottom:12px"><%- icono('CircleHelp') %>Ayuda</a>
-    <div class="tarjeta"><div class="cab"><%- icono('KeyRound') %><h2>Cambiar mi contraseña</h2></div><div class="cuerpo">
-      <form method="post" action="/mi-cuenta/clave"><div class="campos" style="grid-template-columns:1fr">
-        <div class="campo"><label>Contraseña actual</label><input type="password" name="actual" required></div>
-        <div class="campo"><label>Nueva contraseña</label><input type="password" name="nueva" minlength="6" required></div>
-      </div><div class="pie-form"><button class="btn prim">Cambiar</button></div></form>
-    </div></div>
+    <div style="flex:1"><h2><%= ok ? 'Tu servicio está activo' : 'Tu servicio está suspendido' %></h2>
+      <div class="ayuda"><%= ok ? (atrasado ? 'Tienes un pago pendiente desde el ' + fecha(c.pagado_hasta) : 'Pagado hasta el ' + fecha(c.pagado_hasta)) : 'Realiza tu pago para reconectar. Pendiente desde el ' + fecha(c.pagado_hasta) %></div>
+      <div style="margin-top:6px;font-size:18px"><% if (deuda.n) { %>Debes <strong><%= dinero(deuda.t) %></strong><% } else { %><strong style="color:#15803d">Estás al día</strong><% } %></div></div>
   </div>
+  <div class="pt-acciones">
+    <button type="button" class="btn prim" data-abre="pt-pago"><%- icono('Banknote') %>Reportar un pago</button>
+    <button type="button" class="btn" data-abre="pt-averia"><%- icono('LifeBuoy') %>Reportar avería</button>
+    <% if (waEmpresa) { %><a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/<%= waEmpresa %>?text=<%= encodeURIComponent('Hola, soy ' + c.nombre + ' (' + c.codigo + ').') %>"><%- icono('MessageCircle') %>WhatsApp</a><% } %>
+  </div></div>
+
+  <div class="tarjeta pt-panel" id="pt-pago" hidden style="margin-top:16px"><div class="cab"><%- icono('Banknote') %><h2>Reportar un pago</h2></div><div class="cuerpo">
+    <% if (formasPago.length) { %><div class="pt-cuentas"><b>Puedes pagar a:</b><% formasPago.forEach(x => { %><div><%= x %></div><% }) %></div><% } %>
+    <form id="f-pago">
+      <% if (pend.length) { %><div class="campo"><label>¿Qué pagaste?</label>
+        <% pend.forEach(f => { const resta = Math.round((f.monto - (f.pagado || 0)) * 100) / 100; %><label class="pt-fac"><input type="checkbox" name="fac" value="<%= f.id %>" data-m="<%= resta %>" checked> <%= f.descripcion.replace(/^Internet .* · /, '').replace(/ \(.*\)$/, '') %> <b><%= dinero(resta) %></b></label><% }) %>
+      </div><% } %>
+      <div class="campos" style="grid-template-columns:1fr 1fr">
+        <div class="campo"><label>Monto que pagaste</label><input name="monto" inputmode="decimal" required value="<%= deuda.n ? deuda.t : '' %>"></div>
+        <div class="campo"><label>Número de la transferencia</label><input name="referencia" maxlength="60" placeholder="Opcional si subes la foto"></div>
+        <div class="campo" style="grid-column:1/-1"><label>Foto del comprobante</label><input type="file" name="foto" accept="image/*"><div class="ayuda">Una captura o foto del comprobante de la transferencia o depósito.</div></div>
+        <div class="campo" style="grid-column:1/-1"><label>Nota (opcional)</label><input name="nota" maxlength="300" placeholder="Ej.: lo pagó mi hermano desde su cuenta"></div>
+      </div>
+      <div id="pt-err" class="ayuda" style="color:#b91c1c"></div>
+      <div class="pie-form"><button type="button" class="btn" data-cierra>Cancelar</button><button class="btn prim">Enviar</button></div>
+    </form>
+    <% if (reportes.length) { %><h3 style="margin:14px 0 6px;font-size:15px">Pagos que reportaste</h3>
+      <% reportes.forEach(r => { %><div class="pt-rep"><span><%= fecha(r.creado.slice(0, 10)) %> · <%= dinero(r.monto) %></span><span class="chip <%= r.estado === 'confirmado' ? 'activo' : r.estado === 'rechazado' ? 'suspendido' : 'atraso' %>"><%= r.estado === 'confirmado' ? 'Confirmado' : r.estado === 'rechazado' ? 'No se confirmó' : 'Por confirmar' %></span><% if (r.motivo) { %><small class="ayuda"><%= r.motivo %></small><% } %></div><% }) %>
+    <% } %>
+  </div></div>
+
+  <div class="tarjeta pt-panel" id="pt-averia" hidden style="margin-top:16px"><div class="cab"><%- icono('LifeBuoy') %><h2>Reportar avería</h2></div><div class="cuerpo">
+    <form method="post" action="/mi-cuenta/averia">
+      <div class="campo"><label>¿Qué te pasa?</label><div class="pt-opc"><% Object.entries(AVERIAS).forEach(([k, t], i) => { %><label><input type="radio" name="categoria" value="<%= k %>"<%= i === 0 ? ' checked' : '' %>> <%= t %></label><% }) %></div></div>
+      <div class="campo"><label>Cuéntanos más (opcional)</label><input name="descripcion" maxlength="300" placeholder="Ej.: desde anoche, la luz del equipo está roja"></div>
+      <div class="campo"><label>Teléfono para llamarte</label><input name="telefono" inputmode="tel" value="<%= c.telefono || '' %>"></div>
+      <div class="pie-form"><button type="button" class="btn" data-cierra>Cancelar</button><button class="btn prim">Enviar reporte</button></div>
+    </form>
+  </div></div>
+
+  <% if (averias.length) { %><div class="tarjeta" id="averias" style="margin-top:16px"><div class="cab"><%- icono('LifeBuoy') %><h2>Mis averías</h2></div><div class="cuerpo">
+    <% averias.forEach(t => { %><div class="pt-rep"><span><%= t.numero %> · <%= AVERIAS[t.categoria] || t.categoria %></span><span class="chip <%= t.estado === 'resuelto' ? 'activo' : t.estado === 'cancelado' ? 'retirado' : 'atraso' %>"><%= ESTADOS_T[t.estado] || t.estado %></span></div><% }) %>
+  </div></div><% } %>
+
+  <% if (c.wifi_nombre || c.wifi_clave) { %><div class="tarjeta ficha" style="margin-top:16px"><div class="cab"><%- icono('Wifi') %><h2>Mi WiFi</h2></div><div class="cuerpo"><dl>
+    <dt>Nombre</dt><dd><b><%= c.wifi_nombre || '—' %></b></dd>
+    <dt>Clave</dt><dd><span id="wf-c" data-c="<%= c.wifi_clave || '' %>">••••••••</span> <button type="button" class="btn peq" onclick="const e=document.getElementById('wf-c'); const v=e.textContent.startsWith('•'); e.textContent=v?e.dataset.c:'••••••••'; this.textContent=v?'Ocultar':'Ver'">Ver</button></dd>
+  </dl></div></div><% } %>
+
   <div class="tarjeta" style="margin-top:20px"><div class="cab"><%- icono('FileText') %><h2>Mis facturas</h2><% if (deuda.n) { %><span class="chip suspendido">Debes <%= dinero(deuda.t) %></span><% } else { %><span class="chip activo">Al día</span><% } %></div><div class="cuerpo sin">
     <% if (!facturas.length) { %><div class="vacio">Aún no hay facturas</div><% } else { %>
-    <table><thead><tr><th>Mes</th><th>Paga hasta</th><th class="num">Monto</th><th>Estado</th><th></th></tr></thead><tbody>
+    <table class="pt-fx"><thead><tr><th>Mes</th><th>Paga hasta</th><th class="num">Monto</th><th>Estado</th><th></th></tr></thead><tbody>
     <% facturas.forEach(f => { %><tr><td><%= f.descripcion.replace(/^Internet .* · /, '').replace(/ \(.*\)$/, '') %></td><td><%= fecha(new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA')) %></td><td class="num"><%= dinero(f.monto) %></td>
       <td><span class="chip <%= f.estado === 'pagada' ? 'activo' : f.estado === 'financiada' ? 'retirado' : f.vence <= hoy ? 'suspendido' : 'atraso' %>"><%= f.estado === 'financiada' ? 'En cuotas' : f.estado === 'pagada' ? 'Pagada' : f.vence <= hoy ? 'Vencida' : 'Pendiente' %></span></td><td class="num"><a class="btn peq" href="/facturas/<%= f.id %>/ver">Ver</a></td></tr><% }) %>
     </tbody></table><% } %></div></div>
@@ -45,6 +90,29 @@
       <div id="g-cliente"></div>
     </div>
   </div>
+  <script>
+  (function () {
+    const $ = (q) => document.querySelector(q);
+    document.querySelectorAll('[data-abre]').forEach((b) => (b.onclick = () => { document.querySelectorAll('.pt-panel').forEach((p) => (p.hidden = p.id !== b.dataset.abre)); const p = document.getElementById(b.dataset.abre); p.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
+    document.querySelectorAll('[data-cierra]').forEach((b) => (b.onclick = () => (b.closest('.pt-panel').hidden = true)));
+    if (location.hash === '#averias' || /reporte/.test(document.querySelector('.aviso') ? document.querySelector('.aviso').textContent : '')) { /* ya se ve */ }
+    const f = document.getElementById('f-pago'); if (!f) return;
+    const suma = () => { const ch = [...f.querySelectorAll('[name=fac]:checked')]; if (ch.length) f.monto.value = Math.round(ch.reduce((s, x) => s + Number(x.dataset.m), 0) * 100) / 100; };
+    f.querySelectorAll('[name=fac]').forEach((x) => (x.onchange = suma));
+    // la foto se achica en el teléfono antes de subirla
+    const achicar = (file) => new Promise((ok, mal) => { const img = new Image(); img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)); const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(img.src); ok(cv.toDataURL('image/jpeg', 0.8)); }; img.onerror = () => mal(new Error('No se pudo leer la foto')); img.src = URL.createObjectURL(file); });
+    f.onsubmit = async (ev) => {
+      ev.preventDefault(); const err = $('#pt-err'), bt = f.querySelector('button.prim'); err.textContent = ''; bt.disabled = true; bt.textContent = 'Enviando…';
+      try {
+        const foto = f.foto.files[0] ? await achicar(f.foto.files[0]) : null;
+        const r = await fetch('/mi-cuenta/pago', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ monto: f.monto.value, referencia: f.referencia.value, nota: f.nota.value, foto, facturas: [...f.querySelectorAll('[name=fac]:checked')].map((x) => x.value) }) }).then((x) => x.json());
+        if (r.error) throw new Error(r.error);
+        location.href = '/mi-cuenta?reportado=1';
+      } catch (e) { err.textContent = e.message; bt.disabled = false; bt.textContent = 'Enviar'; }
+    };
+    if (/reportado=1/.test(location.search)) { const d = document.createElement('div'); d.className = 'aviso ok'; d.innerHTML = '<div>Recibimos tu pago. Lo confirmamos en cuanto lo revisemos.</div>'; document.querySelector('.portal').prepend(d); }
+  })();
+  </script>
   <script src="/static/graficos.js?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>"></script>
   <script>
   (function () {
@@ -72,9 +140,25 @@
   </script>
   <div class="tarjeta" style="margin-top:20px"><div class="cab"><%- icono('Receipt') %><h2>Mis pagos</h2></div><div class="cuerpo sin">
     <% if (!pagos.length) { %><div class="vacio">Aún no hay pagos registrados</div><% } else { %>
-    <table><thead><tr><th>Fecha</th><th>Meses</th><th>Método</th><th class="num">Monto</th></tr></thead><tbody>
+    <table class="pt-px"><thead><tr><th>Fecha</th><th>Meses</th><th>Método</th><th class="num">Monto</th></tr></thead><tbody>
     <% pagos.forEach(p => { %><tr><td><%= fecha(p.fecha) %></td><td><%= p.meses %></td><td><%= p.metodo %></td><td class="num"><%= dinero(p.monto) %></td></tr><% }) %>
     </tbody></table><% } %>
   </div></div>
+  <div style="margin-top:20px">
+  <div class="dos">
+    <div class="tarjeta ficha"><div class="cab"><%- icono('Gauge') %><h2>Mi plan</h2></div><div class="cuerpo"><dl>
+      <dt>Plan</dt><dd><%= plan ? plan.nombre : '—' %></dd>
+      <% if (plan) { %><dt>Velocidad</dt><dd><%= plan.bajada %> / <%= plan.subida %></dd><dt>Mensualidad</dt><dd><%= dinero(plan.precio) %></dd><% } %>
+      <dt>Código</dt><dd><%= c.codigo %></dd>
+    </dl></div></div>
+    <a class="btn" href="/ayuda/portal-cliente" style="margin-bottom:12px"><%- icono('CircleHelp') %>Ayuda</a>
+    <div class="tarjeta"><div class="cab"><%- icono('KeyRound') %><h2>Cambiar mi contraseña</h2></div><div class="cuerpo">
+      <form method="post" action="/mi-cuenta/clave"><div class="campos" style="grid-template-columns:1fr">
+        <div class="campo"><label>Contraseña actual</label><input type="password" name="actual" required></div>
+        <div class="campo"><label>Nueva contraseña</label><input type="password" name="nueva" minlength="6" required></div>
+      </div><div class="pie-form"><button class="btn prim">Cambiar</button></div></form>
+    </div></div>
+  </div>
+  </div>
 </div>
 </body></html>

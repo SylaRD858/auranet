@@ -13,6 +13,7 @@ const inv = require('./inventario');
 const cob = require('./cobros');
 const nom = require('./nomina');
 const fib = require('./fibra');
+const po = require('./portal');
 const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
 const sv = require('./servicios');
@@ -444,11 +445,8 @@ app.post('/login', (req, res) => {
       return;
     }
   }
-  const soloDigitos = usuario.replace(/\D/g, '');
   for (const { id, b } of bases) {
-    const cs = b.prepare(`SELECT * FROM clientes WHERE estado != 'retirado' AND portal_password_hash IS NOT NULL
-      AND (pppoe_usuario = ? OR codigo = ? OR (? != '' AND replace(cedula, '-', '') = ?))`).all(usuario, usuario, soloDigitos, soloDigitos);
-    const c = cs.find((x) => bcrypt.compareSync(clave, x.portal_password_hash));
+    const c = po.buscarAcceso(b, usuario, clave); // teléfono, código, usuario PPPoE o cédula + PIN o su contraseña
     if (c) {
       req.session.regenerate(() => {
         req.session.clienteId = c.id;
@@ -459,6 +457,7 @@ app.post('/login', (req, res) => {
     }
   }
   fallo(req.ip);
+  if (req.body.portal) return res.status(401).render('portal_entrar', { error: 'Ese teléfono o código y PIN no coinciden. Revisa el mensaje que te enviamos o escríbenos.', dato: usuario });
   res.status(401).render('login', { error: 'Usuario o contraseña incorrectos', usuarioIngresado: usuario });
 });
 
@@ -467,15 +466,28 @@ app.post('/salir', (req, res) => req.session.destroy(() => res.redirect('/login'
 app.get('/sin-acceso', staff, (req, res) => res.status(403).render('403'));
 
 // ---------- portal del cliente ----------
+app.get('/portal', (req, res) => { if (req.cliente) return res.redirect('/mi-cuenta'); res.render('portal_entrar', { error: null, dato: '' }); });
 app.get('/mi-cuenta', (req, res) => {
-  if (!req.cliente) return res.redirect('/login');
+  if (!req.cliente) return res.redirect('/portal');
   const c = req.cliente;
   const plan = c.plan_id ? db.prepare('SELECT * FROM planes WHERE id = ?').get(c.plan_id) : null;
   const pagos = db.prepare('SELECT * FROM pagos WHERE cliente_id = ? AND anulado = 0 ORDER BY fecha DESC LIMIT 24').all(c.id);
   const d = new Date();
   const consumoMes = tr.totales(`c:${c.id}`, Math.floor(new Date(d.getFullYear(), d.getMonth(), 1).getTime() / 1000));
   const facturas = db.prepare("SELECT * FROM facturas WHERE cliente_id = ? AND estado != 'anulada' ORDER BY periodo DESC LIMIT 12").all(c.id);
-  res.render('portal', { c, plan, pagos, consumoMes, facturas, deuda: fac.deuda(c.id), hoy: sv.hoy() });
+  const cfgP = config(), tel = String(cfgP.sus_whatsapp || cfgP.fac_telefono || '').replace(/\D/g, '');
+  res.render('portal', { c, plan, pagos, consumoMes, facturas, deuda: fac.deuda(c.id), hoy: sv.hoy(), reportes: po.misReportes(c.id), averias: po.misAverias(c.id),
+    AVERIAS: po.AVERIAS, ESTADOS_T: require('./tickets').ESTADOS || {}, formasPago: String(cfgP.fac_formas_pago || '').split('\n').map((x) => x.trim()).filter(Boolean),
+    waEmpresa: tel ? (tel.length === 10 ? '1' + tel : tel) : '', telEmpresa: cfgP.fac_telefono || '' });
+});
+app.post('/mi-cuenta/pago', express.json({ limit: '9mb' }), (req, res) => {
+  if (!req.cliente) return res.status(401).json({ error: 'Vuelve a entrar' });
+  try { po.reportarPago(req.cliente, req.body); res.json({ ok: true }); } catch (e) { res.json({ error: e.message }); }
+});
+app.post('/mi-cuenta/averia', (req, res) => {
+  if (!req.cliente) return res.redirect('/portal');
+  try { const t = po.reportarAveria(req.cliente, req.body); flash(req, 'ok', `Recibimos tu reporte (${t.numero}). Te avisamos cuando lo atendamos.`); } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/mi-cuenta#averias');
 });
 
 app.post('/mi-cuenta/clave', (req, res) => {
@@ -484,8 +496,8 @@ app.post('/mi-cuenta/clave', (req, res) => {
   if (!bcrypt.compareSync(actual || '', req.cliente.portal_password_hash)) flash(req, 'error', 'La contraseña actual no es correcta');
   else if (!nueva || nueva.length < 6) flash(req, 'error', 'La nueva contraseña debe tener al menos 6 caracteres');
   else {
-    db.prepare('UPDATE clientes SET portal_password_hash = ? WHERE id = ?').run(bcrypt.hashSync(nueva, 10), req.cliente.id);
-    flash(req, 'ok', 'Contraseña cambiada');
+    po.contrasenaPropia(req.cliente.id, nueva);
+    flash(req, 'ok', 'Contraseña cambiada. Desde ahora entra con ella en vez del PIN.');
   }
   res.redirect('/mi-cuenta');
 });
@@ -832,8 +844,8 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
   if (!d.router_id && d.zona_id) d.router_id = (db.prepare('SELECT router_id FROM zonas WHERE id = ?').get(d.zona_id) || {}).router_id || null;
   const sig = (db.prepare('SELECT MAX(id) m FROM clientes').get().m || 0) + 1;
   d.codigo = `C${String(sig).padStart(4, '0')}`;
-  const clavePortal = (req.body.clave_portal || '').trim() || (d.cedula || '').replace(/\D/g, '') || d.pppoe_password || d.codigo;
-  d.portal_password_hash = bcrypt.hashSync(clavePortal, 10);
+  const clavePortal = (req.body.clave_portal || '').trim(); let pinNuevo = null;
+  if (clavePortal) d.portal_password_hash = bcrypt.hashSync(clavePortal, 10); else { const x = po.hashPin(); pinNuevo = x.pin; d.portal_password_hash = x.hash; } // sin clave escrita: PIN de 6 números
   if (config().wifi_auto === '1') { const w = wifiNuevo(d.nombre); d.wifi_nombre = d.wifi_nombre || w.wifi_nombre; d.wifi_clave = d.wifi_clave || w.wifi_clave; } // su WiFi desde el principio
   try {
     const info = db.prepare(`INSERT INTO clientes (codigo, nombre, cedula, telefono, telefono2, email, referencia, sector, gratis, equipo_tipo, equipo_nombre, direccion, zona_id, zona, metodo_id, plan_id, router_id,
@@ -841,6 +853,7 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
       VALUES (@codigo, @nombre, @cedula, @telefono, @telefono2, @email, @referencia, @sector, @gratis, @equipo_tipo, @equipo_nombre, @direccion, @zona_id, (SELECT nombre FROM zonas WHERE id = @zona_id), @metodo_id, @plan_id, @router_id,
       @pppoe_usuario, @pppoe_password, @ip, @pagado_hasta, @notas, @portal_password_hash, @conexion, @mac, @amarre, @lat, @lng, @wifi_nombre, @wifi_clave, @vendedor_id, @instalador_id)`).run(d);
     const id = info.lastInsertRowid;
+    if (pinNuevo) db.prepare('UPDATE clientes SET portal_pin = ? WHERE id = ?').run(pinNuevo, id);
     registrar('Cliente creado', { cliente_id: id, usuario_id: req.usuario.id });
     if (onuElegida) vincularOnu(onuElegida, Number(id), req.usuario.id);
     guardarEstacionCliente(req, Number(id));
@@ -1178,6 +1191,43 @@ app.post('/clientes/:id/retirar', permiso('clientes.retirar'), async (req, res) 
   res.redirect('/clientes');
 });
 
+app.get('/pagos/reportados', permiso('pagos.registrar'), (req, res) => {
+  const v = ['pendiente', 'confirmado', 'rechazado', 'todos'].includes(req.query.v) ? req.query.v : 'pendiente';
+  res.render('pagos_reportados', { titulo: 'Pagos reportados', v, lista: po.reportados(v), pendientes: po.reportados('pendiente').length });
+});
+app.get('/pagos/reportados/:id/foto', permiso('pagos.registrar'), (req, res) => { const f = po.fotoDe(req.params.id); if (!f || !fs.existsSync(f)) return res.status(404).end(); res.sendFile(f); });
+app.post('/pagos/reportados/:id/confirmar', permiso('pagos.registrar'), async (req, res) => {
+  try { const r = await po.confirmar(req.params.id, req.body, req.usuario.id); flash(req, r.reconexion && r.reconexion.error ? 'error' : 'ok', 'Pago confirmado y registrado.' + (r.deuda && r.deuda.n ? ' Todavía debe ' + res.locals.dinero(r.deuda.t) + '.' : ' Quedó al día.') + (r.reconexion ? (r.reconexion.error ? ' No se pudo reconectar: ' + r.reconexion.error : ' Servicio reconectado.') : '')); }
+  catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/pagos/reportados');
+});
+app.post('/pagos/reportados/:id/rechazar', permiso('pagos.registrar'), (req, res) => {
+  try { po.rechazar(req.params.id, req.body.motivo, req.usuario.id); flash(req, 'ok', 'Pago rechazado.'); } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/pagos/reportados');
+});
+const urlPortal = (req) => (req.get('x-forwarded-proto') || req.protocol) + '://' + req.get('host') + '/portal';
+// Abre WhatsApp con el acceso al portal listo para enviar (si no tiene PIN, se le crea)
+app.post('/clientes/:id/acceso-wa', permiso('clientes.editar'), (req, res) => {
+  const id = Number(req.params.id);
+  let c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
+  if (!c) return res.redirect('/clientes');
+  if (!c.portal_pin) { po.nuevoPin(id); c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id); registrar('PIN del portal creado', { cliente_id: id, usuario_id: req.usuario.id }); }
+  const tel = String(c.telefono || '').replace(/\D/g, ''), wa = tel ? (tel.length === 10 ? '1' + tel : tel) : '';
+  const txt = encodeURIComponent(po.mensajeAcceso(c, config(), urlPortal(req)));
+  res.redirect(wa ? `https://wa.me/${wa}?text=${txt}` : `https://wa.me/?text=${txt}`);
+});
+app.post('/clientes/:id/pin-nuevo', permiso('clientes.editar'), (req, res) => {
+  const pin = po.nuevoPin(req.params.id);
+  registrar('PIN del portal cambiado', { cliente_id: Number(req.params.id), usuario_id: req.usuario.id });
+  flash(req, 'ok', `PIN nuevo del portal: ${pin}`);
+  volver(req, res, `/clientes/${req.params.id}`);
+});
+app.post('/configuracion/portal-pines', permiso('config.gestionar'), (req, res) => {
+  const n = po.pinsFaltantes();
+  registrar('PIN del portal creado a los clientes que no tenían', { usuario_id: req.usuario.id, detalle: `${n} clientes` });
+  flash(req, 'ok', `Listo: ${n} cliente${n === 1 ? '' : 's'} con PIN. Envíaselo desde su ficha con "Enviar acceso por WhatsApp".`);
+  res.redirect('/configuracion#portal');
+});
 app.post('/clientes/:id/clave-portal', permiso('clientes.editar'), (req, res) => {
   const nueva = String(req.body.clave || '').trim();
   if (nueva.length < 4) { flash(req, 'error', 'La clave debe tener al menos 4 caracteres'); return volver(req, res); }
@@ -2102,11 +2152,12 @@ app.post('/routers/:id/importar', permiso('clientes.crear'), express.json({ limi
       const s = c.tipo === 'pppoe' ? secretos.get(c.usuario) : null;
       const codigo = `C${String((db.prepare('SELECT MAX(id) m FROM clientes').get().m || 0) + 1).padStart(4, '0')}`;
       const w = config().wifi_auto === '1' ? wifiNuevo(nombre) : { wifi_nombre: null, wifi_clave: null };
-      const clavePortal = (s && s.clave) || codigo;
+      const acceso = po.hashPin(); // PIN de 6 números para su portal
       try {
         const id = Number(ins.run(codigo, nombre, String(f.telefono || '').trim() || null, String(f.sector || '').trim() || null, zona, zona, zona, plan, r.id,
           c.tipo === 'pppoe' ? c.usuario : null, s ? s.clave || null : null, c.ip || null, pagado, `Importado del router ${r.nombre}${c.comentario ? ' · ' + c.comentario : ''}`,
-          bcrypt.hashSync(clavePortal, 8), c.tipo, s && s.mac ? s.mac : null, w.wifi_nombre, w.wifi_clave, c.deshabilitado ? 'suspendido' : 'activo').lastInsertRowid);
+          acceso.hash, c.tipo, s && s.mac ? s.mac : null, w.wifi_nombre, w.wifi_clave, c.deshabilitado ? 'suspendido' : 'activo').lastInsertRowid);
+        db.prepare('UPDATE clientes SET portal_pin = ? WHERE id = ?').run(acceso.pin, id);
         registrar('Cliente importado del router', { cliente_id: id, usuario_id: req.usuario.id, detalle: `${codigo} ${nombre} · ${c.usuario || c.ip} de ${r.nombre}` });
         creados.push({ id, codigo, nombre });
       } catch (e) { saltados.push(`${nombre}: ${/UNIQUE/.test(e.message) ? 'ya existe' : e.message}`); }
@@ -3347,7 +3398,7 @@ app.get('/historial', permiso('historial.ver'), (req, res) => {
 });
 
 app.get('/configuracion', permiso('config.gestionar'), (req, res) => {
-  res.render('configuracion', { sinWifi: sinWifi().length, morosos: sv.morososParaCorte(), copias: respaldos.estado(), codigoScript: respaldos.codigoScript() });
+  res.render('configuracion', { sinPin: db.prepare("SELECT COUNT(*) n FROM clientes WHERE estado != 'retirado' AND portal_pin IS NULL AND portal_propia = 0").get().n, sinWifi: sinWifi().length, morosos: sv.morososParaCorte(), copias: respaldos.estado(), codigoScript: respaldos.codigoScript() });
 });
 // ---------- copias de seguridad ----------
 // Las copias de seguridad son de todo el sistema (todas las empresas): solo se manejan desde la empresa principal
