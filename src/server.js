@@ -2817,16 +2817,23 @@ app.get('/mis-alarmas', (req, res) => {
   if (!req.usuario) return res.redirect('/login');
   const al = require('./alarmas');
   res.render('mis_alarmas', { titulo: 'Alarmas y notificaciones', p: al.prefs(req.usuario.id), SONIDOS: al.SONIDOS, REPETIR: al.REPETIR,
-    nPush: db.prepare('SELECT COUNT(*) n FROM push_suscripciones WHERE usuario_id = ?').get(req.usuario.id).n });
+    nPush: db.prepare('SELECT COUNT(*) n FROM push_suscripciones WHERE usuario_id = ?').get(req.usuario.id).n,
+    equipos: db.prepare('SELECT id, equipo, endpoint, creado, ultimo FROM push_suscripciones WHERE usuario_id = ? ORDER BY creado DESC').all(req.usuario.id)
+      .map((x) => { let u = null; try { u = x.ultimo ? JSON.parse(x.ultimo) : null; } catch { /* nada */ } return { id: x.id, nombre: tk.nombreEquipo(x.equipo, x.endpoint), creado: x.creado, ultimo: u }; }) });
 });
 app.post('/mis-alarmas', (req, res) => {
   if (!req.usuario) return res.redirect('/login');
   require('./alarmas').guardarPrefs(req.usuario.id, req.body);
   flash(req, 'ok', 'Listo, guardado'); res.redirect('/mis-alarmas');
 });
-app.post('/mis-alarmas/probar', (req, res) => {
+app.post('/mis-alarmas/probar', async (req, res) => {
   if (!req.usuario) return res.status(401).json({});
-  require('./alarmas').probar(req.usuario.id).catch(() => {}); res.json({ ok: true });
+  let r = []; try { r = await require('./alarmas').probar(req.usuario.id); } catch (e) { r = [{ ok: false, error: e.message }]; }
+  res.json({ ok: true, resultados: r || [] });
+});
+app.post('/mis-alarmas/equipo/:id/quitar', (req, res) => {
+  if (!req.usuario) return res.status(401).json({});
+  db.prepare('DELETE FROM push_suscripciones WHERE id = ? AND usuario_id = ?').run(Number(req.params.id), req.usuario.id); res.json({ ok: true });
 });
 app.post('/alarmas/:id/vista', (req, res) => {
   if (!req.usuario) return res.status(401).json({});
@@ -2846,11 +2853,11 @@ app.post('/push/quitar', express.json(), (req, res) => {
   if (!req.usuario) return res.status(401).json({});
   tk.desuscribir(req.usuario.id, String((req.body && req.body.endpoint) || '')); res.json({ ok: true });
 });
-app.post('/push/probar', (req, res) => {
+app.post('/push/probar', async (req, res) => {
   if (!req.usuario) return res.status(401).json({});
   const n = db.prepare('SELECT COUNT(*) n FROM push_suscripciones WHERE usuario_id = ?').get(req.usuario.id).n;
-  tk.enviarPush(req.usuario.id, { titulo: config().nombre_empresa || 'Avisos', texto: 'Las notificaciones funcionan en este equipo ✓', url: '/tickets' }).catch(() => {});
-  res.json({ ok: true, equipos: n });
+  let r = []; try { r = await tk.enviarPush(req.usuario.id, { titulo: config().nombre_empresa || 'Avisos', texto: 'Las notificaciones funcionan en este equipo ✓', url: '/tickets' }); } catch (e) { r = [{ ok: false, error: e.message }]; }
+  res.json({ ok: true, equipos: n, resultados: r });
 });
 app.get('/sw.js', (req, res) => { res.set('Service-Worker-Allowed', '/'); res.type('application/javascript').sendFile(path.join(__dirname, '..', 'public', 'sw.js')); });
 app.get('/manifest.webmanifest', (req, res) => res.type('application/manifest+json').json({

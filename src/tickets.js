@@ -92,6 +92,8 @@ const ABIERTOS = ['abierto', 'en_proceso', 'en_espera'];
 const ahora = () => Math.floor(Date.now() / 1000);
 
 // ---------- notificaciones push (gratis, sin servicios de terceros de pago) ----------
+// Lo que pasó con el último aviso a cada equipo (llegó o el error), para mostrarlo en Alarmas y notificaciones
+if (!db.prepare('PRAGMA table_info(push_suscripciones)').all().some((c) => c.name === 'ultimo')) db.exec('ALTER TABLE push_suscripciones ADD COLUMN ultimo TEXT');
 function claves() {
   const leer = (k) => (db.prepare('SELECT valor FROM config WHERE clave = ?').get(k) || {}).valor;
   let pub = leer('vapid_publica'), priv = leer('vapid_privada');
@@ -104,10 +106,18 @@ function claves() {
   return { pub, priv };
 }
 let configurado = false;
+// El contacto de los avisos tiene que ser real: Apple (iPhone) rechaza un correo inventado como "@algo.local".
+// Se usa la dirección pública del sistema (https://…) o el Gmail de la empresa.
+function contactoPush() {
+  if (process.env.PUSH_CONTACTO) return process.env.PUSH_CONTACTO;
+  const leer = (k) => { try { return (db.prepare('SELECT valor FROM config WHERE clave = ?').get(k) || {}).valor; } catch { return null; } };
+  const url = leer('url_publica'); if (url && /^https:\/\/[^/]+\.[a-z]{2,}/i.test(url) && !/\.local\b/.test(url)) return url.replace(/\/+$/, '');
+  const correo = leer('correo_usuario'); if (correo && /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(correo)) return 'mailto:' + correo.trim();
+  return 'https://github.com';
+}
 function prepararPush() {
-  if (configurado) return;
   const k = claves();
-  webpush.setVapidDetails(process.env.PUSH_CONTACTO || 'mailto:soporte@auranet.local', k.pub, k.priv);
+  webpush.setVapidDetails(contactoPush(), k.pub, k.priv);
   configurado = true;
 }
 const clavePublica = () => claves().pub;
@@ -123,17 +133,32 @@ function desuscribir(usuarioId, endpoint) {
   db.prepare('DELETE FROM push_suscripciones WHERE usuario_id = ? AND endpoint = ?').run(usuarioId, endpoint);
 }
 
+// Manda a todos los equipos del usuario. Devuelve lo que pasó en cada uno y lo deja anotado (para ver por qué no llega).
 async function enviarPush(usuarioId, datos) {
   prepararPush();
-  const subs = db.prepare('SELECT * FROM push_suscripciones WHERE usuario_id = ?').all(usuarioId);
+  const subs = db.prepare('SELECT * FROM push_suscripciones WHERE usuario_id = ?').all(usuarioId), res = [];
   for (const s of subs) {
+    const r = { id: s.id, equipo: nombreEquipo(s.equipo, s.endpoint) };
     try {
-      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(datos), { TTL: 6 * 3600, urgency: datos.urgente ? 'high' : 'normal' });
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(datos), { TTL: 6 * 3600, urgency: datos.urgente || datos.alarma ? 'high' : 'normal' });
+      r.ok = true;
     } catch (e) {
+      r.ok = false; r.status = e.statusCode || null; r.error = String((e.body || e.message || 'Error')).slice(0, 200);
       // 404/410: el teléfono quitó el permiso o se reinstaló el navegador.
-      if (e.statusCode === 404 || e.statusCode === 410) db.prepare('DELETE FROM push_suscripciones WHERE id = ?').run(s.id);
+      if (e.statusCode === 404 || e.statusCode === 410) { db.prepare('DELETE FROM push_suscripciones WHERE id = ?').run(s.id); r.borrado = true; }
+      else console.error('Aviso al celular no llegó (' + r.equipo + '):', r.status, r.error);
     }
+    try { db.prepare('UPDATE push_suscripciones SET ultimo = ? WHERE id = ?').run(JSON.stringify({ ok: r.ok, status: r.status || null, error: r.error || null, ts: ahora() }), s.id); } catch { /* fila borrada */ }
+    res.push(r);
   }
+  return res;
+}
+// "iPhone", "Android · Chrome"… para que el usuario reconozca cada equipo
+function nombreEquipo(ua, endpoint) {
+  ua = String(ua || '');
+  const que = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Macintosh/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'Equipo';
+  const nav = /web\.push\.apple\.com/.test(endpoint || '') ? 'Safari' : /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
+  return que + (nav ? ' · ' + nav : '');
 }
 
 // Aviso dentro del sistema + notificación al teléfono.
@@ -265,5 +290,5 @@ function estadisticas(filtroSql = '', dias = 30) {
   return { ...r, serie: { ts, creados, resueltos }, porCategoria };
 }
 
-module.exports = { afectados, CATEGORIAS, PRIORIDADES, ESTADOS, ABIERTOS, crear, asignar, cambiarEstado, nota, cambiarPrioridad, obtener, estadisticas,
+module.exports = { nombreEquipo, afectados, CATEGORIAS, PRIORIDADES, ESTADOS, ABIERTOS, crear, asignar, cambiarEstado, nota, cambiarPrioridad, obtener, estadisticas,
   avisar, suscribir, desuscribir, clavePublica, enviarPush, titulo };

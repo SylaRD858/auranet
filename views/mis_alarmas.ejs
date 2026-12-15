@@ -2,6 +2,15 @@
 <div class="tarjeta"><div class="cab"><%- icono('Bell') %><h2>Notificaciones en este equipo</h2></div><div class="cuerpo">
   <p class="ayuda" style="margin-top:0">Hay que activarlas <b>en cada celular o computadora</b> donde las quieras recibir. Tienes <%= nPush %> equipo<%= nPush === 1 ? '' : 's' %> con notificaciones activas.</p>
   <div id="ma-push" class="ayuda">Revisando este equipo…</div>
+  <% if (equipos.length) { %>
+  <div style="margin-top:12px"><b>Tus equipos</b>
+    <% equipos.forEach((x) => { const u = x.ultimo; %>
+    <div style="display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--borde)">
+      <div style="flex:1;min-width:0"><%= x.nombre %> <small class="ayuda">· desde <%= new Date(x.creado * 1000).toLocaleDateString('es-DO') %></small>
+        <div class="ayuda" style="<%= u && !u.ok ? 'color:var(--rojo)' : '' %>"><%= !u ? 'Todavía no se le ha mandado nada' : u.ok ? '✓ El último aviso salió bien' : '✗ El último aviso no salió' + (u.status ? ' (' + u.status + ')' : '') + (u.error ? ': ' + u.error : '') %></div></div>
+      <button type="button" class="btn peq" data-quitar-eq="<%= x.id %>" title="Quitar este equipo">✕</button>
+    </div><% }) %>
+  </div><% } %>
 </div></div>
 
 <form method="post" action="/mis-alarmas">
@@ -40,9 +49,12 @@
   document.getElementById('ma-oir').onclick = () => { const t = document.getElementById('ma-sonido').value; if (t === 'ninguno') { if (navigator.vibrate) navigator.vibrate([900, 250, 900]); return; } if (window.sonarAlarma) window.sonarAlarma(t, true); };
   document.getElementById('ma-probar').onclick = async () => {
     const r = document.getElementById('ma-res'); r.textContent = 'Enviando…';
-    await fetch('/mis-alarmas/probar', { method: 'POST' });
-    r.textContent = 'Listo. Si no te llega en unos segundos, guarda primero y revisa que este equipo tenga las notificaciones activas (arriba).';
+    const d = await fetch('/mis-alarmas/probar', { method: 'POST' }).then((x) => x.json()).catch(() => ({ resultados: [] }));
+    const l = d.resultados || [];
+    r.innerHTML = !l.length ? 'No tienes ningún equipo con notificaciones activas. Actívalas arriba en este celular.'
+      : l.map((x) => (x.ok ? '✓ ' : '<span style="color:var(--rojo)">✗ </span>') + (x.equipo || 'Equipo') + (x.ok ? ': enviado. Te debe llegar en unos segundos.' : ': no salió' + (x.status ? ' (' + x.status + ')' : '') + (x.borrado ? '. Ese equipo ya no acepta avisos: actívalas de nuevo en él.' : x.error ? ': ' + x.error : ''))).join('<br>');
   };
+  document.querySelectorAll('[data-quitar-eq]').forEach((b) => (b.onclick = async () => { await fetch('/mis-alarmas/equipo/' + b.dataset.quitarEq + '/quitar', { method: 'POST' }); location.reload(); }));
 })();
 </script>
 <%- include('partials/bottom') %>
