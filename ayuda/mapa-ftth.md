@@ -51,3 +51,10 @@ El ODF lleva el **código de colores** como los hilos: puerto 1 azul, 2 naranja,
 Los splitters y ODF del medio se **ordenan** con ▲ y ▼ en su título (por ejemplo, subir un splitter para tenerlo junto al PON).
 
 Si en el sistema hay una sola OLT y una sola central, se unen solas.
+
+## Las vistas del mapa
+- **Lo montado**: lo que ya está en la calle. Lo que está en diseño no sale.
+- **Todo**: lo montado y lo que está en diseño (con línea punteada).
+- **Solo: un proyecto**: ese proyecto bien marcado, y lo montado **clarito de fondo**, porque el proyecto se conecta a esa red.
+
+Si una NAP muestra un cable que no ves en el mapa, al lado dice por qué: **"en diseño, no se ve en esta vista"** o **"montado, no se ve en esta vista"**. Cambia la vista para verlo.

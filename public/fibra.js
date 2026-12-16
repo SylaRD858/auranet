@@ -15,6 +15,10 @@
   const proyecto = (id) => (D.proyectos || []).find((p) => p.id === id) || null;
   const enDiseno = (x) => { const p = proyecto(x.proyecto_id); return !!(p && p.estado === 'proyecto'); };
   const visible = (x) => (ver === 'todo' ? true : ver === 'montado' ? !enDiseno(x) : String(x.proyecto_id) === ver);
+  // En "Solo: un proyecto", lo montado se ve clarito de fondo: el proyecto se conecta a esa red
+  const deFondo = (x) => !visible(x) && ver !== 'todo' && ver !== 'montado' && !enDiseno(x);
+  // Para la caja: por qué un cable no se ve en la vista que está puesta
+  const porQueNoSeVe = (c) => (!c || visible(c) || deFondo(c) ? '' : enDiseno(c) ? 'en diseño, no se ve en esta vista' : 'montado, no se ve en esta vista');
   const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json()).catch(() => ({ error: 'No se pudo conectar' }));
   // n < 1 es un puerto de splitter de caja (entrada), no un hilo: sin color
   const colorHilo = (n) => { if (!(n >= 1)) return { nombre: 'Puerto', hex: '#94a3b8', tubo: 0 }; const c = D.COLORES[(n - 1) % 12]; return { nombre: c[0], hex: c[1], tubo: Math.ceil(n / 12) }; };
@@ -38,18 +42,19 @@
   function pintar() {
     Object.values(capas).forEach((g) => g.clearLayers());
     const n = {};
-    for (const c of D.cables.filter(visible)) {
-      const st = ESTILO[c.tipo] || ESTILO.distribucion, p = proyecto(c.proyecto_id), dis = enDiseno(c), pot = conPot(c);
-      if (pot) L.polyline(c.puntos, { color: '#f2c200', weight: st.weight + 6, opacity: 0.55, interactive: false }).addTo(capas.cables);
-      L.polyline(c.puntos, { color: (p && p.color) || st.color, weight: st.weight, opacity: dis ? 0.8 : 0.95, dashArray: dis ? '10 8' : null })
+    for (const c of D.cables.filter((x) => visible(x) || deFondo(x))) {
+      const st = ESTILO[c.tipo] || ESTILO.distribucion, p = proyecto(c.proyecto_id), dis = enDiseno(c), pot = conPot(c), fondo = deFondo(c);
+      if (pot && !fondo) L.polyline(c.puntos, { color: '#f2c200', weight: st.weight + 6, opacity: 0.55, interactive: false }).addTo(capas.cables);
+      L.polyline(c.puntos, { color: (p && p.color) || st.color, weight: st.weight, opacity: fondo ? 0.35 : dis ? 0.8 : 0.95, dashArray: dis ? '10 8' : null })
         .bindTooltip(esc(c.nombre || D.CABLES[c.tipo]) + ' · ' + (tipoFibra(c) ? esc(tipoFibra(c).nombre) + ' · ' : '') + c.hilos + ' hilos · ' + metros(c.metros || 0), { sticky: true })
         .bindPopup(() => popCable(c)).addTo(capas.cables);
-      n.cables = (n.cables || 0) + 1;
+      if (!fondo) n.cables = (n.cables || 0) + 1;
     }
-    for (const e of D.elementos.filter(visible)) {
-      const m = L.marker([e.lat, e.lng], { icon: icono(e) }).bindTooltip(esc(e.nombre || D.TIPOS[e.tipo])).addTo(capas[e.tipo] || capas.otro);
+    for (const e of D.elementos.filter((x) => visible(x) || deFondo(x))) {
+      const fondo = deFondo(e);
+      const m = L.marker([e.lat, e.lng], { icon: icono(e), opacity: fondo ? 0.45 : 1, zIndexOffset: fondo ? -500 : 0 }).bindTooltip(esc(e.nombre || D.TIPOS[e.tipo])).addTo(capas[e.tipo] || capas.otro);
       if (ABRE.includes(e.tipo)) m.on('click', () => abrir(e.id)); else m.bindPopup(() => popElem(e));
-      n[e.tipo] = (n[e.tipo] || 0) + 1;
+      if (!fondo) n[e.tipo] = (n[e.tipo] || 0) + 1;
     }
     Object.entries(capas).forEach(([k, g]) => { if (visibles[k]) g.addTo(mapa); else g.remove(); const s = $('#fn-' + k); if (s) s.textContent = n[k] || ''; });
   }
@@ -238,7 +243,7 @@
     caja.querySelector('[data-caja]').onclick = () => window.abrirCaja && window.abrirCaja(e.id);
   }
   function cerrarCaja() { abiertoId = null; if (caja) caja.hidden = true; }
-  const filaHilo = (cab, n, extra) => '<span style="display:inline-flex;align-items:center;gap:4px;min-width:0">' + bolaHilo(cab < 0 ? 0 : n) + '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(nomCable(cab)) + '</span><b>' + etH(cab, n) + '</b>' + (extra || '') + '</span>';
+  const filaHilo = (cab, n, extra0) => { const nv = cab > 0 ? porQueNoSeVe(D.cables.find((x) => x.id === cab)) : '', extra = (extra0 || '') + (nv ? ' <small style="color:#b45309">· ' + nv + '</small>' : ''); return '<span style="display:inline-flex;align-items:center;gap:4px;min-width:0">' + bolaHilo(cab < 0 ? 0 : n) + '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(nomCable(cab)) + '</span><b>' + etH(cab, n) + '</b>' + (extra || '') + '</span>'; };
   const etiquetaDbm = (x) => '<b style="color:' + colorDbm(x) + ';white-space:nowrap">' + dbm(x) + '</b>';
   function cuerpoOlt(e, d) {
     const l = D.fusiones.filter((f) => f.elemento_id === e.id && !f.cable_a), odf = (D.splitters || []).filter((x) => x.elemento_id === e.id && x.odf);
