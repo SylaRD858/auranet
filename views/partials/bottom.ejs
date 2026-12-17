@@ -13,7 +13,7 @@
   async function estado() {
     const d = await fetch('/avisos/estado').then((r) => r.ok ? r.json() : null).catch(() => null); if (!d) return;
     globo.hidden = !d.n; globo.textContent = d.n > 9 ? '9+' : d.n;
-    lista.innerHTML = d.ultimos.length ? d.ultimos.map((a) => '<a class="aviso-item' + (a.leido ? '' : ' nuevo') + '" href="' + esc(a.url || '#') + '"><strong>' + esc(a.titulo) + '</strong><span>' + esc(a.texto || '') + '</span><small>' + hace(a.fecha) + '</small></a>').join('') : '<div class="vacio" style="padding:14px">Sin avisos</div>';
+    lista.innerHTML = d.ultimos.length ? d.ultimos.map((a) => '<a class="aviso-item' + (a.leido ? '' : ' nuevo') + '" data-aviso="' + a.id + '" href="' + esc(a.url || '#') + '"><strong>' + esc(a.titulo) + '</strong><span>' + esc(a.texto || '') + '</span><small>' + hace(a.fecha) + '</small></a>').join('') : '<div class="vacio" style="padding:14px">Sin avisos</div>';
     // Si este equipo no tiene notificaciones push, al menos avisa mientras la página esté abierta.
     if (ultimoMax && d.max > ultimoMax && !conPush && window.Notification && Notification.permission === 'granted') {
       const a = d.ultimos[0]; const n = new Notification(a.titulo, { body: a.texto || '', icon: '/static/icono-192.png', tag: 'aviso-' + a.id });
@@ -23,6 +23,13 @@
     alarma(d.alarmas || [], d.alarma || {});
   }
 
+  // Tocar un aviso de la lista lo deja visto al momento (aunque no lleve a ninguna página)
+  lista.addEventListener('click', (e) => {
+    const it = e.target.closest('[data-aviso]'); if (!it) return;
+    it.classList.remove('nuevo');
+    try { navigator.sendBeacon('/avisos/' + it.dataset.aviso + '/leido'); } catch { fetch('/avisos/' + it.dataset.aviso + '/leido', { method: 'POST', keepalive: true }); }
+    if (it.getAttribute('href') === '#') { e.preventDefault(); estado(); }
+  });
   // ---- alarma de emergencia: pantalla roja y sirena hasta que se toque "Lo vi" ----
   let ctx = null, sonando = null, capa = null, cada = null;
   const audio = () => { try { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); } catch { /* sin audio */ } return ctx; };

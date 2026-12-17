@@ -196,6 +196,17 @@ function guardarUrlPublica(req) {
 }
 
 // Mensualidad de la empresa: aviso si debe; pasados los días de gracia su equipo no entra (sus clientes siguen navegando).
+// Un aviso queda visto al abrir la página a la que lleva (desde la campanita, la notificación del celular o a mano)
+app.use((req, res, next) => {
+  if (req.method === 'GET' && req.usuario && !/^\/(static|avisos|push|sw\.js|fibra\/datos|mapa\/datos)/.test(req.path)) {
+    try {
+      const sinBarra = req.path.replace(/\/+$/, '') || '/';
+      db.prepare('UPDATE avisos SET leido = 1 WHERE usuario_id = ? AND leido = 0 AND (url = ? OR url = ? OR url LIKE ? OR url LIKE ?)')
+        .run(req.usuario.id, sinBarra, req.originalUrl, sinBarra + '#%', sinBarra + '?%');
+    } catch { /* sin avisos */ }
+  }
+  next();
+});
 app.use((req, res, next) => {
   res.locals.cuentaEmpresa = null;
   const e = empresaActual();
@@ -2838,6 +2849,10 @@ app.post('/mis-alarmas/equipo/:id/quitar', (req, res) => {
 app.post('/alarmas/:id/vista', (req, res) => {
   if (!req.usuario) return res.status(401).json({});
   require('./alarmas').vista(req.params.id, req.usuario.id); res.json({ ok: true });
+});
+app.post('/avisos/:id/leido', (req, res) => {
+  if (!req.usuario) return res.status(401).json({});
+  db.prepare('UPDATE avisos SET leido = 1 WHERE id = ? AND usuario_id = ?').run(Number(req.params.id), req.usuario.id); res.json({ ok: true });
 });
 app.post('/avisos/leidos', (req, res) => {
   if (!req.usuario) return res.status(401).json({});
