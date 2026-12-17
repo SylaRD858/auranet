@@ -8,11 +8,12 @@ require('../src/antenas'); require('../src/facturacion'); require('../src/ticket
 const po = require('../src/portal'), wa = require('../src/whatsapp');
 const set = (k, v) => db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)').run(k, v);
 
-const enviados = [], gem = [], pedidos = [];
+const enviados = [], gem = [], pedidos = [], modelos = [];
+process.env.WA_SIN_ESPERA = '1';
 let n = 0;
 wa._http(async (url, op = {}) => {
   const json = (o) => ({ ok: true, status: 200, json: async () => o, arrayBuffer: async () => Buffer.from('audio-ogg') });
-  if (url.includes('generativelanguage')) { pedidos.push(JSON.parse(op.body)); return json({ candidates: [{ content: { role: 'model', parts: gem.shift() || [{ text: '' }] } }] }); }
+  if (url.includes('generativelanguage')) { modelos.push(decodeURIComponent(url.split('/models/')[1].split(':')[0])); if (gem[0] === 503) { gem.shift(); return { ok: false, status: 503, json: async () => ({ error: { message: 'This model is currently experiencing high demand.' } }) }; } pedidos.push(JSON.parse(op.body)); return json({ candidates: [{ content: { role: 'model', parts: gem.shift() || [{ text: '' }] } }] }); }
   if (url.endsWith('/messages')) { enviados.push(JSON.parse(op.body)); return json({ messages: [{ id: 'wamid.out' + (++n) }] }); }
   if (/graph.*\/AUDIO1$/.test(url)) return json({ url: 'https://lookaside.example/AUDIO1' });
   if (url.includes('lookaside')) return json({});
@@ -142,4 +143,12 @@ test('horario: fuera de horario solo averías y pagos; lo demás se contesta al 
   assert.strictEqual(enviados.length, antes + 1);
   assert.match(pedidos[pedidos.length - 1].systemInstruction.parts[0].text, /le dijimos que le respondíamos hoy/);
   assert.strictEqual(db.prepare('SELECT para_manana FROM wa_chats WHERE id = ?').get(ch.id).para_manana, 0);
+});
+
+test('Gemini saturado: reintenta y usa otro modelo; si sigue, avisa en español', async () => {
+  modelos.length = 0; gem.push(503, 503, [{ text: 'Hoy atendí 2 chats.' }]);
+  assert.match(await wa.preguntar('¿qué hiciste hoy?'), /2 chats/);
+  assert.deepStrictEqual(modelos, [wa.MODELO, wa.MODELO, 'gemini-flash-latest']);
+  gem.push(503, 503, 503);
+  await assert.rejects(wa.preguntar('¿y ayer?'), /saturado en este momento/);
 });

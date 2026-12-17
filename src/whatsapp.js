@@ -281,13 +281,7 @@ async function herramienta(chat, nombre, a) {
   return { ok: false, mensaje: 'Herramienta desconocida' };
 }
 async function gemini(contents, chat, opciones = {}) {
-  const c = cfg(), modelo = c.wa_gemini_modelo || MODELO;
-  const r = await http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, { method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': c.wa_gemini_clave || '' },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: instrucciones(chat, opciones) }] }, contents, tools: HERRAMIENTAS, generationConfig: { temperature: 0.3, maxOutputTokens: 400 } }) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw new Error((j.error && j.error.message) || 'Gemini respondió ' + r.status);
-  return ((j.candidates || [])[0] || {}).content || { parts: [] };
+  return geminiPedir(cfg().wa_gemini_modelo || MODELO, { systemInstruction: { parts: [{ text: instrucciones(chat, opciones) }] }, contents, tools: HERRAMIENTAS, generationConfig: { temperature: 0.3, maxOutputTokens: 400 } });
 }
 async function responder(chat, opciones = {}) {
   if (!cfg().wa_gemini_clave) return pasarAHumano(chat, 'La IA no tiene clave de Gemini');
@@ -429,12 +423,28 @@ function leccion(id, accion, texto) {
 
 // ---------- notas de voz ----------
 const MODELO_VOZ = 'gemini-2.5-flash-preview-tts';
-async function geminiPedir(modelo, cuerpo) {
+// Si Google está saturado (pasa a ratos en el plan gratis): espera y reintenta, y si sigue, usa otro modelo
+const RESPALDO = 'gemini-flash-latest';
+const saturado = (st, msg) => st === 503 || st === 500 || /high demand|overloaded|unavailable|try again later/i.test(msg || '');
+async function geminiUna(modelo, cuerpo) {
   const r = await http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, { method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg().wa_gemini_clave || '' }, body: JSON.stringify(cuerpo) }).catch(() => { throw new Error('No se pudo hablar con Gemini (sin conexión). Intenta en un momento.'); });
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg().wa_gemini_clave || '' }, body: JSON.stringify(cuerpo) }).catch(() => { throw Object.assign(new Error('No se pudo hablar con Gemini (sin conexión). Intenta en un momento.'), { saturado: true }); });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw new Error((j.error && j.error.message) || 'Gemini respondió ' + r.status);
+  if (!r.ok || j.error) { const m = (j.error && j.error.message) || 'Gemini respondió ' + r.status; throw Object.assign(new Error(m), { saturado: saturado(r.status, m), cupo: r.status === 429 }); }
   return ((j.candidates || [])[0] || {}).content || { parts: [] };
+}
+async function geminiPedir(modelo, cuerpo) {
+  const intentos = [modelo, modelo, ...(modelo !== RESPALDO && !/tts/.test(modelo) ? [RESPALDO] : [])];
+  let ult;
+  for (let i = 0; i < intentos.length; i++) {
+    try { return await geminiUna(intentos[i], cuerpo); } catch (e) {
+      ult = e; if (!e.saturado) break;
+      if (i < intentos.length - 1) await new Promise((r) => setTimeout(r, process.env.WA_SIN_ESPERA ? 0 : 1500 * (i + 1)));
+    }
+  }
+  if (ult && ult.saturado) throw new Error('Google (Gemini) está saturado en este momento. Intenta de nuevo en unos minutos.');
+  if (ult && ult.cupo) throw new Error('Se acabó la cuota gratis de Gemini por ahora. Se renueva cada día.');
+  throw ult;
 }
 // Lo que dijo el cliente en su nota de voz, escrito
 async function transcribir(archivo) {
