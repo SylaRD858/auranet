@@ -117,6 +117,24 @@
     document.head.append(css);
   }
   const proyActual = () => (/^\d+$/.test(ver) ? Number(ver) : '');
+  // Lo nuevo que toca algo de un proyecto en diseño (a menos de 30 m de su caja o de la punta de su cable) va a ese proyecto,
+  // aunque la vista no esté en ese proyecto. Así un diseño no se mezcla con la red montada por descuido.
+  function proySugerido(puntos) {
+    if (proyActual()) return { id: proyActual(), por: '' };
+    const cerca = (a, b) => dist(a, b) <= 30;
+    for (const p of puntos) {
+      const e = D.elementos.find((x) => enDiseno(x) && cerca([x.lat, x.lng], p)); if (e) return { id: e.proyecto_id, por: 'se conecta con ' + (e.nombre || D.TIPOS[e.tipo]) };
+      const c = D.cables.find((x) => enDiseno(x) && x.puntos.length && (cerca(x.puntos[0], p) || cerca(x.puntos[x.puntos.length - 1], p))); if (c) return { id: c.proyecto_id, por: 'se conecta con ' + (c.nombre || D.CABLES[c.tipo]) };
+    }
+    return { id: '', por: '' };
+  }
+  document.addEventListener('change', (ev) => { const sel = ev.target.closest('select[name=proyecto_id]'); if (!sel) return; const n = sel.parentNode.querySelector('.aviso-proy'); if (n) n.outerHTML = avisoProy(sel.value, '', true); });
+  // Debajo de "Proyecto": a dónde va y por qué, para que nunca se meta algo en la red montada sin darse cuenta
+  function avisoProy(v, por, nuevo) {
+    if (!nuevo || !D.proyectos.some((p) => p.estado === 'proyecto')) return '';
+    const p = proyecto(v);
+    return '<div class="ayuda aviso-proy" style="margin-top:4px;' + (p ? 'color:#1d4ed8' : 'color:#b45309;font-weight:600') + '">' + (p ? 'Va al proyecto ' + esc(p.nombre) + (por ? ' porque ' + esc(por) : '') + '.' : '⚠ Va a lo montado (tu red real). Si es parte de un diseño, elige el proyecto.') + '</div>';
+  }
 
   // ---------- ventana de edición ----------
   let fondo = null;
@@ -142,7 +160,8 @@
     async function listo(ll) {
       finModo();
       if (existente) { const r = await post('/fibra/elementos', { ...existente, ...existente.datos, lat: ll.lat, lng: ll.lng }); if (r.error) alert(r.error); return recargar(); }
-      editarElemento({ tipo, lat: ll.lat, lng: ll.lng, datos: {}, proyecto_id: proyActual() });
+      const sg = proySugerido([[ll.lat, ll.lng]]);
+      editarElemento({ tipo, lat: ll.lat, lng: ll.lng, datos: {}, proyecto_id: sg.id, _por: sg.por });
     }
   }
   function editarElemento(e) {
@@ -155,7 +174,7 @@
       reserva: '<div class="campo"><label>Metros de reserva</label><input name="metros" type="number" value="' + (d.metros || '') + '"></div>', poste: '<div class="campo"><label>Número</label><input name="numero" value="' + esc(d.numero || '') + '"></div><div class="campo"><label>Dueño del poste</label><input name="dueno" value="' + esc(d.dueno || '') + '" placeholder="Ej.: Edenorte"></div>' }[e.tipo] || '';
     let html = '<form id="fe" data-id="' + (e.id || '') + '"><div class="campos" style="grid-template-columns:1fr 1fr"><div class="campo"><label>Tipo</label><select name="tipo">' + Object.entries(D.TIPOS).map(([k, t]) => '<option value="' + k + '"' + (k === e.tipo ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>'
       + '<div class="campo"><label>Nombre</label><input name="nombre" value="' + esc(e.nombre || '') + '" placeholder="Ej.: NAP 03 Calle Duarte"></div>' + esp
-      + '<div class="campo" style="grid-column:1/-1"><label>Proyecto</label>' + selProy(e.proyecto_id) + '</div><div class="campo" style="grid-column:1/-1"><label>Notas</label><input name="notas" value="' + esc(e.notas || '') + '"></div></div>'
+      + '<div class="campo" style="grid-column:1/-1"><label>Proyecto</label>' + selProy(e.proyecto_id) + avisoProy(e.proyecto_id, e._por, !e.id) + '</div><div class="campo" style="grid-column:1/-1"><label>Notas</label><input name="notas" value="' + esc(e.notas || '') + '"></div></div>'
       + (puede ? '<div class="pie-form">' + (e.id ? '<button type="button" class="btn peq rojo" id="fe-borrar" style="margin-right:auto">Borrar</button>' : '') + '<button type="button" class="btn peq" data-cerrar>Cancelar</button><button class="btn prim">Guardar</button></div>' : '') + '</form>';
     // fusiones, hilos, entrada, salidas PON y puertos se hacen al abrir la caja
     if (e.id && ABRE.includes(e.tipo)) html += '<button type="button" class="btn" id="fe-caja" style="width:100%;margin-top:12px">Abrir la caja: fusiones, hilos, splitters y puertos</button>';
@@ -298,7 +317,7 @@
     const tf = tipoFibra(c);
     ventana(c.id ? esc(c.nombre || 'Cable') : 'Cable nuevo', '<form id="fc"><div class="campos" style="grid-template-columns:1fr 1fr"><div class="campo" style="grid-column:1/-1"><label>Tipo de fibra</label><select name="tipo_fibra_id"><option value="">— Sin tipo —</option>' + (D.tipos || []).map((t) => '<option value="' + t.id + '"' + (tf && tf.id === t.id ? ' selected' : '') + '>' + esc(t.nombre) + ' · ' + t.hilos + ' hilos</option>').join('') + '</select></div><div class="campo"><label>Nombre</label><input name="nombre" value="' + esc(c.nombre || '') + '" placeholder="Ej.: Troncal LM → VS"></div>'
       + '<div class="campo"><label>Tipo</label><select name="tipo">' + Object.entries(D.CABLES).map(([k, t]) => '<option value="' + k + '"' + (k === (c.tipo || 'distribucion') ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>'
-      + '<div class="campo"><label>Hilos</label><input name="hilos" type="number" min="1" max="288" value="' + (c.hilos || 12) + '"></div><div class="campo"><label>Proyecto</label>' + selProy(c.proyecto_id) + '</div>'
+      + '<div class="campo"><label>Hilos</label><input name="hilos" type="number" min="1" max="288" value="' + (c.hilos || 12) + '"></div><div class="campo"><label>Proyecto</label>' + selProy(c.proyecto_id) + avisoProy(c.proyecto_id, c._por, !c.id) + '</div>'
       + '<div class="campo" style="grid-column:1/-1"><label>Notas</label><input name="notas" value="' + esc(c.notas || '') + '"></div></div>'
       + '<p class="ayuda" style="margin:0">Largo: <b>' + metros(c.metros || largo(c.puntos || [])) + '</b>' + (c.grabado ? ' (grabado con el GPS)' : '') + (tf ? ' · pierde ' + (tf.atenuacion * (c.metros || 0) / 1000).toFixed(2) + ' dB' : '') + '</p>'
       + (c.id ? '<div style="max-height:300px;overflow:auto;margin-top:8px"><table style="width:100%;font-size:13px"><tbody>' + filas + '</tbody></table></div>' : '<p class="ayuda">Después de guardarlo puedes marcar qué hilo lleva potencia y a dónde va cada uno.</p>')
@@ -362,7 +381,8 @@
       if (pts.length < 2) return avisar('Pon al menos 2 puntos');
       const p = pts.slice(); finModo();
       if (existente && existente.id) { const r = await post('/fibra/cables', { id: existente.id, puntos: p }); if (r.error) alert(r.error); return recargar(); }
-      editarCable({ puntos: p, tipo: 'distribucion', hilos: 12, proyecto_id: proyActual() });
+      const sg = proySugerido([p[0], p[p.length - 1]]);
+      editarCable({ puntos: p, tipo: 'distribucion', hilos: 12, proyecto_id: sg.id, _por: sg.por });
     }], ['Cancelar', finModo]]);
     empezarModo({ fn: (ll) => { pts.push([ll.lat, ll.lng]); act(); }, fin: () => { linea.remove(); marcas.remove(); } });
   }
@@ -386,7 +406,8 @@
     barra('● Buscando GPS…', [['Marcar aquí', marcar], ['Pausar', (ev) => { pausa = !pausa; ev.target.textContent = pausa ? 'Seguir' : 'Pausar'; act(); }], ['Terminar', () => {
       if (pts.length < 2) return avisar('Camina un poco más: todavía no hay recorrido');
       const p = pts.slice(), m = marcasG.slice(); finModo();
-      editarCable({ puntos: p, tipo: 'distribucion', hilos: 12, proyecto_id: proyActual(), grabado: true, marcas: m, metros: largo(p) });
+      const sg = proySugerido([p[0], p[p.length - 1]]);
+      editarCable({ puntos: p, tipo: 'distribucion', hilos: 12, proyecto_id: sg.id, _por: sg.por, grabado: true, marcas: m, metros: largo(p) });
     }], ['Cancelar', async () => { if (pts.length > 2 && !(await siNo('¿Descartar el recorrido grabado?'))) return; finModo(); }]]);
     modo = { fin: () => { navigator.geolocation.clearWatch(id); linea.remove(); capaM.remove(); if (yo) yo.remove(); try { if (wake) wake.release(); } catch {} } };
   }
@@ -401,6 +422,6 @@
   }
 
   // para la caja gráfica (caja.js)
-  window.fibraCaja = { get D() { return D; }, recargar, siNo, post, colorHilo, colorDbm, nomSpl, puedeEditar: () => !!(D && D.puedeEditar), abrir: (id) => abrir(id), editar: (id) => editarElemento(D.elementos.find((x) => x.id === id)) };
+  window.fibraCaja = { get D() { return D; }, recargar, siNo, post, colorHilo, colorDbm, nomSpl, puedeEditar: () => !!(D && D.puedeEditar), abrir: (id) => abrir(id), editar: (id) => editarElemento(D.elementos.find((x) => x.id === id)), sugerir: (pts) => proySugerido(pts), nuevoCable: (c) => editarCable(c) };
   fetch('/fibra/datos').then((r) => r.json()).then((d) => { D = d; panelHtml(); pintar(); herramientas(); });
 })();

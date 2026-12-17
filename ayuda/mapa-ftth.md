@@ -58,3 +58,10 @@ Si en el sistema hay una sola OLT y una sola central, se unen solas.
 - **Solo: un proyecto**: ese proyecto bien marcado, y lo montado **clarito de fondo**, porque el proyecto se conecta a esa red.
 
 Si una NAP muestra un cable que no ves en el mapa, al lado dice por qué: **"en diseño, no se ve en esta vista"** o **"montado, no se ve en esta vista"**. Cambia la vista para verlo.
+
+## Diseñar sin tocar la red montada
+Lo que dibujas con la vista en **"Solo: un proyecto"** va a ese proyecto. Y aunque la vista esté en **"Lo montado"** o **"Todo"**, si el cable o la caja nueva **se conecta con algo de un proyecto en diseño** (a menos de 30 m de su caja o de la punta de su cable), se pone solo en ese proyecto.
+
+Al guardar, debajo de **Proyecto** dice a dónde va: en azul **"Va al proyecto …"**, o en naranja **"⚠ Va a lo montado (tu red real)"**. Si es parte de un diseño, elige el proyecto ahí.
+
+Cuando termines de montar en la calle, en **Proyectos** cambia el estado a **Montado**.
