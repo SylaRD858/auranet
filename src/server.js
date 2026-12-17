@@ -585,6 +585,7 @@ app.get('/panel', permiso('dashboard.ver'), (req, res) => {
     d.trafico = tr.serieTiempo('red:%', '24h');
     d.conectados = tr.conectadosAhora();
     d.desconectados = tr.desconectadosAhora();
+    d.sinDatos = tr.sinDatosAhora();
   }
   const lugaresGasto = tiene(req, 'inventario.gestionar') ? db.prepare("SELECT lugar FROM inv_compras WHERE tipo = 'gasto' AND lugar IS NOT NULL GROUP BY lugar ORDER BY MAX(id) DESC LIMIT 30").all().map((x) => x.lugar) : [];
   const miEsq = nom.esquema(req.usuario.id), miPago = miEsq && miEsq.activo ? nom.calcular(req.usuario.id).total : null;
@@ -603,6 +604,8 @@ function listaClientes(q, filtro, req) {
     cond.push(`c.id IN (${ids.length ? ids.join(',') : 0})`);
   }
   if (filtro === 'desconectados') cond.push(`c.id IN (${tr.sqlDesconectados()})`);
+  if (filtro === 'conectados') cond.push(`c.id IN (${tr.sqlConectados()})`);
+  if (filtro === 'sindatos') cond.push(`c.id IN (${tr.sqlSinDatos()})`);
   if (filtro === 'deudores') cond.push("c.id IN (SELECT cliente_id FROM facturas WHERE estado = 'pendiente' AND vence <= date('now','localtime'))");
   if (q) {
     cond.push(`(c.nombre LIKE ? OR c.codigo LIKE ? OR c.cedula LIKE ? OR c.telefono LIKE ? OR c.pppoe_usuario LIKE ? OR c.ip LIKE ? OR z.nombre LIKE ?
@@ -625,6 +628,7 @@ app.get('/clientes', permiso('clientes.ver'), (req, res) => {
     routerF = db.prepare('SELECT id, nombre FROM routers WHERE id = ?').get(Number(req.query.router));
     if (routerF) { const ids = new Set(db.prepare('SELECT id FROM clientes WHERE router_id = ?').all(routerF.id).map((x) => x.id)); lista = lista.filter((c) => ids.has(c.id)); }
   }
+  if (filtro === 'sindatos') for (const c of lista) c.porque = tr.porQueSinDatos(c);
   res.render('clientes', { lista, q, filtro, routerF, hoy: sv.hoy(), routersImportar: db.prepare('SELECT id FROM routers WHERE COALESCE(simulacion, 0) = 0').all().filter((x) => routerOk(req, x.id)) });
 });
 

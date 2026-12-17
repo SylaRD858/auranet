@@ -261,7 +261,9 @@ async function leerTodo(router) {
     const recursos = (await consultar(api, '/system/resource/print'))[0];
     let colas = [];
     try { colas = await consultar(api, '/queue/simple/print'); } catch { /* sin colas */ }
-    return { interfaces, activos, recursos, colas };
+    let arp = [];
+    try { arp = await consultar(api, '/ip/arp/print'); } catch { /* sin ARP */ }
+    return { interfaces, activos, recursos, colas, arp };
   } finally {
     api.close().catch(() => {});
   }

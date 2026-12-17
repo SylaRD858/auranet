@@ -1,0 +1,53 @@
+// Conectados / desconectados / sin datos: PPPoE por su sesión, cola simple por el router (ARP dinámico o tráfico de su cola)
+const fs = require('fs'), os = require('os'), path = require('path');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'con-'));
+process.env.DATA_DIR = dir; process.env.DB_PATH = path.join(dir, 'a.db');
+const test = require('node:test'), assert = require('node:assert');
+const { db } = require('../src/db');
+const mk = require('../src/mikrotik');
+require('../src/antenas');
+const tr = require('../src/trafico');
+
+let lectura;
+mk.leerTodo = async () => lectura;
+const cola = (id, ip, bytes, com) => ({ '.id': id, target: ip + '/32', bytes, comment: com });
+const ids = {};
+
+test('preparar', () => {
+  const r = db.prepare("INSERT INTO routers (nombre, host, usuario, simulacion) VALUES ('R1', '10.0.0.1', 'u', 0)").run().lastInsertRowid;
+  const add = (cod, extra) => { ids[cod] = Number(db.prepare(`INSERT INTO clientes (codigo, nombre, estado, router_id, ${Object.keys(extra).join(', ')}) VALUES (?, ?, 'activo', ?, ${Object.keys(extra).map(() => '?').join(', ')})`).run(cod, cod, r, ...Object.values(extra)).lastInsertRowid); };
+  add('PPP1', { pppoe_usuario: 'ppp1', conexion: 'pppoe' }); // conectado
+  add('PPP2', { pppoe_usuario: 'ppp2', conexion: 'pppoe' }); // desconectado
+  add('COLA1', { ip: '192.168.1.10', conexion: 'cola' }); // ARP dinámico: conectado
+  add('COLA2', { ip: '192.168.1.11', conexion: 'cola' }); // ARP fijo y sin tráfico: desconectado
+  add('COLA3', { ip: '192.168.1.12', conexion: 'cola' }); // tráfico en su cola: conectado
+  add('COLA4', { ip: '', conexion: 'cola' }); // sin IP: sin datos
+});
+
+test('primera lectura: el ARP dinámico ya dice quién está; lo demás todavía sin datos', async () => {
+  lectura = { interfaces: [], recursos: {}, activos: [{ name: 'ppp1', uptime: '1h', address: '10.1.1.1' }],
+    colas: [cola('*1', '192.168.1.10', '100/100', 'AuraNet COLA1'), cola('*2', '192.168.1.11', '100/100', 'AuraNet COLA2'), cola('*3', '192.168.1.12', '100/100', 'AuraNet COLA3')],
+    arp: [{ address: '192.168.1.10', 'mac-address': 'AA', dynamic: 'true', complete: 'true' }, { address: '192.168.1.11', 'mac-address': 'BB', dynamic: 'false' }] };
+  await tr.leerRouter(db.prepare('SELECT * FROM routers').get());
+  const con = db.prepare(tr.sqlConectados()).all().map((x) => x.id), des = db.prepare(tr.sqlDesconectados()).all().map((x) => x.id);
+  assert.ok(con.includes(ids.PPP1) && con.includes(ids.COLA1));
+  assert.ok(des.includes(ids.PPP2));
+  assert.strictEqual(tr.sinDatosAhora(), 3, 'COLA2, COLA3 y COLA4 todavía sin medir');
+});
+
+test('segunda lectura: tráfico en la cola = conectado; ARP fijo sin tráfico = desconectado; todo suma el total', async () => {
+  lectura.colas = [cola('*1', '192.168.1.10', '100/100', 'AuraNet COLA1'), cola('*2', '192.168.1.11', '150/150', 'AuraNet COLA2'), cola('*3', '192.168.1.12', '90000/400000', 'AuraNet COLA3')];
+  await tr.leerRouter(db.prepare('SELECT * FROM routers').get());
+  const con = db.prepare(tr.sqlConectados()).all().map((x) => x.id), des = db.prepare(tr.sqlDesconectados()).all().map((x) => x.id), sin = db.prepare(tr.sqlSinDatos()).all().map((x) => x.id);
+  assert.ok(con.includes(ids.COLA3), 'tráfico en su cola');
+  assert.ok(des.includes(ids.COLA2), 'ARP fijo no cuenta como conectado');
+  assert.deepStrictEqual(sin, [ids.COLA4]);
+  assert.strictEqual(con.length + des.length + sin.length, 6);
+  assert.match(tr.porQueSinDatos(db.prepare('SELECT * FROM clientes WHERE id = ?').get(ids.COLA4)), /No tiene IP/);
+});
+
+test('si el router no se lee hace rato, sus clientes pasan a sin datos', () => {
+  db.prepare('UPDATE router_ultima_lectura SET ts = ts - 3600').run();
+  assert.strictEqual(tr.sinDatosAhora(), 6);
+  assert.match(tr.porQueSinDatos(db.prepare('SELECT * FROM clientes WHERE id = ?').get(ids.PPP1)), /no se ha podido leer/);
+});

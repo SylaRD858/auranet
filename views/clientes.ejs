@@ -1,6 +1,6 @@
 <%- include('partials/top', { titulo: filtro === 'morosos' ? 'Morosos' : 'Clientes' }) %>
 <div class="filtros">
-  <% [['todos','Todos'],['activos','Activos'],['suspendidos','Suspendidos'],['morosos','Morosos'],['desconectados','Desconectados'],['retirados','Retirados']].forEach(([k,t]) => { %>
+  <% [['todos','Todos'],['activos','Activos'],['suspendidos','Suspendidos'],['morosos','Morosos'],['conectados','Conectados'],['desconectados','Desconectados'],['sindatos','Sin datos'],['retirados','Retirados']].forEach(([k,t]) => { %>
     <a href="/clientes?filtro=<%= k %><%= q ? '&q=' + encodeURIComponent(q) : '' %><%= routerF ? '&router=' + routerF.id : '' %>" class="<%= filtro === k ? 'activo' : '' %>"><%= t %></a>
   <% }) %>
   <span class="esp"></span>
@@ -9,6 +9,7 @@
 </div>
 <form class="busca-lista" method="get" action="/clientes"><input type="hidden" name="filtro" value="<%= filtro %>"><% if (routerF) { %><input type="hidden" name="router" value="<%= routerF.id %>"><% } %><%- icono('Search') %><input type="search" name="q" value="<%= q || '' %>" placeholder="Buscar por nombre, código, cédula, teléfono, PPPoE, IP o zona…" enterkeyhint="search"><button class="btn peq prim">Buscar</button></form>
 <% if (routerF) { %><div class="aviso info"><%- icono('Router') %><div>Solo clientes del router <strong><%= routerF.nombre %></strong> · <a href="/clientes?filtro=<%= filtro %><%= q ? '&q=' + encodeURIComponent(q) : '' %>">ver todos</a></div></div><% } %>
+<% if (filtro === 'conectados' || filtro === 'desconectados' || filtro === 'sindatos') { %><div class="aviso info"><%- icono(filtro === 'conectados' ? 'Plug' : filtro === 'desconectados' ? 'Unplug' : 'CircleHelp') %><div><%= filtro === 'conectados' ? 'Clientes conectados ahora mismo.' : filtro === 'desconectados' ? 'Clientes activos que no están conectados ahora.' : 'Clientes activos de los que el sistema no sabe ahora si están conectados. Debajo de cada uno dice por qué.' %> Los PPPoE se miran por su sesión en el router, los de cola simple por el router (ARP y tráfico de su cola) y, si no, por su antena. Se actualiza cada pocos minutos.</div></div><% } %>
 <% if (q) { %><div class="aviso info"><%- icono('Search') %><div>Resultados para «<%= q %>» · <a href="/clientes?filtro=<%= filtro %>">quitar búsqueda</a></div></div><% } %>
 <div class="tarjeta"><div class="cuerpo sin tabla-scroll">
 <% if (!lista.length) { %><div class="vacio">No hay clientes aquí</div><% } else { %>
@@ -18,7 +19,7 @@
   <% lista.forEach(c => { %>
     <tr>
       <td><%= c.codigo %></td>
-      <td><a href="/clientes/<%= c.id %>"><strong><%= c.nombre %></strong></a><br><small class="ayuda"><%= c.telefono || '' %></small></td>
+      <td><a href="/clientes/<%= c.id %>"><strong><%= c.nombre %></strong></a><br><small class="ayuda"><%= c.telefono || '' %></small><% if (c.porque) { %><br><small style="color:#b45309"><%- icono('CircleHelp') %> <%= c.porque %></small><% } %></td>
       <td><%= c.plan || '—' %><% if (c.en_prueba) { %> <span class="chip prueba" title="Probando <%= c.en_prueba %>">Prueba</span><% } %><% if (c.gratis) { %><br><span class="chip activo">Gratis</span><% } else if (c.precio) { %><br><small class="ayuda"><%= dinero(c.precio) %></small><% } %></td>
       <td><%= c.pppoe_usuario || '—' %><br><small class="ayuda"><%= c.ip || '' %></small></td>
       <td><%= c.zona || '—' %><% if (c.sector) { %><br><small class="ayuda"><%= c.sector %></small><% } %></td>

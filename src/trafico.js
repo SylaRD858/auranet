@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS conexiones (
 CREATE INDEX IF NOT EXISTS conexiones_cliente ON conexiones (cliente_id, inicio);
 CREATE INDEX IF NOT EXISTS conexiones_abiertas ON conexiones (router_id, fin);
 CREATE TABLE IF NOT EXISTS router_ultima_lectura (router_id INTEGER PRIMARY KEY, ts INTEGER, error TEXT);
+-- Clientes de cola simple (por IP): si están conectados según el router (ARP dinámico o tráfico en su cola)
+CREATE TABLE IF NOT EXISTS cola_estado (cliente_id INTEGER PRIMARY KEY, router_id INTEGER NOT NULL, conectado INTEGER NOT NULL, ts INTEGER NOT NULL);
 `);
 
 const ahora = () => Math.floor(Date.now() / 1000);
@@ -156,6 +158,29 @@ async function leerRouter(router) {
       }
     }
     for (const a of abiertas) if (!activosIds.has(a.cliente_id)) db.prepare('UPDATE conexiones SET fin = ? WHERE id = ?').run(t, a.id);
+
+    // Cola simple: conectado si el router lo ve en el ARP (entrada dinámica completa) o si pasó tráfico por su cola.
+    // Un ARP fijo (amarre) no sirve para saberlo: está aunque el equipo esté apagado.
+    if (datos.arp && datos.arp.length + (datos.colas || []).length) {
+      const arpVivo = new Set(datos.arp.filter((x) => x.dynamic === 'true' && x['mac-address'] && x.complete !== 'false' && x.invalid !== 'true').map((x) => x.address));
+      const traficoCola = new Map(); // serie -> bytes en esta lectura
+      for (const q of datos.colas || []) {
+        const objetivo = String(q.target || '').split(',')[0];
+        if (!/\/32$/.test(objetivo) || q.disabled === 'true') continue;
+        const serie = porCom.get(q.comment) || porIp.get(objetivo); if (!serie) continue;
+        const ant = previo && dt <= 600 ? previo.contadores.get(`q:${q['.id']}`) : null;
+        if (!ant) continue;
+        const [up, down] = String(q.bytes || '0/0').split('/').map(Number);
+        traficoCola.set(serie, (up >= ant.rx ? up - ant.rx : up) + (down >= ant.tx ? down - ant.tx : down));
+      }
+      const up = db.prepare('INSERT OR REPLACE INTO cola_estado (cliente_id, router_id, conectado, ts) VALUES (?, ?, ?, ?)');
+      for (const c of colaCli) {
+        if (!c.serie.startsWith('c:')) continue;
+        const vivo = arpVivo.has(c.ip), bytes = traficoCola.get(c.serie);
+        if (vivo || bytes > 1000) up.run(c.id, router.id, 1, t);
+        else if (bytes !== undefined) up.run(c.id, router.id, 0, t); // se pudo medir su cola y no pasó nada
+      }
+    }
     db.prepare('INSERT OR REPLACE INTO router_ultima_lectura (router_id, ts, error) VALUES (?, ?, NULL)').run(router.id, t);
   });
   anteriores.set(llaveBase(router.id), { t, contadores });
@@ -292,21 +317,42 @@ const ES_PPP = `COALESCE(c.conexion, CASE WHEN c.pppoe_usuario IS NOT NULL THEN 
 const ROUTER_OK = `EXISTS (SELECT 1 FROM routers r JOIN router_ultima_lectura u ON u.router_id = r.id WHERE r.id = c.router_id AND r.simulacion = 0
   AND u.error IS NULL AND u.ts >= strftime('%s','now') - 600)`;
 const POR_PPP = `(${ES_PPP} AND ${ROUTER_OK})`;
+// Cola simple: decide lo que vio el router en su última lectura (si fue hace poco)
+const POR_COLA = `(NOT ${ES_PPP} AND ${ROUTER_OK} AND EXISTS (SELECT 1 FROM cola_estado e WHERE e.cliente_id = c.id AND e.router_id = c.router_id AND e.ts >= ${RECIENTE}))`;
+const COLA_CONECTADO = `EXISTS (SELECT 1 FROM cola_estado e WHERE e.cliente_id = c.id AND e.router_id = c.router_id AND e.conectado = 1)`;
 const PPP_CONECTADO = `EXISTS (SELECT 1 FROM conexiones x WHERE x.cliente_id = c.id AND x.router_id = c.router_id AND x.fin IS NULL)`;
 const ANT_SABE = `(EXISTS (SELECT 1 FROM estaciones s JOIN antenas a ON a.id = s.antena_id WHERE s.cliente_id = c.id AND a.error IS NULL AND a.ultima_ts >= ${RECIENTE})
   OR EXISTS (SELECT 1 FROM antenas a WHERE a.cliente_id = c.id AND a.ultima_ts >= ${RECIENTE}))`;
 const ANT_CONECTADO = `(EXISTS (SELECT 1 FROM estaciones s JOIN antenas a ON a.id = s.antena_id WHERE s.cliente_id = c.id AND s.conectada = 1 AND a.error IS NULL AND a.ultima_ts >= ${RECIENTE})
   OR EXISTS (SELECT 1 FROM antenas a WHERE a.cliente_id = c.id AND a.error IS NULL AND a.ultima_ts >= ${RECIENTE}))`;
 const hayAntenas = () => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'estaciones'").get();
-function sqlConectados() {
-  const ant = hayAntenas() ? ` OR (NOT ${POR_PPP} AND ${ANT_CONECTADO})` : '';
-  return `SELECT c.id FROM clientes c WHERE c.estado != 'retirado' AND ((${POR_PPP} AND ${PPP_CONECTADO})${ant})`;
+// Orden: 1) PPPoE por el router; 2) cola simple por el router (ARP o tráfico); 3) antenas
+function sqlConectados(estado = "c.estado != 'retirado'") {
+  const ant = hayAntenas() ? ` OR (NOT ${POR_PPP} AND NOT ${POR_COLA} AND ${ANT_CONECTADO})` : '';
+  return `SELECT c.id FROM clientes c WHERE ${estado} AND ((${POR_PPP} AND ${PPP_CONECTADO}) OR (${POR_COLA} AND ${COLA_CONECTADO})${ant})`;
 }
 function sqlDesconectados() {
-  const ant = hayAntenas() ? ` OR (NOT ${POR_PPP} AND ${ANT_SABE} AND NOT ${ANT_CONECTADO})` : '';
-  return `SELECT c.id FROM clientes c WHERE c.estado = 'activo' AND ((${POR_PPP} AND NOT ${PPP_CONECTADO})${ant})`;
+  const ant = hayAntenas() ? ` OR (NOT ${POR_PPP} AND NOT ${POR_COLA} AND ${ANT_SABE} AND NOT ${ANT_CONECTADO})` : '';
+  return `SELECT c.id FROM clientes c WHERE c.estado = 'activo' AND ((${POR_PPP} AND NOT ${PPP_CONECTADO}) OR (${POR_COLA} AND NOT ${COLA_CONECTADO})${ant})`;
+}
+// Activos de los que no se sabe nada ahora: así conectados + desconectados + sin datos = activos
+function sqlSinDatos() {
+  return `SELECT c.id FROM clientes c WHERE c.estado = 'activo' AND c.id NOT IN (${sqlConectados("c.estado = 'activo'")}) AND c.id NOT IN (${sqlDesconectados()})`;
 }
 const desconectadosAhora = () => db.prepare(`SELECT COUNT(*) n FROM (${sqlDesconectados()})`).get().n;
+const sinDatosAhora = () => db.prepare(`SELECT COUNT(*) n FROM (${sqlSinDatos()})`).get().n;
+// Por qué no se sabe de un cliente (para la lista "Sin datos")
+function porQueSinDatos(c) {
+  const ppp = (c.conexion || (c.pppoe_usuario ? 'pppoe' : 'cola')) === 'pppoe';
+  if (!c.router_id) return 'No tiene router asignado';
+  const r = db.prepare('SELECT r.simulacion, u.ts, u.error FROM routers r LEFT JOIN router_ultima_lectura u ON u.router_id = r.id WHERE r.id = ?').get(c.router_id);
+  if (!r) return 'Su router ya no existe';
+  if (r.simulacion) return 'Su router está en modo simulación';
+  if (!r.ts || r.ts < ahora() - 600 || r.error) return 'Su router no se ha podido leer hace rato';
+  if (ppp) return 'Su usuario PPPoE no aparece en el router';
+  if (!c.ip) return 'No tiene IP puesta';
+  return 'El router todavía no lo ha medido (se mide en la próxima lectura) o su cola no tiene su IP';
+}
 
 function sesiones(clienteId, limite = 20) {
   return db.prepare('SELECT * FROM conexiones WHERE cliente_id = ? ORDER BY inicio DESC LIMIT ?').all(clienteId, limite);
@@ -316,4 +362,4 @@ function caidas(clienteId, dias = 7) {
   return db.prepare('SELECT COUNT(*) n FROM conexiones WHERE cliente_id = ? AND fin IS NOT NULL AND fin >= ?').get(clienteId, ahora() - dias * 86400).n;
 }
 
-module.exports = { sqlConectados, sqlDesconectados, desconectadosAhora, leerRouter, iniciar, recolectar, sumar, inicioDia, serieTiempo, totales, mayoresConsumos, interfaces, salud, conectadosAhora, sesiones, caidas, segundosUptime, RANGOS, ahora };
+module.exports = { sqlConectados, sqlDesconectados, sqlSinDatos, sinDatosAhora, porQueSinDatos, desconectadosAhora, leerRouter, iniciar, recolectar, sumar, inicioDia, serieTiempo, totales, mayoresConsumos, interfaces, salud, conectadosAhora, sesiones, caidas, segundosUptime, RANGOS, ahora };
