@@ -121,7 +121,7 @@
           if (!r.authResponse || !r.authResponse.code) { if (!/cancel|error/i.test(msg.textContent)) msg.textContent = 'No se completó la conexión.'; return; }
           const d = await esperar() || {};
           msg.textContent = 'Conectando con el sistema…';
-          const res = await fetch('/whatsapp/meta/conectar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: r.authResponse.code, waba_id: d.waba_id, phone_number_id: d.phone_number_id }) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo conectar' }));
+          const res = await fetch('/whatsapp/meta/conectar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: r.authResponse.code, waba_id: d.waba_id, phone_number_id: d.phone_number_id, pagina: location.origin + location.pathname }) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo conectar' }));
           if (res.error) { msg.textContent = 'No se pudo: ' + res.error; return; }
           location.reload();
       }

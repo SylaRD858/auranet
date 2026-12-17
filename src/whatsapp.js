@@ -304,10 +304,16 @@ async function wabaDelToken(token, a) {
   if (sc) return sc.target_ids[sc.target_ids.length - 1];
   return null;
 }
-async function conectarCoexistencia({ code, waba_id, phone_number_id }) {
+async function conectarCoexistencia({ code, waba_id, phone_number_id, pagina }) {
   const a = appMeta(); if (!a.lista) throw new Error('Falta configurar la app de Meta del sistema');
   if (!code) throw new Error('Meta no devolvió los datos de la conexión. Intenta de nuevo.');
-  const tk = await graph(`oauth/access_token?client_id=${encodeURIComponent(a.appId)}&client_secret=${encodeURIComponent(a.secreto)}&code=${encodeURIComponent(code)}`);
+  // Meta a veces pide el redirect_uri de la página donde se abrió la ventana, y a veces ninguno: se prueban los dos
+  const base = `oauth/access_token?client_id=${encodeURIComponent(a.appId)}&client_secret=${encodeURIComponent(a.secreto)}&code=${encodeURIComponent(code)}`;
+  let tk;
+  try { tk = await graph(base); } catch (e) {
+    if (!/redirect_uri/i.test(e.message) || !/^https:\/\//.test(pagina || '')) throw e;
+    tk = await graph(`${base}&redirect_uri=${encodeURIComponent(pagina)}`);
+  }
   const token = tk.access_token; if (!token) throw new Error('Meta no dio el permiso de acceso');
   // A veces la ventana de Meta no avisa qué cuenta se eligió: se busca en los permisos que dio
   if (!waba_id) waba_id = await wabaDelToken(token, a).catch(() => null);
