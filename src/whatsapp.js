@@ -17,7 +17,10 @@ db.exec(`CREATE TABLE IF NOT EXISTS wa_lecciones (id INTEGER PRIMARY KEY, texto 
   chat_id INTEGER, pregunta TEXT, respuesta TEXT, creado TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
 
 const GRAPH = 'https://graph.facebook.com/v22.0';
-const MODELO = 'gemini-flash-lite-latest';
+const MODELO = 'gemini-flash-latest'; // entiende mejor; si está saturado o sin cuota, cae al ligero
+const RESPALDO = 'gemini-flash-lite-latest';
+// El modelo que se usa: el que pusiste en la configuración, o el de siempre (el ligero viejo por defecto pasa al mejor)
+const modeloIA = () => { const m = String(cfg().wa_gemini_modelo || '').trim(); return !m || m === RESPALDO ? MODELO : m; };
 // Tarifas de Meta (USD por mensaje entregado, desde el 1 de octubre de 2026) para "Resto de Latinoamérica", donde está RD
 const TARIFAS = { region: 'Resto de Latinoamérica (incluye República Dominicana)', servicio: 0.0113, utilidad: 0.0113, marketing: 0.074, gratisMes: 1000, desde: '1 de octubre de 2026' };
 let http = (...a) => fetch(...a); // se cambia en las pruebas
@@ -294,7 +297,7 @@ async function herramienta(chat, nombre, a) {
   return { ok: false, mensaje: 'Herramienta desconocida' };
 }
 async function gemini(contents, chat, opciones = {}) {
-  return geminiPedir(cfg().wa_gemini_modelo || MODELO, { systemInstruction: { parts: [{ text: instrucciones(chat, opciones) }] }, contents, tools: HERRAMIENTAS, generationConfig: { temperature: 0.3, maxOutputTokens: 1024 } });
+  return geminiPedir(modeloIA(), { systemInstruction: { parts: [{ text: instrucciones(chat, opciones) }] }, contents, tools: HERRAMIENTAS, generationConfig: { temperature: 0.3, maxOutputTokens: 1024 } });
 }
 async function responder(chat, opciones = {}) {
   if (!cfg().wa_gemini_clave) return pasarAHumano(chat, 'La IA no tiene clave de Gemini');
@@ -434,7 +437,7 @@ function aprenderDe(chatId) {
     const respuesta = (msgs.filter((m) => m.de === 'humano').pop() || {}).texto, pregunta = (msgs.filter((m) => m.de === 'cliente').pop() || {}).texto;
     if (!respuesta) return;
     const conv = msgs.map((m) => (m.de === 'cliente' ? 'Cliente' : m.de === 'ia' ? 'IA' : 'Equipo') + ': ' + String(m.texto || '').slice(0, 400)).join('\n');
-    geminiPedir(cfg().wa_gemini_modelo || MODELO, { contents: [{ role: 'user', parts: [{ text: `Esta es una conversación de WhatsApp de un proveedor de internet. La IA no supo contestar y una persona del equipo respondió.
+    geminiPedir(modeloIA(), { contents: [{ role: 'user', parts: [{ text: `Esta es una conversación de WhatsApp de un proveedor de internet. La IA no supo contestar y una persona del equipo respondió.
 Saca UNA regla general de la empresa que la IA pueda usar con OTROS clientes (precios, cobertura, horarios, cómo se hace algo). Escríbela en una sola oración corta, en español.
 Si la respuesta del equipo es solo sobre este cliente en particular (su cuenta, su caso, un saludo, una cita), responde exactamente: NADA
 
@@ -461,7 +464,6 @@ function leccion(id, accion, texto) {
 // ---------- notas de voz ----------
 const MODELO_VOZ = 'gemini-2.5-flash-preview-tts';
 // Si Google está saturado (pasa a ratos en el plan gratis): espera y reintenta, y si sigue, usa otro modelo
-const RESPALDO = 'gemini-flash-latest';
 const saturado = (st, msg) => st === 503 || st === 500 || /high demand|overloaded|unavailable|try again later/i.test(msg || '');
 async function geminiUna(modelo, cuerpo) {
   const r = await http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, { method: 'POST',
@@ -475,7 +477,9 @@ async function geminiPedir(modelo, cuerpo) {
   let ult;
   for (let i = 0; i < intentos.length; i++) {
     try { return await geminiUna(intentos[i], cuerpo); } catch (e) {
-      ult = e; if (!e.saturado) break;
+      ult = e;
+      if (e.cupo && intentos[i] !== RESPALDO && !/tts/.test(intentos[i])) { intentos.splice(i + 1, intentos.length, RESPALDO); continue; } // sin cuota del mejor: el ligero
+      if (!e.saturado) break;
       if (i < intentos.length - 1) await new Promise((r) => setTimeout(r, process.env.WA_SIN_ESPERA ? 0 : 1500 * (i + 1)));
     }
   }
@@ -486,7 +490,7 @@ async function geminiPedir(modelo, cuerpo) {
 // Lo que dijo el cliente en su nota de voz, escrito
 async function transcribir(archivo) {
   const data = fs.readFileSync(rutaMedia(archivo)).toString('base64');
-  const out = await geminiPedir(cfg().wa_gemini_modelo || MODELO, { contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/ogg', data } },
+  const out = await geminiPedir(modeloIA(), { contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/ogg', data } },
     { text: 'Escribe exactamente lo que dice esta nota de voz, en español, sin agregar nada. Si no se entiende nada, responde solo: (no se entiende)' }] }],
     generationConfig: { temperature: 0, maxOutputTokens: 1500 } });
   const t = (out.parts || []).map((p) => p.text || '').join('').trim();
@@ -561,7 +565,7 @@ ${datos || '(no hubo mensajes en estos días)'}`;
   for (const m of (Array.isArray(previas) ? previas : []).slice(-10)) if (m && m.texto) contents.push({ role: m.rol === 'ia' ? 'model' : 'user', parts: [{ text: String(m.texto).slice(0, 2000) }] });
   while (contents.length && contents[0].role !== 'user') contents.shift();
   contents.push({ role: 'user', parts: [{ text: pregunta }] });
-  const out = await geminiPedir(cfg().wa_gemini_modelo || MODELO, { systemInstruction: { parts: [{ text: sistema }] }, contents, generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
+  const out = await geminiPedir(modeloIA(), { systemInstruction: { parts: [{ text: sistema }] }, contents, generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
     tools: [{ functionDeclarations: [{ name: 'marcar_contacto', description: 'Marca qué es un contacto de WhatsApp: proveedor, personal (amigo o familiar) o cliente. Usa el número de chat de los datos.', parameters: { type: 'OBJECT', properties: { chat: { type: 'INTEGER' }, tipo: { type: 'STRING', enum: ['proveedor', 'personal', 'cliente'] } }, required: ['chat', 'tipo'] } },
       { name: 'guardar_leccion', description: 'Guarda una regla que te enseña el equipo para atender a los clientes por WhatsApp.', parameters: { type: 'OBJECT', properties: { regla: { type: 'STRING' } }, required: ['regla'] } }] }] });
   const marca = (out.parts || []).find((p) => p.functionCall && p.functionCall.name === 'marcar_contacto');
@@ -681,5 +685,5 @@ async function probarIA() {
   return (out.parts || []).map((p) => p.text || (p.functionCall ? '[' + p.functionCall.name + ']' : '')).join('').trim();
 }
 
-module.exports = { reintentarAudios, guardarSistema, geminiPedir, rutaMedia, avisarEquipo, horario, enHorario, contestarPendientes, averiaGeneral, cobertura, aprenderDe, lecciones, leccion, preguntar, actividad, transcribir, enviarVoz, aOpus, appMeta, conectarCoexistencia, modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
+module.exports = { modeloIA, RESPALDO, reintentarAudios, guardarSistema, geminiPedir, rutaMedia, avisarEquipo, horario, enHorario, contestarPendientes, averiaGeneral, cobertura, aprenderDe, lecciones, leccion, preguntar, actividad, transcribir, enviarVoz, aOpus, appMeta, conectarCoexistencia, modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
   _http: (f) => { http = f; } };

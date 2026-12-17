@@ -43,7 +43,7 @@ function marcar(chatId, tipo) {
 async function leer(archivo) {
   const ruta = wa().rutaMedia(archivo), pdf = /\.pdf$/i.test(archivo);
   const data = fs.readFileSync(ruta).toString('base64');
-  const out = await wa().geminiPedir(cfg().wa_gemini_modelo || wa().MODELO, {
+  const out = await wa().geminiPedir(wa().modeloIA(), {
     contents: [{ role: 'user', parts: [{ inline_data: { mime_type: pdf ? 'application/pdf' : 'image/jpeg', data } }, { text: `Mira este archivo que se mandó por WhatsApp con un proveedor de una empresa de internet de República Dominicana.
 Responde SOLO un JSON: {"clase": "factura" | "comprobante" | "otro", "monto": número total en pesos o null, "fecha": "AAAA-MM-DD" o null, "concepto": qué se compró o pagó en pocas palabras o null, "numero": número de factura, NCF o de la transacción o null, "emisor": nombre del negocio que factura o del banco o null}
 "factura" = factura, cotización aprobada, conduce o cuenta por pagar. "comprobante" = comprobante o captura de una transferencia, depósito o pago. "otro" = cualquier otra cosa (fotos de equipos, chats, etc.).` }] }],

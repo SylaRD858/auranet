@@ -13,7 +13,7 @@ process.env.WA_SIN_ESPERA = '1';
 let n = 0;
 wa._http(async (url, op = {}) => {
   const json = (o) => ({ ok: true, status: 200, json: async () => o, arrayBuffer: async () => Buffer.from('audio-ogg') });
-  if (url.includes('generativelanguage')) { modelos.push(decodeURIComponent(url.split('/models/')[1].split(':')[0])); if (gem[0] === 503) { gem.shift(); return { ok: false, status: 503, json: async () => ({ error: { message: 'This model is currently experiencing high demand.' } }) }; } pedidos.push(JSON.parse(op.body)); return json({ candidates: [{ content: { role: 'model', parts: gem.shift() || [{ text: '' }] } }] }); }
+  if (url.includes('generativelanguage')) { modelos.push(decodeURIComponent(url.split('/models/')[1].split(':')[0])); if (gem[0] === 429) { gem.shift(); return { ok: false, status: 429, json: async () => ({ error: { message: 'Quota exceeded' } }) }; } if (gem[0] === 503) { gem.shift(); return { ok: false, status: 503, json: async () => ({ error: { message: 'This model is currently experiencing high demand.' } }) }; } pedidos.push(JSON.parse(op.body)); return json({ candidates: [{ content: { role: 'model', parts: gem.shift() || [{ text: '' }] } }] }); }
   if (url.endsWith('/messages')) { enviados.push(JSON.parse(op.body)); return json({ messages: [{ id: 'wamid.out' + (++n) }] }); }
   if (/graph.*\/AUDIO1$/.test(url)) return json({ url: 'https://lookaside.example/AUDIO1' });
   if (url.includes('lookaside')) return json({});
@@ -148,7 +148,7 @@ test('horario: fuera de horario solo averías y pagos; lo demás se contesta al 
 test('Gemini saturado: reintenta y usa otro modelo; si sigue, avisa en español', async () => {
   modelos.length = 0; gem.push(503, 503, [{ text: 'Hoy atendí 2 chats.' }]);
   assert.match(await wa.preguntar('¿qué hiciste hoy?'), /2 chats/);
-  assert.deepStrictEqual(modelos, [wa.MODELO, wa.MODELO, 'gemini-flash-latest']);
+  assert.deepStrictEqual(modelos, [wa.MODELO, wa.MODELO, wa.RESPALDO]);
   gem.push(503, 503, 503);
   await assert.rejects(wa.preguntar('¿y ayer?'), /saturado en este momento/);
 });
@@ -182,4 +182,11 @@ test('Pregúntale a la IA: "apunta…" guarda una lección (aprobada si es admin
   assert.strictEqual(db.prepare("SELECT estado FROM wa_lecciones WHERE texto LIKE '%reconexión%'").get().estado, 'pendiente');
   gem.push([{ text: '' }]);
   assert.match(await wa.preguntar('¿y?'), /No pude contestar ahora/);
+});
+
+test('sin cuota del modelo bueno: pasa de una vez al ligero', async () => {
+  modelos.length = 0; gem.push(429, [{ text: 'Hoy nada.' }]);
+  assert.match(await wa.preguntar('¿qué hiciste?'), /Hoy nada/);
+  assert.deepStrictEqual(modelos, [wa.MODELO, wa.RESPALDO]);
+  assert.strictEqual(wa.MODELO, 'gemini-flash-latest');
 });

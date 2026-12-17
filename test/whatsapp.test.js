@@ -66,7 +66,7 @@ test('un número desconocido no ve datos hasta dar código y PIN', async () => {
 });
 
 test('si Gemini falla, avisa al cliente y pasa el chat a una persona; la persona contesta desde la bandeja', async () => {
-  gem.push(429);
+  gem.push(429, 429); // sin cuota en el modelo bueno ni en el ligero
   const antes = enviados.length;
   await wa.recibir(texto('18095551234', 'wamid.5', 'hola?'));
   const chat = db.prepare("SELECT * FROM wa_chats WHERE telefono = '18095551234'").get();
