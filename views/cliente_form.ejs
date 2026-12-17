@@ -40,11 +40,12 @@
       <label class="check"><input type="radio" name="equipo_tipo" value="onu" <%= c.equipo_tipo === 'onu' ? 'checked' : '' %>> ONU (fibra)</label>
     </div>
     <input type="hidden" name="equipo_nombre" id="equipo_nombre" value="<%= c.equipo_nombre || '' %>">
+  <% estaciones = estaciones.filter(e => e.conectada || (c.id && e.cliente_id == c.id) || c.estacion_id == e.id); /* solo las que están conectadas ahora */ %>
   <% if (puede('antenas.ver') && estaciones.length) { const mia = estaciones.find(e => e.cliente_id && e.cliente_id == c.id); %>
   <div id="eq-antena"><label style="font-weight:600;font-size:13px">Su antena en el AP</label><input type="hidden" name="estacion_campo" value="1">
     <select name="estacion_id" id="estacion_id"><option value="">— Ninguno —</option>
       <% [...new Set(estaciones.map(e => e.antena))].forEach(an => { %><optgroup label="<%= an %>">
-        <% estaciones.filter(e => e.antena === an && (!e.cliente_id || e.cliente_id == c.id)).forEach(e => { %>
+        <% estaciones.filter(e => e.antena === an && (!e.cliente_id || e.cliente_id == c.id) && (e.conectada || e.cliente_id == c.id || c.estacion_id == e.id)).forEach(e => { %>
         <option value="<%= e.id %>" data-ip="<%= e.ip || '' %>" data-mac="<%= e.mac || '' %>" data-router="<%= e.router_id || '' %>" <%= (mia && mia.id === e.id) || c.estacion_id == e.id ? 'selected' : '' %>><%= e.nombre || e.mac %><%= e.ip ? ' · ' + e.ip : '' %><%= e.senal != null && e.conectada ? ' · ' + e.senal + ' dBm' : '' %><%= e.conectada ? '' : ' (desconectado)' %></option><% }) %></optgroup><% }) %></select>
     <div class="ayuda">Las antenas conectadas a tus AP que todavía no tienen cliente. Al elegirla se llenan su router, su IP y su MAC (la que ve el router, que es la que sirve para el amarre). Puedes cambiarlas después.</div></div>
   <% } else { %>

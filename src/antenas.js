@@ -41,8 +41,14 @@ CREATE TABLE IF NOT EXISTS estaciones (
 );
 `);
 
+// Historial de cuándo cada antena de cliente se conecta y se desconecta de su AP
+db.exec(`CREATE TABLE IF NOT EXISTS estacion_eventos (id INTEGER PRIMARY KEY, antena_id INTEGER NOT NULL, mac TEXT NOT NULL, cliente_id INTEGER,
+  tipo TEXT NOT NULL, ts INTEGER NOT NULL, senal INTEGER)`);
+db.exec('CREATE INDEX IF NOT EXISTS estacion_eventos_mac ON estacion_eventos (mac, ts)');
+db.exec('CREATE INDEX IF NOT EXISTS estacion_eventos_ant ON estacion_eventos (antena_id, ts)');
 {
   const cols = db.prepare('PRAGMA table_info(estaciones)').all().map((c) => c.name);
+  if (!cols.includes('enlace')) db.exec('ALTER TABLE estaciones ADD COLUMN enlace INTEGER'); // calidad del enlace (en AC, en lugar del CCQ)
   if (!cols.includes('lan')) db.exec('ALTER TABLE estaciones ADD COLUMN lan TEXT');
   if (!cols.includes('modelo')) db.exec('ALTER TABLE estaciones ADD COLUMN modelo TEXT');
   for (const c of ['cap_bajada REAL', 'cap_subida REAL', 'bytes_bajada INTEGER', 'bytes_subida INTEGER', 'bytes_ts INTEGER', 'bps_bajada INTEGER', 'bps_subida INTEGER']) {
@@ -173,13 +179,14 @@ function historial(id, horas = 24) {
 
 // Equipos (CPE) conectados a un AP: se guardan por MAC para poder vincularlos con clientes.
 function guardarEstaciones(antenaId, lista, t) {
-  const up = db.prepare(`INSERT INTO estaciones (antena_id, mac, nombre, ip, senal, senal_remota, ccq, calidad, distancia, tx, rx, lan, modelo, conectada, visto)
-    VALUES (@antena_id, @mac, @nombre, @ip, @senal, @senal_remota, @ccq, @calidad, @distancia, @tx, @rx, @lan, @modelo, 1, @visto)
+  const up = db.prepare(`INSERT INTO estaciones (antena_id, mac, nombre, ip, senal, senal_remota, ccq, enlace, calidad, distancia, tx, rx, lan, modelo, conectada, visto)
+    VALUES (@antena_id, @mac, @nombre, @ip, @senal, @senal_remota, @ccq, @enlace, @calidad, @distancia, @tx, @rx, @lan, @modelo, 1, @visto)
     ON CONFLICT(mac) DO UPDATE SET antena_id = excluded.antena_id, nombre = excluded.nombre, ip = COALESCE(NULLIF(excluded.ip, ''), ip),
-      senal = excluded.senal, senal_remota = excluded.senal_remota, ccq = excluded.ccq, calidad = excluded.calidad, distancia = excluded.distancia,
+      senal = excluded.senal, senal_remota = excluded.senal_remota, ccq = excluded.ccq, enlace = excluded.enlace, calidad = excluded.calidad, distancia = excluded.distancia,
       tx = excluded.tx, rx = excluded.rx, lan = COALESCE(excluded.lan, lan), modelo = COALESCE(excluded.modelo, modelo), conectada = 1, visto = excluded.visto`);
   const macs = [];
-  const prev = db.prepare('SELECT bytes_bajada, bytes_subida, bytes_ts FROM estaciones WHERE mac = ?');
+  const prev = db.prepare('SELECT bytes_bajada, bytes_subida, bytes_ts, conectada, antena_id, cliente_id FROM estaciones WHERE mac = ?');
+  const evento = db.prepare('INSERT INTO estacion_eventos (antena_id, mac, cliente_id, tipo, ts, senal) VALUES (?, ?, ?, ?, ?, ?)');
   const tasa = db.prepare('UPDATE estaciones SET cap_bajada = ?, cap_subida = ?, bytes_bajada = ?, bytes_subida = ?, bytes_ts = ?, bps_bajada = ?, bps_subida = ? WHERE mac = ?');
   for (const e of lista) {
     if (!e.mac) continue;
@@ -189,12 +196,31 @@ function guardarEstaciones(antenaId, lista, t) {
     const dt = p && p.bytes_ts ? t - p.bytes_ts : 0;
     const bps = (a, b) => (dt > 10 && a != null && b != null && b >= a ? Math.round((b - a) * 8 / dt) : null);
     e._bps = [p ? bps(p.bytes_bajada, e.bytes_bajada) : null, p ? bps(p.bytes_subida, e.bytes_subida) : null];
-    up.run({ antena_id: antenaId, mac, nombre: e.nombre || null, ip: e.ip && e.ip !== '0.0.0.0' ? e.ip : null, senal: e.senal, senal_remota: e.senal_remota, ccq: e.ccq,
+    // Se conectó (era nueva, estaba desconectada o se pasó a este AP)
+    if (!p || !p.conectada || p.antena_id !== antenaId) evento.run(antenaId, mac, p ? p.cliente_id : null, p && p.conectada && p.antena_id !== antenaId ? 'cambio' : 'conecta', t, e.senal ?? null);
+    up.run({ antena_id: antenaId, mac, nombre: e.nombre || null, ip: e.ip && e.ip !== '0.0.0.0' ? e.ip : null, senal: e.senal, senal_remota: e.senal_remota, ccq: e.ccq, enlace: e.enlace ?? null,
       calidad: e.calidad, distancia: e.distancia, tx: e.tx, rx: e.rx, lan: e.lan && e.lan.length ? JSON.stringify(e.lan) : null, modelo: e.modelo || null, visto: t });
     tasa.run(e.cap_bajada, e.cap_subida, e.bytes_bajada, e.bytes_subida, t, e._bps[0], e._bps[1], mac);
     delete e._bps;
   }
-  db.prepare(`UPDATE estaciones SET conectada = 0 WHERE antena_id = ? AND mac NOT IN (${macs.map(() => '?').join(',') || "''"})`).run(antenaId, ...macs);
+  // Las que estaban conectadas a este AP y ya no aparecen: se desconectaron
+  const fuera = `antena_id = ? AND conectada = 1 AND mac NOT IN (${macs.map(() => '?').join(',') || "''"})`;
+  for (const x of db.prepare(`SELECT mac, cliente_id, senal FROM estaciones WHERE ${fuera}`).all(antenaId, ...macs)) evento.run(antenaId, x.mac, x.cliente_id, 'desconecta', t, x.senal ?? null);
+  db.prepare(`UPDATE estaciones SET conectada = 0 WHERE ${fuera}`).run(antenaId, ...macs);
+}
+// Cuándo se conectó y se desconectó (de un AP o de una antena de cliente por su MAC)
+function historialConexiones({ antenaId, mac, desde } = {}, limite = 60) {
+  const w = [], p = [];
+  if (antenaId) { w.push('v.antena_id = ?'); p.push(antenaId); }
+  if (mac) { w.push('v.mac = ?'); p.push(String(mac).toUpperCase()); }
+  if (desde) { w.push('v.ts >= ?'); p.push(desde); }
+  return db.prepare(`SELECT v.*, e.nombre equipo, a.nombre ap, c.codigo, c.nombre cliente FROM estacion_eventos v LEFT JOIN estaciones e ON e.mac = v.mac
+    LEFT JOIN antenas a ON a.id = v.antena_id LEFT JOIN clientes c ON c.id = COALESCE(v.cliente_id, e.cliente_id)
+    ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY v.ts DESC, v.id DESC LIMIT ?`).all(...p, limite);
+}
+// Cuántas veces se cayó en las últimas 24 h (para marcar las antenas que se desconectan mucho)
+function caidas24h(mac) {
+  return db.prepare("SELECT COUNT(*) n FROM estacion_eventos WHERE mac = ? AND tipo = 'desconecta' AND ts >= ?").get(String(mac).toUpperCase(), Math.floor(Date.now() / 1000) - 86400).n;
 }
 
 // Sugiere el cliente de un equipo: por IP, por usuario PPPoE o por nombre igual al del equipo.
@@ -307,4 +333,4 @@ function zonasDe(a) {
 const visible = (a, zonas) => !zonas || [...zonasDe(a)].some((z) => zonas.includes(z));
 
 const crudos = new Map();
-module.exports = { rolDeEquipo, reiniciarEstacion, reiniciar, vivo, zonasDe, visible, leerLan, crudos, guardarEstaciones, sugerirCliente, vincular, estacionesDe, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };
+module.exports = { historialConexiones, caidas24h, rolDeEquipo, reiniciarEstacion, reiniciar, vivo, zonasDe, visible, leerLan, crudos, guardarEstaciones, sugerirCliente, vincular, estacionesDe, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };

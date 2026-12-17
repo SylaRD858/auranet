@@ -71,6 +71,13 @@ function tasa(idx, nss, ancho) {
   const r = t[Math.min(Number(idx), 9)];
   return r ? Math.round(r * (Number(nss) || 1)) : null;
 }
+// Calidad del enlace para los equipos AC (airOS 8 ya no da CCQ): qué tan cerca va su velocidad real de la máxima posible
+// para ese ancho de canal con 2 cadenas (como medía el CCQ). 100% = va a lo máximo.
+function calidadEnlace(tx, rx, ancho) {
+  const max = tasa(9, 2, ancho), v = [tx, rx].map(Number).filter((x) => x > 0);
+  if (!max || !v.length) return null;
+  return Math.min(100, Math.round(v.reduce((a, b) => a + b, 0) / v.length / max * 100));
+}
 const kbpsAMbps = (v) => (num(v) ? Math.round(num(v) / 100) / 10 : null);
 
 function normalizar(st, estaciones, version) {
@@ -95,6 +102,7 @@ function normalizar(st, estaciones, version) {
     if (num(r.distance)) e.distancia = num(r.distance);
     if (e.tx == null && s.tx_idx != null) e.tx = tasa(s.tx_idx, s.tx_nss, w.chanbw);
     if (e.rx == null && s.rx_idx != null) e.rx = tasa(s.rx_idx, s.rx_nss, w.chanbw);
+    e.enlace = e.ccq == null ? calidadEnlace(e.tx, e.rx, w.chanbw) : null;
     return e;
   });
   // Señal del enlace: en estación es la del AP (sta[0]); en airOS 6 viene en wireless.signal.
@@ -105,7 +113,11 @@ function normalizar(st, estaciones, version) {
     : sta0 && !esAp && sta0.ccq != null ? (num(sta0.ccq) > 100 ? num(sta0.ccq) / 10 : num(sta0.ccq))
     : esAp && conCcq.length ? Math.round(conCcq.reduce((a, e) => a + e.ccq, 0) / conCcq.length) : null;
   const pol = w.polling || (sta0 && sta0.airmax) || {};
+  const conEnl = lista.filter((e) => e.enlace != null);
+  const txL = num(w.txrate) ?? (sta0 ? num(sta0.tx_rate) ?? tasa(sta0.tx_idx, sta0.tx_nss, w.chanbw) : null), rxL = num(w.rxrate) ?? (sta0 ? num(sta0.rx_rate) ?? tasa(sta0.rx_idx, sta0.rx_nss, w.chanbw) : null);
+  const enlace = ccq != null ? null : !esAp ? calidadEnlace(txL, rxL, w.chanbw) : conEnl.length ? Math.round(conEnl.reduce((a, e) => a + e.enlace, 0) / conEnl.length) : null;
   return {
+    enlace,
     version,
     nombre_equipo: h.hostname || '',
     modelo: h.devmodel || h.model || '',
@@ -212,4 +224,4 @@ function calificar(s) {
   return { txt: 'Mala', clase: 'suspendido' };
 }
 
-module.exports = { leer, normalizar, calificar, muestrear, tasa, reiniciar };
+module.exports = { leer, normalizar, calificar, muestrear, tasa, calidadEnlace, reiniciar };

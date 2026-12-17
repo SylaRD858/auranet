@@ -22,7 +22,7 @@
 <div class="stats">
   <div class="stat"><span class="bola b-<%= cal.clase === 'activo' ? 'verde' : cal.clase === 'atraso' ? 'ambar' : 'rojo' %>"><%- icono('Signal') %></span><div><div class="num"><%= d.senal ?? '—' %> dBm</div><div class="lbl">Señal · <%= cal.txt %></div></div></div>
   <div class="stat"><span class="bola b-azul"><%- icono('Waves') %></span><div><div class="num"><%= d.ruido ?? '—' %> dBm</div><div class="lbl">Ruido<%= d.senal != null && d.ruido != null ? ' · SNR ' + (d.senal - d.ruido) + ' dB' : '' %></div></div></div>
-  <div class="stat"><span class="bola b-azul"><%- icono('Gauge') %></span><div><div class="num"><%= d.ccq != null ? Math.round(d.ccq) + '%' : '—' %></div><div class="lbl">CCQ<%= d.ccq == null ? ' (este firmware no lo da)' : a.tipo === 'ap' && d.ccq != null ? ' (promedio)' : '' %></div></div></div>
+  <div class="stat"><span class="bola b-azul"><%- icono('Gauge') %></span><div><div class="num"><%= d.ccq != null ? Math.round(d.ccq) + '%' : d.enlace != null ? d.enlace + '%' : '—' %></div><div class="lbl"><%= d.ccq != null ? 'CCQ' + (a.tipo === 'ap' ? ' (promedio)' : '') : d.enlace != null ? 'Calidad del enlace' + (a.tipo === 'ap' ? ' (promedio)' : '') + ' · en AC no hay CCQ' : 'CCQ (este firmware no lo da)' %></div></div></div>
   <% if (d.calidad != null) { %><div class="stat"><span class="bola b-azul"><%- icono('Activity') %></span><div><div class="num"><%= d.calidad %>%</div><div class="lbl">Calidad airMAX<%= d.capacidad != null ? ' · capacidad ' + d.capacidad + '%' : '' %></div></div></div><% } %>
   <% if (d.calidad == null && d.cap_bajada) { %><div class="stat"><span class="bola b-azul"><%- icono('Gauge') %></span><div><div class="num"><%= d.cap_bajada %> / <%= d.cap_subida ?? '—' %></div><div class="lbl">Capacidad airMAX ↓/↑ (Mbps)</div></div></div><% } %>
   <% if (d.tx || d.rx) { %><div class="stat"><span class="bola b-verde"><%- icono('ArrowDownUp') %></span><div><div class="num" id="v-tasa"><%= d.tx ?? '—' %> / <%= d.rx ?? '—' %></div><div class="lbl">Velocidad del enlace TX / RX (Mbps)</div></div></div><% } %>
@@ -40,6 +40,17 @@
   <% if (a.tipo === 'ap' || (d && d.modo === 'ap')) { %>
   <div class="tarjeta"><div class="cab"><%- icono('Users') %><h2>Conectados a esta antena (<%= estaciones.filter(e => e.conectada).length %>)</h2></div><div class="cuerpo sin tabla-scroll">
     <%- include('partials/estaciones', { lista: estaciones, calificar, clientes, antenaId: a.id }) %></div></div>
+  <% } %>
+  <% if (typeof historial !== 'undefined' && historial && historial.length) { const hoy0 = Date.now() / 1000 - 86400, caen = {}; historial.filter(v => v.tipo === 'desconecta' && v.ts >= hoy0).forEach(v => { caen[v.mac] = (caen[v.mac] || 0) + 1; }); const muchas = Object.entries(caen).filter(([, n]) => n >= 3); %>
+  <div class="tarjeta"><div class="cab"><%- icono('History') %><h2>Conexiones y desconexiones</h2><span class="ayuda" style="margin-left:auto">se revisa cada vez que se lee el AP</span></div><div class="cuerpo">
+    <% if (muchas.length) { %><div class="aviso error" style="margin-bottom:8px"><div><b>Se desconectan mucho (24 h):</b> <%= muchas.map(([m, n]) => { const v = historial.find(x => x.mac === m); return (v.cliente ? v.codigo + ' ' + v.cliente : v.equipo || m) + ' (' + n + ' veces)'; }).join(', ') %></div></div><% } %>
+    <div style="max-height:320px;overflow:auto">
+    <% historial.forEach(v => { %><div style="display:flex;gap:8px;align-items:baseline;padding:4px 0;border-bottom:1px solid var(--borde);font-size:13px">
+      <span style="color:<%= v.tipo === 'desconecta' ? 'var(--rojo)' : 'var(--verde)' %>;white-space:nowrap"><%= v.tipo === 'desconecta' ? '● Se desconectó' : v.tipo === 'cambio' ? '● Se pasó aquí' : '● Se conectó' %></span>
+      <span style="flex:1;min-width:0"><% if (v.cliente_id || v.codigo) { %><a href="/clientes/<%= v.cliente_id %>"><%= v.codigo %> <%= v.cliente %></a><% } else { %><%= v.equipo || v.mac %><% } %><%= v.senal != null ? ' · ' + v.senal + ' dBm' : '' %></span>
+      <span class="ayuda" style="white-space:nowrap"><%= new Date(v.ts * 1000).toLocaleString('es-DO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) %></span></div><% }) %>
+    </div>
+  </div></div>
   <% } %>
 </div>
 <div class="tarjeta ficha"><div class="cab"><%- icono('Info') %><h2>Equipo</h2></div><div class="cuerpo"><dl>

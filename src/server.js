@@ -1021,7 +1021,8 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   // Se sugiere el plan que le sigue al suyo (el primero más rápido)
   const planActual = c.plan_id ? db.prepare('SELECT * FROM planes WHERE id = ?').get(c.plan_id) : null;
   const planSugerido = planActual ? planesPrueba.find((p) => velocidad(p.bajada) > velocidad(planActual.bajada) || (velocidad(p.bajada) === velocidad(planActual.bajada) && velocidad(p.subida) > velocidad(planActual.subida))) || null : null;
-  const estCliente = tiene(req, 'antenas.ver') ? db.prepare(`SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?`).all(c.id) : [];
+  const estCliente = tiene(req, 'antenas.ver') ? db.prepare(`SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?`).all(c.id)
+    .map((e) => ({ ...e, historial: ant.historialConexiones({ mac: e.mac }, 12), caidas: ant.caidas24h(e.mac) })) : [];
   const onus = tiene(req, 'olt.ver') ? db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.cliente_id = ?').all(c.id)
     .map((u) => ({ ...u, hist: olt.historial(u.id, 24) })) : [];
   // ONU sin cliente, para vincular desde la ficha
@@ -1915,7 +1916,7 @@ app.get('/antenas/:id', permiso('antenas.ver'), (req, res) => {
   if (!a) return res.redirect('/antenas');
   const horas = { '24h': 24, '7d': 168, '30d': 720 }[req.query.rango] || 24;
   res.render('antena', { routers: db.prepare('SELECT id, nombre FROM routers ORDER BY nombre').all(), a, d: a.ultima ? JSON.parse(a.ultima) : null, hist: ant.historial(a.id, horas), rango: req.query.rango || '24h', calificar: ant.calificar,
-    estaciones: ant.estacionesDe(a.id), clientes: db.prepare(`SELECT id, codigo, nombre FROM clientes c WHERE estado != 'retirado' ${zonaSql(req)} ORDER BY nombre`).all(),
+    estaciones: ant.estacionesDe(a.id), historial: a.tipo === 'ap' ? ant.historialConexiones({ antenaId: a.id }, 60) : [], clientes: db.prepare(`SELECT id, codigo, nombre FROM clientes c WHERE estado != 'retirado' ${zonaSql(req)} ORDER BY nombre`).all(),
     vigilada: ['ap', 'ptp'].includes(a.tipo), caida: caidas.caidoDesde('antena', a.id), historialCaidas: caidas.historial('antena', a.id, 15), disp: caidas.resumen('antena', a.id, 30) });
 });
 app.get('/antenas/:id/vivo', permiso('antenas.ver'), async (req, res) => {
