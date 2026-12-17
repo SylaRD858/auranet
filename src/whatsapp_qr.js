@@ -70,7 +70,10 @@ async function recibir(emp, c, ev) {
     const msg = m.message || {};
     const cont = msg.ephemeralMessage ? msg.ephemeralMessage.message : msg.viewOnceMessage ? msg.viewOnceMessage.message : msg;
     let tipo = 'texto', texto = cont.conversation || (cont.extendedTextMessage && cont.extendedTextMessage.text) || null, media = null;
-    if (cont.imageMessage) {
+    if (cont.audioMessage) {
+      tipo = 'audio'; texto = null;
+      try { const B = await libreria(); const buf = await B.downloadMediaMessage(m, 'buffer', {}); media = wa.guardarMedia(k.id, buf, 'ogg'); } catch { /* sin audio */ }
+    } else if (cont.imageMessage) {
       tipo = 'imagen'; texto = cont.imageMessage.caption || null;
       try { const B = await libreria(); const buf = await B.downloadMediaMessage(m, 'buffer', {}); media = wa.guardarMedia(k.id, buf); } catch { /* sin foto */ }
     } else if (!texto) {
@@ -99,6 +102,18 @@ async function enviarTexto(emp, jid, texto) {
   return id || null;
 }
 
+// Nota de voz: "grabando audio…" un momento y después el audio
+async function enviarAudio(emp, jid, audio) {
+  const c = conexiones.get(String(emp));
+  if (!c || !c.sock || c.estado !== 'conectado') throw new Error('WhatsApp no está conectado.');
+  try { await c.sock.sendPresenceUpdate('recording', jid); } catch { /* nada */ }
+  await esperar(process.env.WA_SIN_ESPERA ? 0 : 2500 + Math.random() * 1500);
+  try { await c.sock.sendPresenceUpdate('paused', jid); } catch { /* nada */ }
+  const r = await c.sock.sendMessage(jid, { audio, mimetype: 'audio/ogg; codecs=opus', ptt: true });
+  const id = r && r.key && r.key.id; if (id) c.propios.add(id);
+  return id || null;
+}
+
 async function desconectar(emp, { cerrarSesion = false } = {}) {
   emp = String(emp);
   const c = conexiones.get(emp);
@@ -117,4 +132,4 @@ async function iniciarTodas() {
   }
 }
 
-module.exports = { conectar, desconectar, estadoDe, enviarTexto, iniciarTodas, recibir, _crear: (f) => { crear = f; }, _conexiones: conexiones };
+module.exports = { conectar, desconectar, estadoDe, enviarTexto, enviarAudio, iniciarTodas, recibir, _crear: (f) => { crear = f; }, _conexiones: conexiones };

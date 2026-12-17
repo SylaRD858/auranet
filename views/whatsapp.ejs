@@ -21,13 +21,23 @@
   .wa-m img { max-width: 220px; border-radius: 8px; display: block; cursor: zoom-in; }
   .wa-pie { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--borde); }
   .wa-pie textarea { flex: 1; resize: none; min-height: 42px; max-height: 120px; }
+  .wa-m audio { display: block; max-width: 240px; height: 36px; margin-bottom: 4px; }
+  .pia { position: fixed; right: 16px; bottom: 16px; width: min(420px, calc(100vw - 24px)); height: min(560px, calc(100vh - 100px)); background: #fff; border: 1px solid var(--borde); border-radius: 14px; box-shadow: 0 10px 30px #0003; display: flex; flex-direction: column; z-index: 60; }
+  .pia[hidden] { display: none; }
+  .pia .wa-msgs { background: #f8fafc; }
+  .pia .wa-m a { font-weight: 600; }
   .wa-vacio { margin: auto; color: #64748b; text-align: center; padding: 20px; }
   @media (max-width: 800px) { .wa { grid-template-columns: 1fr; height: auto; } .wa.abierto .wa-lista { display: none; } .wa:not(.abierto) .wa-chat { display: none; } .wa-chat { height: calc(100vh - 130px); } }
 </style>
 <% if (!listo) { %><div class="aviso"><div>WhatsApp no está conectado ahora mismo (si es por QR, puede que el teléfono esté sin internet o lo desvincularon). <% if (puede('config.gestionar')) { %><a href="/whatsapp/configuracion">Configúralo aquí</a>.<% } else { %>Pídele al administrador que lo configure.<% } %></div></div><% } %>
 <div class="wa" id="wa">
-  <div class="wa-lista"><div class="wa-cab"><h3>Chats</h3><span class="ayuda" id="wa-pend"></span></div><div class="items" id="wa-items"><div class="wa-vacio">Cargando…</div></div></div>
+  <div class="wa-lista"><div class="wa-cab"><h3>Chats</h3><span class="ayuda" id="wa-pend"></span><button type="button" class="btn peq" id="pia-abrir"><%- icono('Sparkles') %>Pregúntale a la IA</button></div><div class="items" id="wa-items"><div class="wa-vacio">Cargando…</div></div></div>
   <div class="wa-chat" id="wa-chat"><div class="wa-vacio">Elige un chat</div></div>
+</div>
+<div class="pia" id="pia" hidden>
+  <div class="wa-cab"><h3><%- icono('Sparkles') %> Pregúntale a la IA</h3><button type="button" class="btn peq" id="pia-cerrar" aria-label="Cerrar">✕</button></div>
+  <div class="wa-msgs" id="pia-msgs"><div class="wa-m sis">Pregúntale qué hizo en WhatsApp: "¿Qué hiciste hoy?", "¿Quién reportó pagos?", "¿Hubo alguien molesto?". Solo consulta: desde aquí no le escribe a nadie. Ve los últimos 7 días.</div></div>
+  <form class="wa-pie" id="pia-f"><textarea placeholder="Escribe tu pregunta…" rows="1"></textarea><button class="btn prim">Preguntar</button></form>
 </div>
 <script>
 (function () {
@@ -57,7 +67,7 @@
       + '<div class="wa-msgs" id="wa-msgs">' + d.mensajes.map((m) => {
         if (m.de === 'sistema') return '<div class="wa-m sis">' + esc(m.texto) + '</div>';
         const cls = m.de === 'cliente' ? '' : m.de === 'ia' ? ' ia' : ' yo';
-        return '<div class="wa-m' + cls + '">' + (m.media ? '<img src="/whatsapp/media/' + encodeURIComponent(m.media) + '" alt="foto" data-g>' : '') + esc(m.texto || (m.tipo === 'imagen' ? '' : '')) + '<small>' + (m.de === 'ia' ? 'IA · ' : m.de === 'humano' ? esc(m.usuario || 'Equipo') + ' · ' : '') + dia(m.creado) + ' ' + hora(m.creado) + (m.estado === 'error' ? ' · <b style="color:#b91c1c" title="' + esc(m.error) + '">no se envió</b>' : m.estado === 'read' ? ' · ✓✓ leído' : m.estado === 'delivered' ? ' · ✓✓' : '') + '</small></div>';
+        return '<div class="wa-m' + cls + '">' + (m.media ? (m.tipo === 'audio' ? '<audio controls preload="none" src="/whatsapp/media/' + encodeURIComponent(m.media) + '"></audio>' : '<img src="/whatsapp/media/' + encodeURIComponent(m.media) + '" alt="foto" data-g>') : '') + (m.tipo === 'audio' ? '🎤 ' : '') + esc(m.texto && m.texto !== '[audio]' ? m.texto : (m.tipo === 'audio' ? 'Nota de voz' : '')) + '<small>' + (m.de === 'ia' ? 'IA · ' : m.de === 'humano' ? esc(m.usuario || 'Equipo') + ' · ' : '') + dia(m.creado) + ' ' + hora(m.creado) + (m.estado === 'error' ? ' · <b style="color:#b91c1c" title="' + esc(m.error) + '">no se envió</b>' : m.estado === 'read' ? ' · ✓✓ leído' : m.estado === 'delivered' ? ' · ✓✓' : '') + '</small></div>';
       }).join('') + '</div>'
       + (c.abierta ? '<form class="wa-pie" id="wa-f"><textarea placeholder="Escribe tu respuesta…" rows="1"></textarea><button class="btn prim">Enviar</button></form>' : '<div class="wa-pie ayuda">Pasaron más de 24 horas desde su último mensaje: WhatsApp no deja escribirle hasta que vuelva a escribir.</div>');
     const ms = document.getElementById('wa-msgs'); ms.scrollTop = ms.scrollHeight;
@@ -69,6 +79,24 @@
     const v = document.getElementById('wa-volver'); if (window.innerWidth <= 800) { v.style.display = ''; v.onclick = () => { abierto = null; document.getElementById('wa').classList.remove('abierto'); lista(); }; }
   }
   function alertar(t) { const d = document.createElement('div'); d.className = 'aviso error'; d.innerHTML = '<div>' + esc(t) + '</div>'; document.querySelector('.contenido, main, body').prepend(d); setTimeout(() => d.remove(), 8000); }
+  // ---- Pregúntale a la IA (no se guarda: al cerrar la página empieza de nuevo) ----
+  const pia = document.getElementById('pia'), pm = document.getElementById('pia-msgs'), pf = document.getElementById('pia-f'), pt = pf.querySelector('textarea'), previas = [];
+  document.getElementById('pia-abrir').onclick = () => { pia.hidden = false; pt.focus(); };
+  document.getElementById('pia-cerrar').onclick = () => { pia.hidden = true; };
+  const enlaces = (t) => esc(t).replace(/\[\[chat:(\d+)\|([^\]]+)\]\]/g, (_, id, n) => '<a href="/whatsapp?chat=' + id + '" data-chat="' + id + '">' + n + '</a>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  const burbuja = (cls, html) => { const d = document.createElement('div'); d.className = 'wa-m' + cls; d.innerHTML = html; pm.append(d); pm.scrollTop = pm.scrollHeight; return d; };
+  pt.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); pf.requestSubmit(); } };
+  pf.onsubmit = async (e) => {
+    e.preventDefault(); const q = pt.value.trim(); if (!q) return;
+    burbuja(' yo', esc(q)); pt.value = ''; pt.disabled = true;
+    const espera = burbuja('', '<span class="ayuda">Pensando…</span>');
+    const r = await post('/whatsapp/preguntar', { pregunta: q, previas }).catch(() => ({ error: 'No se pudo conectar' }));
+    pt.disabled = false; pt.focus();
+    if (r.error) { espera.className = 'wa-m sis'; espera.textContent = r.error; return; }
+    espera.className = 'wa-m ia'; espera.innerHTML = enlaces(r.texto);
+    previas.push({ rol: 'yo', texto: q }, { rol: 'ia', texto: r.texto });
+    espera.querySelectorAll('[data-chat]').forEach((a) => (a.onclick = (ev) => { ev.preventDefault(); abierto = Number(a.dataset.chat); ultimo = ''; chat(); lista(); if (window.innerWidth <= 800) pia.hidden = true; }));
+  };
   lista(); chat();
   setInterval(() => { lista(); chat(); }, 5000);
 })();
