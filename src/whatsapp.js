@@ -297,11 +297,21 @@ async function graph(ruta, { token, metodo = 'GET', cuerpo } = {}) {
   if (!r.ok || j.error) throw new Error((j.error && (j.error.error_user_msg || j.error.message)) || 'Meta respondió ' + r.status);
   return j;
 }
+// Busca la cuenta de WhatsApp Business (WABA) a la que el usuario dio permiso
+async function wabaDelToken(token, a) {
+  const dbg = await graph(`debug_token?input_token=${encodeURIComponent(token)}`, { token: `${a.appId}|${a.secreto}` });
+  const sc = ((dbg.data && dbg.data.granular_scopes) || []).find((x) => x.scope === 'whatsapp_business_management' && (x.target_ids || []).length);
+  if (sc) return sc.target_ids[sc.target_ids.length - 1];
+  return null;
+}
 async function conectarCoexistencia({ code, waba_id, phone_number_id }) {
   const a = appMeta(); if (!a.lista) throw new Error('Falta configurar la app de Meta del sistema');
-  if (!code || !waba_id) throw new Error('Meta no devolvió los datos de la conexión. Intenta de nuevo.');
+  if (!code) throw new Error('Meta no devolvió los datos de la conexión. Intenta de nuevo.');
   const tk = await graph(`oauth/access_token?client_id=${encodeURIComponent(a.appId)}&client_secret=${encodeURIComponent(a.secreto)}&code=${encodeURIComponent(code)}`);
   const token = tk.access_token; if (!token) throw new Error('Meta no dio el permiso de acceso');
+  // A veces la ventana de Meta no avisa qué cuenta se eligió: se busca en los permisos que dio
+  if (!waba_id) waba_id = await wabaDelToken(token, a).catch(() => null);
+  if (!waba_id) throw new Error('Meta no dijo qué cuenta de WhatsApp elegiste. Vuelve a conectar y en la ventana de Meta elige tu número de la app WhatsApp Business.');
   let phoneId = phone_number_id, numero = null;
   const nums = await graph(`${waba_id}/phone_numbers?fields=id,display_phone_number,verified_name`, { token }).catch(() => ({ data: [] }));
   const n = (nums.data || []).find((x) => !phoneId || x.id === phoneId) || (nums.data || [])[0];
