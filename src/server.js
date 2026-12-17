@@ -339,6 +339,9 @@ function datosAviso() {
 const empresaAviso = (req) => { const e = Number((req.query && req.query.e) || (req.body && req.body.e)) || (req.session && req.session.empresaId) || null; return e && empresas().some((x) => x.id === e) ? e : null; };
 app.get(['/aviso', '/suspendido'], (req, res) => conEmpresa(empresaAviso(req), () => res.render('aviso', { ...datosAviso(), consulta: null, buscado: '', empresaAviso: empresaAviso(req), staff: !!req.usuario })));
 app.post('/aviso', (req, res) => conEmpresa(empresaAviso(req), () => avisoConsulta(req, res)));
+// ---------- páginas legales públicas (las pide Meta para la app de WhatsApp) ----------
+// Sin ?e= salen con los datos de la empresa principal (dueña de la app de Meta)
+app.get(['/privacidad', '/condiciones', '/eliminar-datos'], (req, res) => conEmpresa(empresaAviso(req), () => res.render('legal', { cfg: config(), pagina: req.path.slice(1), hoy: fmtFecha('2026-12-17') })));
 function avisoConsulta(req, res) {
   const d = datosAviso();
   if (d.cfg.sus_consulta !== '1') return res.redirect('/aviso');

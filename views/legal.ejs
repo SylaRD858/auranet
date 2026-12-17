@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<% const E = cfg.nombre_empresa || 'La empresa'; const R = cfg.fac_razon_social || E;
+   const contacto = [cfg.fac_email ? 'correo ' + cfg.fac_email : '', cfg.fac_telefono ? 'teléfono o WhatsApp ' + cfg.fac_telefono : ''].filter(Boolean).join(' o ') || 'los medios de contacto de ' + E;
+   const titulos = { privacidad: 'Política de privacidad', condiciones: 'Condiciones del servicio', 'eliminar-datos': 'Cómo pedir que se borren tus datos' }; %>
+<title><%= titulos[pagina] %> · <%= E %></title><link rel="icon" href="/static/favicon.png"><link rel="stylesheet" href="/static/app.css?v=<%= typeof verQ !== 'undefined' ? verQ : '' %>">
+<style>
+  .lg { max-width: 760px; margin: 0 auto; padding: 24px 18px 48px; line-height: 1.6; }
+  .lg h1 { font-size: 26px; margin: 0 0 4px; }
+  .lg h2 { font-size: 18px; margin: 22px 0 6px; }
+  .lg nav { display: flex; gap: 14px; flex-wrap: wrap; margin: 10px 0 18px; font-size: 14px; }
+  .lg nav a.act { font-weight: 700; text-decoration: none; }
+</style></head>
+<body>
+<div class="portal-top"><div class="in"><div class="marca"><img src="/static/icono.png" class="logo-img" alt=""><%= E %></div></div></div>
+<div class="lg">
+  <h1><%= titulos[pagina] %></h1>
+  <div class="ayuda"><%= R %><%= cfg.fac_rnc ? ' · RNC ' + cfg.fac_rnc : '' %><%= cfg.fac_oficina ? ' · ' + cfg.fac_oficina : '' %></div>
+  <nav>
+    <a href="/privacidad" class="<%= pagina === 'privacidad' ? 'act' : '' %>">Privacidad</a>
+    <a href="/condiciones" class="<%= pagina === 'condiciones' ? 'act' : '' %>">Condiciones</a>
+    <a href="/eliminar-datos" class="<%= pagina === 'eliminar-datos' ? 'act' : '' %>">Borrar mis datos</a>
+  </nav>
+
+<% if (pagina === 'privacidad') { %>
+  <p><%= R %> ("<%= E %>") ofrece servicio de internet y atiende a sus clientes por WhatsApp, correo y su portal web. Aquí explicamos qué datos usamos y para qué.</p>
+  <h2>Qué datos guardamos</h2>
+  <p>Nombre, cédula o RNC, teléfono, correo, dirección y ubicación de la instalación, plan contratado, facturas y pagos, datos técnicos del servicio (equipos, consumo, conexión) y los mensajes que nos envías por WhatsApp u otros medios.</p>
+  <h2>Para qué los usamos</h2>
+  <p>Para darte el servicio, instalarlo y repararlo, facturar y cobrar, avisarte de facturas, pagos, cortes o averías, y responder tus consultas. Algunas respuestas por WhatsApp pueden darse con ayuda de un asistente automático.</p>
+  <h2>WhatsApp</h2>
+  <p>Si nos escribes por WhatsApp o conectamos nuestro número a través de la plataforma de WhatsApp Business de Meta, recibimos tu número, tu nombre de perfil y el contenido de los mensajes. Solo los usamos para atenderte.</p>
+  <h2>Con quién los compartimos</h2>
+  <p>No vendemos tus datos. Solo los compartimos con los servicios que necesitamos para operar (por ejemplo, Meta/WhatsApp para enviar mensajes, el correo electrónico y el alojamiento del sistema) o cuando la ley lo exige.</p>
+  <h2>Cuánto tiempo los guardamos</h2>
+  <p>Mientras seas cliente y el tiempo que exijan las leyes fiscales y comerciales para las facturas y pagos.</p>
+  <h2>Tus derechos</h2>
+  <p>Puedes pedir ver, corregir o borrar tus datos escribiéndonos por <%= contacto %>. Mira <a href="/eliminar-datos">cómo pedir que se borren tus datos</a>.</p>
+<% } else if (pagina === 'condiciones') { %>
+  <p>Estas condiciones aplican al uso de los canales de atención de <%= E %> (WhatsApp, correo y portal web) y al servicio de internet que contratas.</p>
+  <h2>El servicio</h2>
+  <p>El plan, precio, fecha de pago y condiciones de instalación son los acordados al contratar. Los pagos tardíos pueden causar la suspensión del servicio hasta que se ponga al día, según el aviso que te enviamos.</p>
+  <h2>Canales de atención</h2>
+  <p>Al escribirnos por WhatsApp aceptas recibir respuestas y avisos sobre tu cuenta (facturas, pagos, cortes y averías). Puedes pedir que no te enviemos avisos en cualquier momento.</p>
+  <h2>Uso correcto</h2>
+  <p>No se permite usar el servicio para actividades ilegales, para dañar la red ni para enviar mensajes abusivos a nuestro personal.</p>
+  <h2>Cambios</h2>
+  <p>Podemos actualizar estas condiciones; la versión vigente es siempre la publicada en esta página.</p>
+  <h2>Contacto</h2>
+  <p>Para cualquier duda, escríbenos por <%= contacto %>.</p>
+<% } else { %>
+  <p>Puedes pedir que <%= E %> borre tus datos personales, incluidos los mensajes de WhatsApp.</p>
+  <h2>Cómo pedirlo</h2>
+  <ol>
+    <li>Escríbenos por <%= contacto %>.</li>
+    <li>Pon: <b>"Quiero que borren mis datos"</b>, tu nombre y el teléfono con el que nos escribes.</li>
+    <li>Te confirmaremos que eres tú y borraremos tus datos en un plazo de hasta 30 días.</li>
+  </ol>
+  <h2>Qué se borra y qué no</h2>
+  <p>Borramos tus mensajes, tus datos de contacto y los datos técnicos de tu servicio. Las facturas y pagos se guardan solo el tiempo que exige la ley; si sigues siendo cliente, necesitamos tus datos para darte el servicio.</p>
+<% } %>
+  <p class="ayuda" style="margin-top:28px">Última actualización: <%= hoy %></p>
+</div>
+</body></html>
