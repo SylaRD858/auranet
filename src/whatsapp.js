@@ -59,6 +59,7 @@ function guardar(chatId, m) {
   const r = db.prepare('INSERT OR IGNORE INTO wa_mensajes (chat_id, de, tipo, texto, media, wa_id, estado, error, usuario_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(chatId, m.de, m.tipo || 'texto', m.texto || null, m.media || null, m.wa_id || null, m.estado || null, m.error || null, m.usuario_id || null);
   if (!r.changes) return null; // ya estaba (Meta reintenta)
+  if (m.de === 'sistema' && !/^🧾/.test(m.texto || '')) return Number(r.lastInsertRowid); // las notas del sistema no tapan el último mensaje
   db.prepare("UPDATE wa_chats SET ultimo = datetime('now','localtime'), ultimo_texto = ? WHERE id = ?").run(String(m.tipo === 'audio' ? '🎤 ' + (m.texto && m.texto !== '[audio]' ? m.texto : 'Nota de voz') : (m.tipo === 'documento' ? '📄 ' : '') + (m.texto || (m.tipo === 'imagen' ? '📷 Foto' : ''))).slice(0, 120), chatId);
   return Number(r.lastInsertRowid);
 }
@@ -324,7 +325,8 @@ async function responder(chat, opciones = {}) {
       const respuestas = [];
       for (const p of llamadas) {
         const res = await herramienta(chat, p.functionCall.name, p.functionCall.args || {});
-        guardar(chat.id, { de: 'sistema', texto: `IA usó ${p.functionCall.name}: ${JSON.stringify(res).slice(0, 300)}` });
+        const nota = notaHerramienta(p.functionCall.name, res);
+        if (nota) guardar(chat.id, { de: 'sistema', texto: nota });
         respuestas.push({ functionResponse: { name: p.functionCall.name, response: res } });
       }
       contents.push({ role: 'user', parts: respuestas });
@@ -592,6 +594,15 @@ function pasarAHumano(chat, motivo) {
   avisarEquipo(chat, 'Un cliente necesita una persona' + (motivo ? ': ' + motivo : ''));
 }
 const ultimoAviso = new Map();
+// Lo que hizo la IA, en palabras (se ve en el chat como nota del sistema)
+const NOTAS = { identificar_cliente: 'La IA buscó al cliente por su código o cédula', reportar_pago: 'La IA registró el reporte de pago', reportar_averia: 'La IA abrió un reporte de avería',
+  enviar_acceso_portal: 'La IA mandó el acceso al portal', dejar_para_manana: 'Fuera de horario: se le contesta al abrir', no_responder: 'La IA no contestó: no parece del servicio' };
+function notaHerramienta(nombre, res = {}) {
+  if (['pasar_a_humano', 'registrar_venta', 'enviar_nota_de_voz'].includes(nombre)) return null; // ya dejan su propia nota
+  if (nombre === 'dejar_para_manana' && res.ya_avisado) return null;
+  const base = NOTAS[nombre] || 'La IA usó ' + nombre.replace(/_/g, ' ');
+  return res.ok === false ? base + ' (no se pudo: ' + String(res.mensaje || res.error || '').slice(0, 120) + ')' : base;
+}
 const guardarSistema = (chatId, texto) => guardar(chatId, { de: 'sistema', texto });
 function avisarEquipo(chat, texto) {
   const k = empId() + ':' + chat.id; if (Date.now() - (ultimoAviso.get(k) || 0) < 5 * 60000) return; ultimoAviso.set(k, Date.now());
