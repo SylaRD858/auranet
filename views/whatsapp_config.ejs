@@ -29,10 +29,34 @@
     <div class="ayuda">Gratis en <b>aistudio.google.com</b> → Get API key. En el plan gratis Google puede usar las conversaciones para mejorar sus modelos.</div></div>
   <div class="campo"><label>Modelo</label><input name="wa_gemini_modelo" value="<%= cfg.wa_gemini_modelo || '' %>" placeholder="<%= modelo %>"><div class="ayuda">Déjalo vacío para usar <b><%= modelo %></b> (el más barato y con más respuestas gratis al día).</div></div>
   <div class="campo"><label>Horario de atención</label><input name="wa_horario" maxlength="120" value="<%= cfg.wa_horario || '' %>" placeholder="Ej.: lunes a sábado de 8:00 a 6:00"></div>
-  <div class="campo"><label>Lo que la IA debe saber de tu empresa</label><div class="ayuda" style="margin:-2px 0 6px">La IA ya sabe sola tus planes y precios, formas de pago, horario, teléfono y los datos de cada cliente. Aquí pon solo lo que el sistema no tiene.</div><textarea name="wa_info" rows="4" maxlength="1000" placeholder="Ej.: La instalación cuesta RD$ 1,500 e incluye el router. Cubrimos Villa Sombrero, Baní y Paya. Instalamos en 1 a 3 días."><%= cfg.wa_info || '' %></textarea>
-    <div class="ayuda">Además ya sabe: tu teléfono, tus formas de pago (de la factura), el enlace del portal y los datos de cada cliente que escribe.</div></div>
+  <div class="campo"><label>Lo que la IA debe saber de tu empresa</label><div class="ayuda" style="margin:-2px 0 6px">La IA ya sabe sola tus planes y precios, formas de pago, horario, teléfono, los sectores donde tienes clientes, la cobertura del mapa y los datos de cada cliente. Aquí pon solo lo que el sistema no tiene.</div><textarea name="wa_info" rows="4" maxlength="1000" placeholder="Ej.: La instalación cuesta RD$ 1,500 e incluye el router. Instalamos en 1 a 3 días después de pagar."><%= cfg.wa_info || '' %></textarea>
+    <div class="ayuda">Si alguien manda su ubicación (📍), la IA revisa en tu mapa si hay una caja de fibra con puertos libres, una antena o clientes cerca.</div></div>
 </div><div class="pie-form"><button class="btn" name="probar" value="1"><%- icono('MessageCircle') %>Guardar y probar la IA</button><button class="btn prim"><%- icono('Save') %>Guardar</button></div></div></div>
 </form>
+<div class="tarjeta" id="lecciones" style="margin-top:14px">
+  <h3 style="margin-top:0"><%- icono('Brain') %> Lo que la IA aprendió</h3>
+  <p class="ayuda" style="margin-top:0">Cuando la IA no sabe algo, le pasa el chat a tu equipo. De la respuesta que dan, saca una lección general. <b>Solo la usa cuando tú la apruebas.</b> Nunca guarda datos de un cliente.</p>
+  <% const LL = typeof lecciones !== 'undefined' ? lecciones : []; if (!LL.length) { %><p class="ayuda">Todavía no ha aprendido nada.</p><% } %>
+  <% LL.forEach((l) => { %>
+  <div style="border:1px solid var(--borde);border-radius:10px;padding:10px;margin-bottom:8px;<%= l.estado === 'pendiente' ? 'background:#fffbeb' : '' %>">
+    <form method="post" action="/whatsapp/lecciones/<%= l.id %>/editar" style="display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap">
+      <span class="chip <%= l.estado === 'aprobada' ? 'activo' : 'atraso' %>" style="margin-top:6px"><%= l.estado === 'aprobada' ? 'La usa' : 'Por aprobar' %></span>
+      <textarea name="texto" rows="2" maxlength="300" style="flex:1;min-width:200px"><%= l.texto %></textarea>
+      <span style="display:flex;gap:6px;flex-wrap:wrap">
+        <% if (l.estado === 'pendiente') { %><button class="btn peq prim" formaction="/whatsapp/lecciones/<%= l.id %>/aprobar"><%- icono('Check') %>Aprobar</button><% } %>
+        <button class="btn peq">Guardar</button>
+        <button type="button" class="btn peq" id="lb1-<%= l.id %>" onclick="this.hidden=true;document.getElementById('lb2-<%= l.id %>').hidden=false">Borrar</button>
+        <span id="lb2-<%= l.id %>" hidden><small>¿Borrar?</small> <button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('lb1-<%= l.id %>').hidden=false">No</button> <button class="btn peq rojo" formaction="/whatsapp/lecciones/<%= l.id %>/borrar">Sí</button></span>
+      </span>
+    </form>
+    <% if (l.pregunta || l.respuesta) { %><div class="ayuda" style="margin-top:6px">De un chat: el cliente preguntó «<%= l.pregunta || '—' %>» y tu equipo contestó «<%= l.respuesta %>».<% if (l.chat_id) { %> <a href="/whatsapp?chat=<%= l.chat_id %>">Ver chat</a><% } %></div><% } %>
+  </div>
+  <% }) %>
+  <form method="post" action="/whatsapp/lecciones/nueva/agregar" style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+    <input name="texto" maxlength="300" placeholder="Enséñale algo tú mismo: «La reconexión cuesta RD$ 300»" style="flex:1;min-width:200px">
+    <button class="btn peq"><%- icono('Plus') %>Agregar</button>
+  </form>
+</div>
 </div>
 <div>
 <% if (modoWa === 'qr') { %>

@@ -1383,7 +1383,13 @@ app.get('/whatsapp/configuracion', permiso('config.gestionar'), (req, res) => {
   const e = empresaActual(), n = db.prepare("SELECT COUNT(*) n FROM clientes WHERE estado != 'retirado'").get().n;
   const base = (req.get('x-forwarded-proto') || req.protocol) + '://' + req.get('host');
   res.render('whatsapp_config', { titulo: 'WhatsApp con IA', modoWa: wa.modo(), qr: waQr.estadoDe(empWa()), appMeta: conEmpresa(null, () => wa.appMeta()), esDueno: !e, webhookGlobal: base + '/whatsapp/webhook', dominio: base, T: wa.TARIFAS, uso: wa.usoMes(), clientes: n, est: [100, 300, 500, 1000, n].map((x) => ({ x, ...wa.estimado(x) })),
-    webhook: (req.get('x-forwarded-proto') || req.protocol) + '://' + req.get('host') + '/whatsapp/webhook/' + (e ? e.id : 0), verify: wa.tokenVerificacion(), modelo: wa.MODELO });
+    webhook: (req.get('x-forwarded-proto') || req.protocol) + '://' + req.get('host') + '/whatsapp/webhook/' + (e ? e.id : 0), verify: wa.tokenVerificacion(), modelo: wa.MODELO, lecciones: wa.lecciones() });
+});
+app.post('/whatsapp/lecciones/:id/:accion', permiso('config.gestionar'), (req, res) => {
+  const acc = req.params.id === 'nueva' ? 'nueva' : req.params.accion;
+  try { wa.leccion(req.params.id, acc, req.body.texto); registrar('IA de WhatsApp: lección ' + acc, { usuario_id: req.usuario.id }); flash(req, 'ok', acc === 'aprobar' ? 'Aprobada: la IA ya la usa.' : acc === 'borrar' ? 'Borrada.' : 'Guardado.'); }
+  catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/whatsapp/configuracion#lecciones');
 });
 const empWa = () => (empresaActual() || {}).id || 0;
 app.get('/whatsapp/qr.json', permiso('config.gestionar'), (req, res) => res.json(waQr.estadoDe(empWa())));

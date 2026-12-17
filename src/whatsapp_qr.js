@@ -70,7 +70,11 @@ async function recibir(emp, c, ev) {
     const msg = m.message || {};
     const cont = msg.ephemeralMessage ? msg.ephemeralMessage.message : msg.viewOnceMessage ? msg.viewOnceMessage.message : msg;
     let tipo = 'texto', texto = cont.conversation || (cont.extendedTextMessage && cont.extendedTextMessage.text) || null, media = null;
-    if (cont.audioMessage) {
+    let ubicacion = null;
+    if (cont.locationMessage || cont.liveLocationMessage) {
+      const l = cont.locationMessage || cont.liveLocationMessage; tipo = 'ubicacion'; texto = null;
+      if (isFinite(l.degreesLatitude) && isFinite(l.degreesLongitude)) ubicacion = { lat: Number(l.degreesLatitude), lng: Number(l.degreesLongitude) };
+    } else if (cont.audioMessage) {
       tipo = 'audio'; texto = null;
       try { const B = await libreria(); const buf = await B.downloadMediaMessage(m, 'buffer', {}); media = wa.guardarMedia(k.id, buf, 'ogg'); } catch { /* sin audio */ }
     } else if (cont.imageMessage) {
@@ -85,7 +89,7 @@ async function recibir(emp, c, ev) {
       if (c.propios.has(k.id)) continue; // lo mandó AuraNet
       await wa.entrante({ telefono: tel, jid, id: k.id, tipo, texto, media, deMi: true });
     } else {
-      await wa.entrante({ telefono: tel, jid, nombre: m.pushName || null, id: k.id, tipo, texto, media });
+      await wa.entrante({ telefono: tel, jid, nombre: m.pushName || null, id: k.id, tipo, texto, media, ubicacion });
     }
   }
 }

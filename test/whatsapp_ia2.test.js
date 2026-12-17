@@ -85,3 +85,37 @@ test('la IA no contesta si nunca se prendió', async () => {
   await wa.recibir(msg('18095551234', 'wamid.z1', { type: 'text', text: { body: 'hola' } }));
   assert.strictEqual(enviados.length, antes);
 });
+
+test('cobertura: la ubicación se revisa en el mapa (NAP con puertos libres, antena, clientes cerca)', async () => {
+  require('../src/fibra'); require('../src/torres');
+  db.prepare("INSERT INTO fibra_elementos (tipo, nombre, lat, lng, datos) VALUES ('nap', 'NAP 5', 18.2800, -70.3300, '{\"puertos\":8}')").run();
+  db.prepare("INSERT INTO antenas (nombre, tipo, ip, lat, lng) VALUES ('AP Loma', 'ap', '10.0.0.2', 18.2900, -70.3300)").run();
+  const si = wa.cobertura(18.2801, -70.3301);
+  assert.ok(si.hay); assert.match(si.texto, /NAP 5/); assert.match(si.texto, /8 puerto/); assert.match(si.texto, /AP Loma/);
+  const no = wa.cobertura(19.5, -71.0);
+  assert.ok(!no.hay); assert.match(no.texto, /verificar/);
+  set('wa_ia', '1'); gem.push([{ text: 'Según el mapa sí llegamos, un técnico lo confirma.' }]);
+  await wa.recibir(msg('18295550000', 'wamid.u1', { type: 'location', location: { latitude: 18.2801, longitude: -70.3301 } }));
+  const ch = db.prepare("SELECT * FROM wa_chats WHERE telefono = '18295550000'").get();
+  assert.ok(Math.abs(ch.lat - 18.2801) < 1e-6);
+  assert.match(db.prepare("SELECT texto FROM wa_mensajes WHERE wa_id = 'wamid.u1'").get().texto, /📍.*NAP 5/);
+});
+
+test('aprende de la respuesta del equipo, pero solo la usa si se aprueba', async () => {
+  const ch = db.prepare("SELECT * FROM wa_chats WHERE telefono = '18295550000'").get();
+  db.prepare("INSERT INTO wa_mensajes (chat_id, de, texto) VALUES (?, 'cliente', '¿cuánto cuesta la instalación?')").run(ch.id);
+  db.prepare("INSERT INTO wa_mensajes (chat_id, de, texto) VALUES (?, 'sistema', 'Pasado a una persona: no sé el precio de instalación')").run(ch.id);
+  db.prepare("UPDATE wa_chats SET modo = 'humano', ventana_hasta = ? WHERE id = ?").run(Math.floor(Date.now() / 1000) + 3600, ch.id);
+  gem.push([{ text: 'La instalación cuesta RD$ 1,500 e incluye el router.' }]);
+  await wa.contestar(ch.id, 'La instalación sale en 1,500 con el router incluido', null);
+  await new Promise((r) => setTimeout(r, 50));
+  const l = db.prepare('SELECT * FROM wa_lecciones').get();
+  assert.ok(l, 'sacó una lección'); assert.strictEqual(l.estado, 'pendiente');
+  assert.doesNotMatch(wa.instrucciones(ch), /1,500 e incluye/);
+  wa.leccion(l.id, 'aprobar');
+  assert.match(wa.instrucciones(ch), /Lo que te enseñó el equipo[\s\S]*1,500 e incluye el router/);
+  // la segunda respuesta en el mismo chat no saca otra lección
+  await wa.contestar(ch.id, 'cualquier cosa', null); await new Promise((r) => setTimeout(r, 50));
+  assert.strictEqual(db.prepare('SELECT COUNT(*) n FROM wa_lecciones').get().n, 1);
+  wa.leccion(l.id, 'borrar'); assert.strictEqual(db.prepare('SELECT COUNT(*) n FROM wa_lecciones').get().n, 0);
+});

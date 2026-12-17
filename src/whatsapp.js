@@ -11,6 +11,10 @@ db.exec(`CREATE TABLE IF NOT EXISTS wa_mensajes (id INTEGER PRIMARY KEY, chat_id
   creado TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
 db.exec('CREATE INDEX IF NOT EXISTS wa_mensajes_chat ON wa_mensajes (chat_id, id)');
 if (!db.prepare('PRAGMA table_info(wa_chats)').all().some((c) => c.name === 'jid')) db.exec('ALTER TABLE wa_chats ADD COLUMN jid TEXT'); // a quién contestar por QR
+for (const col of ['lat REAL', 'lng REAL']) if (!db.prepare('PRAGMA table_info(wa_chats)').all().some((c) => c.name === col.split(' ')[0])) db.exec('ALTER TABLE wa_chats ADD COLUMN ' + col); // ubicación que mandó
+// Lo que la IA aprende de cómo contesta el equipo; solo se usa cuando el administrador la aprueba
+db.exec(`CREATE TABLE IF NOT EXISTS wa_lecciones (id INTEGER PRIMARY KEY, texto TEXT NOT NULL, estado TEXT NOT NULL DEFAULT 'pendiente', -- pendiente | aprobada
+  chat_id INTEGER, pregunta TEXT, respuesta TEXT, creado TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
 
 const GRAPH = 'https://graph.facebook.com/v22.0';
 const MODELO = 'gemini-flash-lite-latest';
@@ -59,16 +63,21 @@ const historial = (chatId, n = 20) => db.prepare('SELECT * FROM wa_mensajes WHER
 
 // ---------- recibir (webhook) ----------
 // Un mensaje que llega (de Meta o del QR) o que tú mandaste desde el teléfono (deMi)
-async function entrante({ telefono, jid = null, nombre = null, id = null, tipo = 'texto', texto = null, media = null, deMi = false }) {
+async function entrante({ telefono, jid = null, nombre = null, id = null, tipo = 'texto', texto = null, media = null, deMi = false, ubicacion = null }) {
   const chat = chatDe(String(telefono), nombre);
   if (jid && chat.jid !== jid) db.prepare('UPDATE wa_chats SET jid = ? WHERE id = ?').run(jid, chat.id);
   if (deMi) { // contestaste desde el teléfono: se guarda y la IA se calla en este chat
     if (!guardar(chat.id, { de: 'humano', tipo, texto, media, wa_id: id, estado: 'enviado' })) return null;
+    aprenderDe(chat.id);
     if (chat.modo !== 'humano') { db.prepare("UPDATE wa_chats SET modo = 'humano', motivo = 'Contestaste desde el teléfono', no_leidos = 0 WHERE id = ?").run(chat.id); guardar(chat.id, { de: 'sistema', texto: 'Contestaste desde el teléfono: la IA se calla en este chat' }); }
     else db.prepare('UPDATE wa_chats SET no_leidos = 0 WHERE id = ?').run(chat.id);
     return null;
   }
   if (id && db.prepare('SELECT 1 FROM wa_mensajes WHERE wa_id = ?').get(id)) return null; // repetido (Meta reintenta)
+  if (tipo === 'ubicacion' && ubicacion) {
+    db.prepare('UPDATE wa_chats SET lat = ?, lng = ? WHERE id = ?').run(ubicacion.lat, ubicacion.lng, chat.id);
+    texto = `📍 Ubicación (${ubicacion.lat.toFixed(5)}, ${ubicacion.lng.toFixed(5)}). ${cobertura(ubicacion.lat, ubicacion.lng).texto}`;
+  }
   if (tipo === 'audio') texto = (media && cfg().wa_gemini_clave ? await transcribir(media).catch((e) => { console.error('WhatsApp audio:', e.message); return null; }) : null) || '[audio]';
   if (!guardar(chat.id, { de: 'cliente', tipo, texto, media, wa_id: id })) return null; // repetido
   db.prepare('UPDATE wa_chats SET no_leidos = no_leidos + 1, ventana_hasta = ? WHERE id = ?').run(ahora() + 24 * 3600, chat.id);
@@ -98,14 +107,15 @@ async function recibir(body) {
       continue;
     }
     for (const m of v.messages || []) {
-      let tipo = 'texto', texto = null, media = null;
+      let tipo = 'texto', texto = null, media = null, ubic = null;
       if (m.type === 'text') texto = m.text && m.text.body;
       else if (m.type === 'image') { tipo = 'imagen'; texto = (m.image && m.image.caption) || null; media = await bajarMedia(m.image && m.image.id).catch(() => null); }
+      else if (m.type === 'location' && m.location) { tipo = 'ubicacion'; ubic = { lat: Number(m.location.latitude), lng: Number(m.location.longitude) }; }
       else if (m.type === 'audio') { tipo = 'audio'; media = await bajarMedia(m.audio && m.audio.id, 'ogg').catch(() => null); }
       else if (m.type === 'interactive') texto = (m.interactive.button_reply || m.interactive.list_reply || {}).title || null;
       else if (m.type === 'button') texto = m.button && m.button.text;
       else { tipo = m.type; texto = `[${m.type}]`; }
-      if (await entrante({ telefono: m.from || 'u:' + m.from_user_id, nombre: nombres[m.from], id: m.id, tipo, texto, media })) n++;
+      if (await entrante({ telefono: m.from || 'u:' + m.from_user_id, nombre: nombres[m.from], id: m.id, tipo, texto, media, ubicacion: ubic && isFinite(ubic.lat) && isFinite(ubic.lng) ? ubic : null })) n++;
     }
   }
   return n;
@@ -176,10 +186,12 @@ function instrucciones(chat) {
   const c = cfg(), base = (c.url_publica || '').replace(/\/$/, '');
   const formas = String(c.fac_formas_pago || '').split('\n').map((x) => x.trim()).filter(Boolean);
   const cli = chat.cliente_id ? datosCliente(chat.cliente_id) : null;
+  const sectores = db.prepare("SELECT sector, COUNT(*) n FROM clientes WHERE estado != 'retirado' AND trim(coalesce(sector, '')) != '' GROUP BY lower(trim(sector)) ORDER BY n DESC LIMIT 40").all().map((x) => x.sector.trim());
+  const lecciones = db.prepare("SELECT texto FROM wa_lecciones WHERE estado = 'aprobada' ORDER BY id").all().map((x) => '- ' + x.texto);
   const planes = db.prepare('SELECT nombre, bajada, subida, precio FROM planes WHERE activo = 1 ORDER BY precio').all().map((p) => `${p.nombre} (${p.bajada} bajada / ${p.subida} subida) ${dinero(p.precio)} al mes`);
   return `Eres el asistente de WhatsApp de ${c.nombre_empresa || 'un proveedor de internet'} en República Dominicana. Responde en español dominicano sencillo, amable y corto (máximo 3 o 4 líneas), sin inventar nada.
 Datos de la empresa: teléfono ${c.fac_telefono || 'no indicado'}; ${c.wa_horario ? 'horario ' + c.wa_horario + '; ' : ''}${formas.length ? 'formas de pago: ' + formas.join(' | ') + '; ' : ''}${base ? 'portal del cliente: ' + base + '/portal (entra con su teléfono y su PIN); ' : ''}${c.wa_info ? 'otra información: ' + c.wa_info : ''}
-${planes.length ? 'Planes que vendemos (el precio puede variar un poco según la zona; si no está claro, dilo): ' + planes.join(' | ') : ''}
+${sectores.length ? 'Sectores donde ya tenemos clientes (hay cobertura): ' + sectores.join(', ') + '. Si preguntan por otro sitio, pídeles que manden su ubicación por WhatsApp (📍) para revisarlo en el mapa.\n' : ''}${lecciones.length ? 'Lo que te enseñó el equipo (úsalo):\n' + lecciones.join('\n') + '\n' : ''}${planes.length ? 'Planes que vendemos (el precio puede variar un poco según la zona; si no está claro, dilo): ' + planes.join(' | ') : ''}
 Reglas:
 - Solo hablas del servicio de internet de esta empresa. Si te preguntan otra cosa, dilo con amabilidad.
 - Nunca des claves de WiFi, PPPoE ni datos de otros clientes. No prometas visitas ni horas exactas.
@@ -188,6 +200,8 @@ Reglas:
 - Si pide hablar con una persona, está molesto o no sabes resolver, usa pasar_a_humano.
 - Contesta SIEMPRE por escrito. Usa enviar_nota_de_voz solo si el cliente dice que no sabe leer, que no ve bien o pide que le contesten con audio; desde entonces sigue con voz en esta conversación. Que las notas de voz sean cortas.
 - Si te mandan una nota de voz, la recibes ya escrita: contéstala normal, por escrito.
+- Si mandan su ubicación, recibes lo que dice el mapa sobre la cobertura. Nunca prometas la instalación: di que un técnico lo confirma.
+- Si no sabes algo de la empresa (precios, reglas, cobertura), no lo inventes: dile al cliente que lo vas a consultar y usa pasar_a_humano con la pregunta en el motivo.
 - Si piden el enlace de su cuenta o su PIN, usa enviar_acceso_portal. Si dicen que olvidaron la contraseña o el PIN, usa enviar_acceso_portal con olvido = true.
 - Si quien escribe NO es cliente y quiere contratar el servicio: pídele su nombre, la dirección o sector y, si sabe, el plan que quiere; cuando tengas nombre y dirección usa registrar_venta y dile que lo van a llamar para coordinar la instalación. No prometas fecha.
 ${cli ? 'El cliente que escribe (identificado por su teléfono) es: ' + JSON.stringify(cli) : 'El número que escribe NO está registrado como cliente. Para darle datos de una cuenta pídele su código de cliente y el PIN de su portal y usa identificar_cliente. Sin eso solo das información general.'}`;
@@ -223,7 +237,8 @@ async function herramienta(chat, nombre, a) {
     if (ya) return { ok: true, mensaje: 'Ya estaba registrada; la oficina la va a llamar' };
     const plan = a.plan ? db.prepare('SELECT id, nombre FROM planes').all().find((p) => p.nombre.toLowerCase().includes(String(a.plan).toLowerCase()) || String(a.plan).toLowerCase().includes(p.nombre.toLowerCase())) : null;
     try {
-      const id = ins.crear({ nombre: a.nombre || chat.nombre, telefono: chat.telefono, direccion: a.direccion, plan_id: plan ? plan.id : '', nota: ['(WhatsApp, registrado por la IA)', a.plan && !plan ? 'Plan que pidió: ' + a.plan : '', a.nota || ''].filter(Boolean).join(' ') }, null);
+      const ub = db.prepare('SELECT lat, lng FROM wa_chats WHERE id = ?').get(chat.id) || {};
+      const id = ins.crear({ nombre: a.nombre || chat.nombre, telefono: chat.telefono, direccion: a.direccion, plan_id: plan ? plan.id : '', lat: ub.lat ?? '', lng: ub.lng ?? '', nota: ['(WhatsApp, registrado por la IA)', a.plan && !plan ? 'Plan que pidió: ' + a.plan : '', a.nota || ''].filter(Boolean).join(' ') }, null);
       ins.avisarOficina(id, null);
       guardar(chat.id, { de: 'sistema', texto: 'Venta nueva registrada en Instalaciones (#' + id + ')' });
       return { ok: true, mensaje: 'Registrado. La oficina lo va a llamar para coordinar la instalación' };
@@ -307,6 +322,69 @@ async function responder(chat) {
   }
   return null;
 }
+// ---------- cobertura según el mapa ----------
+const metros = (a, b, c, d) => { const R = 6371000, r = Math.PI / 180, x = (c - a) * r, y = (d - b) * r * Math.cos(((a + c) / 2) * r); return Math.round(R * Math.sqrt(x * x + y * y)); };
+function cobertura(lat, lng) {
+  const montado = "(e.proyecto_id IS NULL OR e.proyecto_id IN (SELECT id FROM fibra_proyectos WHERE estado = 'montado'))";
+  let naps = [], aps = [], cerca = 0;
+  try {
+    naps = db.prepare(`SELECT e.id, e.nombre, e.lat, e.lng, e.datos FROM fibra_elementos e WHERE e.tipo = 'nap' AND ${montado}`).all()
+      .map((e) => { let d = {}; try { d = JSON.parse(e.datos || '{}'); } catch { /* nada */ } const usados = db.prepare("SELECT COUNT(*) n FROM clientes WHERE nap_id = ? AND estado != 'retirado'").get(e.id).n;
+        return { nombre: e.nombre || 'NAP ' + e.id, m: metros(lat, lng, e.lat, e.lng), libres: Math.max(0, (d.puertos || 8) - usados) }; })
+      .filter((x) => x.m <= 300).sort((a, b) => a.m - b.m);
+  } catch { /* sin fibra */ }
+  try {
+    aps = db.prepare("SELECT a.nombre, coalesce(a.lat, t.lat) lat, coalesce(a.lng, t.lng) lng FROM antenas a LEFT JOIN torres t ON t.id = a.torre_id WHERE a.tipo = 'ap'").all()
+      .filter((a) => a.lat != null && a.lng != null).map((a) => ({ nombre: a.nombre, m: metros(lat, lng, a.lat, a.lng) })).filter((a) => a.m <= 3000).sort((a, b) => a.m - b.m);
+  } catch { /* sin antenas */ }
+  try { cerca = db.prepare("SELECT lat, lng FROM clientes WHERE estado != 'retirado' AND lat IS NOT NULL AND lng IS NOT NULL").all().filter((c) => metros(lat, lng, c.lat, c.lng) <= 300).length; } catch { /* nada */ }
+  const nap = naps.find((x) => x.libres > 0);
+  const partes = [];
+  if (nap) partes.push(`hay una caja de fibra (${nap.nombre}) a ${nap.m} m con ${nap.libres} puerto(s) libre(s)`);
+  else if (naps.length) partes.push(`hay caja de fibra a ${naps[0].m} m pero sin puertos libres`);
+  if (aps.length) partes.push(`hay una antena (${aps[0].nombre}) a ${(aps[0].m / 1000).toFixed(1)} km`);
+  if (cerca) partes.push(`${cerca} cliente(s) nuestro(s) a menos de 300 m`);
+  const hay = !!(nap || aps.length || cerca);
+  return { hay, texto: 'Según el mapa: ' + (partes.length ? partes.join('; ') : 'no vemos red cerca') + '. ' + (hay ? 'Probablemente hay cobertura; un técnico lo confirma.' : 'Hay que verificar con un técnico.') };
+}
+
+// ---------- aprender de cómo contesta el equipo ----------
+// La primera respuesta de una persona después de que la IA pasó el chat: se saca una lección general (o nada)
+function aprenderDe(chatId) {
+  try {
+    if (!cfg().wa_gemini_clave) return;
+    const pase = db.prepare("SELECT id FROM wa_mensajes WHERE chat_id = ? AND de = 'sistema' AND texto LIKE 'Pasado a una persona%' ORDER BY id DESC LIMIT 1").get(chatId);
+    if (!pase) return;
+    const humanos = db.prepare("SELECT COUNT(*) n FROM wa_mensajes WHERE chat_id = ? AND de = 'humano' AND id > ?").get(chatId, pase.id).n;
+    if (humanos !== 1) return; // solo la primera respuesta tras el pase
+    const msgs = db.prepare("SELECT de, texto FROM wa_mensajes WHERE chat_id = ? AND id <= (SELECT max(id) FROM wa_mensajes WHERE chat_id = ? AND de = 'humano') AND de IN ('cliente','ia','humano') ORDER BY id DESC LIMIT 10").all(chatId, chatId).reverse();
+    const respuesta = (msgs.filter((m) => m.de === 'humano').pop() || {}).texto, pregunta = (msgs.filter((m) => m.de === 'cliente').pop() || {}).texto;
+    if (!respuesta) return;
+    const conv = msgs.map((m) => (m.de === 'cliente' ? 'Cliente' : m.de === 'ia' ? 'IA' : 'Equipo') + ': ' + String(m.texto || '').slice(0, 400)).join('\n');
+    geminiPedir(cfg().wa_gemini_modelo || MODELO, { contents: [{ role: 'user', parts: [{ text: `Esta es una conversación de WhatsApp de un proveedor de internet. La IA no supo contestar y una persona del equipo respondió.
+Saca UNA regla general de la empresa que la IA pueda usar con OTROS clientes (precios, cobertura, horarios, cómo se hace algo). Escríbela en una sola oración corta, en español.
+Si la respuesta del equipo es solo sobre este cliente en particular (su cuenta, su caso, un saludo, una cita), responde exactamente: NADA
+
+${conv}` }] }], generationConfig: { temperature: 0, maxOutputTokens: 120 } })
+      .then((out) => {
+        const t = (out.parts || []).map((p) => p.text || '').join('').trim().replace(/^["'\-\s]+|["'\s]+$/g, '');
+        if (!t || /^NADA\b/i.test(t) || t.length < 8) return;
+        if (db.prepare('SELECT 1 FROM wa_lecciones WHERE lower(texto) = lower(?)').get(t)) return;
+        db.prepare('INSERT INTO wa_lecciones (texto, chat_id, pregunta, respuesta) VALUES (?, ?, ?, ?)').run(t.slice(0, 300), chatId, String(pregunta || '').slice(0, 400), String(respuesta).slice(0, 400));
+        try { require('./tickets').avisar(require('./portal').conPermiso('config.gestionar'), { titulo: '🧠 La IA aprendió algo nuevo', texto: t.slice(0, 200) + ' — Apruébalo para que lo use.', url: '/whatsapp/configuracion#lecciones' }); } catch { /* sin avisos */ }
+      }).catch((e) => console.error('WhatsApp aprender:', e.message));
+  } catch (e) { console.error('WhatsApp aprender:', e.message); }
+}
+const lecciones = () => db.prepare("SELECT * FROM wa_lecciones ORDER BY estado = 'aprobada', id DESC").all();
+function leccion(id, accion, texto) {
+  id = Number(id);
+  if (accion === 'borrar') return db.prepare('DELETE FROM wa_lecciones WHERE id = ?').run(id);
+  if (accion === 'aprobar') return db.prepare("UPDATE wa_lecciones SET estado = 'aprobada' WHERE id = ?").run(id);
+  if (accion === 'editar') { const t = String(texto || '').trim().slice(0, 300); if (!t) throw new Error('Escribe la lección'); return db.prepare('UPDATE wa_lecciones SET texto = ? WHERE id = ?').run(t, id); }
+  if (accion === 'nueva') { const t = String(texto || '').trim().slice(0, 300); if (!t) throw new Error('Escribe la lección'); return db.prepare("INSERT INTO wa_lecciones (texto, estado) VALUES (?, 'aprobada')").run(t); }
+  throw new Error('Acción desconocida');
+}
+
 // ---------- notas de voz ----------
 const MODELO_VOZ = 'gemini-2.5-flash-preview-tts';
 async function geminiPedir(modelo, cuerpo) {
@@ -471,7 +549,9 @@ function devolverIA(id) { db.prepare("UPDATE wa_chats SET modo = 'ia', asignado_
 async function contestar(id, texto, usuarioId) {
   const chat = db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(Number(id)); if (!chat) throw new Error('Chat no encontrado');
   if (chat.modo !== 'humano') tomar(chat.id, usuarioId);
-  return enviar(db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(chat.id), texto, { de: 'humano', usuarioId });
+  const r = await enviar(db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(chat.id), texto, { de: 'humano', usuarioId });
+  aprenderDe(chat.id);
+  return r;
 }
 const pendientes = () => db.prepare("SELECT COUNT(*) n FROM wa_chats WHERE modo = 'humano' AND no_leidos > 0").get().n;
 
@@ -491,5 +571,5 @@ async function probarIA() {
   return (out.parts || []).map((p) => p.text || (p.functionCall ? '[' + p.functionCall.name + ']' : '')).join('').trim();
 }
 
-module.exports = { preguntar, actividad, transcribir, enviarVoz, aOpus, appMeta, conectarCoexistencia, modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
+module.exports = { cobertura, aprenderDe, lecciones, leccion, preguntar, actividad, transcribir, enviarVoz, aOpus, appMeta, conectarCoexistencia, modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
   _http: (f) => { http = f; } };
