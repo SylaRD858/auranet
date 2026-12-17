@@ -13,7 +13,9 @@ En **WhatsApp**, arriba de la lista de chats, toca **Pregúntale a la IA**. Se a
 - "¿Hubo alguien molesto?"
 - "¿Qué pasó con Ana Pérez?"
 
-Te contesta con un resumen, y cada nombre es un enlace que abre ese chat. Ve los **últimos 7 días**; si no le dices cuándo, habla de **hoy**. Es **solo para consultar**: desde ahí no le escribe a nadie ni cambia nada. Al cerrar la página, este chat empieza de nuevo.
+Te contesta con un resumen, y cada nombre es un enlace que abre ese chat.
+
+También le puedes **enseñar**: escribe "Apunta: la reconexión cuesta RD$ 300" o "Aprende que…". Lo guarda como lección; si eres administrador la usa de una vez, y si no, queda para que un administrador la apruebe. Ve los **últimos 7 días**; si no le dices cuándo, habla de **hoy**. Es **solo para consultar**: desde ahí no le escribe a nadie ni cambia nada. Al cerrar la página, este chat empieza de nuevo.
 
 ## Notas de voz
 - Cuando un cliente manda una nota de voz, la IA la **escucha** y en la bandeja la ves **escrita** (🎤), con el audio para oírlo.
@@ -38,3 +40,6 @@ La IA sabe en qué **sectores** tienes clientes. Si alguien manda su **ubicació
 
 ## Lo que la IA aprendió
 Cuando la IA no sabe algo, te pasa el chat. De tu primera respuesta saca una **lección general** (por ejemplo "La instalación incluye el router") y te avisa. En **WhatsApp → Configuración → Lo que la IA aprendió** la **apruebas**, la corriges o la borras. Solo usa las aprobadas. También puedes enseñarle algo tú mismo escribiéndolo ahí.
+
+## Personas que no son clientes
+Si te escribe alguien que **no es cliente y que la IA nunca ha atendido** (un amigo, un familiar, un proveedor), la IA **no lo trata como cliente**. Solo le contesta si su mensaje es claramente sobre el internet (contratar, precios, cobertura, una avería o un pago). Si es un saludo o cualquier otra cosa, **no le escribe nada** y te avisa para que tú contestes.

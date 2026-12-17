@@ -152,3 +152,34 @@ test('Gemini saturado: reintenta y usa otro modelo; si sigue, avisa en español'
   gem.push(503, 503, 503);
   await assert.rejects(wa.preguntar('¿y ayer?'), /saturado en este momento/);
 });
+
+test('desconocido que no es cliente: la IA no lo trata como cliente; si es otra cosa, se calla y avisa', async () => {
+  set('wa_hora_inicio', '00:00'); set('wa_hora_fin', '23:59'); set('wa_domingo', '1'); set('wa_ia', '1');
+  const antes = enviados.length;
+  gem.push([{ functionCall: { name: 'no_responder', args: {} } }]);
+  await wa.recibir(msg('18096660000', 'wamid.d1', { type: 'text', text: { body: 'Klk primo, ¿vas pa la fiesta?' } }));
+  assert.match(pedidos[pedidos.length - 1].systemInstruction.parts[0].text, /NO ES CLIENTE Y NUNCA LA HAS ATENDIDO/);
+  assert.strictEqual(enviados.length, antes, 'no le escribió nada');
+  // si falla Gemini con un desconocido, tampoco se le escribe
+  gem.push(503, 503, 503);
+  await wa.recibir(msg('18096660000', 'wamid.d2', { type: 'text', text: { body: 'hola' } }));
+  assert.strictEqual(enviados.length, antes);
+  // a un cliente sí se le contesta normal, sin esa regla
+  gem.push([{ text: 'Hola Ana' }]);
+  await wa.recibir(msg('18095551234', 'wamid.d3', { type: 'text', text: { body: 'hola' } }));
+  assert.doesNotMatch(pedidos[pedidos.length - 1].systemInstruction.parts[0].text, /NUNCA LA HAS ATENDIDO/);
+  assert.strictEqual(enviados.length, antes + 1);
+});
+
+test('Pregúntale a la IA: "apunta…" guarda una lección (aprobada si es administrador)', async () => {
+  db.exec('DELETE FROM wa_lecciones');
+  gem.push([{ functionCall: { name: 'guardar_leccion', args: { regla: 'Si escribe alguien que no es cliente, no lo saludes como cliente.' } } }]);
+  const t = await wa.preguntar('Apunta, no saludes a todos como cliente', [], { admin: true });
+  assert.match(t, /Anotado ✅/);
+  assert.strictEqual(db.prepare('SELECT estado FROM wa_lecciones').get().estado, 'aprobada');
+  gem.push([{ functionCall: { name: 'guardar_leccion', args: { regla: 'La reconexión cuesta RD$ 300.' } } }]);
+  assert.match(await wa.preguntar('apunta la reconexión', [], { admin: false }), /administrador tiene que aprobarlo/);
+  assert.strictEqual(db.prepare("SELECT estado FROM wa_lecciones WHERE texto LIKE '%reconexión%'").get().estado, 'pendiente');
+  gem.push([{ text: '' }]);
+  assert.match(await wa.preguntar('¿y?'), /No pude contestar ahora/);
+});

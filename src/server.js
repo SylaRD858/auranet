@@ -1368,7 +1368,7 @@ app.post('/whatsapp/webhook/:emp', express.raw({ type: '*/*', limit: '3mb' }), (
 });
 app.get('/whatsapp', permiso('whatsapp.atender'), (req, res) => res.render('whatsapp', { titulo: 'WhatsApp', listo: wa.listo() && (wa.modo() !== 'qr' || waQr.estadoDe((empresaActual() || {}).id || 0).estado === 'conectado'), chatInicial: Number(req.query.chat) || null }));
 app.post('/whatsapp/preguntar', permiso('whatsapp.atender'), express.json(), async (req, res) => {
-  try { res.json({ texto: await wa.preguntar(req.body.pregunta, req.body.previas) }); }
+  try { res.json({ texto: await wa.preguntar(req.body.pregunta, req.body.previas, { admin: req.permisos.has('config.gestionar') }) }); }
   catch (e) { res.json({ error: e.message }); }
 });
 app.get('/whatsapp/chats.json', permiso('whatsapp.atender'), (req, res) => res.json({ chats: wa.chats(), pendientes: wa.pendientes() }));

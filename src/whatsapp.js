@@ -182,7 +182,7 @@ function datosCliente(id) {
     debe_total: dinero(fs_.reduce((s, f) => s + f.monto - (f.pagado || 0), 0)), facturas_pendientes: fs_.map((f) => `${f.numero}: ${dinero(f.monto - (f.pagado || 0))}, vence ${f.vence}`),
     averia_abierta: tk ? `${tk.numero} (${tk.estado})` : null };
 }
-function instrucciones(chat, { abriendo = false } = {}) {
+function instrucciones(chat, { abriendo = false, desconocido = false } = {}) {
   const c = cfg(), base = (c.url_publica || '').replace(/\/$/, '');
   const formas = String(c.fac_formas_pago || '').split('\n').map((x) => x.trim()).filter(Boolean);
   const cli = chat.cliente_id ? datosCliente(chat.cliente_id) : null;
@@ -193,7 +193,7 @@ function instrucciones(chat, { abriendo = false } = {}) {
   return `Eres el asistente de WhatsApp de ${c.nombre_empresa || 'un proveedor de internet'} en República Dominicana. Responde en español dominicano sencillo, amable y corto (máximo 3 o 4 líneas), sin inventar nada.
 Datos de la empresa: teléfono ${c.fac_telefono || 'no indicado'}; ${c.wa_horario ? 'nota sobre el horario: ' + c.wa_horario + '; ' : ''}${formas.length ? 'formas de pago: ' + formas.join(' | ') + '; ' : ''}${base ? 'portal del cliente: ' + base + '/portal (entra con su teléfono y su PIN); ' : ''}${c.wa_info ? 'otra información: ' + c.wa_info : ''}
 Horario de atención: ${h.texto}.
-${caidos.length ? 'AVERÍA GENERAL AHORA: están caídos ' + caidos.join('; ') + '. Si el cliente dice que no tiene internet o está lento, dile con calma que es una falla general que ya estamos trabajando para resolver, sin dar hora exacta, y NO uses reportar_averia.\n' : ''}${fuera ? `AHORA ESTAMOS FUERA DE HORARIO. Solo atiende: (1) averías: sin internet, lento o intermitente; (2) pagos: cuánto debe, cómo pagar o reportar un pago. Para CUALQUIER otra cosa (planes, ventas, cobertura, cambios, preguntas generales) NO la respondas: usa dejar_para_manana.\n` : ''}${abriendo ? 'El cliente escribió fuera de horario y le dijimos que le respondíamos hoy. Salúdalo, dile que ya estamos atendiendo y contesta lo que pidió.\n' : ''}${sectores.length ? 'Sectores donde ya tenemos clientes (hay cobertura): ' + sectores.join(', ') + '. Si preguntan por otro sitio, pídeles que manden su ubicación por WhatsApp (📍) para revisarlo en el mapa.\n' : ''}${lecciones.length ? 'Lo que te enseñó el equipo (úsalo):\n' + lecciones.join('\n') + '\n' : ''}${planes.length ? 'Planes que vendemos (el precio puede variar un poco según la zona; si no está claro, dilo): ' + planes.join(' | ') : ''}
+${caidos.length ? 'AVERÍA GENERAL AHORA: están caídos ' + caidos.join('; ') + '. Si el cliente dice que no tiene internet o está lento, dile con calma que es una falla general que ya estamos trabajando para resolver, sin dar hora exacta, y NO uses reportar_averia.\n' : ''}${fuera ? `AHORA ESTAMOS FUERA DE HORARIO. Solo atiende: (1) averías: sin internet, lento o intermitente; (2) pagos: cuánto debe, cómo pagar o reportar un pago. Para CUALQUIER otra cosa (planes, ventas, cobertura, cambios, preguntas generales) NO la respondas: usa dejar_para_manana.\n` : ''}${desconocido ? 'ESTA PERSONA NO ES CLIENTE Y NUNCA LA HAS ATENDIDO. Puede ser un conocido del dueño que escribe por otra cosa: NO la trates como cliente ni la saludes como tal. Contesta SOLO si su mensaje es claramente sobre el servicio de internet (contratar, precios, planes, cobertura, una avería o un pago). Si es solo un saludo o cualquier otra cosa, usa no_responder y no escribas nada.\n' : ''}${abriendo ? 'El cliente escribió fuera de horario y le dijimos que le respondíamos hoy. Salúdalo, dile que ya estamos atendiendo y contesta lo que pidió.\n' : ''}${sectores.length ? 'Sectores donde ya tenemos clientes (hay cobertura): ' + sectores.join(', ') + '. Si preguntan por otro sitio, pídeles que manden su ubicación por WhatsApp (📍) para revisarlo en el mapa.\n' : ''}${lecciones.length ? 'Lo que te enseñó el equipo (úsalo):\n' + lecciones.join('\n') + '\n' : ''}${planes.length ? 'Planes que vendemos (el precio puede variar un poco según la zona; si no está claro, dilo): ' + planes.join(' | ') : ''}
 Reglas:
 - Solo hablas del servicio de internet de esta empresa. Si te preguntan otra cosa, dilo con amabilidad.
 - Nunca des claves de WiFi, PPPoE ni datos de otros clientes. No prometas visitas ni horas exactas.
@@ -214,6 +214,7 @@ const HERRAMIENTAS = [{ functionDeclarations: [
   { name: 'reportar_averia', description: 'Crea un reporte de avería para que un técnico lo atienda.', parameters: { type: 'OBJECT', properties: { categoria: { type: 'STRING', enum: ['sin_internet', 'lento', 'intermitente', 'equipo'] }, descripcion: { type: 'STRING' } }, required: ['categoria'] } },
   { name: 'enviar_acceso_portal', description: 'Envía al cliente el enlace de su portal (Mi cuenta) y su código. Si tiene PIN, también el PIN. Si olvidó su contraseña o PIN, usa olvido = true para crearle un PIN nuevo.', parameters: { type: 'OBJECT', properties: { olvido: { type: 'BOOLEAN', description: 'true solo si el cliente dice que olvidó su contraseña o PIN' } } } },
   { name: 'registrar_venta', description: 'Registra a una persona que NO es cliente y quiere contratar el internet, para que la oficina la llame y agende la instalación.', parameters: { type: 'OBJECT', properties: { nombre: { type: 'STRING' }, direccion: { type: 'STRING', description: 'Dirección o sector donde quiere el servicio' }, plan: { type: 'STRING', description: 'Plan que le interesa, si lo dijo' }, nota: { type: 'STRING', description: 'Otros detalles útiles' } }, required: ['nombre', 'direccion'] } },
+  { name: 'no_responder', description: 'No contestar: la persona no es cliente y su mensaje no es sobre el servicio de internet. El dueño lo verá en la bandeja.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'dejar_para_manana', description: 'Fuera de horario: deja la conversación para contestarla cuando abramos. Solo para lo que no es avería ni pago.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'enviar_nota_de_voz', description: 'Contesta con una nota de voz en vez de texto. Solo si el cliente no sabe leer o pidió audio.', parameters: { type: 'OBJECT', properties: { texto: { type: 'STRING', description: 'Lo que se va a decir, corto y claro' } }, required: ['texto'] } },
   { name: 'pasar_a_humano', description: 'Pasa la conversación a una persona del equipo.', parameters: { type: 'OBJECT', properties: { motivo: { type: 'STRING' } }, required: ['motivo'] } },
@@ -229,6 +230,7 @@ async function herramienta(chat, nombre, a) {
     return { ok: true, cliente: datosCliente(c.id) };
   }
   if (nombre === 'pasar_a_humano') { pasarAHumano(chat, a.motivo); return { ok: true, mensaje: 'Una persona del equipo seguirá la conversación' }; }
+  if (nombre === 'no_responder') return { ok: true };
   if (nombre === 'dejar_para_manana') {
     const ya = (db.prepare('SELECT para_manana FROM wa_chats WHERE id = ?').get(chat.id) || {}).para_manana === 1;
     db.prepare('UPDATE wa_chats SET para_manana = 1 WHERE id = ?').run(chat.id);
@@ -281,7 +283,7 @@ async function herramienta(chat, nombre, a) {
   return { ok: false, mensaje: 'Herramienta desconocida' };
 }
 async function gemini(contents, chat, opciones = {}) {
-  return geminiPedir(cfg().wa_gemini_modelo || MODELO, { systemInstruction: { parts: [{ text: instrucciones(chat, opciones) }] }, contents, tools: HERRAMIENTAS, generationConfig: { temperature: 0.3, maxOutputTokens: 400 } });
+  return geminiPedir(cfg().wa_gemini_modelo || MODELO, { systemInstruction: { parts: [{ text: instrucciones(chat, opciones) }] }, contents, tools: HERRAMIENTAS, generationConfig: { temperature: 0.3, maxOutputTokens: 1024 } });
 }
 async function responder(chat, opciones = {}) {
   if (!cfg().wa_gemini_clave) return pasarAHumano(chat, 'La IA no tiene clave de Gemini');
@@ -291,6 +293,9 @@ async function responder(chat, opciones = {}) {
   // Gemini quiere que la conversación empiece con el cliente
   while (contents.length && contents[0].role !== 'user') contents.shift();
   if (!contents.length) return null;
+  // Alguien que no es cliente y que la IA nunca ha atendido: puede ser un conocido que escribe por otra cosa
+  const desconocido = !chat.cliente_id && !db.prepare("SELECT 1 FROM wa_mensajes WHERE chat_id = ? AND de = 'ia' LIMIT 1").get(chat.id);
+  opciones = { ...opciones, desconocido };
   try {
     for (let i = 0; i < 4; i++) {
       const out = await gemini(contents, chat, opciones);
@@ -310,6 +315,7 @@ async function responder(chat, opciones = {}) {
       }
       contents.push({ role: 'user', parts: respuestas });
       if (respuestas.some((r) => r.functionResponse.name === 'enviar_nota_de_voz' && r.functionResponse.response.ok)) return null; // ya contestó con voz
+      if (llamadas.some((p) => p.functionCall.name === 'no_responder')) { avisarEquipo(chat, 'Mensaje de ' + (chat.nombre || chat.telefono) + ' (la IA no contestó: no parece del servicio)'); return null; }
       if (respuestas.some((r) => r.functionResponse.name === 'dejar_para_manana' && r.functionResponse.response.ya_avisado)) return null; // ya sabe que se le contesta al abrir
       if (llamadas.some((p) => p.functionCall.name === 'pasar_a_humano')) { // ya lo atiende una persona: se le avisa y la IA se calla
         await enviar(db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(chat.id), 'Listo, una persona de nuestro equipo te va a escribir por aquí en cuanto pueda.', { de: 'ia' });
@@ -319,6 +325,7 @@ async function responder(chat, opciones = {}) {
   } catch (e) {
     db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('wa_error', ?)").run('La IA falló: ' + e.message.slice(0, 200));
     const actual = db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(chat.id);
+    if (desconocido) { avisarEquipo(actual, 'Mensaje nuevo de ' + (actual.nombre || actual.telefono)); return null; } // a un desconocido no se le escribe nada
     if (actual.modo === 'ia') {
       await enviar(actual, 'Gracias por escribirnos. En este momento una persona de nuestro equipo te va a contestar.', { de: 'ia' }).catch(() => {});
       pasarAHumano(actual, 'La IA no pudo contestar (' + e.message.slice(0, 80) + ')');
@@ -401,7 +408,7 @@ function aprenderDe(chatId) {
 Saca UNA regla general de la empresa que la IA pueda usar con OTROS clientes (precios, cobertura, horarios, cómo se hace algo). Escríbela en una sola oración corta, en español.
 Si la respuesta del equipo es solo sobre este cliente en particular (su cuenta, su caso, un saludo, una cita), responde exactamente: NADA
 
-${conv}` }] }], generationConfig: { temperature: 0, maxOutputTokens: 120 } })
+${conv}` }] }], generationConfig: { temperature: 0, maxOutputTokens: 400 } })
       .then((out) => {
         const t = (out.parts || []).map((p) => p.text || '').join('').trim().replace(/^["'\-\s]+|["'\s]+$/g, '');
         if (!t || /^NADA\b/i.test(t) || t.length < 8) return;
@@ -451,7 +458,7 @@ async function transcribir(archivo) {
   const data = fs.readFileSync(rutaMedia(archivo)).toString('base64');
   const out = await geminiPedir(cfg().wa_gemini_modelo || MODELO, { contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/ogg', data } },
     { text: 'Escribe exactamente lo que dice esta nota de voz, en español, sin agregar nada. Si no se entiende nada, responde solo: (no se entiende)' }] }],
-    generationConfig: { temperature: 0, maxOutputTokens: 600 } });
+    generationConfig: { temperature: 0, maxOutputTokens: 1500 } });
   const t = (out.parts || []).map((p) => p.text || '').join('').trim();
   return t ? t.slice(0, 2000) : null;
 }
@@ -506,7 +513,7 @@ function actividad(dias = 7) {
   }
   return txt.length > 120000 ? txt.slice(-120000) : txt;
 }
-async function preguntar(pregunta, previas = []) {
+async function preguntar(pregunta, previas = [], { admin = true } = {}) {
   if (!cfg().wa_gemini_clave) throw new Error('Falta la clave de Gemini en WhatsApp → Configuración');
   pregunta = String(pregunta || '').trim().slice(0, 1000); if (!pregunta) throw new Error('Escribe tu pregunta');
   const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Santo_Domingo' });
@@ -515,7 +522,7 @@ async function preguntar(pregunta, previas = []) {
 Hoy es ${hoy}. Abajo están las conversaciones de los últimos 7 días (hora local, formato mes-día hora). "Sistema" son las acciones que hiciste (herramientas, pasar a una persona, ventas registradas).
 Contesta en español sencillo y corto, con lo importante primero. Si no te dicen el período, habla de hoy. No inventes nada: si algo no está en los datos, dilo.
 Cuando nombres un chat, escribe su enlace así: [[chat:NÚMERO|Nombre]], con el número de chat de los datos.
-Solo puedes consultar: no puedes escribirle a clientes ni cambiar nada desde aquí.
+No puedes escribirle a clientes desde aquí. Lo único que puedes guardar son reglas: si te piden que apuntes, aprendas o recuerdes algo para atender a los clientes, usa guardar_leccion con la regla escrita en una oración clara (por ejemplo: "Si escribe alguien que no es cliente, no lo saludes como cliente").
 
 DATOS:
 ${datos || '(no hubo mensajes en estos días)'}`;
@@ -523,8 +530,18 @@ ${datos || '(no hubo mensajes en estos días)'}`;
   for (const m of (Array.isArray(previas) ? previas : []).slice(-10)) if (m && m.texto) contents.push({ role: m.rol === 'ia' ? 'model' : 'user', parts: [{ text: String(m.texto).slice(0, 2000) }] });
   while (contents.length && contents[0].role !== 'user') contents.shift();
   contents.push({ role: 'user', parts: [{ text: pregunta }] });
-  const out = await geminiPedir(cfg().wa_gemini_modelo || MODELO, { systemInstruction: { parts: [{ text: sistema }] }, contents, generationConfig: { temperature: 0.2, maxOutputTokens: 800 } });
-  return (out.parts || []).map((p) => p.text || '').join('').trim() || 'No tengo respuesta para eso.';
+  const out = await geminiPedir(cfg().wa_gemini_modelo || MODELO, { systemInstruction: { parts: [{ text: sistema }] }, contents, generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
+    tools: [{ functionDeclarations: [{ name: 'guardar_leccion', description: 'Guarda una regla que te enseña el equipo para atender a los clientes por WhatsApp.', parameters: { type: 'OBJECT', properties: { regla: { type: 'STRING' } }, required: ['regla'] } }] }] });
+  const llamada = (out.parts || []).find((p) => p.functionCall && p.functionCall.name === 'guardar_leccion');
+  if (llamada) {
+    const t = String((llamada.functionCall.args || {}).regla || '').trim().slice(0, 300);
+    if (!t) return 'No entendí qué quieres que apunte. Escríbelo de otra forma.';
+    if (db.prepare('SELECT 1 FROM wa_lecciones WHERE lower(texto) = lower(?)').get(t)) return `Eso ya lo tenía apuntado: «${t}».`;
+    db.prepare('INSERT INTO wa_lecciones (texto, estado) VALUES (?, ?)').run(t, admin ? 'aprobada' : 'pendiente');
+    return admin ? `Anotado ✅: «${t}». Desde ahora lo uso con los clientes. Lo puedes ver o borrar en WhatsApp → Configuración → Lo que la IA aprendió.`
+      : `Anotado: «${t}». Un administrador tiene que aprobarlo en WhatsApp → Configuración para que lo use.`;
+  }
+  return (out.parts || []).map((p) => p.text || '').join('').trim() || 'No pude contestar ahora. Intenta de nuevo en un momento.';
 }
 function pasarAHumano(chat, motivo) {
   db.prepare("UPDATE wa_chats SET modo = 'humano', motivo = ? WHERE id = ?").run(String(motivo || '').slice(0, 200) || null, chat.id);

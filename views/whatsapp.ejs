@@ -26,6 +26,7 @@
   .pia[hidden] { display: none; }
   .pia .wa-msgs { background: #f8fafc; }
   .pia .wa-m a { font-weight: 600; }
+  .pia .wa-m.ia { align-self: flex-start; background: #fff; }
   .wa-vacio { margin: auto; color: #64748b; text-align: center; padding: 20px; }
   @media (max-width: 800px) { .wa { grid-template-columns: 1fr; height: auto; } .wa.abierto .wa-lista { display: none; } .wa:not(.abierto) .wa-chat { display: none; } .wa-chat { height: calc(100vh - 130px); } }
 </style>
@@ -36,7 +37,7 @@
 </div>
 <div class="pia" id="pia" hidden>
   <div class="wa-cab"><h3><%- icono('Sparkles') %> Pregúntale a la IA</h3><button type="button" class="btn peq" id="pia-cerrar" aria-label="Cerrar">✕</button></div>
-  <div class="wa-msgs" id="pia-msgs"><div class="wa-m sis">Pregúntale qué hizo en WhatsApp: "¿Qué hiciste hoy?", "¿Quién reportó pagos?", "¿Hubo alguien molesto?". Solo consulta: desde aquí no le escribe a nadie. Ve los últimos 7 días.</div></div>
+  <div class="wa-msgs" id="pia-msgs"><div class="wa-m sis">Pregúntale qué hizo en WhatsApp: "¿Qué hiciste hoy?", "¿Quién reportó pagos?". Ve los últimos 7 días. También puedes enseñarle: "Apunta: la reconexión cuesta RD$ 300". Desde aquí no le escribe a ningún cliente.</div></div>
   <form class="wa-pie" id="pia-f"><textarea placeholder="Escribe tu pregunta…" rows="1"></textarea><button class="btn prim">Preguntar</button></form>
 </div>
 <script>
