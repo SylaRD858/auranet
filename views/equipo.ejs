@@ -16,6 +16,7 @@
     <div class="campos" style="grid-template-columns:1fr">
       <div class="campo"><label>Nombre</label><input name="nombre" value="<%= e.nombre || '' %>" required></div>
       <div class="campo"><label>Usuario para entrar</label><input name="usuario" value="<%= e.usuario || '' %>" required autocomplete="off"></div>
+      <div class="campo"><label>Teléfono (WhatsApp)</label><input name="telefono" inputmode="tel" value="<%= e.telefono || '' %>" placeholder="Ej.: 8095551234"><div class="ayuda">Con su número, la IA de WhatsApp lo reconoce cuando escribe y lo atiende como parte del equipo.</div></div>
       <div class="campo"><label>Correo (para avisos)</label><input name="email" type="email" value="<%= e.email || '' %>" placeholder="Opcional: le llegan los avisos también por correo"></div>
       <div class="campo"><label>Contraseña</label><input name="clave" type="password" autocomplete="new-password" <%= editar ? 'placeholder=(sin cambios)' : 'required minlength=6' %>></div>
       <div class="campo"><label>Rol</label><select name="rol_id" id="rol_id"><% roles.forEach(r => { %><option value="<%= r.id %>" data-sistema="<%= r.sistema ? 1 : 0 %>" data-permisos="<%= JSON.stringify(r.lista) %>" <%= e.rol_id == r.id ? 'selected' : '' %>><%= r.nombre %></option><% }) %></select>

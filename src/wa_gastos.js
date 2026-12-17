@@ -34,7 +34,7 @@ function proveedorDe(chat) {
 
 function marcar(chatId, tipo) {
   const t = ['proveedor', 'personal', 'cliente'].includes(tipo) ? tipo : null;
-  db.prepare('UPDATE wa_chats SET tipo = ? WHERE id = ?').run(t, Number(chatId));
+  db.prepare('UPDATE wa_chats SET tipo = ?, usuario_id = NULL WHERE id = ?').run(t, Number(chatId));
   wa().guardarSistema(Number(chatId), t === 'proveedor' ? 'Marcado como proveedor: la IA no le contesta y te pregunta si sus facturas van a Gastos'
     : t === 'personal' ? 'Marcado como contacto personal: la IA no le contesta' : 'Marcado como cliente o interesado: la IA lo atiende');
 }

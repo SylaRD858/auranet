@@ -15,7 +15,7 @@ const nom = require('./nomina');
 const fib = require('./fibra');
 const po = require('./portal');
 const correo = require('./correo');
-const wa = require('./whatsapp'); require('./wa_gastos'); // crea sus tablas al arrancar
+const wa = require('./whatsapp'); require('./wa_gastos'); require('./wa_equipo'); // crean sus tablas al arrancar
 const waQr = require('./whatsapp_qr');
 const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
@@ -1370,7 +1370,7 @@ app.post('/whatsapp/webhook/:emp', express.raw({ type: '*/*', limit: '3mb' }), (
     conEmpresa(emp, () => wa.recibir(body)).catch((e) => console.error('WhatsApp webhook:', e.message));
   });
 });
-app.get('/whatsapp', permiso('whatsapp.atender'), (req, res) => res.render('whatsapp', { titulo: 'WhatsApp', listo: wa.listo() && (wa.modo() !== 'qr' || waQr.estadoDe((empresaActual() || {}).id || 0).estado === 'conectado'), chatInicial: Number(req.query.chat) || null, categoriasGasto: Object.entries(require('./inventario').CATEGORIAS) }));
+app.get('/whatsapp', permiso('whatsapp.atender'), (req, res) => res.render('whatsapp', { usuariosEquipo: db.prepare('SELECT id, nombre, usuario FROM usuarios WHERE activo = 1 ORDER BY nombre').all(), titulo: 'WhatsApp', listo: wa.listo() && (wa.modo() !== 'qr' || waQr.estadoDe((empresaActual() || {}).id || 0).estado === 'conectado'), chatInicial: Number(req.query.chat) || null, categoriasGasto: Object.entries(require('./inventario').CATEGORIAS) }));
 app.post('/whatsapp/preguntar', permiso('whatsapp.atender'), express.json(), async (req, res) => {
   try { res.json({ texto: await wa.preguntar(req.body.pregunta, req.body.previas, { admin: req.permisos.has('config.gestionar') }) }); }
   catch (e) { res.json({ error: e.message }); }
@@ -1382,7 +1382,13 @@ app.post('/whatsapp/chats/:id/enviar', permiso('whatsapp.atender'), express.json
 });
 app.post('/whatsapp/chats/:id/tomar', permiso('whatsapp.atender'), (req, res) => { wa.tomar(req.params.id, req.usuario.id); res.json({ ok: true }); });
 app.post('/whatsapp/chats/:id/ia', permiso('whatsapp.atender'), (req, res) => { wa.devolverIA(req.params.id); res.json({ ok: true }); });
-app.post('/whatsapp/chats/:id/tipo', permiso('whatsapp.atender'), express.json(), (req, res) => { require('./wa_gastos').marcar(req.params.id, req.body.tipo); res.json({ ok: true }); });
+app.post('/whatsapp/chats/:id/tipo', permiso('whatsapp.atender'), express.json(), (req, res) => {
+  try {
+    if (req.body.tipo === 'equipo') { if (!req.body.usuario_id) return res.json({ ok: true, falta: true }); require('./wa_equipo').marcar(req.params.id, req.body.usuario_id); }
+    else require('./wa_gastos').marcar(req.params.id, req.body.tipo);
+    res.json({ ok: true });
+  } catch (e) { res.json({ error: e.message }); }
+});
 app.post('/whatsapp/gastos/:id/:accion', permiso('inventario.gestionar'), express.json(), (req, res) => {
   const wg = require('./wa_gastos');
   try {
@@ -3697,6 +3703,7 @@ app.post('/equipo', permiso('staff.gestionar'), (req, res) => {
         .run(b.nombre, b.usuario, bcrypt.hashSync(b.clave, 10), b.rol_id, activo);
     }
     const uid = b.id ? Number(b.id) : Number(db.prepare('SELECT id FROM usuarios WHERE usuario = ?').get(b.usuario).id);
+    if ('telefono' in b) { const tel = String(b.telefono || '').replace(/[^\d+]/g, '').slice(0, 20); db.prepare('UPDATE usuarios SET telefono = ? WHERE id = ?').run(tel || null, uid); }
     if ('email' in b) { const em = String(b.email || '').trim(); if (em && !correo.valido(em)) throw new Error('Ese correo no es válido'); db.prepare('UPDATE usuarios SET email = ? WHERE id = ?').run(em || null, uid); }
     const zs = [].concat(b.zonas || []).map(Number).filter(Boolean);
     const rs = [].concat(b.routers || []).map(Number).filter(Boolean);

@@ -44,13 +44,14 @@
 (function () {
   const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then((r) => r.json());
-  let abierto = <%= chatInicial || 'null' %>, ultimo = '';
+  let abierto = <%= chatInicial || 'null' %>, ultimo = '', equipoSel = false;
+  const EQUIPO = <%- JSON.stringify(typeof usuariosEquipo !== 'undefined' ? usuariosEquipo : []) %>;
   const hora = (t) => String(t || '').slice(11, 16), dia = (t) => String(t || '').slice(0, 10).split('-').reverse().join('/');
   async function lista() {
     const d = await fetch('/whatsapp/chats.json').then((r) => r.json());
     document.getElementById('wa-pend').textContent = d.pendientes ? d.pendientes + ' esperando' : '';
-    document.getElementById('wa-items').innerHTML = d.chats.length ? d.chats.map((c) => '<div class="wa-it' + (c.id === abierto ? ' sel' : '') + '" data-id="' + c.id + '"><b>' + esc(c.cliente ? c.codigo + ' · ' + c.cliente : c.nombre || '+' + c.telefono) + '</b>'
-      + (c.no_leidos ? '<span class="wa-n">' + c.no_leidos + '</span>' : '<span class="wa-modo' + (c.modo === 'humano' || c.tipo ? ' humano' : '') + '">' + (c.tipo === 'proveedor' ? 'Proveedor' : c.tipo === 'personal' ? 'Personal' : c.modo === 'humano' ? 'Persona' : 'IA') + '</span>')
+    document.getElementById('wa-items').innerHTML = d.chats.length ? d.chats.map((c) => '<div class="wa-it' + (c.id === abierto ? ' sel' : '') + '" data-id="' + c.id + '"><b>' + esc(c.cliente ? c.codigo + ' · ' + c.cliente : c.miembro ? c.miembro + ' (equipo)' : c.nombre || '+' + c.telefono) + '</b>'
+      + (c.no_leidos ? '<span class="wa-n">' + c.no_leidos + '</span>' : '<span class="wa-modo' + (c.modo === 'humano' || c.tipo ? ' humano' : '') + '">' + (c.tipo === 'equipo' ? 'Equipo' : c.tipo === 'proveedor' ? 'Proveedor' : c.tipo === 'personal' ? 'Personal' : c.modo === 'humano' ? 'Persona' : 'IA') + '</span>')
       + '<small>' + esc(c.ultimo_texto || '') + ' · ' + hora(c.ultimo) + '</small></div>').join('') : '<div class="wa-vacio">Todavía no hay chats.</div>';
     document.querySelectorAll('.wa-it').forEach((x) => (x.onclick = () => { abierto = Number(x.dataset.id); ultimo = ''; chat(); lista(); }));
   }
@@ -58,13 +59,15 @@
     if (!abierto) return;
     const d = await fetch('/whatsapp/chats/' + abierto + '.json').then((r) => r.json()); if (d.error) return;
     document.getElementById('wa').classList.add('abierto');
-    const firma = d.mensajes.length + ':' + (d.mensajes.length ? d.mensajes[d.mensajes.length - 1].id + d.mensajes[d.mensajes.length - 1].estado + d.mensajes[d.mensajes.length - 1].texto : '') + d.chat.modo + d.chat.tipo + (d.gastos || []).map((g) => g.id + g.clase).join();
+    const firma = (equipoSel ? 'E' : '') + d.mensajes.length + ':' + (d.mensajes.length ? d.mensajes[d.mensajes.length - 1].id + d.mensajes[d.mensajes.length - 1].estado + d.mensajes[d.mensajes.length - 1].texto : '') + d.chat.modo + d.chat.tipo + (d.gastos || []).map((g) => g.id + g.clase).join();
     if (firma === ultimo) return; ultimo = firma;
     const c = d.chat, el = document.getElementById('wa-chat'), borrador = (el.querySelector('textarea') || {}).value || '';
-    el.innerHTML = '<div class="wa-cab"><button type="button" class="btn peq" id="wa-volver" style="display:none">←</button><h3>' + esc(c.cliente ? c.codigo + ' · ' + c.cliente : c.nombre || '+' + c.telefono)
+    el.innerHTML = '<div class="wa-cab"><button type="button" class="btn peq" id="wa-volver" style="display:none">←</button><h3>' + esc(c.cliente ? c.codigo + ' · ' + c.cliente : c.tipo === 'equipo' && c.miembro ? c.miembro + ' (equipo)' : c.nombre || '+' + c.telefono)
       + ' <small class="ayuda">+' + esc(c.telefono) + '</small></h3>' + (c.cliente_id ? '<a class="btn peq" href="/clientes/' + c.cliente_id + '">Ficha</a>' : '')
-      + '<select id="wa-tipo" class="peq" title="Qué es este contacto" style="width:auto">' + [['', 'Es: sin marcar'], ['cliente', 'Cliente / interesado'], ['proveedor', 'Proveedor'], ['personal', 'Personal']].map(([v, t]) => '<option value="' + v + '"' + ((c.tipo || '') === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>'
+      + '<select id="wa-tipo" class="peq" title="Qué es este contacto" style="width:auto">' + [['', 'Es: sin marcar'], ['cliente', 'Cliente / interesado'], ['equipo', 'De mi equipo'], ['proveedor', 'Proveedor'], ['personal', 'Personal']].map(([v, t]) => '<option value="' + v + '"' + ((c.tipo || '') === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>'
+      + (c.tipo === 'equipo' || equipoSel ? '<select id="wa-miembro" class="peq" style="width:auto"><option value="">¿Quién es?</option>' + EQUIPO.map((u) => '<option value="' + u.id + '"' + (u.id === c.usuario_id ? ' selected' : '') + '>' + esc(u.nombre) + ' (' + esc(u.usuario) + ')</option>').join('') + '</select>' : '')
       + (c.tipo === 'proveedor' || c.tipo === 'personal' ? '' : c.modo === 'ia' ? '<button type="button" class="btn peq" data-acc="tomar">Tomar el chat</button>' : '<button type="button" class="btn peq" data-acc="ia">Devolver a la IA</button>') + '</div>'
+      + (c.tipo === 'equipo' ? '<div class="aviso info" style="margin:0;border-radius:0"><div>' + esc(c.miembro || 'Alguien de tu equipo') + ' (' + esc(c.miembro_usuario || '') + '): la IA lo atiende como compañero. Busca clientes y prepara pagos; antes de registrar uno le pide que conteste «sí». Solo hace lo que su usuario tiene permitido.</div></div>' : '')
       + (c.tipo === 'proveedor' ? '<div class="aviso info" style="margin:0;border-radius:0"><div>Proveedor: la IA no le contesta. Si manda una factura o le mandas un comprobante, te pregunta si va a Gastos.</div></div>' : c.tipo === 'personal' ? '<div class="aviso info" style="margin:0;border-radius:0"><div>Contacto personal: la IA no le contesta.</div></div>' : '')
       + (d.gastos || []).map((g) => '<form class="aviso" data-gasto="' + g.id + '" style="margin:0;border-radius:0;display:block"><div style="margin-bottom:6px"><b>🧾 ¿Registrar en Gastos?</b> ' + (g.clase === 'pagada' ? 'Factura y comprobante de pago' : g.clase === 'factura' ? 'Factura' : 'Comprobante de pago') + (g.concepto ? ' · ' + esc(g.concepto) : '') + '</div>'
         + '<div style="display:flex;gap:6px;flex-wrap:wrap"><input name="monto" inputmode="decimal" placeholder="Monto" value="' + (g.monto || '') + '" style="width:110px"><input name="fecha" type="date" value="' + esc(g.fecha || new Date().toISOString().slice(0, 10)) + '" style="width:auto"><input name="lugar" placeholder="Proveedor" value="' + esc(g.lugar || '') + '" style="flex:1;min-width:120px">'
@@ -84,7 +87,8 @@
     if (f) f.onsubmit = async (e) => { e.preventDefault(); const t = ta.value.trim(); if (!t) return; ta.disabled = true; const r = await post('/whatsapp/chats/' + c.id + '/enviar', { texto: t }); ta.disabled = false; if (r.error) return alertar(r.error); ta.value = ''; ultimo = ''; chat(); };
     el.querySelectorAll('[data-acc]').forEach((b) => (b.onclick = async () => { await post('/whatsapp/chats/' + c.id + '/' + b.dataset.acc); ultimo = ''; chat(); lista(); }));
     el.querySelectorAll('[data-g]').forEach((i) => (i.onclick = () => window.open(i.src, '_blank')));
-    const st = document.getElementById('wa-tipo'); if (st) st.onchange = async () => { await post('/whatsapp/chats/' + c.id + '/tipo', { tipo: st.value }); ultimo = ''; chat(); lista(); };
+    const st = document.getElementById('wa-tipo'); if (st) st.onchange = async () => { equipoSel = st.value === 'equipo'; if (equipoSel) { ultimo = ''; return chat(); } await post('/whatsapp/chats/' + c.id + '/tipo', { tipo: st.value }); ultimo = ''; chat(); lista(); };
+    const sm = document.getElementById('wa-miembro'); if (sm) { if (equipoSel) document.getElementById('wa-tipo').value = 'equipo'; sm.onchange = async () => { if (!sm.value) return; const r = await post('/whatsapp/chats/' + c.id + '/tipo', { tipo: 'equipo', usuario_id: Number(sm.value) }); if (r.error) return alertar(r.error); equipoSel = false; ultimo = ''; chat(); lista(); }; }
     el.querySelectorAll('[data-gasto]').forEach((f) => {
       f.onsubmit = async (e) => { e.preventDefault(); const b = Object.fromEntries(new FormData(f)); const r = await post('/whatsapp/gastos/' + f.dataset.gasto + '/registrar', b); if (r.error) return alertar(r.error); ultimo = ''; chat(); };
       f.querySelector('[data-no]').onclick = async () => { await post('/whatsapp/gastos/' + f.dataset.gasto + '/descartar'); ultimo = ''; chat(); };

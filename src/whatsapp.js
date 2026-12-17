@@ -91,6 +91,13 @@ async function entrante({ telefono, jid = null, nombre = null, id = null, tipo =
   db.prepare('UPDATE wa_chats SET no_leidos = no_leidos + 1, ventana_hasta = ? WHERE id = ?').run(ahora() + 24 * 3600, chat.id);
   const actual = db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(chat.id);
   require('./wa_gastos').esProveedor(actual); // si su teléfono es de un proveedor de Inventario, queda marcado
+  const miembro = require('./wa_equipo').reconocer(actual); // alguien de tu equipo (por el teléfono de su usuario)
+  if (miembro) {
+    if (actual.modo === 'humano') { avisarEquipo(actual, 'Mensaje de ' + miembro.nombre); return actual.id; } // le estás contestando tú
+    const ok = await require('./wa_equipo').atender(actual, miembro).catch((e) => { console.error('WhatsApp equipo:', e.message); return false; });
+    if (!ok) avisarEquipo(actual, 'Mensaje de ' + miembro.nombre);
+    return actual.id;
+  }
   if (actual.tipo === 'proveedor' || actual.tipo === 'personal') { // la IA no le contesta a proveedores ni a contactos personales
     if (actual.tipo === 'proveedor') require('./wa_gastos').revisar(actual.id, mid).catch((e) => console.error('WhatsApp gastos:', e.message));
     avisarEquipo(actual, 'Mensaje nuevo de ' + (actual.nombre || actual.telefono));
@@ -543,7 +550,7 @@ function actividad(dias = 7) {
   const quien = (f) => (f.cliente ? `${f.cliente} (${f.codigo})` : f.nombre || '+' + f.telefono);
   let txt = '', antes = null;
   for (const f of filas) {
-    if (f.chat_id !== antes) { txt += `\n== Chat ${f.chat_id}: ${quien(f)}${f.wtipo === 'proveedor' ? ' (PROVEEDOR)' : f.wtipo === 'personal' ? ' (contacto personal)' : f.cliente ? '' : ' (no es cliente)'} · ahora lo atiende: ${f.modo === 'humano' ? 'una persona' : 'la IA'}\n`; antes = f.chat_id; }
+    if (f.chat_id !== antes) { txt += `\n== Chat ${f.chat_id}: ${quien(f)}${f.wtipo === 'equipo' ? ' (DEL EQUIPO)' : f.wtipo === 'proveedor' ? ' (PROVEEDOR)' : f.wtipo === 'personal' ? ' (contacto personal)' : f.cliente ? '' : ' (no es cliente)'} · ahora lo atiende: ${f.modo === 'humano' ? 'una persona' : 'la IA'}\n`; antes = f.chat_id; }
     const de = f.de === 'cliente' ? 'Cliente' : f.de === 'ia' ? 'IA' : f.de === 'humano' ? (f.usuario || 'Equipo') : 'Sistema';
     txt += `[${f.creado.slice(5, 16)}] ${de}${f.tipo === 'audio' ? ' (nota de voz)' : f.tipo === 'imagen' ? ' (foto)' : ''}: ${String(f.texto || '').replace(/\s+/g, ' ').slice(0, 300)}\n`;
   }
@@ -557,7 +564,9 @@ async function preguntar(pregunta, previas = [], { admin = true } = {}) {
   const sistema = `Eres el asistente de WhatsApp de ${cfg().nombre_empresa || 'la empresa'} y hablas con el equipo de la empresa (no con clientes). Te preguntan qué hiciste en los chats de WhatsApp.
 Hoy es ${hoy}. Abajo están las conversaciones de los últimos 7 días (hora local, formato mes-día hora). "Sistema" son las acciones que hiciste (herramientas, pasar a una persona, ventas registradas).
 Contesta en español sencillo y corto, con lo importante primero. Si no te dicen el período, habla de hoy. No inventes nada: si algo no está en los datos, dilo.
-Si te dicen que un contacto es proveedor, familiar/amigo o cliente, usa marcar_contacto con su número de chat (no lo guardes como lección).
+Si te dicen que un contacto es proveedor, familiar/amigo, cliente o del equipo (secretaria, técnico, cobrador…), usa marcar_contacto con su número de chat; para el equipo pon su usuario (no lo guardes como lección).
+USUARIOS DEL EQUIPO (nombre · usuario · teléfono): ${db.prepare('SELECT nombre, usuario, telefono FROM usuarios WHERE activo = 1 ORDER BY nombre').all().map((x) => `${x.nombre} · ${x.usuario} · ${x.telefono || 'SIN TELÉFONO'}`).join(' | ')}
+La IA reconoce a cada miembro del equipo cuando escribe desde el teléfono de su usuario. Si alguien no tiene teléfono, dile al administrador que se lo ponga en Equipo (o que te diga cuál es su chat).
 Cuando nombres un chat, escribe su enlace así: [[chat:NÚMERO|Nombre]], con el número de chat de los datos.
 No puedes escribirle a clientes desde aquí. Lo único que puedes guardar son reglas: si te piden que apuntes, aprendas o recuerdes algo para atender a los clientes, usa guardar_leccion con la regla escrita en una oración clara (por ejemplo: "Si escribe alguien que no es cliente, no lo saludes como cliente").
 
@@ -568,12 +577,19 @@ ${datos || '(no hubo mensajes en estos días)'}`;
   while (contents.length && contents[0].role !== 'user') contents.shift();
   contents.push({ role: 'user', parts: [{ text: pregunta }] });
   const out = await geminiPedir(modeloIA(), { systemInstruction: { parts: [{ text: sistema }] }, contents, generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
-    tools: [{ functionDeclarations: [{ name: 'marcar_contacto', description: 'Marca qué es un contacto de WhatsApp: proveedor, personal (amigo o familiar) o cliente. Usa el número de chat de los datos.', parameters: { type: 'OBJECT', properties: { chat: { type: 'INTEGER' }, tipo: { type: 'STRING', enum: ['proveedor', 'personal', 'cliente'] } }, required: ['chat', 'tipo'] } },
+    tools: [{ functionDeclarations: [{ name: 'marcar_contacto', description: 'Marca qué es un contacto de WhatsApp: proveedor, personal (amigo o familiar), cliente, o equipo (alguien que trabaja en la empresa: entonces pon su usuario del sistema). Usa el número de chat de los datos.', parameters: { type: 'OBJECT', properties: { chat: { type: 'INTEGER' }, tipo: { type: 'STRING', enum: ['proveedor', 'personal', 'cliente', 'equipo'] }, usuario: { type: 'STRING', description: 'Solo para equipo: nombre de usuario del sistema (de la lista USUARIOS DEL EQUIPO)' } }, required: ['chat', 'tipo'] } },
       { name: 'guardar_leccion', description: 'Guarda una regla que te enseña el equipo para atender a los clientes por WhatsApp.', parameters: { type: 'OBJECT', properties: { regla: { type: 'STRING' } }, required: ['regla'] } }] }] });
   const marca = (out.parts || []).find((p) => p.functionCall && p.functionCall.name === 'marcar_contacto');
   if (marca) {
     const a = marca.functionCall.args || {}, ch = db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(Number(a.chat));
     if (!ch) return 'No encontré ese chat. Ábrelo en la bandeja y márcalo arriba.';
+    if (a.tipo === 'equipo') {
+      const txt = String(a.usuario || '').trim().toLowerCase();
+      const u = db.prepare('SELECT * FROM usuarios WHERE activo = 1').all().find((x) => x.usuario.toLowerCase() === txt) || db.prepare('SELECT * FROM usuarios WHERE activo = 1').all().find((x) => txt && x.nombre.toLowerCase().includes(txt));
+      if (!u) return 'No encontré ese usuario del equipo. Dime su nombre de usuario tal como está en Equipo.';
+      require('./wa_equipo').marcar(ch.id, u.id);
+      return `Listo ✅: [[chat:${ch.id}|${ch.nombre || '+' + ch.telefono}]] es ${u.nombre} (usuario ${u.usuario}). La atiendo como compañera del equipo: puedo buscar clientes y preparar pagos, y antes de registrar uno le pido que confirme con "sí". Solo hago lo que su usuario tiene permitido.`;
+    }
     require('./wa_gastos').marcar(ch.id, a.tipo);
     return `Listo ✅: [[chat:${ch.id}|${ch.nombre || '+' + ch.telefono}]] queda como ${a.tipo === 'proveedor' ? 'proveedor. No le contesto y, cuando mande una factura o le mandes un comprobante, te pregunto si va a Gastos' : a.tipo === 'personal' ? 'contacto personal. No le contesto' : 'cliente o interesado. Lo atiendo normal'}.`;
   }
@@ -659,10 +675,10 @@ async function conectarCoexistencia({ code, waba_id, phone_number_id, pagina }) 
 }
 
 // ---------- bandeja ----------
-const chats = () => db.prepare(`SELECT w.*, c.codigo, c.nombre cliente, u.nombre asignado FROM wa_chats w LEFT JOIN clientes c ON c.id = w.cliente_id LEFT JOIN usuarios u ON u.id = w.asignado_id
+const chats = () => db.prepare(`SELECT w.*, c.codigo, c.nombre cliente, u.nombre asignado, us.nombre miembro FROM wa_chats w LEFT JOIN clientes c ON c.id = w.cliente_id LEFT JOIN usuarios u ON u.id = w.asignado_id LEFT JOIN usuarios us ON us.id = w.usuario_id
   ORDER BY (w.modo = 'humano' AND w.no_leidos > 0) DESC, w.ultimo DESC LIMIT 200`).all().map((x) => ({ ...x, abierta: modo() === 'qr' || !!(x.ventana_hasta && x.ventana_hasta > ahora()) }));
 function abrir(id) {
-  const chat = db.prepare('SELECT w.*, c.codigo, c.nombre cliente FROM wa_chats w LEFT JOIN clientes c ON c.id = w.cliente_id WHERE w.id = ?').get(Number(id));
+  const chat = db.prepare('SELECT w.*, c.codigo, c.nombre cliente, us.nombre miembro, us.usuario miembro_usuario FROM wa_chats w LEFT JOIN clientes c ON c.id = w.cliente_id LEFT JOIN usuarios us ON us.id = w.usuario_id WHERE w.id = ?').get(Number(id));
   if (!chat) return null;
   db.prepare('UPDATE wa_chats SET no_leidos = 0 WHERE id = ?').run(chat.id);
   const mensajes = db.prepare('SELECT m.*, u.nombre usuario FROM wa_mensajes m LEFT JOIN usuarios u ON u.id = m.usuario_id WHERE m.chat_id = ? ORDER BY m.id DESC LIMIT 200').all(chat.id).reverse();

@@ -52,3 +52,10 @@ Arriba de cada chat puedes marcar qué es ese contacto: **Cliente / interesado**
 
 ## Notas de voz que no se escucharon
 Si Google estaba saturado y una nota de voz no se pudo escuchar, en la bandeja dice "todavía no se pudo escuchar". El sistema la vuelve a intentar sola cada pocos minutos durante el día, y si nadie le había contestado al cliente, la IA le contesta.
+
+## Tu equipo por WhatsApp
+Si alguien de tu equipo (secretaria, técnico, cobrador) le escribe al número de la empresa, la IA lo **reconoce por el teléfono de su usuario** y lo atiende como compañero, no como cliente.
+- Ponle a cada uno su **Teléfono (WhatsApp)** en **Equipo** (editar usuario). Si no lo tiene, también puedes marcar su chat arriba como **De mi equipo** y elegir quién es (el teléfono se le guarda solo), o decírselo a **Pregúntale a la IA** ("ese chat es de rosa"). Pregúntale a la IA te dice quién no tiene teléfono.
+- La IA puede **buscar clientes** (cuánto deben, plan, saldo a favor) y **preparar pagos**, también adelantos de meses (lo que sobra queda como saldo a favor para las próximas facturas).
+- **Nunca registra un pago sin confirmar**: le escribe "¿Registro RD$ … a … por …? Contesta sí o no". Solo con **sí** lo registra, a nombre de esa persona. Si pasan 30 minutos, se vence.
+- Solo hace lo que el **usuario de esa persona** tiene permitido. A ti te llega un aviso de cada pago registrado así.
