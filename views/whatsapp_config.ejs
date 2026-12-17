@@ -114,15 +114,17 @@
       document.getElementById('coex-btn').onclick = () => {
         if (!window.FB) { msg.textContent = 'Todavía cargando Facebook… intenta en unos segundos.'; return; }
         msg.textContent = 'Sigue los pasos en la ventana de Meta…';
-        FB.login(async (r) => {
+        // Facebook no acepta una función async aquí: se le pasa una normal que llama a la async
+        FB.login((r) => { terminar(r); }, { config_id: <%- JSON.stringify(appMeta.configId) %>, response_type: 'code', override_default_response_type: true, extras: { setup: {}, featureType: 'whatsapp_business_app_onboarding', sessionInfoVersion: '3' } });
+      };
+      async function terminar(r) {
           if (!r.authResponse || !r.authResponse.code) { if (!/cancel|error/i.test(msg.textContent)) msg.textContent = 'No se completó la conexión.'; return; }
           const d = await esperar() || {};
           msg.textContent = 'Conectando con el sistema…';
           const res = await fetch('/whatsapp/meta/conectar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: r.authResponse.code, waba_id: d.waba_id, phone_number_id: d.phone_number_id }) }).then((x) => x.json()).catch(() => ({ error: 'No se pudo conectar' }));
           if (res.error) { msg.textContent = 'No se pudo: ' + res.error; return; }
           location.reload();
-        }, { config_id: <%- JSON.stringify(appMeta.configId) %>, response_type: 'code', override_default_response_type: true, extras: { setup: {}, featureType: 'whatsapp_business_app_onboarding', sessionInfoVersion: '3' } });
-      };
+      }
     })();
     </script>
   <% } else { %>
