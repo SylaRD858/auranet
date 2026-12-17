@@ -43,3 +43,12 @@ Cuando la IA no sabe algo, te pasa el chat. De tu primera respuesta saca una **l
 
 ## Personas que no son clientes
 Si te escribe alguien que **no es cliente y que la IA nunca ha atendido** (un amigo, un familiar, un proveedor), la IA **no lo trata como cliente**. Solo le contesta si su mensaje es claramente sobre el internet (contratar, precios, cobertura, una avería o un pago). Si es un saludo o cualquier otra cosa, **no le escribe nada** y te avisa para que tú contestes.
+
+## Proveedores y contactos personales
+Arriba de cada chat puedes marcar qué es ese contacto: **Cliente / interesado**, **Proveedor** o **Personal**. También se lo puedes decir a la IA en **Pregúntale a la IA** ("Juan Fibra es proveedor").
+- A los **proveedores** y a los **contactos personales** la IA **no les contesta**.
+- Si el teléfono de un chat es el de un proveedor de **Inventario → Proveedores**, queda marcado como proveedor solo.
+- Cuando un proveedor manda una **factura** (foto o PDF), o tú le mandas un **comprobante de pago**, la IA la lee y arriba del chat te pregunta **"¿Registrar en Gastos?"** con el monto, la fecha y el proveedor ya puestos. La factura y su comprobante del mismo monto cuentan como **un solo gasto**. Tocas **Sí, registrar** (puedes corregir los datos antes) o **No**. Nunca lo registra sola. El gasto queda con la foto de la factura.
+
+## Notas de voz que no se escucharon
+Si Google estaba saturado y una nota de voz no se pudo escuchar, en la bandeja dice "todavía no se pudo escuchar". El sistema la vuelve a intentar sola cada pocos minutos durante el día, y si nadie le había contestado al cliente, la IA le contesta.

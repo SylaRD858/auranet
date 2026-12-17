@@ -15,7 +15,7 @@ const nom = require('./nomina');
 const fib = require('./fibra');
 const po = require('./portal');
 const correo = require('./correo');
-const wa = require('./whatsapp');
+const wa = require('./whatsapp'); require('./wa_gastos'); // crea sus tablas al arrancar
 const waQr = require('./whatsapp_qr');
 const AlmacenSesiones = require('./sesiones');
 const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
@@ -1370,7 +1370,7 @@ app.post('/whatsapp/webhook/:emp', express.raw({ type: '*/*', limit: '3mb' }), (
     conEmpresa(emp, () => wa.recibir(body)).catch((e) => console.error('WhatsApp webhook:', e.message));
   });
 });
-app.get('/whatsapp', permiso('whatsapp.atender'), (req, res) => res.render('whatsapp', { titulo: 'WhatsApp', listo: wa.listo() && (wa.modo() !== 'qr' || waQr.estadoDe((empresaActual() || {}).id || 0).estado === 'conectado'), chatInicial: Number(req.query.chat) || null }));
+app.get('/whatsapp', permiso('whatsapp.atender'), (req, res) => res.render('whatsapp', { titulo: 'WhatsApp', listo: wa.listo() && (wa.modo() !== 'qr' || waQr.estadoDe((empresaActual() || {}).id || 0).estado === 'conectado'), chatInicial: Number(req.query.chat) || null, categoriasGasto: Object.entries(require('./inventario').CATEGORIAS) }));
 app.post('/whatsapp/preguntar', permiso('whatsapp.atender'), express.json(), async (req, res) => {
   try { res.json({ texto: await wa.preguntar(req.body.pregunta, req.body.previas, { admin: req.permisos.has('config.gestionar') }) }); }
   catch (e) { res.json({ error: e.message }); }
@@ -1382,6 +1382,15 @@ app.post('/whatsapp/chats/:id/enviar', permiso('whatsapp.atender'), express.json
 });
 app.post('/whatsapp/chats/:id/tomar', permiso('whatsapp.atender'), (req, res) => { wa.tomar(req.params.id, req.usuario.id); res.json({ ok: true }); });
 app.post('/whatsapp/chats/:id/ia', permiso('whatsapp.atender'), (req, res) => { wa.devolverIA(req.params.id); res.json({ ok: true }); });
+app.post('/whatsapp/chats/:id/tipo', permiso('whatsapp.atender'), express.json(), (req, res) => { require('./wa_gastos').marcar(req.params.id, req.body.tipo); res.json({ ok: true }); });
+app.post('/whatsapp/gastos/:id/:accion', permiso('inventario.gestionar'), express.json(), (req, res) => {
+  const wg = require('./wa_gastos');
+  try {
+    if (req.params.accion === 'registrar') { const id = wg.registrar(req.params.id, req.body, req.usuario); registrar('Gasto registrado desde WhatsApp', { usuario_id: req.usuario.id, detalle: `RD$ ${req.body.monto} · ${req.body.lugar}` }); return res.json({ ok: true, id }); }
+    if (req.params.accion === 'descartar') { wg.descartar(req.params.id); return res.json({ ok: true }); }
+    res.status(404).json({ error: 'No existe' });
+  } catch (e) { res.json({ error: e.message }); }
+});
 app.get('/whatsapp/media/:archivo', permiso('whatsapp.atender'), (req, res) => { const f = wa.rutaMedia(req.params.archivo); if (!fs.existsSync(f)) return res.sendStatus(404); res.sendFile(f); });
 app.get('/whatsapp/configuracion', permiso('config.gestionar'), (req, res) => {
   const e = empresaActual(), n = db.prepare("SELECT COUNT(*) n FROM clientes WHERE estado != 'retirado'").get().n;
@@ -4478,6 +4487,7 @@ setInterval(() => paraCadaEmpresa(() => sv.corteAutomatico()), 60 * 60 * 1000);
 // Correos: cada minuto se envía lo que está en cola; cada hora se revisan recordatorios y facturas vencidas
 setInterval(() => paraCadaEmpresa(() => correo.enviarPendientes()), 60 * 1000);
 // WhatsApp: al abrir, la IA contesta lo que quedó para el día siguiente
+setInterval(() => paraCadaEmpresa(() => { try { wa.reintentarAudios().catch((e) => console.error('WhatsApp audios:', e.message)); } catch { /* sin tablas */ } }), 3 * 60 * 1000);
 setInterval(() => paraCadaEmpresa(() => { try { wa.contestarPendientes().catch((e) => console.error('WhatsApp pendientes:', e.message)); } catch (e) { if (!/no such table/.test(e.message)) console.error('WhatsApp pendientes:', e.message); } }), 60 * 1000);
 // Alarmas de caídas sin ver: se repiten al celular cada tantos minutos (lo elige cada usuario)
 setInterval(() => paraCadaEmpresa(() => { try { require('./alarmas').repetir(); } catch (e) { if (!/no such table/.test(e.message)) console.error('Alarmas:', e.message); } }), 60 * 1000);

@@ -11,7 +11,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS wa_mensajes (id INTEGER PRIMARY KEY, chat_id
   creado TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
 db.exec('CREATE INDEX IF NOT EXISTS wa_mensajes_chat ON wa_mensajes (chat_id, id)');
 if (!db.prepare('PRAGMA table_info(wa_chats)').all().some((c) => c.name === 'jid')) db.exec('ALTER TABLE wa_chats ADD COLUMN jid TEXT'); // a quién contestar por QR
-for (const col of ['lat REAL', 'lng REAL', 'para_manana INTEGER NOT NULL DEFAULT 0']) if (!db.prepare('PRAGMA table_info(wa_chats)').all().some((c) => c.name === col.split(' ')[0])) db.exec('ALTER TABLE wa_chats ADD COLUMN ' + col); // ubicación que mandó
+for (const col of ['lat REAL', 'lng REAL', 'para_manana INTEGER NOT NULL DEFAULT 0', 'tipo TEXT']) if (!db.prepare('PRAGMA table_info(wa_chats)').all().some((c) => c.name === col.split(' ')[0])) db.exec('ALTER TABLE wa_chats ADD COLUMN ' + col); // ubicación que mandó
 // Lo que la IA aprende de cómo contesta el equipo; solo se usa cuando el administrador la aprueba
 db.exec(`CREATE TABLE IF NOT EXISTS wa_lecciones (id INTEGER PRIMARY KEY, texto TEXT NOT NULL, estado TEXT NOT NULL DEFAULT 'pendiente', -- pendiente | aprobada
   chat_id INTEGER, pregunta TEXT, respuesta TEXT, creado TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
@@ -56,7 +56,7 @@ function guardar(chatId, m) {
   const r = db.prepare('INSERT OR IGNORE INTO wa_mensajes (chat_id, de, tipo, texto, media, wa_id, estado, error, usuario_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(chatId, m.de, m.tipo || 'texto', m.texto || null, m.media || null, m.wa_id || null, m.estado || null, m.error || null, m.usuario_id || null);
   if (!r.changes) return null; // ya estaba (Meta reintenta)
-  db.prepare("UPDATE wa_chats SET ultimo = datetime('now','localtime'), ultimo_texto = ? WHERE id = ?").run(String(m.tipo === 'audio' ? '🎤 ' + (m.texto && m.texto !== '[audio]' ? m.texto : 'Nota de voz') : m.texto || (m.tipo === 'imagen' ? '📷 Foto' : '')).slice(0, 120), chatId);
+  db.prepare("UPDATE wa_chats SET ultimo = datetime('now','localtime'), ultimo_texto = ? WHERE id = ?").run(String(m.tipo === 'audio' ? '🎤 ' + (m.texto && m.texto !== '[audio]' ? m.texto : 'Nota de voz') : (m.tipo === 'documento' ? '📄 ' : '') + (m.texto || (m.tipo === 'imagen' ? '📷 Foto' : ''))).slice(0, 120), chatId);
   return Number(r.lastInsertRowid);
 }
 const historial = (chatId, n = 20) => db.prepare('SELECT * FROM wa_mensajes WHERE chat_id = ? ORDER BY id DESC LIMIT ?').all(chatId, n).reverse();
@@ -67,7 +67,10 @@ async function entrante({ telefono, jid = null, nombre = null, id = null, tipo =
   const chat = chatDe(String(telefono), nombre);
   if (jid && chat.jid !== jid) db.prepare('UPDATE wa_chats SET jid = ? WHERE id = ?').run(jid, chat.id);
   if (deMi) { // contestaste desde el teléfono: se guarda y la IA se calla en este chat
-    if (!guardar(chat.id, { de: 'humano', tipo, texto, media, wa_id: id, estado: 'enviado' })) return null;
+    if (tipo === 'audio') texto = (media && cfg().wa_gemini_clave ? await transcribir(media).catch(() => null) : null) || '[audio]';
+    const mid = guardar(chat.id, { de: 'humano', tipo, texto, media, wa_id: id, estado: 'enviado' });
+    if (!mid) return null;
+    require('./wa_gastos').revisar(chat.id, mid).catch((e) => console.error('WhatsApp gastos:', e.message));
     aprenderDe(chat.id);
     if (chat.modo !== 'humano') { db.prepare("UPDATE wa_chats SET modo = 'humano', motivo = 'Contestaste desde el teléfono', no_leidos = 0 WHERE id = ?").run(chat.id); guardar(chat.id, { de: 'sistema', texto: 'Contestaste desde el teléfono: la IA se calla en este chat' }); }
     else db.prepare('UPDATE wa_chats SET no_leidos = 0 WHERE id = ?').run(chat.id);
@@ -79,9 +82,16 @@ async function entrante({ telefono, jid = null, nombre = null, id = null, tipo =
     texto = `📍 Ubicación (${ubicacion.lat.toFixed(5)}, ${ubicacion.lng.toFixed(5)}). ${cobertura(ubicacion.lat, ubicacion.lng).texto}`;
   }
   if (tipo === 'audio') texto = (media && cfg().wa_gemini_clave ? await transcribir(media).catch((e) => { console.error('WhatsApp audio:', e.message); return null; }) : null) || '[audio]';
-  if (!guardar(chat.id, { de: 'cliente', tipo, texto, media, wa_id: id })) return null; // repetido
+  const mid = guardar(chat.id, { de: 'cliente', tipo, texto, media, wa_id: id });
+  if (!mid) return null; // repetido
   db.prepare('UPDATE wa_chats SET no_leidos = no_leidos + 1, ventana_hasta = ? WHERE id = ?').run(ahora() + 24 * 3600, chat.id);
   const actual = db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(chat.id);
+  require('./wa_gastos').esProveedor(actual); // si su teléfono es de un proveedor de Inventario, queda marcado
+  if (actual.tipo === 'proveedor' || actual.tipo === 'personal') { // la IA no le contesta a proveedores ni a contactos personales
+    if (actual.tipo === 'proveedor') require('./wa_gastos').revisar(actual.id, mid).catch((e) => console.error('WhatsApp gastos:', e.message));
+    avisarEquipo(actual, 'Mensaje nuevo de ' + (actual.nombre || actual.telefono));
+    return actual.id;
+  }
   if (actual.modo === 'ia' && cfg().wa_ia === '1') await responder(actual).catch((e) => console.error('WhatsApp IA:', e.message));
   else avisarEquipo(actual, 'Mensaje nuevo de ' + (actual.nombre || actual.telefono));
   return actual.id;
@@ -111,6 +121,7 @@ async function recibir(body) {
       if (m.type === 'text') texto = m.text && m.text.body;
       else if (m.type === 'image') { tipo = 'imagen'; texto = (m.image && m.image.caption) || null; media = await bajarMedia(m.image && m.image.id).catch(() => null); }
       else if (m.type === 'location' && m.location) { tipo = 'ubicacion'; ubic = { lat: Number(m.location.latitude), lng: Number(m.location.longitude) }; }
+      else if (m.type === 'document' && m.document) { tipo = 'documento'; texto = m.document.caption || m.document.filename || '[documento]'; const ext = /pdf/i.test(m.document.mime_type || '') ? 'pdf' : /image/i.test(m.document.mime_type || '') ? 'jpg' : null; media = ext ? await bajarMedia(m.document.id, ext).catch(() => null) : null; }
       else if (m.type === 'audio') { tipo = 'audio'; media = await bajarMedia(m.audio && m.audio.id, 'ogg').catch(() => null); }
       else if (m.type === 'interactive') texto = (m.interactive.button_reply || m.interactive.list_reply || {}).title || null;
       else if (m.type === 'button') texto = m.button && m.button.text;
@@ -365,6 +376,25 @@ async function contestarPendientes() {
   return l.length;
 }
 
+// Notas de voz que no se pudieron escuchar (Google saturado, etc.): se reintentan unas veces durante el día
+async function reintentarAudios() {
+  if (!cfg().wa_gemini_clave) return 0;
+  const l = db.prepare(`SELECT * FROM wa_mensajes WHERE tipo = 'audio' AND texto = '[audio]' AND media IS NOT NULL AND creado >= datetime('now','localtime','-1 day')
+    AND coalesce(error, '') NOT LIKE 'intentos:5%' ORDER BY id DESC LIMIT 3`).all();
+  let n = 0;
+  for (const m of l) {
+    const t = await transcribir(m.media).catch(() => null);
+    if (!t) { db.prepare('UPDATE wa_mensajes SET error = ? WHERE id = ?').run('intentos:' + (Number(String(m.error || '').split(':')[1] || 0) + 1), m.id); continue; }
+    db.prepare('UPDATE wa_mensajes SET texto = ?, error = NULL WHERE id = ?').run(t, m.id); n++;
+    const chat = db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(m.chat_id);
+    const ultimo = db.prepare('SELECT max(id) id FROM wa_mensajes WHERE chat_id = ? AND de != ?').get(m.chat_id, 'sistema').id;
+    if (ultimo === m.id) db.prepare('UPDATE wa_chats SET ultimo_texto = ? WHERE id = ?').run(('🎤 ' + t).slice(0, 120), m.chat_id);
+    // si era lo último que dijo el cliente y nadie le ha contestado, la IA le contesta ahora
+    if (m.de === 'cliente' && ultimo === m.id && chat && !chat.tipo && chat.modo === 'ia' && cfg().wa_ia === '1') await responder(chat).catch(() => null);
+  }
+  return n;
+}
+
 // ---------- cobertura según el mapa ----------
 const metros = (a, b, c, d) => { const R = 6371000, r = Math.PI / 180, x = (c - a) * r, y = (d - b) * r * Math.cos(((a + c) / 2) * r); return Math.round(R * Math.sqrt(x * x + y * y)); };
 function cobertura(lat, lng) {
@@ -501,13 +531,13 @@ async function enviarVoz(chat, texto) {
 
 // ---------- "Pregúntale a la IA": el equipo le pregunta qué hizo (solo consulta) ----------
 function actividad(dias = 7) {
-  const filas = db.prepare(`SELECT m.chat_id, m.de, m.tipo, m.texto, m.creado, w.telefono, w.nombre, w.modo, c.codigo, c.nombre cliente, u.nombre usuario
+  const filas = db.prepare(`SELECT m.chat_id, m.de, m.tipo, m.texto, m.creado, w.telefono, w.nombre, w.modo, w.tipo wtipo, c.codigo, c.nombre cliente, u.nombre usuario
     FROM wa_mensajes m JOIN wa_chats w ON w.id = m.chat_id LEFT JOIN clientes c ON c.id = w.cliente_id LEFT JOIN usuarios u ON u.id = m.usuario_id
     WHERE m.creado >= datetime('now','localtime', ?) AND (m.estado IS NULL OR m.estado != 'historial') ORDER BY m.id DESC LIMIT 1500`).all(`-${Math.max(1, Math.min(7, dias))} day`).reverse();
   const quien = (f) => (f.cliente ? `${f.cliente} (${f.codigo})` : f.nombre || '+' + f.telefono);
   let txt = '', antes = null;
   for (const f of filas) {
-    if (f.chat_id !== antes) { txt += `\n== Chat ${f.chat_id}: ${quien(f)}${f.cliente ? '' : ' (no es cliente)'} · ahora lo atiende: ${f.modo === 'humano' ? 'una persona' : 'la IA'}\n`; antes = f.chat_id; }
+    if (f.chat_id !== antes) { txt += `\n== Chat ${f.chat_id}: ${quien(f)}${f.wtipo === 'proveedor' ? ' (PROVEEDOR)' : f.wtipo === 'personal' ? ' (contacto personal)' : f.cliente ? '' : ' (no es cliente)'} · ahora lo atiende: ${f.modo === 'humano' ? 'una persona' : 'la IA'}\n`; antes = f.chat_id; }
     const de = f.de === 'cliente' ? 'Cliente' : f.de === 'ia' ? 'IA' : f.de === 'humano' ? (f.usuario || 'Equipo') : 'Sistema';
     txt += `[${f.creado.slice(5, 16)}] ${de}${f.tipo === 'audio' ? ' (nota de voz)' : f.tipo === 'imagen' ? ' (foto)' : ''}: ${String(f.texto || '').replace(/\s+/g, ' ').slice(0, 300)}\n`;
   }
@@ -521,6 +551,7 @@ async function preguntar(pregunta, previas = [], { admin = true } = {}) {
   const sistema = `Eres el asistente de WhatsApp de ${cfg().nombre_empresa || 'la empresa'} y hablas con el equipo de la empresa (no con clientes). Te preguntan qué hiciste en los chats de WhatsApp.
 Hoy es ${hoy}. Abajo están las conversaciones de los últimos 7 días (hora local, formato mes-día hora). "Sistema" son las acciones que hiciste (herramientas, pasar a una persona, ventas registradas).
 Contesta en español sencillo y corto, con lo importante primero. Si no te dicen el período, habla de hoy. No inventes nada: si algo no está en los datos, dilo.
+Si te dicen que un contacto es proveedor, familiar/amigo o cliente, usa marcar_contacto con su número de chat (no lo guardes como lección).
 Cuando nombres un chat, escribe su enlace así: [[chat:NÚMERO|Nombre]], con el número de chat de los datos.
 No puedes escribirle a clientes desde aquí. Lo único que puedes guardar son reglas: si te piden que apuntes, aprendas o recuerdes algo para atender a los clientes, usa guardar_leccion con la regla escrita en una oración clara (por ejemplo: "Si escribe alguien que no es cliente, no lo saludes como cliente").
 
@@ -531,7 +562,15 @@ ${datos || '(no hubo mensajes en estos días)'}`;
   while (contents.length && contents[0].role !== 'user') contents.shift();
   contents.push({ role: 'user', parts: [{ text: pregunta }] });
   const out = await geminiPedir(cfg().wa_gemini_modelo || MODELO, { systemInstruction: { parts: [{ text: sistema }] }, contents, generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
-    tools: [{ functionDeclarations: [{ name: 'guardar_leccion', description: 'Guarda una regla que te enseña el equipo para atender a los clientes por WhatsApp.', parameters: { type: 'OBJECT', properties: { regla: { type: 'STRING' } }, required: ['regla'] } }] }] });
+    tools: [{ functionDeclarations: [{ name: 'marcar_contacto', description: 'Marca qué es un contacto de WhatsApp: proveedor, personal (amigo o familiar) o cliente. Usa el número de chat de los datos.', parameters: { type: 'OBJECT', properties: { chat: { type: 'INTEGER' }, tipo: { type: 'STRING', enum: ['proveedor', 'personal', 'cliente'] } }, required: ['chat', 'tipo'] } },
+      { name: 'guardar_leccion', description: 'Guarda una regla que te enseña el equipo para atender a los clientes por WhatsApp.', parameters: { type: 'OBJECT', properties: { regla: { type: 'STRING' } }, required: ['regla'] } }] }] });
+  const marca = (out.parts || []).find((p) => p.functionCall && p.functionCall.name === 'marcar_contacto');
+  if (marca) {
+    const a = marca.functionCall.args || {}, ch = db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(Number(a.chat));
+    if (!ch) return 'No encontré ese chat. Ábrelo en la bandeja y márcalo arriba.';
+    require('./wa_gastos').marcar(ch.id, a.tipo);
+    return `Listo ✅: [[chat:${ch.id}|${ch.nombre || '+' + ch.telefono}]] queda como ${a.tipo === 'proveedor' ? 'proveedor. No le contesto y, cuando mande una factura o le mandes un comprobante, te pregunto si va a Gastos' : a.tipo === 'personal' ? 'contacto personal. No le contesto' : 'cliente o interesado. Lo atiendo normal'}.`;
+  }
   const llamada = (out.parts || []).find((p) => p.functionCall && p.functionCall.name === 'guardar_leccion');
   if (llamada) {
     const t = String((llamada.functionCall.args || {}).regla || '').trim().slice(0, 300);
@@ -549,6 +588,7 @@ function pasarAHumano(chat, motivo) {
   avisarEquipo(chat, 'Un cliente necesita una persona' + (motivo ? ': ' + motivo : ''));
 }
 const ultimoAviso = new Map();
+const guardarSistema = (chatId, texto) => guardar(chatId, { de: 'sistema', texto });
 function avisarEquipo(chat, texto) {
   const k = empId() + ':' + chat.id; if (Date.now() - (ultimoAviso.get(k) || 0) < 5 * 60000) return; ultimoAviso.set(k, Date.now());
   try {
@@ -611,7 +651,8 @@ function abrir(id) {
   if (!chat) return null;
   db.prepare('UPDATE wa_chats SET no_leidos = 0 WHERE id = ?').run(chat.id);
   const mensajes = db.prepare('SELECT m.*, u.nombre usuario FROM wa_mensajes m LEFT JOIN usuarios u ON u.id = m.usuario_id WHERE m.chat_id = ? ORDER BY m.id DESC LIMIT 200').all(chat.id).reverse();
-  return { chat: { ...chat, abierta: modo() === 'qr' || !!(chat.ventana_hasta && chat.ventana_hasta > ahora()) }, mensajes };
+  let gastos = []; try { gastos = require('./wa_gastos').pendientesDe(chat.id); } catch { /* nada */ }
+  return { chat: { ...chat, abierta: modo() === 'qr' || !!(chat.ventana_hasta && chat.ventana_hasta > ahora()) }, mensajes, gastos };
 }
 function tomar(id, usuarioId) { db.prepare("UPDATE wa_chats SET modo = 'humano', asignado_id = ? WHERE id = ?").run(usuarioId, Number(id)); guardar(Number(id), { de: 'sistema', texto: 'Una persona tomó el chat' }); }
 function devolverIA(id) { db.prepare("UPDATE wa_chats SET modo = 'ia', asignado_id = NULL, motivo = NULL WHERE id = ?").run(Number(id)); guardar(Number(id), { de: 'sistema', texto: 'Devuelto a la IA' }); }
@@ -640,5 +681,5 @@ async function probarIA() {
   return (out.parts || []).map((p) => p.text || (p.functionCall ? '[' + p.functionCall.name + ']' : '')).join('').trim();
 }
 
-module.exports = { horario, enHorario, contestarPendientes, averiaGeneral, cobertura, aprenderDe, lecciones, leccion, preguntar, actividad, transcribir, enviarVoz, aOpus, appMeta, conectarCoexistencia, modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
+module.exports = { reintentarAudios, guardarSistema, geminiPedir, rutaMedia, avisarEquipo, horario, enHorario, contestarPendientes, averiaGeneral, cobertura, aprenderDe, lecciones, leccion, preguntar, actividad, transcribir, enviarVoz, aOpus, appMeta, conectarCoexistencia, modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
   _http: (f) => { http = f; } };

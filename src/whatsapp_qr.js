@@ -67,19 +67,29 @@ async function recibir(emp, c, ev) {
     if (!jid || /@g\.us$|@broadcast$|@newsletter$/.test(jid) || jid === 'status@broadcast') continue; // grupos, estados, canales
     const ts = Number(m.messageTimestamp && (m.messageTimestamp.low ?? m.messageTimestamp)) || 0;
     if (ts && ts < c.desde - 120) continue; // historial viejo al conectar
-    const msg = m.message || {};
-    const cont = msg.ephemeralMessage ? msg.ephemeralMessage.message : msg.viewOnceMessage ? msg.viewOnceMessage.message : msg;
+    // Los mensajes pueden venir envueltos (temporales, ver una vez, documento con texto, editado)
+    let cont = m.message || {};
+    for (let i = 0; i < 4; i++) {
+      const env = ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'viewOnceMessageV2Extension', 'documentWithCaptionMessage'].find((x) => cont[x] && cont[x].message);
+      if (!env) break; cont = cont[env].message;
+    }
+    const bajar = async (ext) => {
+      try { const B = await libreria(); const buf = await B.downloadMediaMessage({ ...m, message: cont }, 'buffer', {}, { reuploadRequest: c.sock.updateMediaMessage });
+        return buf && buf.length ? wa.guardarMedia(k.id, buf, ext) : null;
+      } catch (e) { console.error('WhatsApp QR: no se pudo bajar el archivo (' + ext + '):', e.message); return null; }
+    };
     let tipo = 'texto', texto = cont.conversation || (cont.extendedTextMessage && cont.extendedTextMessage.text) || null, media = null;
     let ubicacion = null;
     if (cont.locationMessage || cont.liveLocationMessage) {
       const l = cont.locationMessage || cont.liveLocationMessage; tipo = 'ubicacion'; texto = null;
       if (isFinite(l.degreesLatitude) && isFinite(l.degreesLongitude)) ubicacion = { lat: Number(l.degreesLatitude), lng: Number(l.degreesLongitude) };
     } else if (cont.audioMessage) {
-      tipo = 'audio'; texto = null;
-      try { const B = await libreria(); const buf = await B.downloadMediaMessage(m, 'buffer', {}); media = wa.guardarMedia(k.id, buf, 'ogg'); } catch { /* sin audio */ }
+      tipo = 'audio'; texto = null; media = await bajar('ogg');
     } else if (cont.imageMessage) {
-      tipo = 'imagen'; texto = cont.imageMessage.caption || null;
-      try { const B = await libreria(); const buf = await B.downloadMediaMessage(m, 'buffer', {}); media = wa.guardarMedia(k.id, buf); } catch { /* sin foto */ }
+      tipo = 'imagen'; texto = cont.imageMessage.caption || null; media = await bajar('jpg');
+    } else if (cont.documentMessage) {
+      const d = cont.documentMessage, ext = /pdf/i.test(d.mimetype || '') ? 'pdf' : /image\//i.test(d.mimetype || '') ? 'jpg' : null;
+      tipo = 'documento'; texto = d.caption || d.fileName || '[documento]'; media = ext ? await bajar(ext) : null;
     } else if (!texto) {
       const otro = Object.keys(cont).find((x) => /Message$/.test(x) && !/^(protocol|reaction|senderKeyDistribution|messageContextInfo)/.test(x));
       if (!otro) continue; tipo = otro.replace(/Message$/, ''); texto = `[${tipo}]`;

@@ -50,7 +50,7 @@
     const d = await fetch('/whatsapp/chats.json').then((r) => r.json());
     document.getElementById('wa-pend').textContent = d.pendientes ? d.pendientes + ' esperando' : '';
     document.getElementById('wa-items').innerHTML = d.chats.length ? d.chats.map((c) => '<div class="wa-it' + (c.id === abierto ? ' sel' : '') + '" data-id="' + c.id + '"><b>' + esc(c.cliente ? c.codigo + ' · ' + c.cliente : c.nombre || '+' + c.telefono) + '</b>'
-      + (c.no_leidos ? '<span class="wa-n">' + c.no_leidos + '</span>' : '<span class="wa-modo' + (c.modo === 'humano' ? ' humano' : '') + '">' + (c.modo === 'humano' ? 'Persona' : 'IA') + '</span>')
+      + (c.no_leidos ? '<span class="wa-n">' + c.no_leidos + '</span>' : '<span class="wa-modo' + (c.modo === 'humano' || c.tipo ? ' humano' : '') + '">' + (c.tipo === 'proveedor' ? 'Proveedor' : c.tipo === 'personal' ? 'Personal' : c.modo === 'humano' ? 'Persona' : 'IA') + '</span>')
       + '<small>' + esc(c.ultimo_texto || '') + ' · ' + hora(c.ultimo) + '</small></div>').join('') : '<div class="wa-vacio">Todavía no hay chats.</div>';
     document.querySelectorAll('.wa-it').forEach((x) => (x.onclick = () => { abierto = Number(x.dataset.id); ultimo = ''; chat(); lista(); }));
   }
@@ -58,17 +58,24 @@
     if (!abierto) return;
     const d = await fetch('/whatsapp/chats/' + abierto + '.json').then((r) => r.json()); if (d.error) return;
     document.getElementById('wa').classList.add('abierto');
-    const firma = d.mensajes.length + ':' + (d.mensajes.length ? d.mensajes[d.mensajes.length - 1].id + d.mensajes[d.mensajes.length - 1].estado : '') + d.chat.modo;
+    const firma = d.mensajes.length + ':' + (d.mensajes.length ? d.mensajes[d.mensajes.length - 1].id + d.mensajes[d.mensajes.length - 1].estado + d.mensajes[d.mensajes.length - 1].texto : '') + d.chat.modo + d.chat.tipo + (d.gastos || []).map((g) => g.id + g.clase).join();
     if (firma === ultimo) return; ultimo = firma;
     const c = d.chat, el = document.getElementById('wa-chat'), borrador = (el.querySelector('textarea') || {}).value || '';
     el.innerHTML = '<div class="wa-cab"><button type="button" class="btn peq" id="wa-volver" style="display:none">←</button><h3>' + esc(c.cliente ? c.codigo + ' · ' + c.cliente : c.nombre || '+' + c.telefono)
       + ' <small class="ayuda">+' + esc(c.telefono) + '</small></h3>' + (c.cliente_id ? '<a class="btn peq" href="/clientes/' + c.cliente_id + '">Ficha</a>' : '')
-      + (c.modo === 'ia' ? '<button type="button" class="btn peq" data-acc="tomar">Tomar el chat</button>' : '<button type="button" class="btn peq" data-acc="ia">Devolver a la IA</button>') + '</div>'
+      + '<select id="wa-tipo" class="peq" title="Qué es este contacto" style="width:auto">' + [['', 'Es: sin marcar'], ['cliente', 'Cliente / interesado'], ['proveedor', 'Proveedor'], ['personal', 'Personal']].map(([v, t]) => '<option value="' + v + '"' + ((c.tipo || '') === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>'
+      + (c.tipo === 'proveedor' || c.tipo === 'personal' ? '' : c.modo === 'ia' ? '<button type="button" class="btn peq" data-acc="tomar">Tomar el chat</button>' : '<button type="button" class="btn peq" data-acc="ia">Devolver a la IA</button>') + '</div>'
+      + (c.tipo === 'proveedor' ? '<div class="aviso info" style="margin:0;border-radius:0"><div>Proveedor: la IA no le contesta. Si manda una factura o le mandas un comprobante, te pregunta si va a Gastos.</div></div>' : c.tipo === 'personal' ? '<div class="aviso info" style="margin:0;border-radius:0"><div>Contacto personal: la IA no le contesta.</div></div>' : '')
+      + (d.gastos || []).map((g) => '<form class="aviso" data-gasto="' + g.id + '" style="margin:0;border-radius:0;display:block"><div style="margin-bottom:6px"><b>🧾 ¿Registrar en Gastos?</b> ' + (g.clase === 'pagada' ? 'Factura y comprobante de pago' : g.clase === 'factura' ? 'Factura' : 'Comprobante de pago') + (g.concepto ? ' · ' + esc(g.concepto) : '') + '</div>'
+        + '<div style="display:flex;gap:6px;flex-wrap:wrap"><input name="monto" inputmode="decimal" placeholder="Monto" value="' + (g.monto || '') + '" style="width:110px"><input name="fecha" type="date" value="' + esc(g.fecha || new Date().toISOString().slice(0, 10)) + '" style="width:auto"><input name="lugar" placeholder="Proveedor" value="' + esc(g.lugar || '') + '" style="flex:1;min-width:120px">'
+        + '<select name="categoria" style="width:auto">' + <%- JSON.stringify(typeof categoriasGasto !== 'undefined' ? categoriasGasto : [['otro', 'Otro']]) %>.map(([k, t]) => '<option value="' + k + '"' + (k === 'materiales' ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>'
+        + '<button class="btn peq prim">Sí, registrar</button><button type="button" class="btn peq" data-no>No</button></div></form>').join('')
       + (c.modo === 'humano' && c.motivo ? '<div class="aviso" style="margin:0;border-radius:0"><div>' + esc(c.motivo) + '</div></div>' : '')
       + '<div class="wa-msgs" id="wa-msgs">' + d.mensajes.map((m) => {
         if (m.de === 'sistema') return '<div class="wa-m sis">' + esc(m.texto) + '</div>';
         const cls = m.de === 'cliente' ? '' : m.de === 'ia' ? ' ia' : ' yo';
-        return '<div class="wa-m' + cls + '">' + (m.media ? (m.tipo === 'audio' ? '<audio controls preload="none" src="/whatsapp/media/' + encodeURIComponent(m.media) + '"></audio>' : '<img src="/whatsapp/media/' + encodeURIComponent(m.media) + '" alt="foto" data-g>') : '') + (m.tipo === 'audio' ? '🎤 ' : '') + esc(m.texto && m.texto !== '[audio]' ? m.texto : (m.tipo === 'audio' ? 'Nota de voz' : '')) + '<small>' + (m.de === 'ia' ? 'IA · ' : m.de === 'humano' ? esc(m.usuario || 'Equipo') + ' · ' : '') + dia(m.creado) + ' ' + hora(m.creado) + (m.estado === 'error' ? ' · <b style="color:#b91c1c" title="' + esc(m.error) + '">no se envió</b>' : m.estado === 'read' ? ' · ✓✓ leído' : m.estado === 'delivered' ? ' · ✓✓' : '') + '</small></div>';
+        if (m.tipo === 'documento' && m.media && /\.pdf$/i.test(m.media)) return '<div class="wa-m' + cls + '"><a href="/whatsapp/media/' + encodeURIComponent(m.media) + '" target="_blank">📄 ' + esc(m.texto || 'Documento PDF') + '</a><small>' + dia(m.creado) + ' ' + hora(m.creado) + '</small></div>';
+        return '<div class="wa-m' + cls + '">' + (m.media ? (m.tipo === 'audio' ? '<audio controls preload="none" src="/whatsapp/media/' + encodeURIComponent(m.media) + '"></audio>' : '<img src="/whatsapp/media/' + encodeURIComponent(m.media) + '" alt="foto" data-g>') : '') + (m.tipo === 'audio' ? '🎤 ' : '') + esc(m.texto && m.texto !== '[audio]' ? m.texto : (m.tipo === 'audio' ? (m.media ? 'Nota de voz (todavía no se pudo escuchar; se vuelve a intentar sola)' : 'Nota de voz (no se pudo bajar)') : '')) + '<small>' + (m.de === 'ia' ? 'IA · ' : m.de === 'humano' ? esc(m.usuario || 'Equipo') + ' · ' : '') + dia(m.creado) + ' ' + hora(m.creado) + (m.estado === 'error' ? ' · <b style="color:#b91c1c" title="' + esc(m.error) + '">no se envió</b>' : m.estado === 'read' ? ' · ✓✓ leído' : m.estado === 'delivered' ? ' · ✓✓' : '') + '</small></div>';
       }).join('') + '</div>'
       + (c.abierta ? '<form class="wa-pie" id="wa-f"><textarea placeholder="Escribe tu respuesta…" rows="1"></textarea><button class="btn prim">Enviar</button></form>' : '<div class="wa-pie ayuda">Pasaron más de 24 horas desde su último mensaje: WhatsApp no deja escribirle hasta que vuelva a escribir.</div>');
     const ms = document.getElementById('wa-msgs'); ms.scrollTop = ms.scrollHeight;
@@ -77,6 +84,11 @@
     if (f) f.onsubmit = async (e) => { e.preventDefault(); const t = ta.value.trim(); if (!t) return; ta.disabled = true; const r = await post('/whatsapp/chats/' + c.id + '/enviar', { texto: t }); ta.disabled = false; if (r.error) return alertar(r.error); ta.value = ''; ultimo = ''; chat(); };
     el.querySelectorAll('[data-acc]').forEach((b) => (b.onclick = async () => { await post('/whatsapp/chats/' + c.id + '/' + b.dataset.acc); ultimo = ''; chat(); lista(); }));
     el.querySelectorAll('[data-g]').forEach((i) => (i.onclick = () => window.open(i.src, '_blank')));
+    const st = document.getElementById('wa-tipo'); if (st) st.onchange = async () => { await post('/whatsapp/chats/' + c.id + '/tipo', { tipo: st.value }); ultimo = ''; chat(); lista(); };
+    el.querySelectorAll('[data-gasto]').forEach((f) => {
+      f.onsubmit = async (e) => { e.preventDefault(); const b = Object.fromEntries(new FormData(f)); const r = await post('/whatsapp/gastos/' + f.dataset.gasto + '/registrar', b); if (r.error) return alertar(r.error); ultimo = ''; chat(); };
+      f.querySelector('[data-no]').onclick = async () => { await post('/whatsapp/gastos/' + f.dataset.gasto + '/descartar'); ultimo = ''; chat(); };
+    });
     const v = document.getElementById('wa-volver'); if (window.innerWidth <= 800) { v.style.display = ''; v.onclick = () => { abierto = null; document.getElementById('wa').classList.remove('abierto'); lista(); }; }
   }
   function alertar(t) { const d = document.createElement('div'); d.className = 'aviso error'; d.innerHTML = '<div>' + esc(t) + '</div>'; document.querySelector('.contenido, main, body').prepend(d); setTimeout(() => d.remove(), 8000); }
