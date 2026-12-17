@@ -71,7 +71,7 @@ async function entrante({ telefono, jid = null, nombre = null, id = null, tipo =
   if (!guardar(chat.id, { de: 'cliente', tipo, texto, media, wa_id: id })) return null; // repetido
   db.prepare('UPDATE wa_chats SET no_leidos = no_leidos + 1, ventana_hasta = ? WHERE id = ?').run(ahora() + 24 * 3600, chat.id);
   const actual = db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(chat.id);
-  if (actual.modo === 'ia' && cfg().wa_ia !== '0') await responder(actual).catch((e) => console.error('WhatsApp IA:', e.message));
+  if (actual.modo === 'ia' && cfg().wa_ia === '1') await responder(actual).catch((e) => console.error('WhatsApp IA:', e.message));
   else avisarEquipo(actual, 'Mensaje nuevo de ' + (actual.nombre || actual.telefono));
   return actual.id;
 }

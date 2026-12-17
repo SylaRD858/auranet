@@ -23,7 +23,7 @@ const msg = (from, id, extra) => ({ entry: [{ changes: [{ value: { contacts: [{ 
 const texto = (from, id, t) => msg(from, id, { type: 'text', text: { body: t } });
 
 test('configuración y cliente', () => {
-  set('wa_modo', 'meta'); set('wa_activo', '1'); set('wa_phone_id', '123'); set('wa_token', 'tok'); set('wa_gemini_clave', 'g'); set('nombre_empresa', 'Mi ISP');
+  set('wa_modo', 'meta'); set('wa_activo', '1'); set('wa_phone_id', '123'); set('wa_token', 'tok'); set('wa_gemini_clave', 'g'); set('wa_ia', '1'); set('nombre_empresa', 'Mi ISP');
   const id = Number(db.prepare("INSERT INTO clientes (codigo, nombre, telefono, estado) VALUES ('C0001', 'Ana Pérez', '809-555-1234', 'activo')").run().lastInsertRowid);
   po.nuevoPin(id);
   db.prepare("INSERT INTO facturas (numero, cliente_id, periodo, descripcion, monto, emision, vence) VALUES ('F-1', ?, '2026-12', 'Internet', 900, date('now'), date('now','+5 day'))").run(id);
