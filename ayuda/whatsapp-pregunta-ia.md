@@ -26,3 +26,15 @@ Si escribe alguien que **no es cliente** y quiere contratar, la IA le pide el no
 Si un cliente pide el enlace de su cuenta, la IA se lo manda **solo a su teléfono registrado**, con su código y su PIN.
 - Si el cliente ya puso su **propia contraseña**, no se la borra: le dice que entre con ella.
 - Si dice que la **olvidó**, le crea un **PIN nuevo** y se lo manda. Queda anotado en el historial del cliente.
+
+## Horario de la IA
+En **WhatsApp → Configuración** pones la hora de abrir y cerrar (por defecto de **8:00 a. m. a 7:00 p. m.**, de lunes a sábado).
+- **Fuera de horario** la IA solo atiende **averías** (sin internet, lento) y **pagos** (cuánto debe, cómo pagar, reportar un pago).
+- Lo demás (planes, ventas, preguntas) lo deja para el otro día: le avisa al cliente y, **a la hora de abrir**, le contesta sola.
+- Si hay una **avería general** (un router o una antena de distribución caída), la IA lo sabe y se lo explica a los clientes a cualquier hora, sin abrir un reporte por cada uno.
+
+## Cobertura
+La IA sabe en qué **sectores** tienes clientes. Si alguien manda su **ubicación** (📍), revisa en tu mapa si hay una **caja de fibra con puertos libres** a unos 300 m, una **antena** o **clientes** cerca. Nunca promete la instalación: dice que un técnico lo confirma. La ubicación se guarda en la venta nueva.
+
+## Lo que la IA aprendió
+Cuando la IA no sabe algo, te pasa el chat. De tu primera respuesta saca una **lección general** (por ejemplo "La instalación incluye el router") y te avisa. En **WhatsApp → Configuración → Lo que la IA aprendió** la **apruebas**, la corriges o la borras. Solo usa las aprobadas. También puedes enseñarle algo tú mismo escribiéndolo ahí.

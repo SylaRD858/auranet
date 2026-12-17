@@ -119,3 +119,27 @@ test('aprende de la respuesta del equipo, pero solo la usa si se aprueba', async
   assert.strictEqual(db.prepare('SELECT COUNT(*) n FROM wa_lecciones').get().n, 1);
   wa.leccion(l.id, 'borrar'); assert.strictEqual(db.prepare('SELECT COUNT(*) n FROM wa_lecciones').get().n, 0);
 });
+
+test('horario: fuera de horario solo averías y pagos; lo demás se contesta al abrir', async () => {
+  assert.strictEqual(wa.enHorario({ min: 10 * 60, domingo: false }), true);
+  assert.strictEqual(wa.enHorario({ min: 19 * 60, domingo: false }), false, 'a las 7 p. m. ya cerró');
+  assert.strictEqual(wa.enHorario({ min: 7 * 60 + 59, domingo: false }), false);
+  assert.strictEqual(wa.enHorario({ min: 10 * 60, domingo: true }), false, 'domingo cerrado por defecto');
+  set('wa_hora_inicio', '23:59'); set('wa_hora_fin', '23:59'); set('wa_ia', '1'); // cerrado ahora
+  const ch = db.prepare("SELECT * FROM wa_chats WHERE telefono = '18295550000'").get();
+  db.prepare("UPDATE wa_chats SET modo = 'ia', para_manana = 0, ventana_hasta = ? WHERE id = ?").run(Math.floor(Date.now() / 1000) + 3600, ch.id);
+  assert.match(wa.instrucciones(ch), /FUERA DE HORARIO/);
+  const r1 = await wa.herramienta(ch, 'dejar_para_manana', {});
+  assert.match(r1.mensaje_para_el_cliente, /a partir de las 11:59 p\. m\./);
+  const r2 = await wa.herramienta(ch, 'dejar_para_manana', {});
+  assert.ok(r2.ya_avisado);
+  assert.strictEqual(await wa.contestarPendientes(), 0, 'cerrado: no contesta todavía');
+  set('wa_hora_inicio', '00:00'); set('wa_hora_fin', '23:59'); set('wa_domingo', '1'); // abierto
+  assert.doesNotMatch(wa.instrucciones(ch), /FUERA DE HORARIO/);
+  const antes = enviados.length;
+  gem.push([{ text: 'Buenos días, ya estamos atendiendo. El plan Hogar 20 cuesta RD$ 1,200.' }]);
+  assert.strictEqual(await wa.contestarPendientes(), 1);
+  assert.strictEqual(enviados.length, antes + 1);
+  assert.match(pedidos[pedidos.length - 1].systemInstruction.parts[0].text, /le dijimos que le respondíamos hoy/);
+  assert.strictEqual(db.prepare('SELECT para_manana FROM wa_chats WHERE id = ?').get(ch.id).para_manana, 0);
+});

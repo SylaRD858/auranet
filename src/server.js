@@ -1411,7 +1411,8 @@ app.post('/whatsapp/configuracion', permiso('config.gestionar'), async (req, res
   up.run('wa_activo', b.wa_activo ? '1' : '0'); up.run('wa_ia', b.wa_ia ? '1' : '0');
   if (b.wa_modo === 'meta' || !b.wa_activo) waQr.desconectar(empWa()).catch(() => {}); // al pasar a Meta o apagar, se suelta el QR
   up.run('wa_phone_id', String(b.wa_phone_id || '').trim().slice(0, 40)); up.run('wa_gemini_modelo', String(b.wa_gemini_modelo || '').trim().slice(0, 60));
-  up.run('wa_horario', String(b.wa_horario || '').trim().slice(0, 120)); up.run('wa_info', String(b.wa_info || '').trim().slice(0, 1000));
+  up.run('wa_horario', String(b.wa_horario || '').trim().slice(0, 120));
+  for (const k of ['wa_hora_inicio', 'wa_hora_fin']) if (/^\d{1,2}:\d{2}$/.test(String(b[k] || ''))) up.run(k, String(b[k])); up.run('wa_domingo', b.wa_domingo ? '1' : '0'); up.run('wa_info', String(b.wa_info || '').trim().slice(0, 1000));
   for (const k of ['wa_token', 'wa_app_secret', 'wa_gemini_clave']) if (String(b[k] || '').trim()) up.run(k, String(b[k]).trim().slice(0, 600)); // vacío = no se cambia
   registrar('WhatsApp con IA configurado', { usuario_id: req.usuario.id, detalle: b.wa_activo ? 'encendido' : 'apagado' });
   if (b.probar) {
@@ -4472,6 +4473,8 @@ app.use((req, res) => res.status(404).render('403', { mensaje: 'Página no encon
 setInterval(() => paraCadaEmpresa(() => sv.corteAutomatico()), 60 * 60 * 1000);
 // Correos: cada minuto se envía lo que está en cola; cada hora se revisan recordatorios y facturas vencidas
 setInterval(() => paraCadaEmpresa(() => correo.enviarPendientes()), 60 * 1000);
+// WhatsApp: al abrir, la IA contesta lo que quedó para el día siguiente
+setInterval(() => paraCadaEmpresa(() => { try { wa.contestarPendientes().catch((e) => console.error('WhatsApp pendientes:', e.message)); } catch (e) { if (!/no such table/.test(e.message)) console.error('WhatsApp pendientes:', e.message); } }), 60 * 1000);
 // Alarmas de caídas sin ver: se repiten al celular cada tantos minutos (lo elige cada usuario)
 setInterval(() => paraCadaEmpresa(() => { try { require('./alarmas').repetir(); } catch (e) { if (!/no such table/.test(e.message)) console.error('Alarmas:', e.message); } }), 60 * 1000);
 setInterval(() => paraCadaEmpresa(() => correo.revisarAvisos()), 60 * 60 * 1000);

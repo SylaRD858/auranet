@@ -11,7 +11,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS wa_mensajes (id INTEGER PRIMARY KEY, chat_id
   creado TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
 db.exec('CREATE INDEX IF NOT EXISTS wa_mensajes_chat ON wa_mensajes (chat_id, id)');
 if (!db.prepare('PRAGMA table_info(wa_chats)').all().some((c) => c.name === 'jid')) db.exec('ALTER TABLE wa_chats ADD COLUMN jid TEXT'); // a quién contestar por QR
-for (const col of ['lat REAL', 'lng REAL']) if (!db.prepare('PRAGMA table_info(wa_chats)').all().some((c) => c.name === col.split(' ')[0])) db.exec('ALTER TABLE wa_chats ADD COLUMN ' + col); // ubicación que mandó
+for (const col of ['lat REAL', 'lng REAL', 'para_manana INTEGER NOT NULL DEFAULT 0']) if (!db.prepare('PRAGMA table_info(wa_chats)').all().some((c) => c.name === col.split(' ')[0])) db.exec('ALTER TABLE wa_chats ADD COLUMN ' + col); // ubicación que mandó
 // Lo que la IA aprende de cómo contesta el equipo; solo se usa cuando el administrador la aprueba
 db.exec(`CREATE TABLE IF NOT EXISTS wa_lecciones (id INTEGER PRIMARY KEY, texto TEXT NOT NULL, estado TEXT NOT NULL DEFAULT 'pendiente', -- pendiente | aprobada
   chat_id INTEGER, pregunta TEXT, respuesta TEXT, creado TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
@@ -182,16 +182,18 @@ function datosCliente(id) {
     debe_total: dinero(fs_.reduce((s, f) => s + f.monto - (f.pagado || 0), 0)), facturas_pendientes: fs_.map((f) => `${f.numero}: ${dinero(f.monto - (f.pagado || 0))}, vence ${f.vence}`),
     averia_abierta: tk ? `${tk.numero} (${tk.estado})` : null };
 }
-function instrucciones(chat) {
+function instrucciones(chat, { abriendo = false } = {}) {
   const c = cfg(), base = (c.url_publica || '').replace(/\/$/, '');
   const formas = String(c.fac_formas_pago || '').split('\n').map((x) => x.trim()).filter(Boolean);
   const cli = chat.cliente_id ? datosCliente(chat.cliente_id) : null;
+  const caidos = averiaGeneral(), h = horario(), fuera = !enHorario() && !abriendo;
   const sectores = db.prepare("SELECT sector, COUNT(*) n FROM clientes WHERE estado != 'retirado' AND trim(coalesce(sector, '')) != '' GROUP BY lower(trim(sector)) ORDER BY n DESC LIMIT 40").all().map((x) => x.sector.trim());
   const lecciones = db.prepare("SELECT texto FROM wa_lecciones WHERE estado = 'aprobada' ORDER BY id").all().map((x) => '- ' + x.texto);
   const planes = db.prepare('SELECT nombre, bajada, subida, precio FROM planes WHERE activo = 1 ORDER BY precio').all().map((p) => `${p.nombre} (${p.bajada} bajada / ${p.subida} subida) ${dinero(p.precio)} al mes`);
   return `Eres el asistente de WhatsApp de ${c.nombre_empresa || 'un proveedor de internet'} en República Dominicana. Responde en español dominicano sencillo, amable y corto (máximo 3 o 4 líneas), sin inventar nada.
-Datos de la empresa: teléfono ${c.fac_telefono || 'no indicado'}; ${c.wa_horario ? 'horario ' + c.wa_horario + '; ' : ''}${formas.length ? 'formas de pago: ' + formas.join(' | ') + '; ' : ''}${base ? 'portal del cliente: ' + base + '/portal (entra con su teléfono y su PIN); ' : ''}${c.wa_info ? 'otra información: ' + c.wa_info : ''}
-${sectores.length ? 'Sectores donde ya tenemos clientes (hay cobertura): ' + sectores.join(', ') + '. Si preguntan por otro sitio, pídeles que manden su ubicación por WhatsApp (📍) para revisarlo en el mapa.\n' : ''}${lecciones.length ? 'Lo que te enseñó el equipo (úsalo):\n' + lecciones.join('\n') + '\n' : ''}${planes.length ? 'Planes que vendemos (el precio puede variar un poco según la zona; si no está claro, dilo): ' + planes.join(' | ') : ''}
+Datos de la empresa: teléfono ${c.fac_telefono || 'no indicado'}; ${c.wa_horario ? 'nota sobre el horario: ' + c.wa_horario + '; ' : ''}${formas.length ? 'formas de pago: ' + formas.join(' | ') + '; ' : ''}${base ? 'portal del cliente: ' + base + '/portal (entra con su teléfono y su PIN); ' : ''}${c.wa_info ? 'otra información: ' + c.wa_info : ''}
+Horario de atención: ${h.texto}.
+${caidos.length ? 'AVERÍA GENERAL AHORA: están caídos ' + caidos.join('; ') + '. Si el cliente dice que no tiene internet o está lento, dile con calma que es una falla general que ya estamos trabajando para resolver, sin dar hora exacta, y NO uses reportar_averia.\n' : ''}${fuera ? `AHORA ESTAMOS FUERA DE HORARIO. Solo atiende: (1) averías: sin internet, lento o intermitente; (2) pagos: cuánto debe, cómo pagar o reportar un pago. Para CUALQUIER otra cosa (planes, ventas, cobertura, cambios, preguntas generales) NO la respondas: usa dejar_para_manana.\n` : ''}${abriendo ? 'El cliente escribió fuera de horario y le dijimos que le respondíamos hoy. Salúdalo, dile que ya estamos atendiendo y contesta lo que pidió.\n' : ''}${sectores.length ? 'Sectores donde ya tenemos clientes (hay cobertura): ' + sectores.join(', ') + '. Si preguntan por otro sitio, pídeles que manden su ubicación por WhatsApp (📍) para revisarlo en el mapa.\n' : ''}${lecciones.length ? 'Lo que te enseñó el equipo (úsalo):\n' + lecciones.join('\n') + '\n' : ''}${planes.length ? 'Planes que vendemos (el precio puede variar un poco según la zona; si no está claro, dilo): ' + planes.join(' | ') : ''}
 Reglas:
 - Solo hablas del servicio de internet de esta empresa. Si te preguntan otra cosa, dilo con amabilidad.
 - Nunca des claves de WiFi, PPPoE ni datos de otros clientes. No prometas visitas ni horas exactas.
@@ -212,6 +214,7 @@ const HERRAMIENTAS = [{ functionDeclarations: [
   { name: 'reportar_averia', description: 'Crea un reporte de avería para que un técnico lo atienda.', parameters: { type: 'OBJECT', properties: { categoria: { type: 'STRING', enum: ['sin_internet', 'lento', 'intermitente', 'equipo'] }, descripcion: { type: 'STRING' } }, required: ['categoria'] } },
   { name: 'enviar_acceso_portal', description: 'Envía al cliente el enlace de su portal (Mi cuenta) y su código. Si tiene PIN, también el PIN. Si olvidó su contraseña o PIN, usa olvido = true para crearle un PIN nuevo.', parameters: { type: 'OBJECT', properties: { olvido: { type: 'BOOLEAN', description: 'true solo si el cliente dice que olvidó su contraseña o PIN' } } } },
   { name: 'registrar_venta', description: 'Registra a una persona que NO es cliente y quiere contratar el internet, para que la oficina la llame y agende la instalación.', parameters: { type: 'OBJECT', properties: { nombre: { type: 'STRING' }, direccion: { type: 'STRING', description: 'Dirección o sector donde quiere el servicio' }, plan: { type: 'STRING', description: 'Plan que le interesa, si lo dijo' }, nota: { type: 'STRING', description: 'Otros detalles útiles' } }, required: ['nombre', 'direccion'] } },
+  { name: 'dejar_para_manana', description: 'Fuera de horario: deja la conversación para contestarla cuando abramos. Solo para lo que no es avería ni pago.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'enviar_nota_de_voz', description: 'Contesta con una nota de voz en vez de texto. Solo si el cliente no sabe leer o pidió audio.', parameters: { type: 'OBJECT', properties: { texto: { type: 'STRING', description: 'Lo que se va a decir, corto y claro' } }, required: ['texto'] } },
   { name: 'pasar_a_humano', description: 'Pasa la conversación a una persona del equipo.', parameters: { type: 'OBJECT', properties: { motivo: { type: 'STRING' } }, required: ['motivo'] } },
 ] }];
@@ -226,6 +229,12 @@ async function herramienta(chat, nombre, a) {
     return { ok: true, cliente: datosCliente(c.id) };
   }
   if (nombre === 'pasar_a_humano') { pasarAHumano(chat, a.motivo); return { ok: true, mensaje: 'Una persona del equipo seguirá la conversación' }; }
+  if (nombre === 'dejar_para_manana') {
+    const ya = (db.prepare('SELECT para_manana FROM wa_chats WHERE id = ?').get(chat.id) || {}).para_manana === 1;
+    db.prepare('UPDATE wa_chats SET para_manana = 1 WHERE id = ?').run(chat.id);
+    if (ya) return { ok: true, ya_avisado: true, mensaje: 'Ya se le dijo que se le responde al abrir. No escribas nada.' };
+    return { ok: true, mensaje_para_el_cliente: `Recibimos tu mensaje 🙏. Nuestro horario es ${horario().texto}. Te respondemos en cuanto abramos, a partir de las ${horario().abre}. Si no tienes internet o es sobre un pago, dime y te ayudo ahora.` };
+  }
   if (nombre === 'enviar_nota_de_voz') {
     try { await enviarVoz(db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(chat.id), a.texto); return { ok: true, mensaje: 'Nota de voz enviada. No escribas nada más.' }; }
     catch (e) { console.error('WhatsApp voz:', e.message); return { ok: false, mensaje: 'No se pudo mandar la nota de voz; contesta por escrito' }; }
@@ -271,16 +280,16 @@ async function herramienta(chat, nombre, a) {
   }
   return { ok: false, mensaje: 'Herramienta desconocida' };
 }
-async function gemini(contents, chat) {
+async function gemini(contents, chat, opciones = {}) {
   const c = cfg(), modelo = c.wa_gemini_modelo || MODELO;
   const r = await http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, { method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': c.wa_gemini_clave || '' },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: instrucciones(chat) }] }, contents, tools: HERRAMIENTAS, generationConfig: { temperature: 0.3, maxOutputTokens: 400 } }) });
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: instrucciones(chat, opciones) }] }, contents, tools: HERRAMIENTAS, generationConfig: { temperature: 0.3, maxOutputTokens: 400 } }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new Error((j.error && j.error.message) || 'Gemini respondió ' + r.status);
   return ((j.candidates || [])[0] || {}).content || { parts: [] };
 }
-async function responder(chat) {
+async function responder(chat, opciones = {}) {
   if (!cfg().wa_gemini_clave) return pasarAHumano(chat, 'La IA no tiene clave de Gemini');
   const contents = historial(chat.id).filter((m) => m.de !== 'sistema' && (m.texto || m.tipo === 'imagen')).map((m) => ({ role: m.de === 'cliente' ? 'user' : 'model',
     parts: [{ text: m.tipo === 'imagen' ? `[El cliente envió una foto${m.texto ? ': ' + m.texto : ''}]`
@@ -290,7 +299,7 @@ async function responder(chat) {
   if (!contents.length) return null;
   try {
     for (let i = 0; i < 4; i++) {
-      const out = await gemini(contents, chat);
+      const out = await gemini(contents, chat, opciones);
       const llamadas = (out.parts || []).filter((p) => p.functionCall);
       if (!llamadas.length) {
         const texto = (out.parts || []).map((p) => p.text || '').join('').trim();
@@ -307,6 +316,7 @@ async function responder(chat) {
       }
       contents.push({ role: 'user', parts: respuestas });
       if (respuestas.some((r) => r.functionResponse.name === 'enviar_nota_de_voz' && r.functionResponse.response.ok)) return null; // ya contestó con voz
+      if (respuestas.some((r) => r.functionResponse.name === 'dejar_para_manana' && r.functionResponse.response.ya_avisado)) return null; // ya sabe que se le contesta al abrir
       if (llamadas.some((p) => p.functionCall.name === 'pasar_a_humano')) { // ya lo atiende una persona: se le avisa y la IA se calla
         await enviar(db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(chat.id), 'Listo, una persona de nuestro equipo te va a escribir por aquí en cuanto pueda.', { de: 'ia' });
         return null;
@@ -322,6 +332,38 @@ async function responder(chat) {
   }
   return null;
 }
+// ---------- horario: fuera de él la IA solo atiende averías y pagos ----------
+const horaRD = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Santo_Domingo', hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return { min: (Number(p.hour) % 24) * 60 + Number(p.minute), domingo: p.weekday === 'Sun' }; };
+const aMin = (t, def) => { const m = String(t || '').match(/^(\d{1,2}):(\d{2})$/); return m ? Number(m[1]) * 60 + Number(m[2]) : def; };
+function horario() {
+  const c = cfg(), ini = aMin(c.wa_hora_inicio, 8 * 60), fin = aMin(c.wa_hora_fin, 19 * 60);
+  const txt = (m) => { const h = Math.floor(m / 60), mi = String(m % 60).padStart(2, '0'); return (h % 12 || 12) + ':' + mi + (h < 12 ? ' a. m.' : ' p. m.'); };
+  return { ini, fin, domingo: c.wa_domingo === '1', texto: `de ${txt(ini)} a ${txt(fin)}, ${c.wa_domingo === '1' ? 'todos los días' : 'de lunes a sábado'}`, abre: txt(ini) };
+}
+function enHorario(ahoraRD = horaRD()) {
+  const h = horario();
+  if (ahoraRD.domingo && !h.domingo) return false;
+  return ahoraRD.min >= h.ini && ahoraRD.min < h.fin;
+}
+// Routers y antenas de distribución caídos ahora mismo (avería general)
+function averiaGeneral() {
+  try {
+    return require('./caidas').todosCaidos().filter((x) => x.tipo === 'router' || (x.tipo === 'antena' && (db.prepare('SELECT tipo FROM antenas WHERE id = ?').get(x.equipo_id) || {}).tipo !== 'cpe'))
+      .map((x) => `${x.nombre || x.etiqueta} desde ${String(x.inicio || '').slice(11, 16)}`);
+  } catch { return []; }
+}
+// Al abrir: contesta los chats que quedaron para el día siguiente
+async function contestarPendientes() {
+  if (!listo() || cfg().wa_ia !== '1' || !enHorario()) return 0;
+  const l = db.prepare("SELECT * FROM wa_chats WHERE para_manana = 1 AND modo = 'ia' ORDER BY ultimo LIMIT 20").all();
+  for (const ch of l) {
+    db.prepare('UPDATE wa_chats SET para_manana = 0 WHERE id = ?').run(ch.id);
+    await responder(ch, { abriendo: true }).catch((e) => console.error('WhatsApp pendientes:', e.message));
+  }
+  return l.length;
+}
+
 // ---------- cobertura según el mapa ----------
 const metros = (a, b, c, d) => { const R = 6371000, r = Math.PI / 180, x = (c - a) * r, y = (d - b) * r * Math.cos(((a + c) / 2) * r); return Math.round(R * Math.sqrt(x * x + y * y)); };
 function cobertura(lat, lng) {
@@ -571,5 +613,5 @@ async function probarIA() {
   return (out.parts || []).map((p) => p.text || (p.functionCall ? '[' + p.functionCall.name + ']' : '')).join('').trim();
 }
 
-module.exports = { cobertura, aprenderDe, lecciones, leccion, preguntar, actividad, transcribir, enviarVoz, aOpus, appMeta, conectarCoexistencia, modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
+module.exports = { horario, enHorario, contestarPendientes, averiaGeneral, cobertura, aprenderDe, lecciones, leccion, preguntar, actividad, transcribir, enviarVoz, aOpus, appMeta, conectarCoexistencia, modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
   _http: (f) => { http = f; } };
