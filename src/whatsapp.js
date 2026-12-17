@@ -176,8 +176,10 @@ function instrucciones(chat) {
   const c = cfg(), base = (c.url_publica || '').replace(/\/$/, '');
   const formas = String(c.fac_formas_pago || '').split('\n').map((x) => x.trim()).filter(Boolean);
   const cli = chat.cliente_id ? datosCliente(chat.cliente_id) : null;
+  const planes = db.prepare('SELECT nombre, bajada, subida, precio FROM planes WHERE activo = 1 ORDER BY precio').all().map((p) => `${p.nombre} (${p.bajada} bajada / ${p.subida} subida) ${dinero(p.precio)} al mes`);
   return `Eres el asistente de WhatsApp de ${c.nombre_empresa || 'un proveedor de internet'} en República Dominicana. Responde en español dominicano sencillo, amable y corto (máximo 3 o 4 líneas), sin inventar nada.
 Datos de la empresa: teléfono ${c.fac_telefono || 'no indicado'}; ${c.wa_horario ? 'horario ' + c.wa_horario + '; ' : ''}${formas.length ? 'formas de pago: ' + formas.join(' | ') + '; ' : ''}${base ? 'portal del cliente: ' + base + '/portal (entra con su teléfono y su PIN); ' : ''}${c.wa_info ? 'otra información: ' + c.wa_info : ''}
+${planes.length ? 'Planes que vendemos (el precio puede variar un poco según la zona; si no está claro, dilo): ' + planes.join(' | ') : ''}
 Reglas:
 - Solo hablas del servicio de internet de esta empresa. Si te preguntan otra cosa, dilo con amabilidad.
 - Nunca des claves de WiFi, PPPoE ni datos de otros clientes. No prometas visitas ni horas exactas.

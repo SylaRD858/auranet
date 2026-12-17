@@ -29,7 +29,7 @@
     <div class="ayuda">Gratis en <b>aistudio.google.com</b> → Get API key. En el plan gratis Google puede usar las conversaciones para mejorar sus modelos.</div></div>
   <div class="campo"><label>Modelo</label><input name="wa_gemini_modelo" value="<%= cfg.wa_gemini_modelo || '' %>" placeholder="<%= modelo %>"><div class="ayuda">Déjalo vacío para usar <b><%= modelo %></b> (el más barato y con más respuestas gratis al día).</div></div>
   <div class="campo"><label>Horario de atención</label><input name="wa_horario" maxlength="120" value="<%= cfg.wa_horario || '' %>" placeholder="Ej.: lunes a sábado de 8:00 a 6:00"></div>
-  <div class="campo"><label>Lo que la IA debe saber de tu empresa</label><textarea name="wa_info" rows="4" maxlength="1000" placeholder="Ej.: Las instalaciones cuestan RD$ 1,500. Cubrimos Villa Sombrero y Baní. Los cortes son el día 5."><%= cfg.wa_info || '' %></textarea>
+  <div class="campo"><label>Lo que la IA debe saber de tu empresa</label><div class="ayuda" style="margin:-2px 0 6px">La IA ya sabe sola tus planes y precios, formas de pago, horario, teléfono y los datos de cada cliente. Aquí pon solo lo que el sistema no tiene.</div><textarea name="wa_info" rows="4" maxlength="1000" placeholder="Ej.: La instalación cuesta RD$ 1,500 e incluye el router. Cubrimos Villa Sombrero, Baní y Paya. Instalamos en 1 a 3 días."><%= cfg.wa_info || '' %></textarea>
     <div class="ayuda">Además ya sabe: tu teléfono, tus formas de pago (de la factura), el enlace del portal y los datos de cada cliente que escribe.</div></div>
 </div><div class="pie-form"><button class="btn" name="probar" value="1"><%- icono('MessageCircle') %>Guardar y probar la IA</button><button class="btn prim"><%- icono('Save') %>Guardar</button></div></div></div>
 </form>
