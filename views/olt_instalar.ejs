@@ -1,0 +1,126 @@
+<%- include('partials/top', { titulo: 'Instalar OLT' }) %>
+<style>
+  .paso { border: 1px solid var(--borde); border-radius: 12px; padding: 14px; margin-bottom: 12px; background: var(--fondo-tarjeta, #fff); }
+  .paso h3 { margin: 0 0 8px; font-size: 16px; display: flex; gap: 8px; align-items: center; }
+  .paso h3 .n { width: 24px; height: 24px; border-radius: 50%; background: var(--azul, #2563eb); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; }
+  .paso.apagado { opacity: .45; pointer-events: none; }
+  .pt { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .pt td, .pt th { padding: 6px; border-bottom: 1px solid var(--borde); text-align: left; vertical-align: top; }
+  .pt .sel { background: #eff6ff; }
+  .cambios li { margin: 4px 0; }
+  .ok { color: #15803d; } .mal { color: #b91c1c; }
+</style>
+<div class="tarjeta"><div class="cuerpo">
+  <p style="margin:0">El asistente lee el router, te propone los puertos y te dice <b>exactamente qué agregaría</b>. Nada se cambia en el router sin que toques <b>Sí, aplicar</b>.</p>
+</div></div>
+
+<div class="paso" id="p1"><h3><span class="n">1</span>Router</h3>
+  <div class="campos" style="grid-template-columns:1fr 1fr">
+    <div class="campo"><label>Router donde está la OLT</label><select id="router"><option value="">— Elegir —</option>
+      <% routers.forEach((r) => { %><option value="<%= r.id %>"><%= r.nombre %><%= r.conexion !== 'vpn' ? ' (sin VPN)' : '' %><%= r.simulacion ? ' (simulación)' : '' %></option><% }) %></select>
+      <div class="ayuda">¿Router nuevo? Agrégalo primero en <a href="/routers">Routers</a> (te da un código para pegar en Winbox) y vuelve aquí.</div></div>
+    <div class="campo"><label>IP de la OLT</label><input id="olt-ip" value="192.168.0.88"><div class="ayuda">De fábrica las HiOSO traen 192.168.0.88.</div></div>
+  </div>
+  <button class="btn prim" id="b-detectar"><%- icono('Search') %>Leer el router</button> <span id="m1" class="ayuda"></span>
+</div>
+
+<div class="paso apagado" id="p2"><h3><span class="n">2</span>Puertos</h3>
+  <div class="tabla-scroll"><table class="pt"><thead><tr><th>Puerto</th><th>Qué tiene</th><th>Clientes</th><th>Gestión</th></tr></thead><tbody id="puertos"></tbody></table></div>
+  <div class="campos" style="grid-template-columns:1fr 1fr;margin-top:10px">
+    <div class="campo"><label class="check"><input type="checkbox" id="usa-vlan"> Mis clientes de fibra vienen en VLAN</label><input id="vlan" type="number" min="1" max="4094" placeholder="Número de VLAN" style="display:none"></div>
+    <div class="campo"><label class="check"><input type="checkbox" id="crear-pppoe"> Crear el servidor PPPoE en el puerto de clientes (router nuevo)</label>
+      <div id="pppoe-datos" style="display:none"><input id="rango" value="10.20.0.2-10.20.15.254" title="Rango de IP para los clientes"><input id="puerta" value="10.20.0.1" title="Puerta de enlace" style="margin-top:6px"><div class="ayuda">Rango de IP de los clientes y su puerta de enlace.</div></div></div>
+  </div>
+  <button class="btn prim" id="b-plan">Ver qué hay que cambiar</button>
+</div>
+
+<div class="paso apagado" id="p3"><h3><span class="n">3</span>Cambios en el router</h3>
+  <ul class="cambios" id="cambios"></ul>
+  <div id="p3-botones"></div>
+  <div id="m3" class="ayuda"></div>
+</div>
+
+<div class="paso apagado" id="p4"><h3><span class="n">4</span>Probar la OLT</h3>
+  <button class="btn" id="b-probar"><%- icono('Activity') %>Hacer ping desde el router</button> <span id="m4"></span>
+</div>
+
+<div class="paso apagado" id="p5"><h3><span class="n">5</span>Guardar y leer</h3>
+  <div class="campos" style="grid-template-columns:1fr 1fr">
+    <div class="campo"><label>Nombre</label><input id="nombre" placeholder="Ej.: OLT HiOSO Villa Sombrero"></div>
+    <div class="campo"><label>Central del mapa (opcional)</label><select id="central"><option value="">— Ninguna —</option><% centrales.forEach((c) => { %><option value="<%= c.id %>"><%= c.nombre || 'Central ' + c.id %></option><% }) %></select></div>
+    <div class="campo ancho" id="web" style="display:none"><div class="aviso"><%- icono('Info') %><div>La OLT no contestó por SNMP. Pon el usuario y la contraseña con que entras a su página web.</div></div>
+      <div class="campos" style="grid-template-columns:1fr 1fr"><input id="usuario-web" placeholder="Usuario" autocomplete="off"><input id="clave-web" type="password" placeholder="Contraseña" autocomplete="new-password"></div></div>
+  </div>
+  <button class="btn prim" id="b-guardar"><%- icono('Save') %>Guardar y leer la OLT</button> <span id="m5"></span>
+  <div id="fin" style="margin-top:10px"></div>
+</div>
+
+<script>
+(function () {
+  const $ = (x) => document.getElementById(x), PERFILES = <%- JSON.stringify(perfiles) %>;
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then((r) => r.json()).catch(() => ({ error: 'No se pudo conectar' }));
+  const abrir = (n) => { for (let i = 1; i <= 5; i++) $('p' + i).classList.toggle('apagado', i > n); };
+  let det = null;
+  const datos = () => ({ router_id: Number($('router').value), olt_ip: $('olt-ip').value.trim(), gestion: (document.querySelector('[name=gestion]:checked') || {}).value, clientes: (document.querySelector('[name=clientes]:checked') || {}).value,
+    vlan: $('usa-vlan').checked ? Number($('vlan').value) || null : null, crear_pppoe: $('crear-pppoe').checked, rango: $('rango').value.trim(), puerta: $('puerta').value.trim(), perfiles: PERFILES });
+  $('usa-vlan').onchange = () => { $('vlan').style.display = $('usa-vlan').checked ? '' : 'none'; };
+  $('crear-pppoe').onchange = () => { $('pppoe-datos').style.display = $('crear-pppoe').checked ? '' : 'none'; };
+  $('b-detectar').onclick = async () => {
+    if (!$('router').value) return alertar('Elige el router');
+    $('m1').textContent = 'Leyendo el router…';
+    const r = await post('/olt/instalar/detectar', datos());
+    if (r.error) { $('m1').textContent = r.error; return; }
+    det = r; $('m1').textContent = (r.simulacion ? 'Router en simulación: es un ejemplo. ' : '') + 'Listo. Revisa los puertos que te propongo.';
+    $('olt-ip').value = r.sugerido.oltIp || $('olt-ip').value;
+    $('puertos').innerHTML = r.puertos.map((p) => {
+      const tiene = [p.cable ? 'con cable' : 'sin cable', p.bridge ? 'en ' + p.bridge : '', p.vlans.length ? 'VLAN ' + p.vlans.map((v) => v.id).join(', ') : '', p.pppoe.length ? '<b>PPPoE</b>' : '',
+        p.direcciones.map((d) => d.ip).join(', '), p.equipos ? p.equipos + ' equipos' : '', p.clientesPppoe ? '<b>' + p.clientesPppoe + ' clientes PPPoE</b>' : ''].filter(Boolean).join(' · ');
+      return '<tr class="' + (p.nombre === r.sugerido.clientes || p.nombre === r.sugerido.gestion ? 'sel' : '') + '"><td><b>' + esc(p.nombre) + '</b></td><td><small>' + tiene + '</small></td>'
+        + '<td><input type="radio" name="clientes" value="' + esc(p.nombre) + '"' + (p.nombre === r.sugerido.clientes ? ' checked' : '') + '></td>'
+        + '<td><input type="radio" name="gestion" value="' + esc(p.nombre) + '"' + (p.nombre === r.sugerido.gestion ? ' checked' : '') + '></td></tr>';
+    }).join('');
+    if (r.sugerido.vlan) { $('usa-vlan').checked = true; $('vlan').value = r.sugerido.vlan; $('usa-vlan').onchange(); }
+    $('crear-pppoe').checked = !r.sugerido.clientes; $('crear-pppoe').onchange();
+    abrir(2);
+  };
+  $('b-plan').onclick = async () => {
+    const d = datos(); if (!d.gestion) return alertar('Elige el puerto de gestión');
+    if (d.gestion === d.clientes) return alertar('El puerto de gestión tiene que ser otro distinto al de clientes');
+    $('cambios').innerHTML = '<li class="ayuda">Revisando…</li>';
+    const r = await post('/olt/instalar/plan', d);
+    if (r.error) { $('cambios').innerHTML = '<li class="mal">' + esc(r.error) + '</li>'; return; }
+    const hay = r.pasos.filter((p) => p.cmd);
+    $('cambios').innerHTML = r.pasos.length ? r.pasos.map((p) => '<li>' + (p.cmd ? '➕ ' : '✓ ') + esc(p.texto) + '</li>').join('') : '<li class="ok">✓ El router ya tiene todo lo que hace falta. No hay que cambiar nada.</li>';
+    $('p3-botones').innerHTML = hay.length ? '<p style="margin:8px 0">¿Aplico estos ' + hay.length + ' cambio(s) en el router?</p><button class="btn" id="b-no">No</button> <button class="btn prim" id="b-si">Sí, aplicar</button>' : '';
+    abrir(3); if (!hay.length) abrir(4);
+    if (hay.length) {
+      $('b-no').onclick = () => { $('m3').textContent = 'No se cambió nada. Puedes ajustar los puertos y volver a revisar.'; };
+      $('b-si').onclick = async () => {
+        $('m3').textContent = 'Aplicando…'; $('b-si').disabled = true;
+        const x = await post('/olt/instalar/aplicar', d);
+        $('m3').innerHTML = (x.hechos || []).map((h) => '<div>' + esc(h) + '</div>').join('') + (x.error ? '<div class="mal">' + esc(x.error) + '</div>' : '');
+        if (!x.error) abrir(4); else $('b-si').disabled = false;
+      };
+    }
+  };
+  $('b-probar').onclick = async () => {
+    $('m4').textContent = 'Haciendo ping…';
+    const r = await post('/olt/instalar/probar', datos());
+    $('m4').innerHTML = r.error ? '<span class="mal">' + esc(r.error) + '</span>' : r.ok ? '<span class="ok">✓ La OLT responde' + (r.ms != null ? ' (' + r.ms + ' ms)' : '') + '</span>' : '<span class="mal">La OLT no responde. Revisa el cable de gestión y la IP de la OLT.</span>';
+    if (r.ok) abrir(5);
+  };
+  $('b-guardar').onclick = async () => {
+    const b = { ...datos(), nombre: $('nombre').value.trim(), central_id: Number($('central').value) || null, usuario_web: $('usuario-web').value.trim(), clave_web: $('clave-web').value };
+    if (!b.nombre) return alertar('Ponle un nombre a la OLT');
+    $('m5').textContent = 'Guardando y leyendo la OLT… (puede tardar un poco)'; $('b-guardar').disabled = true;
+    const r = await post('/olt/instalar/guardar', b);
+    $('b-guardar').disabled = false;
+    if (r.necesitaWeb) { $('web').style.display = ''; $('m5').innerHTML = '<span class="mal">' + esc(r.error ? 'No contestó por SNMP. ' : '') + 'Pon el usuario y la contraseña de su página web y vuelve a tocar Guardar.</span>'; return; }
+    if (r.error) { $('m5').innerHTML = '<span class="mal">' + esc(r.error) + '</span>'; return; }
+    $('m5').innerHTML = '<span class="ok">✓ OLT guardada: leída por ' + (r.modo === 'web' ? 'su página web' : 'SNMP') + ', ' + r.onus + ' ONU.</span>';
+    $('fin').innerHTML = (r.sugeridas ? '<form method="post" action="/olt/' + r.olt_id + '/enlazar-sugeridas" style="display:inline"><button class="btn prim">Enlazar las ' + r.sugeridas + ' ONU sugeridas con su cliente</button></form> ' : '') + '<a class="btn" href="/olt">Ver la OLT</a>';
+  };
+})();
+</script>
+<%- include('partials/bottom') %>

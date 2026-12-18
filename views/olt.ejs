@@ -6,7 +6,7 @@
 <div class="tarjeta"><div class="cuerpo">
   <div class="vacio" style="padding:22px 10px">
     <p style="margin:0 0 10px">Todavía no hay ninguna OLT. El sistema la lee por SNMP a través del router (por la VPN), sin abrir nada a internet.</p>
-    <% if (puede('olt.gestionar')) { %><a class="btn prim" href="/olt?nueva=1"><%- icono('Plus') %>Agregar OLT</a><% } %>
+    <% if (puede('olt.gestionar')) { %><a class="btn prim" href="/olt/instalar"><%- icono('Wand2') %>Instalar OLT (asistente)</a> <a class="btn" href="/olt?nueva=1">Agregar a mano</a><% } %>
   </div>
 </div></div>
 <% } %>
@@ -19,7 +19,7 @@
   <div class="stat"><span class="bola b-ambar"><%- icono('Signal') %></span><div><div class="num"><%= tot.malas || 0 %></div><div class="lbl">Señal baja (peor de −27 dBm)</div></div></div>
 </div>
 
-<div class="tarjeta"><div class="cab"><%- icono('Server') %><h2>Equipos</h2><% if (puede('olt.gestionar')) { %><a class="btn peq" href="/olt?nueva=1"><%- icono('Plus') %>Agregar OLT</a><% } %></div><div class="cuerpo sin tabla-scroll">
+<div class="tarjeta"><div class="cab"><%- icono('Server') %><h2>Equipos</h2><% if (puede('olt.gestionar')) { %><a class="btn peq prim" href="/olt/instalar"><%- icono('Wand2') %>Instalar OLT</a> <a class="btn peq" href="/olt?nueva=1">A mano</a><% } %></div><div class="cuerpo sin tabla-scroll">
   <table><thead><tr><th>OLT</th><th>Modelo</th><th>Acceso</th><th>Lectura</th><th></th></tr></thead><tbody>
   <% olts.forEach(o => { %><tr>
     <td><strong><%= o.nombre %></strong><br><small class="ayuda"><%= o.ip %><%= o.nombre_sistema ? ' · ' + o.nombre_sistema : '' %></small></td>
@@ -29,6 +29,7 @@
     <td class="num"><div class="acciones" style="justify-content:flex-end">
       <form class="enlinea" method="post" action="/olt/<%= o.id %>/leer"><button class="btn peq" title="Leer ahora"><%- icono('RefreshCw') %></button></form>
       <% if (puede('olt.gestionar')) { %>
+        <form class="enlinea" method="post" action="/olt/<%= o.id %>/enlazar-sugeridas"><button class="btn peq" title="Enlazar con su cliente las ONU que coinciden por nombre"><%- icono('Link') %></button></form>
         <% if (o.acceso === 'nat') { %><form class="enlinea" method="post" action="/olt/<%= o.id %>/acceso"><button class="btn peq" title="Rehacer acceso en el router"><%- icono('Network') %></button></form><% } %>
         <a class="btn peq" href="/olt?editar=<%= o.id %>" title="Editar"><%- icono('Pencil') %></a><% } %></div></td></tr>
   <% }) %></tbody></table>

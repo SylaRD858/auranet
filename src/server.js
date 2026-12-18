@@ -3104,6 +3104,30 @@ app.post('/olt', permiso('olt.gestionar'), async (req, res) => {
   } catch (e) { flash(req, 'error', e.message); }
   res.redirect(b.id ? `/olt?editar=${b.id}` : '/olt?nueva=1');
 });
+// ---------- Asistente "Instalar OLT" ----------
+app.get('/olt/instalar', permiso('olt.gestionar'), (req, res) => res.render('olt_instalar', {
+  routers: db.prepare('SELECT id, nombre, conexion, simulacion FROM routers ORDER BY nombre').all().filter((r) => routerOk(req, r.id)),
+  centrales: (() => { try { return db.prepare("SELECT id, nombre FROM fibra_elementos WHERE tipo = 'olt' ORDER BY nombre").all(); } catch { return []; } })(),
+  perfiles: db.prepare("SELECT DISTINCT perfil_pppoe p FROM planes WHERE activo = 1 AND coalesce(perfil_pppoe, '') != ''").all().map((x) => x.p) }));
+const oi = () => require('./olt_instalar');
+const oiJson = (fn) => async (req, res) => { try { res.json(await conTimeout(fn(req), 25000)); } catch (e) { res.json({ error: e.message, hechos: e.hechos }); } };
+app.post('/olt/instalar/detectar', permiso('olt.gestionar'), express.json(), oiJson((req) => oi().detectar(req.body.router_id, req.body.olt_ip)));
+app.post('/olt/instalar/plan', permiso('olt.gestionar'), express.json(), oiJson(async (req) => {
+  const a = await oi().detectar(req.body.router_id, req.body.olt_ip);
+  return { pasos: oi().plan(a, { gestion: req.body.gestion, clientes: req.body.clientes, vlan: Number(req.body.vlan) || null, oltIp: req.body.olt_ip || '192.168.0.88',
+    crearPppoe: !!req.body.crear_pppoe, rango: req.body.rango || undefined, puerta: req.body.puerta || undefined, perfiles: req.body.crear_pppoe ? (req.body.perfiles || []) : [] }) };
+}));
+app.post('/olt/instalar/aplicar', permiso('olt.gestionar'), permiso('routers.gestionar'), express.json(), oiJson(async (req) => {
+  const a = await oi().detectar(req.body.router_id, req.body.olt_ip);
+  const pasos = oi().plan(a, { gestion: req.body.gestion, clientes: req.body.clientes, vlan: Number(req.body.vlan) || null, oltIp: req.body.olt_ip || '192.168.0.88',
+    crearPppoe: !!req.body.crear_pppoe, rango: req.body.rango || undefined, puerta: req.body.puerta || undefined, perfiles: req.body.crear_pppoe ? (req.body.perfiles || []) : [] });
+  return oi().aplicar(req.body.router_id, pasos, req.usuario.id);
+}));
+app.post('/olt/instalar/probar', permiso('olt.gestionar'), express.json(), oiJson((req) => oi().probar(req.body.router_id, req.body.olt_ip)));
+app.post('/olt/instalar/guardar', permiso('olt.gestionar'), express.json(), oiJson((req) => oi().guardar({ ...req.body, ip: req.body.olt_ip }, req.usuario.id)));
+app.post('/olt/:id/enlazar-sugeridas', permiso('olt.gestionar'), (req, res) => {
+  const n = oi().enlazarSugeridas(req.params.id, req.usuario.id); flash(req, 'ok', n ? `${n} ONU enlazadas con su cliente` : 'No había ONU para enlazar'); res.redirect('/olt');
+});
 app.post('/olt/:id/leer', permiso('olt.ver'), async (req, res) => { await leerOltAviso(req, Number(req.params.id)); volver(req, res, '/olt'); });
 app.post('/olt/:id/acceso', permiso('olt.gestionar'), async (req, res) => {
   try { const r = await conTimeout(olt.prepararAcceso(Number(req.params.id)), 15000); await leerOltAviso(req, Number(req.params.id), r.pasos.join(' · ')); }
