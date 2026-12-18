@@ -69,3 +69,18 @@ test('si su antena está conectada al AP, cuenta como conectado aunque su cola n
   assert.ok(db.prepare(tr.sqlConectados()).all().some((x) => x.id === ids.COLA3));
   assert.ok(!db.prepare(tr.sqlDesconectados()).all().some((x) => x.id === ids.COLA3));
 });
+
+test('sin tráfico hace rato pero responde el ping desde el router: sigue conectado', async () => {
+  db.prepare('DELETE FROM estaciones').run();
+  let pedidos = null;
+  mk.leerTodo = async (r, op) => { pedidos = op.ping; return { ...lectura, pings: { '192.168.1.12': true } }; };
+  db.prepare('UPDATE cola_estado SET visto = visto - 5000 WHERE cliente_id = ?').run(ids.COLA3);
+  await tr.leerRouter(db.prepare('SELECT * FROM routers').get());
+  assert.ok(pedidos.includes('192.168.1.12'), 'se le pidió ping');
+  assert.ok(!pedidos.includes(''), 'sin IP no se hace ping');
+  assert.ok(db.prepare(tr.sqlConectados()).all().some((x) => x.id === ids.COLA3));
+  mk.leerTodo = async () => ({ ...lectura, pings: { '192.168.1.12': false } });
+  db.prepare('UPDATE cola_estado SET visto = visto - 5000 WHERE cliente_id = ?').run(ids.COLA3);
+  await tr.leerRouter(db.prepare('SELECT * FROM routers').get());
+  assert.ok(db.prepare(tr.sqlDesconectados()).all().some((x) => x.id === ids.COLA3), 'no responde: desconectado');
+});

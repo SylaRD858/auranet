@@ -252,7 +252,7 @@ async function estadoEnRouter(router, cliente) {
 }
 
 // Lectura para estadísticas: interfaces con contadores, sesiones PPPoE activas y recursos.
-async function leerTodo(router) {
+async function leerTodo(router, { ping = [] } = {}) {
   const api = await conectar(router);
   try {
     let interfaces = await consultar(api, '/interface/print');
@@ -263,7 +263,10 @@ async function leerTodo(router) {
     try { colas = await consultar(api, '/queue/simple/print'); } catch { /* sin colas */ }
     let arp = [];
     try { arp = await consultar(api, '/ip/arp/print'); } catch { /* sin ARP */ }
-    return { interfaces, activos, recursos, colas, arp };
+    // Antes de dar a alguien por desconectado: un ping desde el router (2 intentos, pocos clientes por lectura)
+    const pings = {};
+    for (const ip of ping.slice(0, 8)) { try { const r = await pingDesde(api, ip, 2); pings[ip] = r.recibidos > 0; } catch { pings[ip] = null; } }
+    return { interfaces, activos, recursos, colas, arp, pings };
   } finally {
     api.close().catch(() => {});
   }

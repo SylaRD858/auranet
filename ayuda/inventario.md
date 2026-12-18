@@ -16,3 +16,6 @@ Ve a **Inventario**.
 - **Entregar a un técnico**: lo que se lleva queda a su nombre hasta que lo instala o lo devuelve.
 - **Proveedores y precios**: quién te vende cada cosa y a cuánto.
 - **En revisión**: las ONU que se retiran pasan aquí. Las marcas **Sirve** (vuelve al almacén) o **Dañada**.
+
+## Antenas reemplazadas
+Cuando a un cliente le cambias la antena y la nueva queda enlazada a él (en **Antenas**), la vieja pasa sola a **En revisión** en el inventario, con la nota "Reemplazada por la antena …". Desde ahí la marcas como **reparada** (vuelve al almacén) o la **das de baja**.

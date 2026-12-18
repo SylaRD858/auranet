@@ -75,7 +75,14 @@ const anteriores = new Map(); // routerId -> { t, contadores: Map(nombreInterfaz
 
 async function leerRouter(router) {
   const t = ahora();
-  const datos = await mk.leerTodo(router);
+  // Clientes de cola simple que llevan rato sin tráfico: se les hace ping desde el router antes de darlos por desconectados
+  let porPing = [];
+  try {
+    porPing = db.prepare(`SELECT c.ip FROM clientes c LEFT JOIN cola_estado e ON e.cliente_id = c.id AND e.router_id = c.router_id
+      WHERE c.router_id = ? AND c.estado = 'activo' AND coalesce(c.ip, '') != '' AND coalesce(c.pppoe_usuario, '') = '' AND coalesce(c.conexion, 'cola') != 'pppoe'
+        AND (e.visto IS NULL OR e.visto < ?) ORDER BY e.visto IS NULL, e.visto DESC LIMIT 8`).all(router.id, ahora() - 900).map((x) => x.ip);
+  } catch { /* nada */ }
+  const datos = await mk.leerTodo(router, { ping: porPing });
   // Cada cliente es la serie "c:<id>"; cada conexión adicional, "x:<id>" (con código C0010-2…)
   const clientes = db.prepare("SELECT id, codigo, pppoe_usuario, ip, conexion, 'c:' || id serie FROM clientes WHERE router_id = ? AND estado != 'retirado'").all(router.id);
   try {
@@ -182,7 +189,7 @@ async function leerRouter(router) {
           conectado = CASE WHEN coalesce(excluded.visto, CASE WHEN cola_estado.router_id = excluded.router_id THEN cola_estado.visto END, 0) >= excluded.ts - 1200 THEN 1 ELSE 0 END`);
       for (const c of colaCli) {
         if (!c.serie.startsWith('c:')) continue;
-        const vivo = arpVivo.has(c.ip), bytes = traficoCola.get(c.serie);
+        const vivo = arpVivo.has(c.ip) || (datos.pings || {})[c.ip] === true, bytes = traficoCola.get(c.serie);
         if (vivo || bytes > 1000) up.run(c.id, router.id, 1, t, t);
         else if (bytes !== undefined) up.run(c.id, router.id, 0, t, null); // se pudo medir su cola y no pasó nada
       }

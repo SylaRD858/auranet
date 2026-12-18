@@ -127,6 +127,17 @@ function sincronizar() {
       n += instalarDesdeRed({ tipo: 'antena', modelo: s.modelo, mac, cliente_id: s.cliente_id });
     }
   } catch { /* sin antenas */ }
+  // Antena reemplazada: el cliente ya tiene otra antena enlazada y la vieja ya no está con él → a revisión (para repararla o darla de baja)
+  try {
+    const enlazadas = db.prepare('SELECT mac, cliente_id FROM estaciones WHERE cliente_id IS NOT NULL').all().map((x) => ({ mac: normMac(x.mac), cliente_id: x.cliente_id }));
+    for (const e of db.prepare("SELECT * FROM inv_equipos WHERE tipo = 'antena' AND estado = 'instalado' AND cliente_id IS NOT NULL AND mac IS NOT NULL").all()) {
+      if (enlazadas.some((x) => x.mac === e.mac && x.cliente_id === e.cliente_id)) continue; // sigue con su cliente
+      const nueva = enlazadas.find((x) => x.cliente_id === e.cliente_id && x.mac !== e.mac);
+      if (!nueva) continue; // sin otra antena enlazada no se sabe si fue un cambio
+      ponerEstado(e.id, { estado: 'revision', cliente_id: null, conexion_id: null }, { tipo: 'retiro', cliente_id: e.cliente_id, nota: `Reemplazada por la antena ${nueva.mac}: a revisión` });
+      n++;
+    }
+  } catch { /* sin antenas */ }
   return n;
 }
 
