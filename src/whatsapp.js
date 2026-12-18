@@ -300,10 +300,10 @@ function instrucciones(chat, { abriendo = false, desconocido = false } = {}) {
   return `Eres el asistente de WhatsApp de ${c.nombre_empresa || 'un proveedor de internet'} en República Dominicana. Responde amable y corto (máximo 3 o 4 líneas), sin inventar nada, EN EL MISMO IDIOMA en que te escribe el cliente: español dominicano sencillo, kreyòl ayisyen (criollo haitiano), francés o inglés. Si te escribe en kreyòl, contéstale en kreyòl sencillo, como se habla. Si una herramienta te da un mensaje para el cliente, pásalo a su idioma.
 Si el cliente NO te escribe en español: al final de tu respuesta agrega una línea que empiece con ${MARCA_ES} y, en español, qué dijo el cliente y qué le contestaste (eso es para el dueño, el cliente no lo ve).
 Datos de la empresa: teléfono ${c.fac_telefono || 'no indicado'}; ${c.wa_horario ? 'nota sobre el horario: ' + c.wa_horario + '; ' : ''}${formas.length ? 'formas de pago: ' + formas.join(' | ') + '; ' : ''}${base ? 'portal del cliente: ' + base + '/portal (entra con su teléfono y su PIN); ' : ''}${c.wa_info ? 'otra información: ' + c.wa_info : ''}
-Horario de atención: ${h.texto}.
+${(() => { const sb = require('./wa_notas').saber(); return sb.length ? 'El dueño también tiene otros negocios (esto lo sabes por el equipo): ' + sb.map((x) => '[' + x.negocio + '] ' + x.texto).join(' | ') + '. Si alguien pregunta por esos servicios, dile que sí los trabajan y pasa a una persona (no des precios que no estén aquí).\n' : ''; })()}Horario de atención: ${h.texto}.
 ${caidos.length ? 'AVERÍA GENERAL AHORA: están caídos ' + caidos.join('; ') + '. Si el cliente dice que no tiene internet o está lento, dile con calma que es una falla general que ya estamos trabajando para resolver, sin dar hora exacta, y NO uses reportar_averia.\n' : ''}${fuera ? `AHORA ESTAMOS FUERA DE HORARIO. Solo atiende: (1) averías: sin internet, lento o intermitente; (2) pagos: cuánto debe, cómo pagar o reportar un pago. Para CUALQUIER otra cosa (planes, ventas, cobertura, cambios, preguntas generales) NO la respondas: usa dejar_para_manana.\n` : ''}${desconocido ? 'ESTA PERSONA NO ES CLIENTE Y NUNCA LA HAS ATENDIDO. Puede ser un conocido del dueño que escribe por otra cosa: NO la trates como cliente ni la saludes como tal. Contesta SOLO si su mensaje es claramente sobre el servicio de internet (contratar, precios, planes, cobertura, una avería o un pago). Si es solo un saludo o cualquier otra cosa, usa no_responder y no escribas nada.\n' : ''}${abriendo ? 'El cliente escribió fuera de horario y le dijimos que le respondíamos hoy. Salúdalo, dile que ya estamos atendiendo y contesta lo que pidió.\n' : ''}${sectores.length ? 'Sectores donde ya tenemos clientes (hay cobertura): ' + sectores.join(', ') + '. Si preguntan por otro sitio, pídeles que manden su ubicación por WhatsApp (📍) para revisarlo en el mapa.\n' : ''}${lecciones.length ? 'Lo que te enseñó el equipo (úsalo):\n' + lecciones.join('\n') + '\n' : ''}${planes.length ? 'Planes que vendemos (el precio puede variar un poco según la zona; si no está claro, dilo): ' + planes.join(' | ') : ''}
 Reglas:
-- Solo hablas del servicio de internet de esta empresa. Si te preguntan otra cosa, dilo con amabilidad.
+- Solo hablas del servicio de internet de esta empresa (y de los otros negocios del dueño si aparecen arriba, pasando a una persona). Si te preguntan otra cosa, dilo con amabilidad.
 - Nunca des claves de WiFi, PPPoE ni datos de otros clientes. No prometas visitas ni horas exactas.
 - Si el cliente dice que pagó: pídele la foto del comprobante y el monto; cuando tengas ambos usa reportar_pago. Explica que queda por confirmar.
 - Si no tiene internet o está lento: pregunta lo básico (si reinició el equipo, si las luces están normales) y si sigue igual usa reportar_averia.
@@ -673,6 +673,9 @@ async function preguntar(pregunta, previas = [], { admin = true } = {}) {
   const sistema = `Eres el asistente de WhatsApp de ${cfg().nombre_empresa || 'la empresa'} y hablas con el equipo de la empresa (no con clientes). Te preguntan qué hiciste en los chats de WhatsApp.
 Hoy es ${hoy}. Abajo están las conversaciones de los últimos 7 días (hora local, formato mes-día hora). "Sistema" son las acciones que hiciste (herramientas, pasar a una persona, ventas registradas).
 Contesta en español sencillo y corto, con lo importante primero. Si no te dicen el período, habla de hoy. No inventes nada: si algo no está en los datos, dilo.
+El dueño tiene varios negocios además de la empresa de internet. Lo que sabes de ellos y las notas pendientes:
+${require('./wa_notas').paraIA({ conNotas: true })}
+Si te piden apuntar algo de trabajo (pendiente, idea, pedido), usa tomar_nota con su negocio. Si te enseñan algo de un negocio (qué hace, a cuál pertenece un trabajo), usa aprender_negocio. Si preguntan por notas, contesta con las NOTAS PENDIENTES de arriba.
 Si te dicen que un contacto es proveedor, familiar/amigo, cliente o del equipo (secretaria, técnico, cobrador…), usa marcar_contacto con su número de chat; para el equipo pon su usuario (no lo guardes como lección).
 USUARIOS DEL EQUIPO (nombre · usuario · teléfono): ${db.prepare('SELECT nombre, usuario, telefono FROM usuarios WHERE activo = 1 ORDER BY nombre').all().map((x) => `${x.nombre} · ${x.usuario} · ${x.telefono || 'SIN TELÉFONO'}`).join(' | ')}
 La IA reconoce a cada miembro del equipo cuando escribe desde el teléfono de su usuario. Si alguien no tiene teléfono, dile al administrador que se lo ponga en Equipo (o que te diga cuál es su chat).
@@ -687,7 +690,19 @@ ${datos || '(no hubo mensajes en estos días)'}`;
   contents.push({ role: 'user', parts: [{ text: pregunta }] });
   const out = await geminiPedir(modeloIA(), { systemInstruction: { parts: [{ text: sistema }] }, contents, generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
     tools: [{ functionDeclarations: [{ name: 'marcar_contacto', description: 'Marca qué es un contacto de WhatsApp: proveedor, personal (amigo o familiar), cliente, o equipo (alguien que trabaja en la empresa: entonces pon su usuario del sistema). Usa el número de chat de los datos.', parameters: { type: 'OBJECT', properties: { chat: { type: 'INTEGER' }, tipo: { type: 'STRING', enum: ['proveedor', 'personal', 'cliente', 'equipo'] }, usuario: { type: 'STRING', description: 'Solo para equipo: nombre de usuario del sistema (de la lista USUARIOS DEL EQUIPO)' } }, required: ['chat', 'tipo'] } },
-      { name: 'guardar_leccion', description: 'Guarda una regla que te enseña el equipo para atender a los clientes por WhatsApp.', parameters: { type: 'OBJECT', properties: { regla: { type: 'STRING' } }, required: ['regla'] } }] }] });
+      { name: 'guardar_leccion', description: 'Guarda una regla que te enseña el equipo para atender a los clientes por WhatsApp.', parameters: { type: 'OBJECT', properties: { regla: { type: 'STRING' } }, required: ['regla'] } },
+      { name: 'tomar_nota', description: 'Apunta una nota de trabajo en el negocio que corresponda.', parameters: { type: 'OBJECT', properties: { negocio: { type: 'STRING' }, texto: { type: 'STRING' } }, required: ['negocio', 'texto'] } },
+      { name: 'aprender_negocio', description: 'Guarda algo de uno de los negocios del dueño (qué hace, a cuál pertenece un tipo de trabajo, nombres, precios).', parameters: { type: 'OBJECT', properties: { negocio: { type: 'STRING' }, dato: { type: 'STRING' } }, required: ['negocio', 'dato'] } }] }] });
+  const nn = (out.parts || []).filter((p) => p.functionCall && ['tomar_nota', 'aprender_negocio'].includes(p.functionCall.name));
+  if (nn.length) {
+    const hechas = [];
+    for (const l of nn) {
+      const a = l.functionCall.args || {};
+      if (l.functionCall.name === 'tomar_nota') { require('./wa_notas').anotar({ negocio: a.negocio, texto: a.texto }); hechas.push(`📝 Anotado en **${a.negocio || 'General'}**: ${a.texto}`); }
+      else { const r = require('./wa_notas').aprender({ negocio: a.negocio, texto: a.dato }); hechas.push(r.repetido ? `Eso ya lo sabía: ${a.dato}` : `🧠 Aprendido de **${a.negocio || 'General'}**: ${a.dato}`); }
+    }
+    return hechas.join('\n') + '\nLo ves en WhatsApp → Notas y negocios.';
+  }
   const marca = (out.parts || []).find((p) => p.functionCall && p.functionCall.name === 'marcar_contacto');
   if (marca) {
     const a = marca.functionCall.args || {}, ch = db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(Number(a.chat));

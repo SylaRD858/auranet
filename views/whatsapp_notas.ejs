@@ -1,0 +1,68 @@
+<%- include('partials/top', { titulo: 'Notas y negocios' }) %>
+<%
+  const saber = filas.filter((f) => f.tipo === 'saber'), notas = filas.filter((f) => f.tipo === 'nota');
+  const grupos = {}; for (const n of notas) (grupos[n.negocio || 'General'] = grupos[n.negocio || 'General'] || []).push(n);
+  const negocios = [...new Set([...saber, ...notas].map((x) => x.negocio || 'General'))].sort();
+%>
+<style>
+  .nt-fila { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--borde, #e5e7eb); }
+  .nt-fila:first-child { border-top: 0; }
+  .nt-fila .txt { flex: 1; min-width: 0; }
+  .nt-fila.hecha .txt { text-decoration: line-through; opacity: .6; }
+  .nt-alta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .nt-alta input[name=negocio] { width: 150px; }
+  .nt-alta input[name=texto] { flex: 1; min-width: 200px; }
+</style>
+<p class="ayuda" style="margin-top:0">Lo que la IA de WhatsApp anota cuando tú o tu equipo le escriben (o cuando se lo pides en "Pregúntale a la IA"), y lo que va aprendiendo de cada uno de tus negocios. <a href="/whatsapp">Volver a WhatsApp</a></p>
+<datalist id="nt-negocios"><% negocios.forEach((n) => { %><option value="<%= n %>"><% }) %></datalist>
+<div class="dos">
+<div>
+<div class="tarjeta"><div class="cab"><%- icono('NotebookPen') %><h2>Notas</h2><span class="chip"><%= notas.filter((n) => !n.hecha).length %> pendientes</span></div><div class="cuerpo">
+  <% if (!notas.length) { %><p class="ayuda">Todavía no hay notas. Dile a la IA por WhatsApp: «Anota que hay que comprar tinta para los sellos».</p><% } %>
+  <% Object.keys(grupos).sort().forEach((g) => { %>
+  <h3 style="margin:10px 0 2px;font-size:15px"><%= g %></h3>
+  <div>
+  <% grupos[g].forEach((n) => { %>
+    <div class="nt-fila<%= n.hecha ? ' hecha' : '' %>">
+      <form method="post" action="/whatsapp/notas/<%= n.id %>/hecha"><button class="btn peq" title="<%= n.hecha ? 'Marcar pendiente' : 'Marcar hecha' %>"><%- icono(n.hecha ? 'RotateCcw' : 'Check') %></button></form>
+      <div class="txt"><%= n.texto %><div class="ayuda"><%= n.creado.slice(0, 16) %><%= n.usuario ? ' · ' + n.usuario : '' %><% if (n.chat_id) { %> · <a href="/whatsapp?chat=<%= n.chat_id %>">Ver chat</a><% } %></div></div>
+      <form method="post" action="/whatsapp/notas/<%= n.id %>/borrar">
+        <button type="button" class="btn peq" id="nb1-<%= n.id %>" onclick="this.hidden=true;document.getElementById('nb2-<%= n.id %>').hidden=false">Borrar</button>
+        <span id="nb2-<%= n.id %>" hidden><small>¿Borrar?</small> <button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('nb1-<%= n.id %>').hidden=false">No</button> <button class="btn peq rojo">Sí</button></span>
+      </form>
+    </div>
+  <% }) %>
+  </div>
+  <% }) %>
+  <form method="post" action="/whatsapp/notas/nueva/agregar" class="nt-alta">
+    <input type="hidden" name="tipo" value="nota">
+    <input name="negocio" list="nt-negocios" maxlength="60" placeholder="Negocio">
+    <input name="texto" maxlength="400" placeholder="Nueva nota" required>
+    <button class="btn peq"><%- icono('Plus') %>Agregar</button>
+  </form>
+</div></div>
+</div>
+<div>
+<div class="tarjeta" id="saber"><div class="cab"><%- icono('Brain') %><h2>Lo que sabe de tus negocios</h2></div><div class="cuerpo">
+  <p class="ayuda" style="margin-top:0">La IA usa esto para saber de qué negocio están hablando. Lo aprende sola de los chats con tu equipo, y también puedes agregarlo tú.</p>
+  <% if (!saber.length) { %><p class="ayuda">Todavía no sabe nada. Ejemplo: «Impresión, manualidades y sellos son de AuraArt».</p><% } %>
+  <% saber.forEach((n) => { %>
+    <form method="post" action="/whatsapp/notas/<%= n.id %>/editar?s=1" class="nt-fila">
+      <div class="txt"><b><%= n.negocio %></b><textarea name="texto" rows="3" maxlength="400" style="width:100%;margin-top:4px"><%= n.texto %></textarea></div>
+      <span style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn peq">Guardar</button>
+        <button type="button" class="btn peq" id="sb1-<%= n.id %>" onclick="this.hidden=true;document.getElementById('sb2-<%= n.id %>').hidden=false">Borrar</button>
+        <span id="sb2-<%= n.id %>" hidden><small>¿Borrar?</small> <button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('sb1-<%= n.id %>').hidden=false">No</button> <button class="btn peq rojo" formaction="/whatsapp/notas/<%= n.id %>/borrar?s=1">Sí</button></span>
+      </span>
+    </form>
+  <% }) %>
+  <form method="post" action="/whatsapp/notas/nueva/agregar" class="nt-alta">
+    <input type="hidden" name="tipo" value="saber">
+    <input name="negocio" list="nt-negocios" maxlength="60" placeholder="Negocio" required>
+    <input name="texto" maxlength="300" placeholder="Qué hace ese negocio" required>
+    <button class="btn peq"><%- icono('Plus') %>Agregar</button>
+  </form>
+</div></div>
+</div>
+</div>
+<%- include('partials/bottom') %>

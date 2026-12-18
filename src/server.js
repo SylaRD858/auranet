@@ -1411,6 +1411,15 @@ app.get('/whatsapp/configuracion', permiso('config.gestionar'), (req, res) => {
   res.render('whatsapp_config', { titulo: 'WhatsApp con IA', modoWa: wa.modo(), qr: waQr.estadoDe(empWa()), appMeta: conEmpresa(null, () => wa.appMeta()), esDueno: !e, webhookGlobal: base + '/whatsapp/webhook', dominio: base, T: wa.TARIFAS, uso: wa.usoMes(), clientes: n, est: [100, 300, 500, 1000, n].map((x) => ({ x, ...wa.estimado(x) })),
     webhook: (req.get('x-forwarded-proto') || req.protocol) + '://' + req.get('host') + '/whatsapp/webhook/' + (e ? e.id : 0), verify: wa.tokenVerificacion(), modelo: wa.MODELO, lecciones: wa.lecciones() });
 });
+app.get('/whatsapp/notas', permiso('config.gestionar'), (req, res) => res.render('whatsapp_notas', { titulo: 'Notas y negocios', filas: require('./wa_notas').todas() }));
+app.post('/whatsapp/notas/:id/:accion', permiso('config.gestionar'), (req, res) => {
+  const n = require('./wa_notas');
+  try {
+    if (req.params.id === 'nueva') { (req.body.tipo === 'saber' ? n.aprender : n.anotar)({ negocio: req.body.negocio, texto: req.body.texto, usuarioId: req.usuario.id }); flash(req, 'ok', 'Guardado.'); }
+    else { n.accion(req.params.id, req.params.accion, req.body.texto); }
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/whatsapp/notas' + (req.body.tipo === 'saber' || req.query.s ? '#saber' : ''));
+});
 app.post('/whatsapp/lecciones/:id/:accion', permiso('config.gestionar'), (req, res) => {
   const acc = req.params.id === 'nueva' ? 'nueva' : req.params.accion;
   try { wa.leccion(req.params.id, acc, req.body.texto); registrar('IA de WhatsApp: lección ' + acc, { usuario_id: req.usuario.id }); flash(req, 'ok', acc === 'aprobar' ? 'Aprobada: la IA ya la usa.' : acc === 'borrar' ? 'Borrada.' : 'Guardado.'); }

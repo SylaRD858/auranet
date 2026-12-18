@@ -32,7 +32,7 @@
 </style>
 <% if (!listo) { %><div class="aviso"><div>WhatsApp no está conectado ahora mismo (si es por QR, puede que el teléfono esté sin internet o lo desvincularon). <% if (puede('config.gestionar')) { %><a href="/whatsapp/configuracion">Configúralo aquí</a>.<% } else { %>Pídele al administrador que lo configure.<% } %></div></div><% } %>
 <div class="wa" id="wa">
-  <div class="wa-lista"><div class="wa-cab"><h3>Chats</h3><span class="ayuda" id="wa-pend"></span><button type="button" class="btn peq" id="pia-abrir"><%- icono('Sparkles') %>Pregúntale a la IA</button></div><div class="items" id="wa-items"><div class="wa-vacio">Cargando…</div></div></div>
+  <div class="wa-lista"><div class="wa-cab"><h3>Chats</h3><span class="ayuda" id="wa-pend"></span><button type="button" class="btn peq" id="pia-abrir"><%- icono('Sparkles') %>Pregúntale a la IA</button><% if (puede('config.gestionar')) { %><a class="btn peq" href="/whatsapp/notas"><%- icono('NotebookPen') %>Notas</a><% } %></div><div class="items" id="wa-items"><div class="wa-vacio">Cargando…</div></div></div>
   <div class="wa-chat" id="wa-chat"><div class="wa-vacio">Elige un chat</div></div>
 </div>
 <div class="pia" id="pia" hidden>

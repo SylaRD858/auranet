@@ -3,6 +3,7 @@
 const { db, config, registrar, permisosDeRol, PRECIO } = require('./db');
 const cfg = () => config();
 const wa = () => require('./whatsapp');
+const notas = require('./wa_notas');
 
 for (const [t, col] of [['usuarios', 'telefono TEXT'], ['wa_chats', 'usuario_id INTEGER']]) {
   try { if (!db.prepare(`PRAGMA table_info(${t})`).all().some((c) => c.name === col.split(' ')[0])) db.exec(`ALTER TABLE ${t} ADD COLUMN ${col}`); } catch { /* tabla aún no existe */ }
@@ -68,15 +69,27 @@ const HERRAMIENTAS = [{ functionDeclarations: [
   { name: 'preparar_pago', description: 'Prepara el registro de un pago de un cliente (también adelantos de meses: lo que sobra queda como saldo a favor). NO lo registra: le pregunta a tu compañero que confirme.', parameters: { type: 'OBJECT', properties: {
     codigo: { type: 'STRING', description: 'Código del cliente (ej. C0031), sacado de buscar_cliente' }, monto: { type: 'NUMBER' }, metodo: { type: 'STRING', enum: ['efectivo', 'transferencia', 'deposito', 'tarjeta', 'otro'] },
     detalle: { type: 'STRING', description: 'Qué cubre, ej.: enero y febrero 2027 adelantado' } }, required: ['codigo', 'monto', 'detalle'] } },
-  { name: 'es_personal', description: 'El mensaje NO es de trabajo: es personal para el dueño (familia, amistad, saludos, conversación privada). No se contesta.', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'es_personal', description: 'El mensaje es PERSONAL o íntimo (familia, pareja, amistad, cosas de la casa) y no es de ningún negocio. No se contesta y queda privado.', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'no_contestar', description: 'El mensaje es de trabajo pero es para el dueño, no para ti (un aviso, una conversación entre ellos). No contestas; si hay algo que conviene recordar, ponlo en nota.', parameters: { type: 'OBJECT', properties: {
+    negocio: { type: 'STRING' }, nota: { type: 'STRING', description: 'Opcional: lo que conviene apuntar' } } } },
+  { name: 'tomar_nota', description: 'Apunta una nota de trabajo (pendiente, idea, pedido, cotización, compra, dato) en el negocio que corresponda.', parameters: { type: 'OBJECT', properties: {
+    negocio: { type: 'STRING', description: 'A qué negocio pertenece (usa el nombre que ya conoces; "General" si no es de ninguno)' }, texto: { type: 'STRING' } }, required: ['negocio', 'texto'] } },
+  { name: 'ver_notas', description: 'Busca las notas pendientes, de un negocio o con una palabra.', parameters: { type: 'OBJECT', properties: { negocio: { type: 'STRING' }, buscar: { type: 'STRING' } } } },
+  { name: 'aprender', description: 'Guarda algo nuevo que aprendiste de los negocios: qué negocio hace qué, nombres, precios, proveedores, cómo trabajan.', parameters: { type: 'OBJECT', properties: {
+    negocio: { type: 'STRING' }, dato: { type: 'STRING', description: 'Una oración clara, ej.: "Los sellos y las manualidades son de AuraArt"' } }, required: ['negocio', 'dato'] } },
   { name: 'avisar_al_dueno', description: 'Le pasa un mensaje al administrador cuando no puedes hacer algo o necesitan su decisión.', parameters: { type: 'OBJECT', properties: { mensaje: { type: 'STRING' } }, required: ['mensaje'] } },
 ] }];
 
 function instrucciones(u, p) {
   const c = cfg();
-  return `Eres el asistente interno de ${c.nombre_empresa || 'la empresa'} por WhatsApp. Hablas con ${u.nombre} (usuario "${u.usuario}"), que es parte del equipo (no es cliente).
-Ayúdale con lo que pida del sistema: buscar clientes, ver cuánto deben y registrar pagos. Contesta corto, en español dominicano sencillo, como un compañero de trabajo.
-IMPORTANTE: este número de WhatsApp también es el personal del dueño, y ${u.nombre} también le escribe cosas personales. Contesta SOLO lo que sea claramente de TRABAJO (clientes, pagos, facturas, averías, instalaciones, el sistema). Si el mensaje es personal, un saludo solo, de familia o de amistad, o no estás seguro de que sea de trabajo, usa es_personal y no escribas nada.
+  return `Eres el asistente del dueño y de su equipo por WhatsApp. Hablas con ${u.nombre} (usuario "${u.usuario}"), que es parte del equipo (no es cliente).
+El dueño tiene VARIOS negocios, no solo uno. Uno es la empresa de internet ${c.nombre_empresa || ''} (clientes, pagos, averías, instalaciones): para esa tienes el sistema y puedes buscar clientes y registrar pagos. Los otros los vas conociendo con lo que te dicen. Lo que ya sabes:
+${notas.paraIA()}
+Ayuda con el trabajo de CUALQUIERA de los negocios: tomar notas, pendientes, ideas, pedidos, compras, cotizaciones, recordar cosas, organizar. Nunca digas que solo ayudas con la empresa de internet o con sus clientes.
+- Fíjate de qué negocio están hablando y pon cada nota en ese negocio. Si no sabes de cuál es, pregúntalo corto o pon "General". Cuando te digan algo nuevo de un negocio (qué hace, a cuál pertenece un trabajo, un nombre, un precio, un proveedor), guárdalo con aprender, sin preguntar.
+- Si tiene que ver con trabajos que no tienen nombre de negocio (por ejemplo electricidad, paneles solares, cámaras), usa el nombre que ellos le den o "General".
+- Contesta corto, en español dominicano sencillo, como un compañero de trabajo. Cuando apuntes algo, confírmalo en una línea.
+IMPORTANTE: este número de WhatsApp también es el personal del dueño, y ${u.nombre} también le escribe cosas personales. Si el mensaje es personal o íntimo y no tiene que ver con ningún negocio, usa es_personal y no escribas nada. Si es de trabajo pero va dirigido al dueño y no te pide nada a ti, usa no_contestar (con nota si hay algo que recordar). Contesta cuando te pidan algo, te hagan una pregunta o te digan que anotes.
 Reglas:
 - Para registrar un pago (o un adelanto de meses) primero busca al cliente con buscar_cliente y luego usa preparar_pago. Nunca digas que ya está registrado: el sistema le pregunta "sí o no" y solo se registra cuando contesta "sí".
 - Si te dice los meses ("enero y febrero") y no el monto, calcula con la mensualidad del cliente. Si el cliente no tiene facturas, el pago queda como saldo a favor y se usa en las próximas facturas: explícaselo.
@@ -103,6 +116,9 @@ async function herramienta(chat, u, p, nombre, a) {
       .run(chat.id, u.id, 'pago', JSON.stringify({ cliente_id: c.id, codigo: c.codigo, nombre: c.nombre, monto, metodo, detalle: String(a.detalle || '').slice(0, 120) }), ahora());
     return { ok: true, pregunta: `¿Registro ${dinero(monto)} (${metodo}) a ${c.nombre} (${c.codigo}) por ${a.detalle}? Contesta *sí* o *no*.` };
   }
+  if (nombre === 'tomar_nota') { const id = notas.anotar({ negocio: a.negocio, texto: a.texto, chatId: chat.id, usuarioId: u.id }); return { ok: true, nota: id }; }
+  if (nombre === 'ver_notas') { const l = notas.notas({ negocio: a.negocio, buscar: a.buscar }); return l.length ? { ok: true, notas: l } : { ok: false, mensaje: 'No hay notas pendientes con eso' }; }
+  if (nombre === 'aprender') { const r = notas.aprender({ negocio: a.negocio, texto: a.dato, chatId: chat.id, usuarioId: u.id }); return r.repetido ? { ok: true, mensaje: 'Ya lo sabías' } : { ok: true }; }
   if (nombre === 'avisar_al_dueno') { avisarDueno(`${u.nombre}: ${String(a.mensaje || '').slice(0, 300)}`, chat.id); return { ok: true }; }
   return { ok: false, mensaje: 'Herramienta desconocida' };
 }
@@ -147,6 +163,13 @@ async function atender(chat, u) {
     const out = await wa().geminiPedir(wa().modeloIA(), { systemInstruction: { parts: [{ text: instrucciones(u, p) }] }, contents, tools: HERRAMIENTAS, generationConfig: { temperature: 0.2, maxOutputTokens: 1024 } });
     const llamadas = (out.parts || []).filter((x) => x.functionCall);
     if (llamadas.some((x) => x.functionCall.name === 'es_personal')) { wa().marcarPrivado(chat.id); return true; } // personal: no se contesta
+    const calla = llamadas.find((x) => x.functionCall.name === 'no_contestar');
+    if (calla) { // de trabajo, pero para el dueño: se apunta si hace falta y no se contesta
+      const a = calla.functionCall.args || {};
+      for (const l of llamadas) if (l.functionCall.name === 'aprender' || l.functionCall.name === 'tomar_nota') await herramienta(chat, u, p, l.functionCall.name, l.functionCall.args || {});
+      if (a.nota) { notas.anotar({ negocio: a.negocio, texto: a.nota, chatId: chat.id, usuarioId: u.id }); wa().guardarSistema(chat.id, `📝 Anotado en ${a.negocio || 'General'}: ${String(a.nota).slice(0, 150)}`); }
+      return true;
+    }
     if (!llamadas.length) {
       const t = (out.parts || []).map((x) => x.text || '').join('').trim();
       if (t) await wa().enviar(chat, t, { de: 'ia' });

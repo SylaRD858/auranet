@@ -117,3 +117,37 @@ test('cliente que escribe algo personal: la IA no contesta y el mensaje queda pe
   assert.strictEqual(wa.chats(false).find((c) => c.id === ch.id).ultimo_texto, '🔒 Mensaje personal');
   assert.strictEqual(wa.abrir(ch.id, false).mensajes.find((m) => m.wa_id === 'cp1').texto, '🔒 Mensaje personal');
 });
+
+test('otros negocios: toma notas, aprende de qué negocio es y no se limita a internet', async () => {
+  const notas = require('../src/wa_notas');
+  gem.push([{ functionCall: { name: 'aprender', args: { negocio: 'AuraArt', dato: 'Impresión, manualidades y sellos son de AuraArt' } } }, { functionCall: { name: 'tomar_nota', args: { negocio: 'AuraArt', texto: '50 sellos para la escuela, entregar el viernes' } } }],
+    [{ text: 'Anotado en AuraArt ✅' }]);
+  await wa.entrante({ telefono: '18295550101', id: 'ng1', texto: 'anota 50 sellos para la escuela para el viernes' });
+  assert.strictEqual(ultimo(), 'Anotado en AuraArt ✅');
+  assert.match(pedidos[pedidos.length - 2].systemInstruction.parts[0].text, /VARIOS negocios/);
+  assert.match(pedidos[pedidos.length - 2].systemInstruction.parts[0].text, /Nunca digas que solo ayudas/);
+  assert.strictEqual(notas.notas({ negocio: 'auraart' })[0].texto, '50 sellos para la escuela, entregar el viernes');
+  // lo aprendido ya va en las instrucciones siguientes, y también le sirve a la IA de clientes
+  gem.push([{ text: 'Tienes 1 pendiente en AuraArt.' }]);
+  await wa.entrante({ telefono: '18295550101', id: 'ng2', texto: '¿qué hay pendiente?' });
+  assert.match(pedidos[pedidos.length - 1].systemInstruction.parts[0].text, /\[AuraArt\] Impresión, manualidades y sellos son de AuraArt/);
+  assert.match(wa.instrucciones({ id: 0, telefono: '1', nombre: 'x' }), /otros negocios/);
+});
+
+test('trabajo para el dueño: no contesta, pero lo deja anotado', async () => {
+  const notas = require('../src/wa_notas'), antes = enviados.length;
+  gem.push([{ functionCall: { name: 'no_contestar', args: { negocio: 'Sombrero Activo', nota: 'Llamaron para transmitir en vivo la boda del 10 de enero' } } }]);
+  await wa.entrante({ telefono: '18295550101', id: 'ng3', texto: 'mi amor llamaron para transmitir la boda del 10 de enero' });
+  assert.strictEqual(enviados.length, antes);
+  assert.ok(notas.notas({ negocio: 'sombrero' }).length);
+  assert.strictEqual(db.prepare("SELECT privado FROM wa_mensajes WHERE wa_id = 'ng3'").get().privado, 0);
+});
+
+test('Pregúntale a la IA también anota y aprende', async () => {
+  const notas = require('../src/wa_notas');
+  gem.push([{ functionCall: { name: 'aprender_negocio', args: { negocio: 'Sombrero Activo', dato: 'Video, transmisiones en vivo, sonido y pantallas son de Sombrero Activo' } } }]);
+  const r = await wa.preguntar('aprende que las transmisiones en vivo y el sonido son de sombrero activo');
+  assert.match(r, /Aprendido de \*\*Sombrero Activo\*\*/);
+  assert.ok(notas.saber().some((x) => x.negocio === 'Sombrero Activo'));
+  assert.match(pedidos[pedidos.length - 1].systemInstruction.parts[0].text, /NOTAS PENDIENTES/);
+});
