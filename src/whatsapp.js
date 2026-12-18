@@ -563,7 +563,8 @@ const MODELO_VOZ = 'gemini-2.5-flash-preview-tts';
 const saturado = (st, msg) => st === 503 || st === 500 || /high demand|overloaded|unavailable|try again later/i.test(msg || '');
 async function geminiUna(modelo, cuerpo) {
   const r = await http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, { method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg().wa_gemini_clave || '' }, body: JSON.stringify(cuerpo) }).catch(() => { throw Object.assign(new Error('No se pudo hablar con Gemini (sin conexión). Intenta en un momento.'), { saturado: true }); });
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg().wa_gemini_clave || '' }, body: JSON.stringify(cuerpo), signal: AbortSignal.timeout(45000) })
+    .catch((e) => { throw Object.assign(new Error(e && e.name === 'TimeoutError' ? 'Gemini tardó demasiado en contestar' : 'No se pudo hablar con Gemini (sin conexión). Intenta en un momento.'), { saturado: true }); });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) { const m = (j.error && j.error.message) || 'Gemini respondió ' + r.status; throw Object.assign(new Error(m), { saturado: saturado(r.status, m), cupo: r.status === 429 }); }
   return ((j.candidates || [])[0] || {}).content || { parts: [] };
