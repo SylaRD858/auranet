@@ -83,3 +83,17 @@ test('nota de voz que no se pudo escuchar: se reintenta sola y la IA contesta', 
   assert.strictEqual(db.prepare("SELECT texto FROM wa_mensajes WHERE wa_id = 'a1'").get().texto, 'No tengo internet');
   assert.ok(enviados.length >= antes + 1, 'la IA contestó');
 });
+
+test('nota de voz: si el modelo bueno no devuelve texto, se prueba el ligero; si nada, queda el motivo', async () => {
+  gem.push([{ text: '' }], [{ text: 'Hola, se me fue el internet' }]); // Flash vacío, Flash-Lite sí
+  await wa.entrante({ telefono: '18095551234', id: 'a2', tipo: 'audio', media: wa.guardarMedia('a2', Buffer.from('OggS audio2'), 'ogg') });
+  assert.strictEqual(db.prepare("SELECT texto FROM wa_mensajes WHERE wa_id = 'a2'").get().texto, 'Hola, se me fue el internet');
+  gem.length = 0;
+  db.prepare("UPDATE wa_chats SET modo = 'humano' WHERE telefono = '18095551234'").run();
+  await wa.entrante({ telefono: '18095551234', id: 'a3', tipo: 'audio', media: wa.guardarMedia('a3', Buffer.from('OggS audio3'), 'ogg') });
+  const m = db.prepare("SELECT * FROM wa_mensajes WHERE wa_id = 'a3'").get();
+  assert.strictEqual(m.texto, '[audio]'); assert.match(m.error, /No se pudo escuchar: Gemini no devolvió texto/);
+  gem.push([{ text: 'Ya volvió' }]);
+  assert.strictEqual(await wa.escucharMensaje(m.id), 'Ya volvió');
+  assert.strictEqual(db.prepare('SELECT error FROM wa_mensajes WHERE id = ?').get(m.id).error, null);
+});

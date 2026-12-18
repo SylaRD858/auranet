@@ -139,8 +139,9 @@ async function entrante({ telefono, jid = null, nombre = null, id = null, tipo =
   const chat = chatDe(String(telefono), nombre, jid);
   if (jid && chat.jid !== jid) db.prepare('UPDATE wa_chats SET jid = ? WHERE id = ?').run(jid, chat.id);
   if (deMi) { // contestaste desde el teléfono: se guarda y la IA se calla en este chat
-    if (tipo === 'audio') texto = (media && cfg().wa_gemini_clave ? await transcribir(media).catch(() => null) : null) || '[audio]';
-    const mid = guardar(chat.id, { de: 'humano', tipo, texto, media, wa_id: id, estado: 'enviado' });
+    let errAudio = null;
+    if (tipo === 'audio') texto = (media && cfg().wa_gemini_clave ? await transcribir(media).catch((e) => { errAudio = e.message; return null; }) : null) || '[audio]';
+    const mid = guardar(chat.id, { de: 'humano', tipo, texto, media, wa_id: id, estado: 'enviado', error: errAudio ? 'No se pudo escuchar: ' + errAudio : null });
     if (!mid) return null;
     const previo = db.prepare("SELECT privado FROM wa_mensajes WHERE chat_id = ? AND de = 'cliente' ORDER BY id DESC LIMIT 1").get(chat.id);
     if (chat.tipo === 'personal' || (previo && previo.privado)) db.prepare('UPDATE wa_mensajes SET privado = 1 WHERE id = ?').run(mid); // le contestas algo personal
@@ -156,8 +157,10 @@ async function entrante({ telefono, jid = null, nombre = null, id = null, tipo =
     db.prepare('UPDATE wa_chats SET lat = ?, lng = ? WHERE id = ?').run(ubicacion.lat, ubicacion.lng, chat.id);
     texto = `📍 Ubicación (${ubicacion.lat.toFixed(5)}, ${ubicacion.lng.toFixed(5)}). ${cobertura(ubicacion.lat, ubicacion.lng).texto}`;
   }
-  if (tipo === 'audio') texto = (media && cfg().wa_gemini_clave ? await transcribir(media).catch((e) => { console.error('WhatsApp audio:', e.message); return null; }) : null) || '[audio]';
-  const mid = guardar(chat.id, { de: 'cliente', tipo, texto, media, wa_id: id });
+  let errAudio = null;
+  if (tipo === 'audio') texto = (media && cfg().wa_gemini_clave ? await transcribir(media).catch((e) => { console.error('WhatsApp audio:', e.message); errAudio = e.message; return null; }) : null) || '[audio]';
+  if (tipo === 'audio' && !media) errAudio = 'No se pudo bajar el audio de WhatsApp';
+  const mid = guardar(chat.id, { de: 'cliente', tipo, texto, media, wa_id: id, error: errAudio ? 'No se pudo escuchar: ' + errAudio : null });
   if (!mid) return null; // repetido
   db.prepare('UPDATE wa_chats SET no_leidos = no_leidos + 1, ventana_hasta = ? WHERE id = ?').run(ahora() + 24 * 3600, chat.id);
   const actual = db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(chat.id);
@@ -465,11 +468,11 @@ async function contestarPendientes() {
 async function reintentarAudios() {
   if (!cfg().wa_gemini_clave) return 0;
   const l = db.prepare(`SELECT * FROM wa_mensajes WHERE tipo = 'audio' AND texto = '[audio]' AND media IS NOT NULL AND creado >= datetime('now','localtime','-1 day')
-    AND coalesce(error, '') NOT LIKE 'intentos:5%' ORDER BY id DESC LIMIT 3`).all();
+    AND coalesce(error, '') NOT LIKE '%[5 intentos]%' ORDER BY id DESC LIMIT 3`).all();
   let n = 0;
   for (const m of l) {
-    const t = await transcribir(m.media).catch(() => null);
-    if (!t) { db.prepare('UPDATE wa_mensajes SET error = ? WHERE id = ?').run('intentos:' + (Number(String(m.error || '').split(':')[1] || 0) + 1), m.id); continue; }
+    let motivo = null; const t = await transcribir(m.media).catch((e) => { motivo = e.message; return null; });
+    if (!t) { const n = Number((String(m.error || '').match(/\[(\d) intentos?\]/) || [])[1] || 0) + 1; db.prepare('UPDATE wa_mensajes SET error = ? WHERE id = ?').run(`No se pudo escuchar: ${motivo} [${n} intento${n > 1 ? 's' : ''}]`.slice(0, 300), m.id); continue; }
     db.prepare('UPDATE wa_mensajes SET texto = ?, error = NULL WHERE id = ?').run(t, m.id); n++;
     const chat = db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(m.chat_id);
     const ultimo = db.prepare('SELECT max(id) id FROM wa_mensajes WHERE chat_id = ? AND de != ?').get(m.chat_id, 'sistema').id;
@@ -570,13 +573,32 @@ async function geminiPedir(modelo, cuerpo) {
   throw ult;
 }
 // Lo que dijo el cliente en su nota de voz, escrito
+// Si el modelo bueno no devuelve nada (a veces gasta la respuesta "pensando"), se prueba con el ligero.
+// Si nada funciona, lanza el motivo para que quede anotado en el mensaje.
 async function transcribir(archivo) {
   const data = fs.readFileSync(rutaMedia(archivo)).toString('base64');
-  const out = await geminiPedir(modeloIA(), { contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/ogg', data } },
+  const cuerpo = { contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/ogg', data } },
     { text: 'Escribe exactamente lo que dice esta nota de voz, en español, sin agregar nada. Si no se entiende nada, responde solo: (no se entiende)' }] }],
-    generationConfig: { temperature: 0, maxOutputTokens: 1500 } });
-  const t = (out.parts || []).map((p) => p.text || '').join('').trim();
-  return t ? t.slice(0, 2000) : null;
+    generationConfig: { temperature: 0, maxOutputTokens: 4000 } };
+  let motivo = 'Gemini no devolvió texto';
+  for (const m of [...new Set([modeloIA(), RESPALDO])]) {
+    try {
+      const out = await geminiPedir(m, cuerpo);
+      const t = (out.parts || []).map((p) => (p.thought ? '' : p.text || '')).join('').trim();
+      if (t) return t.slice(0, 2000);
+    } catch (e) { motivo = e.message; }
+  }
+  throw new Error(motivo);
+}
+// Para el botón "Escuchar otra vez" y los reintentos: guarda el texto o el motivo
+async function escucharMensaje(id) {
+  const m = db.prepare("SELECT * FROM wa_mensajes WHERE id = ? AND tipo = 'audio'").get(Number(id));
+  if (!m || !m.media) throw new Error('Esa nota de voz no se pudo bajar de WhatsApp');
+  try {
+    const t = await transcribir(m.media);
+    db.prepare('UPDATE wa_mensajes SET texto = ?, error = NULL WHERE id = ?').run(t, m.id);
+    return t;
+  } catch (e) { db.prepare('UPDATE wa_mensajes SET error = ? WHERE id = ?').run(('No se pudo escuchar: ' + e.message).slice(0, 300), m.id); throw e; }
 }
 const ffmpeg = () => { try { return require('ffmpeg-static') || 'ffmpeg'; } catch { return 'ffmpeg'; } };
 // Audio PCM de Gemini (24 kHz, 16 bits) -> OGG/Opus, que es lo que WhatsApp toca como nota de voz
@@ -794,5 +816,5 @@ async function probarIA() {
   return (out.parts || []).map((p) => p.text || (p.functionCall ? '[' + p.functionCall.name + ']' : '')).join('').trim();
 }
 
-module.exports = { marcarPrivado, chatPorJid: (jid) => db.prepare("SELECT * FROM wa_chats WHERE jid = ? ORDER BY telefono LIKE 'lid:%', id LIMIT 1").get(jid), esLid, unirChats, mapearLid, nombreContacto, limpiarDuplicados, modeloIA, RESPALDO, reintentarAudios, guardarSistema, geminiPedir, rutaMedia, avisarEquipo, horario, enHorario, contestarPendientes, averiaGeneral, cobertura, aprenderDe, lecciones, leccion, preguntar, actividad, transcribir, enviarVoz, aOpus, appMeta, conectarCoexistencia, modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
+module.exports = { escucharMensaje, marcarPrivado, chatPorJid: (jid) => db.prepare("SELECT * FROM wa_chats WHERE jid = ? ORDER BY telefono LIKE 'lid:%', id LIMIT 1").get(jid), esLid, unirChats, mapearLid, nombreContacto, limpiarDuplicados, modeloIA, RESPALDO, reintentarAudios, guardarSistema, geminiPedir, rutaMedia, avisarEquipo, horario, enHorario, contestarPendientes, averiaGeneral, cobertura, aprenderDe, lecciones, leccion, preguntar, actividad, transcribir, enviarVoz, aOpus, appMeta, conectarCoexistencia, modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
   _http: (f) => { http = f; } };
