@@ -78,8 +78,17 @@
     });
     resumen();
   }
-  function agregar(codigos) {
+  function agregar(codigos, equipos) {
     const g = { tipo: $('g-tipo').value, marca: $('g-marca').value.trim(), modelo: $('g-modelo').value.trim(), costo: $('g-costo').value };
+    if (equipos && equipos.length) { // varias cajas leídas de una foto
+      let n = 0, rep = 0;
+      for (const e of equipos) {
+        if (eqs.some((x) => (e.serie && x.serie === e.serie) || (e.mac && x.mac === e.mac))) { rep++; continue; }
+        eqs.push({ ...g, modelo: g.modelo || e.modelo || '', serie: e.serie || '', mac: e.mac || '' }); n++;
+      }
+      pintar(); if (rep) alertar(rep + (rep > 1 ? ' equipos ya estaban' : ' equipo ya estaba') + ' en la lista');
+      return;
+    }
     const mac = codigos.find(esMac), serie = codigos.find((c) => !esMac(c));
     if (!mac && !serie) return;
     if (eqs.some((e) => (serie && e.serie === serie) || (mac && e.mac === fmtMac(mac)))) { alertar('Ese equipo ya está en la lista'); return; }

@@ -3323,6 +3323,13 @@ app.get('/inventario', permiso('inventario.ver'), (req, res) => {
   }
   res.render('inventario', { titulo: 'Inventario', ...d });
 });
+// Foto de una o varias cajas de equipos: Gemini lee serie, MAC y modelo de cada etiqueta
+app.post('/inventario/leer-etiquetas', permiso('inventario.ver'), express.json({ limit: '15mb' }), async (req, res) => {
+  const m = String(req.body.imagen || '').match(/^data:(image\/[a-z+]+);base64,(.+)$/);
+  if (!m) return res.json({ error: 'Foto no válida' });
+  try { res.json({ equipos: await require('./etiquetas').leer(m[2], m[1]) }); }
+  catch (e) { res.json({ error: e.message, sinClave: !!e.sinClave }); }
+});
 app.get('/inventario/entrada', permiso('inventario.gestionar'), (req, res) => {
   const dis = (col) => db.prepare(`SELECT DISTINCT ${col} v FROM inv_equipos WHERE ${col} IS NOT NULL ORDER BY 1`).all().map((x) => x.v);
   res.render('inventario_entrada', { titulo: 'Entrada al almacén', TIPOS: inv.TIPOS, proveedores: inv.proveedores(), materiales: inv.materiales(), marcas: dis('marca'), modelos: dis('modelo'),
