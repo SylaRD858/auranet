@@ -12,6 +12,13 @@ db.exec(`CREATE TABLE IF NOT EXISTS wa_mensajes (id INTEGER PRIMARY KEY, chat_id
 db.exec('CREATE INDEX IF NOT EXISTS wa_mensajes_chat ON wa_mensajes (chat_id, id)');
 if (!db.prepare('PRAGMA table_info(wa_chats)').all().some((c) => c.name === 'jid')) db.exec('ALTER TABLE wa_chats ADD COLUMN jid TEXT'); // a quién contestar por QR
 for (const col of ['lat REAL', 'lng REAL', 'para_manana INTEGER NOT NULL DEFAULT 0', 'tipo TEXT']) if (!db.prepare('PRAGMA table_info(wa_chats)').all().some((c) => c.name === col.split(' ')[0])) db.exec('ALTER TABLE wa_chats ADD COLUMN ' + col); // ubicación que mandó
+// Mensajes personales (el número de trabajo es también el personal del dueño): solo los ve el administrador
+if (!db.prepare('PRAGMA table_info(wa_mensajes)').all().some((c) => c.name === 'privado')) db.exec('ALTER TABLE wa_mensajes ADD COLUMN privado INTEGER NOT NULL DEFAULT 0');
+// Marca como personales los mensajes del contacto desde la última respuesta de la IA o del equipo
+function marcarPrivado(chatId) {
+  const ult = (db.prepare("SELECT max(id) id FROM wa_mensajes WHERE chat_id = ? AND de IN ('ia')").get(chatId) || {}).id || 0;
+  db.prepare("UPDATE wa_mensajes SET privado = 1 WHERE chat_id = ? AND de = 'cliente' AND id > ?").run(chatId, ult);
+}
 // Lo que la IA aprende de cómo contesta el equipo; solo se usa cuando el administrador la aprueba
 db.exec(`CREATE TABLE IF NOT EXISTS wa_lecciones (id INTEGER PRIMARY KEY, texto TEXT NOT NULL, estado TEXT NOT NULL DEFAULT 'pendiente', -- pendiente | aprobada
   chat_id INTEGER, pregunta TEXT, respuesta TEXT, creado TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
@@ -135,6 +142,9 @@ async function entrante({ telefono, jid = null, nombre = null, id = null, tipo =
     if (tipo === 'audio') texto = (media && cfg().wa_gemini_clave ? await transcribir(media).catch(() => null) : null) || '[audio]';
     const mid = guardar(chat.id, { de: 'humano', tipo, texto, media, wa_id: id, estado: 'enviado' });
     if (!mid) return null;
+    const previo = db.prepare("SELECT privado FROM wa_mensajes WHERE chat_id = ? AND de = 'cliente' ORDER BY id DESC LIMIT 1").get(chat.id);
+    if (chat.tipo === 'personal' || (previo && previo.privado)) db.prepare('UPDATE wa_mensajes SET privado = 1 WHERE id = ?').run(mid); // le contestas algo personal
+    if (chat.tipo === 'equipo') { db.prepare('UPDATE wa_chats SET no_leidos = 0 WHERE id = ?').run(chat.id); return chat.id; } // con tu equipo la IA sigue separando lo de trabajo
     require('./wa_gastos').revisar(chat.id, mid).catch((e) => console.error('WhatsApp gastos:', e.message));
     aprenderDe(chat.id);
     if (chat.modo !== 'humano') { db.prepare("UPDATE wa_chats SET modo = 'humano', motivo = 'Contestaste desde el teléfono', no_leidos = 0 WHERE id = ?").run(chat.id); guardar(chat.id, { de: 'sistema', texto: 'Contestaste desde el teléfono: la IA se calla en este chat' }); }
@@ -159,6 +169,7 @@ async function entrante({ telefono, jid = null, nombre = null, id = null, tipo =
     if (!ok) avisarEquipo(actual, 'Mensaje de ' + miembro.nombre);
     return actual.id;
   }
+  if (actual.tipo === 'personal') db.prepare('UPDATE wa_mensajes SET privado = 1 WHERE id = ?').run(mid);
   if (actual.tipo === 'proveedor' || actual.tipo === 'personal') { // la IA no le contesta a proveedores ni a contactos personales
     if (actual.tipo === 'proveedor') require('./wa_gastos').revisar(actual.id, mid).catch((e) => console.error('WhatsApp gastos:', e.message));
     avisarEquipo(actual, 'Mensaje nuevo de ' + (actual.nombre || actual.telefono));
@@ -283,6 +294,7 @@ Reglas:
 - Si el cliente dice que pagó: pídele la foto del comprobante y el monto; cuando tengas ambos usa reportar_pago. Explica que queda por confirmar.
 - Si no tiene internet o está lento: pregunta lo básico (si reinició el equipo, si las luces están normales) y si sigue igual usa reportar_averia.
 - Si pide hablar con una persona, está molesto o no sabes resolver, usa pasar_a_humano.
+- Este número de WhatsApp también es el personal del dueño. Si el mensaje es PERSONAL para él (cosas de familia o de amistad, una conversación privada, algo que no tiene que ver con el internet ni con la cuenta del cliente), usa no_responder y no escribas nada.
 - Contesta SIEMPRE por escrito. Usa enviar_nota_de_voz solo si el cliente dice que no sabe leer, que no ve bien o pide que le contesten con audio; desde entonces sigue con voz en esta conversación. Que las notas de voz sean cortas.
 - Si te mandan una nota de voz, la recibes ya escrita: contéstala normal, por escrito.
 - Si mandan su ubicación, recibes lo que dice el mapa sobre la cobertura. Nunca prometas la instalación: di que un técnico lo confirma.
@@ -297,7 +309,7 @@ const HERRAMIENTAS = [{ functionDeclarations: [
   { name: 'reportar_averia', description: 'Crea un reporte de avería para que un técnico lo atienda.', parameters: { type: 'OBJECT', properties: { categoria: { type: 'STRING', enum: ['sin_internet', 'lento', 'intermitente', 'equipo'] }, descripcion: { type: 'STRING' } }, required: ['categoria'] } },
   { name: 'enviar_acceso_portal', description: 'Envía al cliente el enlace de su portal (Mi cuenta) y su código. Si tiene PIN, también el PIN. Si olvidó su contraseña o PIN, usa olvido = true para crearle un PIN nuevo.', parameters: { type: 'OBJECT', properties: { olvido: { type: 'BOOLEAN', description: 'true solo si el cliente dice que olvidó su contraseña o PIN' } } } },
   { name: 'registrar_venta', description: 'Registra a una persona que NO es cliente y quiere contratar el internet, para que la oficina la llame y agende la instalación.', parameters: { type: 'OBJECT', properties: { nombre: { type: 'STRING' }, direccion: { type: 'STRING', description: 'Dirección o sector donde quiere el servicio' }, plan: { type: 'STRING', description: 'Plan que le interesa, si lo dijo' }, nota: { type: 'STRING', description: 'Otros detalles útiles' } }, required: ['nombre', 'direccion'] } },
-  { name: 'no_responder', description: 'No contestar: la persona no es cliente y su mensaje no es sobre el servicio de internet. El dueño lo verá en la bandeja.', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'no_responder', description: 'No contestar: el mensaje es personal para el dueño (familia, amigos, conversación privada) o no es sobre el servicio de internet. El dueño lo ve en su teléfono.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'dejar_para_manana', description: 'Fuera de horario: deja la conversación para contestarla cuando abramos. Solo para lo que no es avería ni pago.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'enviar_nota_de_voz', description: 'Contesta con una nota de voz en vez de texto. Solo si el cliente no sabe leer o pidió audio.', parameters: { type: 'OBJECT', properties: { texto: { type: 'STRING', description: 'Lo que se va a decir, corto y claro' } }, required: ['texto'] } },
   { name: 'pasar_a_humano', description: 'Pasa la conversación a una persona del equipo.', parameters: { type: 'OBJECT', properties: { motivo: { type: 'STRING' } }, required: ['motivo'] } },
@@ -370,7 +382,7 @@ async function gemini(contents, chat, opciones = {}) {
 }
 async function responder(chat, opciones = {}) {
   if (!cfg().wa_gemini_clave) return pasarAHumano(chat, 'La IA no tiene clave de Gemini');
-  const contents = historial(chat.id).filter((m) => m.de !== 'sistema' && (m.texto || m.tipo === 'imagen')).map((m) => ({ role: m.de === 'cliente' ? 'user' : 'model',
+  const contents = historial(chat.id).filter((m) => m.de !== 'sistema' && !m.privado && (m.texto || m.tipo === 'imagen')).map((m) => ({ role: m.de === 'cliente' ? 'user' : 'model',
     parts: [{ text: m.tipo === 'imagen' ? `[El cliente envió una foto${m.texto ? ': ' + m.texto : ''}]`
       : m.tipo === 'audio' ? (m.de === 'cliente' ? `[Nota de voz del cliente] ${m.texto && m.texto !== '[audio]' ? m.texto : '(no se pudo escuchar; pídele que lo escriba)'}` : `[Nota de voz enviada] ${m.texto}`) : m.texto }] }));
   // Gemini quiere que la conversación empiece con el cliente
@@ -399,7 +411,7 @@ async function responder(chat, opciones = {}) {
       }
       contents.push({ role: 'user', parts: respuestas });
       if (respuestas.some((r) => r.functionResponse.name === 'enviar_nota_de_voz' && r.functionResponse.response.ok)) return null; // ya contestó con voz
-      if (llamadas.some((p) => p.functionCall.name === 'no_responder')) { avisarEquipo(chat, 'Mensaje de ' + (chat.nombre || chat.telefono) + ' (la IA no contestó: no parece del servicio)'); return null; }
+      if (llamadas.some((p) => p.functionCall.name === 'no_responder')) { marcarPrivado(chat.id); return null; } // personal o no es del servicio: lo ves en tu teléfono
       if (respuestas.some((r) => r.functionResponse.name === 'dejar_para_manana' && r.functionResponse.response.ya_avisado)) return null; // ya sabe que se le contesta al abrir
       if (llamadas.some((p) => p.functionCall.name === 'pasar_a_humano')) { // ya lo atiende una persona: se le avisa y la IA se calla
         await enviar(db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(chat.id), 'Listo, una persona de nuestro equipo te va a escribir por aquí en cuanto pueda.', { de: 'ia' });
@@ -604,10 +616,11 @@ async function enviarVoz(chat, texto) {
 }
 
 // ---------- "Pregúntale a la IA": el equipo le pregunta qué hizo (solo consulta) ----------
-function actividad(dias = 7) {
-  const filas = db.prepare(`SELECT m.chat_id, m.de, m.tipo, m.texto, m.creado, w.telefono, w.nombre, w.modo, w.tipo wtipo, c.codigo, c.nombre cliente, u.nombre usuario
+function actividad(dias = 7, admin = true) {
+  const filas = db.prepare(`SELECT m.privado, m.chat_id, m.de, m.tipo, m.texto, m.creado, w.telefono, w.nombre, w.modo, w.tipo wtipo, c.codigo, c.nombre cliente, u.nombre usuario
     FROM wa_mensajes m JOIN wa_chats w ON w.id = m.chat_id LEFT JOIN clientes c ON c.id = w.cliente_id LEFT JOIN usuarios u ON u.id = m.usuario_id
-    WHERE m.creado >= datetime('now','localtime', ?) AND (m.estado IS NULL OR m.estado != 'historial') ORDER BY m.id DESC LIMIT 1500`).all(`-${Math.max(1, Math.min(7, dias))} day`).reverse();
+    WHERE m.creado >= datetime('now','localtime', ?) AND (m.estado IS NULL OR m.estado != 'historial') ORDER BY m.id DESC LIMIT 1500`).all(`-${Math.max(1, Math.min(7, dias))} day`).reverse()
+    .filter((f) => admin || (!f.privado && !['personal', 'equipo'].includes(f.wtipo)));
   const quien = (f) => (f.cliente ? `${f.cliente} (${f.codigo})` : f.nombre || '+' + f.telefono);
   let txt = '', antes = null;
   for (const f of filas) {
@@ -621,7 +634,7 @@ async function preguntar(pregunta, previas = [], { admin = true } = {}) {
   if (!cfg().wa_gemini_clave) throw new Error('Falta la clave de Gemini en WhatsApp → Configuración');
   pregunta = String(pregunta || '').trim().slice(0, 1000); if (!pregunta) throw new Error('Escribe tu pregunta');
   const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Santo_Domingo' });
-  const datos = actividad(7);
+  const datos = actividad(7, admin);
   const sistema = `Eres el asistente de WhatsApp de ${cfg().nombre_empresa || 'la empresa'} y hablas con el equipo de la empresa (no con clientes). Te preguntan qué hiciste en los chats de WhatsApp.
 Hoy es ${hoy}. Abajo están las conversaciones de los últimos 7 días (hora local, formato mes-día hora). "Sistema" son las acciones que hiciste (herramientas, pasar a una persona, ventas registradas).
 Contesta en español sencillo y corto, con lo importante primero. Si no te dicen el período, habla de hoy. No inventes nada: si algo no está en los datos, dilo.
@@ -673,7 +686,7 @@ function pasarAHumano(chat, motivo) {
 const ultimoAviso = new Map();
 // Lo que hizo la IA, en palabras (se ve en el chat como nota del sistema)
 const NOTAS = { identificar_cliente: 'La IA buscó al cliente por su código o cédula', reportar_pago: 'La IA registró el reporte de pago', reportar_averia: 'La IA abrió un reporte de avería',
-  enviar_acceso_portal: 'La IA mandó el acceso al portal', dejar_para_manana: 'Fuera de horario: se le contesta al abrir', no_responder: 'La IA no contestó: no parece del servicio' };
+  enviar_acceso_portal: 'La IA mandó el acceso al portal', dejar_para_manana: 'Fuera de horario: se le contesta al abrir', no_responder: 'La IA no contestó: parece un mensaje personal' };
 function notaHerramienta(nombre, res = {}) {
   if (['pasar_a_humano', 'registrar_venta', 'enviar_nota_de_voz'].includes(nombre)) return null; // ya dejan su propia nota
   if (nombre === 'dejar_para_manana' && res.ya_avisado) return null;
@@ -736,13 +749,21 @@ async function conectarCoexistencia({ code, waba_id, phone_number_id, pagina }) 
 }
 
 // ---------- bandeja ----------
-const chats = () => db.prepare(`SELECT w.*, c.codigo, c.nombre cliente, u.nombre asignado, us.nombre miembro FROM wa_chats w LEFT JOIN clientes c ON c.id = w.cliente_id LEFT JOIN usuarios u ON u.id = w.asignado_id LEFT JOIN usuarios us ON us.id = w.usuario_id
-  ORDER BY (w.modo = 'humano' AND w.no_leidos > 0) DESC, w.ultimo DESC LIMIT 200`).all().map((x) => ({ ...x, abierta: modo() === 'qr' || !!(x.ventana_hasta && x.ventana_hasta > ahora()) }));
-function abrir(id) {
+const chats = (admin = true) => db.prepare(`SELECT w.*, c.codigo, c.nombre cliente, u.nombre asignado, us.nombre miembro FROM wa_chats w LEFT JOIN clientes c ON c.id = w.cliente_id LEFT JOIN usuarios u ON u.id = w.asignado_id LEFT JOIN usuarios us ON us.id = w.usuario_id
+  ORDER BY (w.modo = 'humano' AND w.no_leidos > 0) DESC, w.ultimo DESC LIMIT 200`).all().filter((x) => puedeVerChat(x, admin)).map((x) => {
+    let t = x.ultimo_texto;
+    if (!admin) { const u = db.prepare("SELECT privado FROM wa_mensajes WHERE chat_id = ? AND de != 'sistema' ORDER BY id DESC LIMIT 1").get(x.id); if (u && u.privado) t = '🔒 Mensaje personal'; }
+    return { ...x, ultimo_texto: t, abierta: modo() === 'qr' || !!(x.ventana_hasta && x.ventana_hasta > ahora()) };
+  });
+// Lo que puede ver alguien que no es administrador: sin chats personales ni de tu equipo, y sin mensajes personales
+const puedeVerChat = (c, admin) => admin || !['personal', 'equipo'].includes(c.tipo);
+function abrir(id, admin = true) {
   const chat = db.prepare('SELECT w.*, c.codigo, c.nombre cliente, us.nombre miembro, us.usuario miembro_usuario FROM wa_chats w LEFT JOIN clientes c ON c.id = w.cliente_id LEFT JOIN usuarios us ON us.id = w.usuario_id WHERE w.id = ?').get(Number(id));
   if (!chat) return null;
   db.prepare('UPDATE wa_chats SET no_leidos = 0 WHERE id = ?').run(chat.id);
-  const mensajes = db.prepare('SELECT m.*, u.nombre usuario FROM wa_mensajes m LEFT JOIN usuarios u ON u.id = m.usuario_id WHERE m.chat_id = ? ORDER BY m.id DESC LIMIT 200').all(chat.id).reverse();
+  if (!puedeVerChat(chat, admin)) return null;
+  const mensajes = db.prepare('SELECT m.*, u.nombre usuario FROM wa_mensajes m LEFT JOIN usuarios u ON u.id = m.usuario_id WHERE m.chat_id = ? ORDER BY m.id DESC LIMIT 200').all(chat.id).reverse()
+    .map((m) => (m.privado && !admin ? { ...m, texto: '🔒 Mensaje personal', media: null, tipo: 'texto' } : m));
   let gastos = []; try { gastos = require('./wa_gastos').pendientesDe(chat.id); } catch { /* nada */ }
   return { chat: { ...chat, abierta: modo() === 'qr' || !!(chat.ventana_hasta && chat.ventana_hasta > ahora()) }, mensajes, gastos };
 }
@@ -773,5 +794,5 @@ async function probarIA() {
   return (out.parts || []).map((p) => p.text || (p.functionCall ? '[' + p.functionCall.name + ']' : '')).join('').trim();
 }
 
-module.exports = { chatPorJid: (jid) => db.prepare("SELECT * FROM wa_chats WHERE jid = ? ORDER BY telefono LIKE 'lid:%', id LIMIT 1").get(jid), esLid, unirChats, mapearLid, nombreContacto, limpiarDuplicados, modeloIA, RESPALDO, reintentarAudios, guardarSistema, geminiPedir, rutaMedia, avisarEquipo, horario, enHorario, contestarPendientes, averiaGeneral, cobertura, aprenderDe, lecciones, leccion, preguntar, actividad, transcribir, enviarVoz, aOpus, appMeta, conectarCoexistencia, modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
+module.exports = { marcarPrivado, chatPorJid: (jid) => db.prepare("SELECT * FROM wa_chats WHERE jid = ? ORDER BY telefono LIKE 'lid:%', id LIMIT 1").get(jid), esLid, unirChats, mapearLid, nombreContacto, limpiarDuplicados, modeloIA, RESPALDO, reintentarAudios, guardarSistema, geminiPedir, rutaMedia, avisarEquipo, horario, enHorario, contestarPendientes, averiaGeneral, cobertura, aprenderDe, lecciones, leccion, preguntar, actividad, transcribir, enviarVoz, aOpus, appMeta, conectarCoexistencia, modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
   _http: (f) => { http = f; } };

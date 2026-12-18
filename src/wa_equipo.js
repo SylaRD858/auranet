@@ -7,6 +7,8 @@ const wa = () => require('./whatsapp');
 for (const [t, col] of [['usuarios', 'telefono TEXT'], ['wa_chats', 'usuario_id INTEGER']]) {
   try { if (!db.prepare(`PRAGMA table_info(${t})`).all().some((c) => c.name === col.split(' ')[0])) db.exec(`ALTER TABLE ${t} ADD COLUMN ${col}`); } catch { /* tabla aún no existe */ }
 }
+// Con tu equipo la IA ya no se calla porque contestaste desde el teléfono: separa lo personal de lo de trabajo
+try { db.prepare("UPDATE wa_chats SET modo = 'ia', motivo = NULL WHERE tipo = 'equipo' AND motivo = 'Contestaste desde el teléfono'").run(); } catch { /* aún no hay chats */ }
 db.exec(`CREATE TABLE IF NOT EXISTS wa_por_confirmar (id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL, usuario_id INTEGER NOT NULL, accion TEXT NOT NULL, datos TEXT NOT NULL,
   estado TEXT NOT NULL DEFAULT 'pendiente', creado INTEGER NOT NULL)`);
 
@@ -66,6 +68,7 @@ const HERRAMIENTAS = [{ functionDeclarations: [
   { name: 'preparar_pago', description: 'Prepara el registro de un pago de un cliente (también adelantos de meses: lo que sobra queda como saldo a favor). NO lo registra: le pregunta a tu compañero que confirme.', parameters: { type: 'OBJECT', properties: {
     codigo: { type: 'STRING', description: 'Código del cliente (ej. C0031), sacado de buscar_cliente' }, monto: { type: 'NUMBER' }, metodo: { type: 'STRING', enum: ['efectivo', 'transferencia', 'deposito', 'tarjeta', 'otro'] },
     detalle: { type: 'STRING', description: 'Qué cubre, ej.: enero y febrero 2027 adelantado' } }, required: ['codigo', 'monto', 'detalle'] } },
+  { name: 'es_personal', description: 'El mensaje NO es de trabajo: es personal para el dueño (familia, amistad, saludos, conversación privada). No se contesta.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'avisar_al_dueno', description: 'Le pasa un mensaje al administrador cuando no puedes hacer algo o necesitan su decisión.', parameters: { type: 'OBJECT', properties: { mensaje: { type: 'STRING' } }, required: ['mensaje'] } },
 ] }];
 
@@ -73,6 +76,7 @@ function instrucciones(u, p) {
   const c = cfg();
   return `Eres el asistente interno de ${c.nombre_empresa || 'la empresa'} por WhatsApp. Hablas con ${u.nombre} (usuario "${u.usuario}"), que es parte del equipo (no es cliente).
 Ayúdale con lo que pida del sistema: buscar clientes, ver cuánto deben y registrar pagos. Contesta corto, en español dominicano sencillo, como un compañero de trabajo.
+IMPORTANTE: este número de WhatsApp también es el personal del dueño, y ${u.nombre} también le escribe cosas personales. Contesta SOLO lo que sea claramente de TRABAJO (clientes, pagos, facturas, averías, instalaciones, el sistema). Si el mensaje es personal, un saludo solo, de familia o de amistad, o no estás seguro de que sea de trabajo, usa es_personal y no escribas nada.
 Reglas:
 - Para registrar un pago (o un adelanto de meses) primero busca al cliente con buscar_cliente y luego usa preparar_pago. Nunca digas que ya está registrado: el sistema le pregunta "sí o no" y solo se registra cuando contesta "sí".
 - Si te dice los meses ("enero y febrero") y no el monto, calcula con la mensualidad del cliente. Si el cliente no tiene facturas, el pago queda como saldo a favor y se usa en las próximas facturas: explícaselo.
@@ -135,13 +139,14 @@ async function atender(chat, u) {
   if (conf) { await wa().enviar(chat, conf, { de: 'ia' }); return true; }
   if (!cfg().wa_gemini_clave) return false;
   const p = permisos(u.id); if (!p) return false;
-  const contents = db.prepare("SELECT de, tipo, texto FROM wa_mensajes WHERE chat_id = ? AND de != 'sistema' AND texto IS NOT NULL ORDER BY id DESC LIMIT 16").all(chat.id).reverse()
+  const contents = db.prepare("SELECT de, tipo, texto FROM wa_mensajes WHERE chat_id = ? AND de != 'sistema' AND texto IS NOT NULL AND privado = 0 ORDER BY id DESC LIMIT 16").all(chat.id).reverse()
     .map((m) => ({ role: m.de === 'cliente' ? 'user' : 'model', parts: [{ text: m.tipo === 'audio' ? '[Nota de voz] ' + m.texto : m.texto }] }));
   while (contents.length && contents[0].role !== 'user') contents.shift();
   if (!contents.length) return false;
   for (let vuelta = 0; vuelta < 4; vuelta++) {
     const out = await wa().geminiPedir(wa().modeloIA(), { systemInstruction: { parts: [{ text: instrucciones(u, p) }] }, contents, tools: HERRAMIENTAS, generationConfig: { temperature: 0.2, maxOutputTokens: 1024 } });
     const llamadas = (out.parts || []).filter((x) => x.functionCall);
+    if (llamadas.some((x) => x.functionCall.name === 'es_personal')) { wa().marcarPrivado(chat.id); return true; } // personal: no se contesta
     if (!llamadas.length) {
       const t = (out.parts || []).map((x) => x.text || '').join('').trim();
       if (t) await wa().enviar(chat, t, { de: 'ia' });

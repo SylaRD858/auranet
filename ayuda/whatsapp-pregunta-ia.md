@@ -59,3 +59,9 @@ Si alguien de tu equipo (secretaria, técnico, cobrador) le escribe al número d
 - La IA puede **buscar clientes** (cuánto deben, plan, saldo a favor) y **preparar pagos**, también adelantos de meses (lo que sobra queda como saldo a favor para las próximas facturas).
 - **Nunca registra un pago sin confirmar**: le escribe "¿Registro RD$ … a … por …? Contesta sí o no". Solo con **sí** lo registra, a nombre de esa persona. Si pasan 30 minutos, se vence.
 - Solo hace lo que el **usuario de esa persona** tiene permitido. A ti te llega un aviso de cada pago registrado así.
+
+## Mensajes personales
+Como el número de WhatsApp de la empresa es también tu número personal, la IA separa lo **personal** de lo de **trabajo**:
+- Si alguien de tu **equipo** te escribe algo personal (familia, amistad, un saludo solo), la IA **no contesta**. Solo atiende lo que es claramente de trabajo. Aunque le contestes tú desde el teléfono, la IA sigue separando lo de trabajo en ese chat.
+- Si un **cliente** u otra persona te escribe algo personal, tampoco contesta.
+- Los mensajes personales (y lo que tú les contestas) quedan marcados como **🔒 Mensaje personal**: solo los ve el **administrador**. Tu equipo tampoco ve los chats marcados como **Personal** ni los de **tu equipo**, y Pregúntale a la IA no les cuenta nada de eso.

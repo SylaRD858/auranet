@@ -80,3 +80,40 @@ test('Pregúntale a la IA conoce a los usuarios y puede marcar un chat como del 
   assert.match(t, /es Rosa Pérez \(usuario rosa\)/);
   assert.strictEqual(db.prepare('SELECT usuario_id FROM wa_chats WHERE id = ?').get(ch).usuario_id, rosa);
 });
+
+test('mensaje personal de alguien del equipo: la IA no contesta y solo el administrador lo ve', async () => {
+  db.prepare("UPDATE wa_chats SET modo = 'ia' WHERE telefono = '18295550101'").run();
+  const antes = enviados.length;
+  gem.push([{ functionCall: { name: 'es_personal', args: {} } }]);
+  await wa.entrante({ telefono: '18295550101', id: 'pp1', texto: 'mi amor, ¿vas a venir a cenar?' });
+  assert.strictEqual(enviados.length, antes, 'no le contestó');
+  assert.match(pedidos[pedidos.length - 1].systemInstruction.parts[0].text, /también es el personal del dueño/);
+  const ch = db.prepare("SELECT * FROM wa_chats WHERE telefono = '18295550101'").get();
+  assert.strictEqual(db.prepare("SELECT privado FROM wa_mensajes WHERE wa_id = 'pp1'").get().privado, 1);
+  // le contestas desde tu teléfono: también es personal y la IA no se calla en el chat del equipo
+  await wa.entrante({ telefono: '18295550101', id: 'pp2', texto: 'sí, ya voy', deMi: true });
+  assert.strictEqual(db.prepare("SELECT privado FROM wa_mensajes WHERE wa_id = 'pp2'").get().privado, 1);
+  assert.strictEqual(db.prepare('SELECT modo FROM wa_chats WHERE id = ?').get(ch.id).modo, 'ia');
+  // quien no es administrador no ve el chat del equipo ni los mensajes personales
+  assert.ok(wa.chats(true).some((c) => c.id === ch.id));
+  assert.ok(!wa.chats(false).some((c) => c.id === ch.id));
+  assert.strictEqual(wa.abrir(ch.id, false), null);
+  assert.match(wa.actividad(7, true), /vas a venir a cenar/);
+  assert.doesNotMatch(wa.actividad(7, false), /vas a venir a cenar/);
+  // después pide algo de trabajo: sí lo atiende, y la conversación personal no se le pasa a la IA
+  gem.push([{ text: 'Francisco Tejeda está al día.' }]);
+  await wa.entrante({ telefono: '18295550101', id: 'pp3', texto: '¿francisco tejeda debe algo?' });
+  assert.strictEqual(ultimo(), 'Francisco Tejeda está al día.');
+  assert.doesNotMatch(JSON.stringify(pedidos[pedidos.length - 1].contents), /cenar/);
+});
+
+test('cliente que escribe algo personal: la IA no contesta y el mensaje queda personal', async () => {
+  const antes = enviados.length;
+  gem.push([{ functionCall: { name: 'no_responder', args: {} } }]);
+  await wa.entrante({ telefono: '18091112222', id: 'cp1', texto: 'Eucar, ¿vas al juego el sábado?' });
+  assert.strictEqual(enviados.length, antes);
+  assert.strictEqual(db.prepare("SELECT privado FROM wa_mensajes WHERE wa_id = 'cp1'").get().privado, 1);
+  const ch = db.prepare("SELECT * FROM wa_chats WHERE telefono = '18091112222'").get();
+  assert.strictEqual(wa.chats(false).find((c) => c.id === ch.id).ultimo_texto, '🔒 Mensaje personal');
+  assert.strictEqual(wa.abrir(ch.id, false).mensajes.find((m) => m.wa_id === 'cp1').texto, '🔒 Mensaje personal');
+});

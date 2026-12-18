@@ -1375,8 +1375,8 @@ app.post('/whatsapp/preguntar', permiso('whatsapp.atender'), express.json(), asy
   try { res.json({ texto: await wa.preguntar(req.body.pregunta, req.body.previas, { admin: req.permisos.has('config.gestionar') }) }); }
   catch (e) { res.json({ error: e.message }); }
 });
-app.get('/whatsapp/chats.json', permiso('whatsapp.atender'), (req, res) => res.json({ chats: wa.chats(), pendientes: wa.pendientes() }));
-app.get('/whatsapp/chats/:id.json', permiso('whatsapp.atender'), (req, res) => { const d = wa.abrir(req.params.id); if (!d) return res.status(404).json({ error: 'No existe' }); res.json(d); });
+app.get('/whatsapp/chats.json', permiso('whatsapp.atender'), (req, res) => res.json({ chats: wa.chats(req.permisos.has('config.gestionar')), pendientes: wa.pendientes() }));
+app.get('/whatsapp/chats/:id.json', permiso('whatsapp.atender'), (req, res) => { const d = wa.abrir(req.params.id, req.permisos.has('config.gestionar')); if (!d) return res.status(404).json({ error: 'No existe' }); res.json(d); });
 app.post('/whatsapp/chats/:id/enviar', permiso('whatsapp.atender'), express.json(), async (req, res) => {
   try { await wa.contestar(req.params.id, req.body.texto, req.usuario.id); res.json({ ok: true }); } catch (e) { res.json({ error: e.message }); }
 });
