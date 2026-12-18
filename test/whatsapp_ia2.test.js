@@ -190,3 +190,24 @@ test('sin cuota del modelo bueno: pasa de una vez al ligero', async () => {
   assert.deepStrictEqual(modelos, [wa.MODELO, wa.RESPALDO]);
   assert.strictEqual(wa.MODELO, 'gemini-flash-latest');
 });
+
+test('cliente que escribe en kreyòl: la IA le contesta en kreyòl y te deja la traducción en español', async () => {
+  set('wa_hora_inicio', '00:00'); set('wa_hora_fin', '23:59'); set('wa_domingo', '1'); set('wa_ia', '1');
+  const antes = enviados.length;
+  gem.push([{ text: 'Bonjou Ana! Entènèt ou a aktif. ⟦ES⟧ La clienta saludó y preguntó si su internet está activo; le dije que sí.' }]);
+  await wa.recibir(msg('18095551234', 'wamid.k1', { type: 'text', text: { body: 'Bonjou, èske entènèt mwen an mache?' } }));
+  assert.match(pedidos[pedidos.length - 1].systemInstruction.parts[0].text, /kreyòl ayisyen/);
+  assert.strictEqual(enviados.length, antes + 1);
+  assert.strictEqual(enviados[enviados.length - 1].text.body, 'Bonjou Ana! Entènèt ou a aktif.', 'la traducción no le llega al cliente');
+  const m = db.prepare("SELECT * FROM wa_mensajes WHERE de = 'ia' ORDER BY id DESC LIMIT 1").get();
+  assert.match(m.traduccion, /preguntó si su internet está activo/);
+  assert.match(wa.actividad(7), /\[en español: La clienta saludó/);
+});
+
+test('nota de voz en kreyòl: queda lo que dijo y la traducción aparte', async () => {
+  gem.push([{ text: 'Mwen pa gen entènèt depi maten.\n⟦ES⟧ No tengo internet desde la mañana.' }], [{ text: 'Nou pral ede ou. ⟦ES⟧ Le dije que lo vamos a ayudar.' }]);
+  await wa.recibir(msg('18095551234', 'wamid.k2', { type: 'audio', audio: { id: 'AUDIO1' } }));
+  const m = db.prepare("SELECT * FROM wa_mensajes WHERE wa_id = 'wamid.k2'").get();
+  assert.strictEqual(m.texto, 'Mwen pa gen entènèt depi maten.');
+  assert.strictEqual(m.traduccion, 'No tengo internet desde la mañana.');
+});

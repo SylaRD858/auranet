@@ -14,6 +14,15 @@ if (!db.prepare('PRAGMA table_info(wa_chats)').all().some((c) => c.name === 'jid
 for (const col of ['lat REAL', 'lng REAL', 'para_manana INTEGER NOT NULL DEFAULT 0', 'tipo TEXT']) if (!db.prepare('PRAGMA table_info(wa_chats)').all().some((c) => c.name === col.split(' ')[0])) db.exec('ALTER TABLE wa_chats ADD COLUMN ' + col); // ubicación que mandó
 // Mensajes personales (el número de trabajo es también el personal del dueño): solo los ve el administrador
 if (!db.prepare('PRAGMA table_info(wa_mensajes)').all().some((c) => c.name === 'privado')) db.exec('ALTER TABLE wa_mensajes ADD COLUMN privado INTEGER NOT NULL DEFAULT 0');
+// Clientes que hablan otro idioma (kreyòl, francés, inglés…): la traducción al español de lo que se dijo, para el dueño
+if (!db.prepare('PRAGMA table_info(wa_mensajes)').all().some((c) => c.name === 'traduccion')) db.exec('ALTER TABLE wa_mensajes ADD COLUMN traduccion TEXT');
+const MARCA_ES = '⟦ES⟧';
+// "respuesta ⟦ES⟧ traducción": lo que se manda y lo que queda en español para ti
+function separarTraduccion(t) {
+  const i = String(t || '').indexOf(MARCA_ES);
+  return i < 0 ? { texto: String(t || '').trim(), traduccion: null } : { texto: t.slice(0, i).trim(), traduccion: t.slice(i + MARCA_ES.length).trim() || null };
+}
+const ponerTraduccion = (chatId, de, traduccion) => { if (traduccion) db.prepare('UPDATE wa_mensajes SET traduccion = ? WHERE id = (SELECT max(id) FROM wa_mensajes WHERE chat_id = ? AND de = ?)').run(traduccion.slice(0, 2000), chatId, de); };
 // Marca como personales los mensajes del contacto desde la última respuesta de la IA o del equipo
 function marcarPrivado(chatId) {
   const ult = (db.prepare("SELECT max(id) id FROM wa_mensajes WHERE chat_id = ? AND de IN ('ia')").get(chatId) || {}).id || 0;
@@ -124,8 +133,9 @@ function limpiarDuplicados() {
   return n;
 }
 function guardar(chatId, m) {
-  const r = db.prepare('INSERT OR IGNORE INTO wa_mensajes (chat_id, de, tipo, texto, media, wa_id, estado, error, usuario_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(chatId, m.de, m.tipo || 'texto', m.texto || null, m.media || null, m.wa_id || null, m.estado || null, m.error || null, m.usuario_id || null);
+  if (m.texto && String(m.texto).includes(MARCA_ES)) { const x = separarTraduccion(m.texto); m = { ...m, texto: x.texto, traduccion: m.traduccion || x.traduccion }; }
+  const r = db.prepare('INSERT OR IGNORE INTO wa_mensajes (chat_id, de, tipo, texto, media, wa_id, estado, error, usuario_id, traduccion) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(chatId, m.de, m.tipo || 'texto', m.texto || null, m.media || null, m.wa_id || null, m.estado || null, m.error || null, m.usuario_id || null, m.traduccion || null);
   if (!r.changes) return null; // ya estaba (Meta reintenta)
   if (m.de === 'sistema' && !/^🧾/.test(m.texto || '')) return Number(r.lastInsertRowid); // las notas del sistema no tapan el último mensaje
   db.prepare("UPDATE wa_chats SET ultimo = datetime('now','localtime'), ultimo_texto = ? WHERE id = ?").run(String(m.tipo === 'audio' ? '🎤 ' + (m.texto && m.texto !== '[audio]' ? m.texto : 'Nota de voz') : (m.tipo === 'documento' ? '📄 ' : '') + (m.texto || (m.tipo === 'imagen' ? '📷 Foto' : ''))).slice(0, 120), chatId);
@@ -287,7 +297,8 @@ function instrucciones(chat, { abriendo = false, desconocido = false } = {}) {
   const sectores = db.prepare("SELECT sector, COUNT(*) n FROM clientes WHERE estado != 'retirado' AND trim(coalesce(sector, '')) != '' GROUP BY lower(trim(sector)) ORDER BY n DESC LIMIT 40").all().map((x) => x.sector.trim());
   const lecciones = db.prepare("SELECT texto FROM wa_lecciones WHERE estado = 'aprobada' ORDER BY id").all().map((x) => '- ' + x.texto);
   const planes = db.prepare('SELECT nombre, bajada, subida, precio FROM planes WHERE activo = 1 ORDER BY precio').all().map((p) => `${p.nombre} (${p.bajada} bajada / ${p.subida} subida) ${dinero(p.precio)} al mes`);
-  return `Eres el asistente de WhatsApp de ${c.nombre_empresa || 'un proveedor de internet'} en República Dominicana. Responde en español dominicano sencillo, amable y corto (máximo 3 o 4 líneas), sin inventar nada.
+  return `Eres el asistente de WhatsApp de ${c.nombre_empresa || 'un proveedor de internet'} en República Dominicana. Responde amable y corto (máximo 3 o 4 líneas), sin inventar nada, EN EL MISMO IDIOMA en que te escribe el cliente: español dominicano sencillo, kreyòl ayisyen (criollo haitiano), francés o inglés. Si te escribe en kreyòl, contéstale en kreyòl sencillo, como se habla. Si una herramienta te da un mensaje para el cliente, pásalo a su idioma.
+Si el cliente NO te escribe en español: al final de tu respuesta agrega una línea que empiece con ${MARCA_ES} y, en español, qué dijo el cliente y qué le contestaste (eso es para el dueño, el cliente no lo ve).
 Datos de la empresa: teléfono ${c.fac_telefono || 'no indicado'}; ${c.wa_horario ? 'nota sobre el horario: ' + c.wa_horario + '; ' : ''}${formas.length ? 'formas de pago: ' + formas.join(' | ') + '; ' : ''}${base ? 'portal del cliente: ' + base + '/portal (entra con su teléfono y su PIN); ' : ''}${c.wa_info ? 'otra información: ' + c.wa_info : ''}
 Horario de atención: ${h.texto}.
 ${caidos.length ? 'AVERÍA GENERAL AHORA: están caídos ' + caidos.join('; ') + '. Si el cliente dice que no tiene internet o está lento, dile con calma que es una falla general que ya estamos trabajando para resolver, sin dar hora exacta, y NO uses reportar_averia.\n' : ''}${fuera ? `AHORA ESTAMOS FUERA DE HORARIO. Solo atiende: (1) averías: sin internet, lento o intermitente; (2) pagos: cuánto debe, cómo pagar o reportar un pago. Para CUALQUIER otra cosa (planes, ventas, cobertura, cambios, preguntas generales) NO la respondas: usa dejar_para_manana.\n` : ''}${desconocido ? 'ESTA PERSONA NO ES CLIENTE Y NUNCA LA HAS ATENDIDO. Puede ser un conocido del dueño que escribe por otra cosa: NO la trates como cliente ni la saludes como tal. Contesta SOLO si su mensaje es claramente sobre el servicio de internet (contratar, precios, planes, cobertura, una avería o un pago). Si es solo un saludo o cualquier otra cosa, usa no_responder y no escribas nada.\n' : ''}${abriendo ? 'El cliente escribió fuera de horario y le dijimos que le respondíamos hoy. Salúdalo, dile que ya estamos atendiendo y contesta lo que pidió.\n' : ''}${sectores.length ? 'Sectores donde ya tenemos clientes (hay cobertura): ' + sectores.join(', ') + '. Si preguntan por otro sitio, pídeles que manden su ubicación por WhatsApp (📍) para revisarlo en el mapa.\n' : ''}${lecciones.length ? 'Lo que te enseñó el equipo (úsalo):\n' + lecciones.join('\n') + '\n' : ''}${planes.length ? 'Planes que vendemos (el precio puede variar un poco según la zona; si no está claro, dilo): ' + planes.join(' | ') : ''}
@@ -298,7 +309,7 @@ Reglas:
 - Si no tiene internet o está lento: pregunta lo básico (si reinició el equipo, si las luces están normales) y si sigue igual usa reportar_averia.
 - Si pide hablar con una persona, está molesto o no sabes resolver, usa pasar_a_humano.
 - Este número de WhatsApp también es el personal del dueño. Si el mensaje es PERSONAL para él (cosas de familia o de amistad, una conversación privada, algo que no tiene que ver con el internet ni con la cuenta del cliente), usa no_responder y no escribas nada.
-- Contesta SIEMPRE por escrito. Usa enviar_nota_de_voz solo si el cliente dice que no sabe leer, que no ve bien o pide que le contesten con audio; desde entonces sigue con voz en esta conversación. Que las notas de voz sean cortas.
+- Contesta por escrito, salvo que: el cliente diga que no sabe leer o no ve bien, pida audio, o te hable SOLO con notas de voz (sin escribir). En esos casos usa enviar_nota_de_voz, en su idioma, y sigue con voz en esta conversación. Que las notas de voz sean cortas.
 - Si te mandan una nota de voz, la recibes ya escrita: contéstala normal, por escrito.
 - Si mandan su ubicación, recibes lo que dice el mapa sobre la cobertura. Nunca prometas la instalación: di que un técnico lo confirma.
 - Si no sabes algo de la empresa (precios, reglas, cobertura), no lo inventes: dile al cliente que lo vas a consultar y usa pasar_a_humano con la pregunta en el motivo.
@@ -314,7 +325,7 @@ const HERRAMIENTAS = [{ functionDeclarations: [
   { name: 'registrar_venta', description: 'Registra a una persona que NO es cliente y quiere contratar el internet, para que la oficina la llame y agende la instalación.', parameters: { type: 'OBJECT', properties: { nombre: { type: 'STRING' }, direccion: { type: 'STRING', description: 'Dirección o sector donde quiere el servicio' }, plan: { type: 'STRING', description: 'Plan que le interesa, si lo dijo' }, nota: { type: 'STRING', description: 'Otros detalles útiles' } }, required: ['nombre', 'direccion'] } },
   { name: 'no_responder', description: 'No contestar: el mensaje es personal para el dueño (familia, amigos, conversación privada) o no es sobre el servicio de internet. El dueño lo ve en su teléfono.', parameters: { type: 'OBJECT', properties: {} } },
   { name: 'dejar_para_manana', description: 'Fuera de horario: deja la conversación para contestarla cuando abramos. Solo para lo que no es avería ni pago.', parameters: { type: 'OBJECT', properties: {} } },
-  { name: 'enviar_nota_de_voz', description: 'Contesta con una nota de voz en vez de texto. Solo si el cliente no sabe leer o pidió audio.', parameters: { type: 'OBJECT', properties: { texto: { type: 'STRING', description: 'Lo que se va a decir, corto y claro' } }, required: ['texto'] } },
+  { name: 'enviar_nota_de_voz', description: 'Contesta con una nota de voz en vez de texto, en el idioma del cliente. Si el cliente no sabe leer, pidió audio o solo habla con notas de voz.', parameters: { type: 'OBJECT', properties: { texto: { type: 'STRING', description: 'Lo que se va a decir, corto y claro, en el idioma del cliente' }, traduccion: { type: 'STRING', description: 'Si no es español: lo mismo en español, para el dueño' } }, required: ['texto'] } },
   { name: 'pasar_a_humano', description: 'Pasa la conversación a una persona del equipo.', parameters: { type: 'OBJECT', properties: { motivo: { type: 'STRING' } }, required: ['motivo'] } },
 ] }];
 
@@ -336,7 +347,7 @@ async function herramienta(chat, nombre, a) {
     return { ok: true, mensaje_para_el_cliente: `Recibimos tu mensaje 🙏. Nuestro horario es ${horario().texto}. Te respondemos en cuanto abramos, a partir de las ${horario().abre}. Si no tienes internet o es sobre un pago, dime y te ayudo ahora.` };
   }
   if (nombre === 'enviar_nota_de_voz') {
-    try { await enviarVoz(db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(chat.id), a.texto); return { ok: true, mensaje: 'Nota de voz enviada. No escribas nada más.' }; }
+    try { await enviarVoz(db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(chat.id), a.texto); ponerTraduccion(chat.id, 'ia', a.traduccion || null); return { ok: true, mensaje: 'Nota de voz enviada. No escribas nada más.' }; }
     catch (e) { console.error('WhatsApp voz:', e.message); return { ok: false, mensaje: 'No se pudo mandar la nota de voz; contesta por escrito' }; }
   }
   if (nombre === 'registrar_venta') {
@@ -399,9 +410,9 @@ async function responder(chat, opciones = {}) {
       const out = await gemini(contents, chat, opciones);
       const llamadas = (out.parts || []).filter((p) => p.functionCall);
       if (!llamadas.length) {
-        const texto = (out.parts || []).map((p) => p.text || '').join('').trim();
+        const { texto, traduccion } = separarTraduccion((out.parts || []).map((p) => p.text || '').join('').trim());
         const actual = db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(chat.id);
-        if (texto && actual.modo === 'ia') await enviar(actual, texto, { de: 'ia' });
+        if (texto && actual.modo === 'ia') { await enviar(actual, texto, { de: 'ia' }); ponerTraduccion(chat.id, 'ia', traduccion); }
         return texto;
       }
       contents.push({ role: 'model', parts: out.parts });
@@ -473,7 +484,7 @@ async function reintentarAudios() {
   for (const m of l) {
     let motivo = null; const t = await transcribir(m.media).catch((e) => { motivo = e.message; return null; });
     if (!t) { const n = Number((String(m.error || '').match(/\[(\d) intentos?\]/) || [])[1] || 0) + 1; db.prepare('UPDATE wa_mensajes SET error = ? WHERE id = ?').run(`No se pudo escuchar: ${motivo} [${n} intento${n > 1 ? 's' : ''}]`.slice(0, 300), m.id); continue; }
-    db.prepare('UPDATE wa_mensajes SET texto = ?, error = NULL WHERE id = ?').run(t, m.id); n++;
+    { const x = separarTraduccion(t); db.prepare('UPDATE wa_mensajes SET texto = ?, traduccion = ?, error = NULL WHERE id = ?').run(x.texto, x.traduccion, m.id); } n++;
     const chat = db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(m.chat_id);
     const ultimo = db.prepare('SELECT max(id) id FROM wa_mensajes WHERE chat_id = ? AND de != ?').get(m.chat_id, 'sistema').id;
     if (ultimo === m.id) db.prepare('UPDATE wa_chats SET ultimo_texto = ? WHERE id = ?').run(('🎤 ' + t).slice(0, 120), m.chat_id);
@@ -578,7 +589,7 @@ async function geminiPedir(modelo, cuerpo) {
 async function transcribir(archivo) {
   const data = fs.readFileSync(rutaMedia(archivo)).toString('base64');
   const cuerpo = { contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/ogg', data } },
-    { text: 'Escribe exactamente lo que dice esta nota de voz, en español, sin agregar nada. Si no se entiende nada, responde solo: (no se entiende)' }] }],
+    { text: `Escribe exactamente lo que dice esta nota de voz, en el idioma en que habla (español, kreyòl ayisyen, francés, inglés…), sin agregar nada. Si NO habla en español, en una línea aparte escribe ${MARCA_ES} y la traducción al español. Si no se entiende nada, responde solo: (no se entiende)` }] }],
     generationConfig: { temperature: 0, maxOutputTokens: 4000 } };
   let motivo = 'Gemini no devolvió texto';
   for (const m of [...new Set([modeloIA(), RESPALDO])]) {
@@ -596,8 +607,9 @@ async function escucharMensaje(id) {
   if (!m || !m.media) throw new Error('Esa nota de voz no se pudo bajar de WhatsApp');
   try {
     const t = await transcribir(m.media);
-    db.prepare('UPDATE wa_mensajes SET texto = ?, error = NULL WHERE id = ?').run(t, m.id);
-    return t;
+    const x = separarTraduccion(t);
+    db.prepare('UPDATE wa_mensajes SET texto = ?, traduccion = ?, error = NULL WHERE id = ?').run(x.texto, x.traduccion, m.id);
+    return x.texto + (x.traduccion ? ' (' + x.traduccion + ')' : '');
   } catch (e) { db.prepare('UPDATE wa_mensajes SET error = ? WHERE id = ?').run(('No se pudo escuchar: ' + e.message).slice(0, 300), m.id); throw e; }
 }
 const ffmpeg = () => { try { return require('ffmpeg-static') || 'ffmpeg'; } catch { return 'ffmpeg'; } };
@@ -611,7 +623,7 @@ function aOpus(pcm) {
   });
 }
 async function voz(texto) {
-  const out = await geminiPedir(cfg().wa_gemini_voz || MODELO_VOZ, { contents: [{ role: 'user', parts: [{ text: 'Dilo en español dominicano, amable y claro: ' + texto }] }],
+  const out = await geminiPedir(cfg().wa_gemini_voz || MODELO_VOZ, { contents: [{ role: 'user', parts: [{ text: 'Dilo amable, despacio y claro, en el idioma del texto (si es español, con acento dominicano; si es kreyòl ayisyen, como lo habla un haitiano): ' + texto }] }],
     generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } } });
   const p = (out.parts || []).find((x) => x.inlineData || x.inline_data); const d = p && (p.inlineData || p.inline_data);
   if (!d || !d.data) throw new Error('Gemini no devolvió audio');
@@ -639,7 +651,7 @@ async function enviarVoz(chat, texto) {
 
 // ---------- "Pregúntale a la IA": el equipo le pregunta qué hizo (solo consulta) ----------
 function actividad(dias = 7, admin = true) {
-  const filas = db.prepare(`SELECT m.privado, m.chat_id, m.de, m.tipo, m.texto, m.creado, w.telefono, w.nombre, w.modo, w.tipo wtipo, c.codigo, c.nombre cliente, u.nombre usuario
+  const filas = db.prepare(`SELECT m.privado, m.traduccion, m.chat_id, m.de, m.tipo, m.texto, m.creado, w.telefono, w.nombre, w.modo, w.tipo wtipo, c.codigo, c.nombre cliente, u.nombre usuario
     FROM wa_mensajes m JOIN wa_chats w ON w.id = m.chat_id LEFT JOIN clientes c ON c.id = w.cliente_id LEFT JOIN usuarios u ON u.id = m.usuario_id
     WHERE m.creado >= datetime('now','localtime', ?) AND (m.estado IS NULL OR m.estado != 'historial') ORDER BY m.id DESC LIMIT 1500`).all(`-${Math.max(1, Math.min(7, dias))} day`).reverse()
     .filter((f) => admin || (!f.privado && !['personal', 'equipo'].includes(f.wtipo)));
@@ -648,7 +660,7 @@ function actividad(dias = 7, admin = true) {
   for (const f of filas) {
     if (f.chat_id !== antes) { txt += `\n== Chat ${f.chat_id}: ${quien(f)}${f.wtipo === 'equipo' ? ' (DEL EQUIPO)' : f.wtipo === 'proveedor' ? ' (PROVEEDOR)' : f.wtipo === 'personal' ? ' (contacto personal)' : f.cliente ? '' : ' (no es cliente)'} · ahora lo atiende: ${f.modo === 'humano' ? 'una persona' : 'la IA'}\n`; antes = f.chat_id; }
     const de = f.de === 'cliente' ? 'Cliente' : f.de === 'ia' ? 'IA' : f.de === 'humano' ? (f.usuario || 'Equipo') : 'Sistema';
-    txt += `[${f.creado.slice(5, 16)}] ${de}${f.tipo === 'audio' ? ' (nota de voz)' : f.tipo === 'imagen' ? ' (foto)' : ''}: ${String(f.texto || '').replace(/\s+/g, ' ').slice(0, 300)}\n`;
+    txt += `[${f.creado.slice(5, 16)}] ${de}${f.tipo === 'audio' ? ' (nota de voz)' : f.tipo === 'imagen' ? ' (foto)' : ''}: ${String(f.texto || '').replace(/\s+/g, ' ').slice(0, 300)}${f.traduccion ? ' [en español: ' + String(f.traduccion).replace(/\s+/g, ' ').slice(0, 300) + ']' : ''}\n`;
   }
   return txt.length > 120000 ? txt.slice(-120000) : txt;
 }

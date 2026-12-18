@@ -65,3 +65,9 @@ Como el número de WhatsApp de la empresa es también tu número personal, la IA
 - Si alguien de tu **equipo** te escribe algo personal (familia, amistad, un saludo solo), la IA **no contesta**. Solo atiende lo que es claramente de trabajo. Aunque le contestes tú desde el teléfono, la IA sigue separando lo de trabajo en ese chat.
 - Si un **cliente** u otra persona te escribe algo personal, tampoco contesta.
 - Los mensajes personales (y lo que tú les contestas) quedan marcados como **🔒 Mensaje personal**: solo los ve el **administrador**. Tu equipo tampoco ve los chats marcados como **Personal** ni los de **tu equipo**, y Pregúntale a la IA no les cuenta nada de eso.
+
+## Clientes que hablan otro idioma (kreyòl, francés, inglés)
+La IA contesta **en el idioma en que le escriben**: español, **kreyòl ayisyen**, francés o inglés.
+- Debajo de cada mensaje en otro idioma, en la bandeja, sale **🇩🇴 la traducción al español** de lo que dijo el cliente y de lo que le contestó la IA. Pregúntale a la IA también te lo cuenta en español.
+- Las **notas de voz** se escuchan en su idioma: queda lo que dijo y, aparte, la traducción.
+- Si el cliente **solo habla con notas de voz** (o dice que no sabe leer), la IA le contesta **con nota de voz en su idioma**. El plan gratis de Gemini da pocas notas de voz al día; si se acaban, contesta por escrito.
