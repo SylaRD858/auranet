@@ -1420,6 +1420,9 @@ app.post('/whatsapp/qr/pausar', permiso('config.gestionar'), async (req, res) =>
   db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('wa_activo', '0')").run();
   await waQr.desconectar(empWa()); registrar('WhatsApp pausado', { usuario_id: req.usuario.id }); res.json(waQr.estadoDe(empWa()));
 });
+app.post('/whatsapp/qr/contactos', permiso('config.gestionar'), async (req, res) => {
+  try { await waQr.actualizarContactos(empWa()); res.json({ ok: true }); } catch (e) { res.json({ error: e.message }); }
+});
 app.post('/whatsapp/qr/desvincular', permiso('config.gestionar'), async (req, res) => {
   db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('wa_activo', '0')").run();
   await waQr.desconectar(empWa(), { cerrarSesion: true }); registrar('WhatsApp desvinculado', { usuario_id: req.usuario.id }); res.json(waQr.estadoDe(empWa()));

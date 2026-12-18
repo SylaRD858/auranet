@@ -15,6 +15,18 @@ const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 // El número de teléfono de quien escribe. Si WhatsApp solo manda su código interno (LID), se busca su número;
 // si todavía no se sabe, el chat queda como "lid:…" y se junta con el de su número cuando se sepa.
 const W = () => require('./whatsapp');
+async function traerContactos(emp, c, B, forzar = false) {
+  if (!c.sock || c.estado !== 'conectado') return false;
+  if (!forzar && c.contactosTs && Date.now() - c.contactosTs < 24 * 3600 * 1000) return false;
+  c.contactosTs = Date.now();
+  await c.sock.resyncAppState(B.ALL_WA_PATCH_NAMES || ['critical_block', 'critical_unblock_low', 'regular_high', 'regular_low', 'regular'], true);
+  return true;
+}
+// Botón "Traer nombres de mis contactos"
+async function actualizarContactos(emp) {
+  const c = conexiones.get(String(emp)); if (!c || !c.sock || c.estado !== 'conectado') throw new Error('WhatsApp no está conectado.');
+  const B = await libreria(); await traerContactos(String(emp), c, B, true); return true;
+}
 async function telefonoDe(c, jid, alt) {
   const num = (x) => String(x).split('@')[0].split(':')[0];
   if (alt && /@s\.whatsapp\.net$/.test(alt)) { if (/@lid$/.test(jid)) W().mapearLid(jid, num(alt)); return num(alt); }
@@ -50,10 +62,12 @@ async function conectar(emp) {
       c.estado = 'conectado'; c.qr = null; c.error = null; c.intentos = 0; c.desde = Math.floor(Date.now() / 1000);
       c.numero = String((sock.user && sock.user.id) || '').split(':')[0].split('@')[0] || null;
       conCtx(emp, () => require('./db').db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('wa_error', '')").run());
+      // Los nombres de tus contactos WhatsApp solo los manda al vincular: se piden otra vez al conectar (y una vez al día)
+      setTimeout(() => traerContactos(emp, c, B).catch(() => {}), 20000).unref();
     }
     if (u.connection === 'close') {
       const codigo = u.lastDisconnect && u.lastDisconnect.error && u.lastDisconnect.error.output ? u.lastDisconnect.error.output.statusCode : 0;
-      c.sock = null;
+      c.sock = null; if (c.diario) { clearInterval(c.diario); c.diario = null; }
       if (c.parar) { c.estado = 'apagado'; return; }
       if (codigo === (B.DisconnectReason || {}).loggedOut || codigo === 401) { // lo desvincularon desde el teléfono
         c.estado = 'sin_vincular'; c.qr = null; c.error = 'Se cerró la sesión desde el teléfono. Vuelve a escanear el código.';
@@ -77,6 +91,7 @@ async function conectar(emp) {
     }
   });
   sock.ev.on('contacts.upsert', contactos);
+  if (!c.diario) { c.diario = setInterval(() => libreria().then((B2) => traerContactos(emp, c, B2)).catch(() => {}), 6 * 3600 * 1000); c.diario.unref(); }
   sock.ev.on('contacts.update', contactos);
   sock.ev.on('messaging-history.set', (h) => { conCtx(emp, () => { for (const x of h.lidPnMappings || []) if (x.lid && x.pn) W().mapearLid(x.lid, x.pn.split('@')[0].split(':')[0]); }); contactos(h.contacts); });
   sock.ev.on('messages.upsert', (ev) => conCtx(emp, () => recibir(emp, c, ev)).catch((e) => console.error('WhatsApp QR mensajes:', e.message)));
@@ -170,4 +185,4 @@ async function iniciarTodas() {
   }
 }
 
-module.exports = { conectar, desconectar, estadoDe, enviarTexto, enviarAudio, iniciarTodas, recibir, _crear: (f) => { crear = f; }, _conexiones: conexiones };
+module.exports = { conectar, desconectar, estadoDe, enviarTexto, enviarAudio, actualizarContactos, iniciarTodas, recibir, _crear: (f) => { crear = f; }, _conexiones: conexiones };

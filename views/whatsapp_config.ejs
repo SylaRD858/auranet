@@ -69,6 +69,7 @@
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
     <button type="button" class="btn prim" id="wq-conectar"><%- icono('QrCode') %>Conectar</button>
     <button type="button" class="btn" id="wq-pausar"><%- icono('Pause') %>Pausar</button>
+    <button type="button" class="btn" id="wq-contactos" title="Pide otra vez a WhatsApp los nombres con que tienes guardados tus contactos"><%- icono('Contact') %>Traer nombres de mis contactos</button>
     <span id="wq-d1"><button type="button" class="btn rojo" onclick="this.parentNode.hidden=true;document.getElementById('wq-d2').hidden=false"><%- icono('Unlink') %>Desvincular</button></span>
     <span id="wq-d2" hidden><small>¿Desvincular? Tendrás que volver a escanear.</small> <button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('wq-d1').hidden=false">No</button> <button type="button" class="btn peq rojo" id="wq-desvincular">Sí</button></span>
   </div>
@@ -104,6 +105,11 @@
   document.getElementById('wq-conectar').onclick = () => { cu.innerHTML = 'Preparando el código…'; accion('/whatsapp/qr/conectar'); };
   document.getElementById('wq-pausar').onclick = () => accion('/whatsapp/qr/pausar');
   document.getElementById('wq-desvincular').onclick = () => { document.getElementById('wq-d2').hidden = true; document.getElementById('wq-d1').hidden = false; accion('/whatsapp/qr/desvincular'); };
+  document.getElementById('wq-contactos').onclick = async (ev) => {
+    const b = ev.currentTarget; b.disabled = true;
+    const r = await fetch('/whatsapp/qr/contactos', { method: 'POST' }).then((x) => x.json()).catch(() => ({ error: 'No se pudo conectar' }));
+    b.disabled = false; alertar(r.error || 'Listo: WhatsApp está mandando los nombres. En unos minutos se ven en la bandeja.');
+  };
   pintar(<%- JSON.stringify(qr) %>);
 })();
 </script>
