@@ -39,8 +39,8 @@
   .sello { position: absolute; top: 120px; right: 40px; transform: rotate(-14deg); border: 4px solid #16a34a; color: #16a34a; font: 800 30px Arial; padding: 4px 16px; border-radius: 8px; opacity: .75; }
   .sello.anulada { border-color: #dc2626; color: #dc2626; }
   .vacio-config { background: #fef3c7; color: #92400e; padding: 8px 10px; border-radius: 6px; font-size: 12px; }
-  @media print { body { background: #fff; } .barra, .no-print { display: none !important; } .hoja { box-shadow: none; margin: 0; width: auto; min-height: auto; padding: 0; } .ola { width: 100%; margin: 0 0 6mm; } }
-  @media (max-width: 860px) { .hoja { width: 100%; padding: 0 14px 20px; } .ola { width: calc(100% + 28px); margin: 0 -14px 14px; } .cajas { grid-template-columns: 1fr; } }
+  @media print { body { background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; } .barra, .no-print { display: none !important; } .hoja { box-shadow: none; margin: 0; width: auto; min-height: auto; padding: 0; } .ola { width: 100%; margin: 0 0 6mm; } }
+  @media screen and (max-width: 860px) { .hoja { width: 100%; padding: 0 14px 20px; } .ola { width: calc(100% + 28px); margin: 0 -14px 14px; } .cajas { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
