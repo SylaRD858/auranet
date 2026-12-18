@@ -64,6 +64,7 @@
     const c = d.chat, el = document.getElementById('wa-chat'), borrador = (el.querySelector('textarea') || {}).value || '';
     el.innerHTML = '<div class="wa-cab"><button type="button" class="btn peq" id="wa-volver" style="display:none">←</button><h3>' + esc(c.cliente ? c.codigo + ' · ' + c.cliente : c.tipo === 'equipo' && c.miembro ? c.miembro + ' (equipo)' : c.nombre || '+' + c.telefono)
       + ' <small class="ayuda">+' + esc(c.telefono) + '</small></h3>' + (c.cliente_id ? '<a class="btn peq" href="/clientes/' + c.cliente_id + '">Ficha</a>' : '')
+      + (c.cliente ? '' : '<button type="button" class="btn peq" id="wa-renombrar" title="Ponerle o cambiarle el nombre a este chat">✏️ Nombre</button>')
       + '<select id="wa-tipo" class="peq" title="Qué es este contacto" style="width:auto">' + [['', 'Es: sin marcar'], ['cliente', 'Cliente / interesado'], ['equipo', 'De mi equipo'], ['proveedor', 'Proveedor'], ['personal', 'Personal']].map(([v, t]) => '<option value="' + v + '"' + ((c.tipo || '') === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>'
       + (c.tipo === 'equipo' || equipoSel ? '<select id="wa-miembro" class="peq" style="width:auto"><option value="">¿Quién es?</option>' + EQUIPO.map((u) => '<option value="' + u.id + '"' + (u.id === c.usuario_id ? ' selected' : '') + '>' + esc(u.nombre) + ' (' + esc(u.usuario) + ')</option>').join('') + '</select>' : '')
       + (c.tipo === 'proveedor' || c.tipo === 'personal' ? '' : c.modo === 'ia' ? '<button type="button" class="btn peq" data-acc="tomar">Tomar el chat</button>' : '<button type="button" class="btn peq" data-acc="ia">Devolver a la IA</button>') + '</div>'
@@ -87,6 +88,13 @@
     if (f) f.onsubmit = async (e) => { e.preventDefault(); const t = ta.value.trim(); if (!t) return; ta.disabled = true; const r = await post('/whatsapp/chats/' + c.id + '/enviar', { texto: t }); ta.disabled = false; if (r.error) return alertar(r.error); ta.value = ''; ultimo = ''; chat(); };
     el.querySelectorAll('[data-acc]').forEach((b) => (b.onclick = async () => { await post('/whatsapp/chats/' + c.id + '/' + b.dataset.acc); ultimo = ''; chat(); lista(); }));
     el.querySelectorAll('[data-g]').forEach((i) => (i.onclick = () => window.open(i.src, '_blank')));
+    const rn = document.getElementById('wa-renombrar'); if (rn) rn.onclick = () => {
+      const h = el.querySelector('.wa-cab h3'); if (!h || h.querySelector('input')) return;
+      const viejo = c.nombre || ''; h.innerHTML = '<input id="wa-nom" maxlength="80" style="width:min(220px,60vw)" placeholder="Nombre"> <button type="button" class="btn peq prim" id="wa-nom-ok">Guardar</button>';
+      const i = document.getElementById('wa-nom'); i.value = viejo; i.focus();
+      const ok = async () => { const r = await post('/whatsapp/chats/' + c.id + '/nombre', { nombre: i.value }); if (r.error) return alertar(r.error); ultimo = ''; chat(); lista(); };
+      document.getElementById('wa-nom-ok').onclick = ok; i.onkeydown = (e) => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') { ultimo = ''; chat(); } };
+    };
     const st = document.getElementById('wa-tipo'); if (st) st.onchange = async () => { equipoSel = st.value === 'equipo'; if (equipoSel) { ultimo = ''; return chat(); } await post('/whatsapp/chats/' + c.id + '/tipo', { tipo: st.value }); ultimo = ''; chat(); lista(); };
     const sm = document.getElementById('wa-miembro'); if (sm) { if (equipoSel) document.getElementById('wa-tipo').value = 'equipo'; sm.onchange = async () => { if (!sm.value) return; const r = await post('/whatsapp/chats/' + c.id + '/tipo', { tipo: 'equipo', usuario_id: Number(sm.value) }); if (r.error) return alertar(r.error); equipoSel = false; ultimo = ''; chat(); lista(); }; }
     el.querySelectorAll('[data-gasto]').forEach((f) => {

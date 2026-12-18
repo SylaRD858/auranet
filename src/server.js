@@ -1382,6 +1382,10 @@ app.post('/whatsapp/chats/:id/enviar', permiso('whatsapp.atender'), express.json
 });
 app.post('/whatsapp/chats/:id/tomar', permiso('whatsapp.atender'), (req, res) => { wa.tomar(req.params.id, req.usuario.id); res.json({ ok: true }); });
 app.post('/whatsapp/chats/:id/ia', permiso('whatsapp.atender'), (req, res) => { wa.devolverIA(req.params.id); res.json({ ok: true }); });
+app.post('/whatsapp/chats/:id/nombre', permiso('whatsapp.atender'), express.json(), (req, res) => {
+  const n = String(req.body.nombre || '').trim().slice(0, 80);
+  db.prepare('UPDATE wa_chats SET nombre = ? WHERE id = ?').run(n || null, Number(req.params.id)); res.json({ ok: true });
+});
 app.post('/whatsapp/chats/:id/tipo', permiso('whatsapp.atender'), express.json(), (req, res) => {
   try {
     if (req.body.tipo === 'equipo') { if (!req.body.usuario_id) return res.json({ ok: true, falta: true }); require('./wa_equipo').marcar(req.params.id, req.body.usuario_id); }
