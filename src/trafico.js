@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS router_ultima_lectura (router_id INTEGER PRIMARY KEY,
 -- Clientes de cola simple (por IP): si están conectados según el router (ARP dinámico o tráfico en su cola)
 CREATE TABLE IF NOT EXISTS cola_estado (cliente_id INTEGER PRIMARY KEY, router_id INTEGER NOT NULL, conectado INTEGER NOT NULL, ts INTEGER NOT NULL);
 `);
+if (!db.prepare('PRAGMA table_info(cola_estado)').all().some((c) => c.name === 'visto')) db.exec('ALTER TABLE cola_estado ADD COLUMN visto INTEGER'); // última vez con tráfico o ARP vivo
 
 const ahora = () => Math.floor(Date.now() / 1000);
 const inicioDia = (s) => { const d = new Date(s * 1000); return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 1000); };
@@ -173,12 +174,17 @@ async function leerRouter(router) {
         const [up, down] = String(q.bytes || '0/0').split('/').map(Number);
         traficoCola.set(serie, (up >= ant.rx ? up - ant.rx : up) + (down >= ant.tx ? down - ant.tx : down));
       }
-      const up = db.prepare('INSERT OR REPLACE INTO cola_estado (cliente_id, router_id, conectado, ts) VALUES (?, ?, ?, ?)');
+      // Un cliente sin usar internet un rato (de noche) no está desconectado: solo cuenta como desconectado
+      // si su cola lleva 20 minutos sin tráfico (y sin ARP vivo)
+      const up = db.prepare(`INSERT INTO cola_estado (cliente_id, router_id, conectado, ts, visto) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(cliente_id) DO UPDATE SET router_id = excluded.router_id, ts = excluded.ts,
+          visto = coalesce(excluded.visto, CASE WHEN cola_estado.router_id = excluded.router_id THEN cola_estado.visto END),
+          conectado = CASE WHEN coalesce(excluded.visto, CASE WHEN cola_estado.router_id = excluded.router_id THEN cola_estado.visto END, 0) >= excluded.ts - 1200 THEN 1 ELSE 0 END`);
       for (const c of colaCli) {
         if (!c.serie.startsWith('c:')) continue;
         const vivo = arpVivo.has(c.ip), bytes = traficoCola.get(c.serie);
-        if (vivo || bytes > 1000) up.run(c.id, router.id, 1, t);
-        else if (bytes !== undefined) up.run(c.id, router.id, 0, t); // se pudo medir su cola y no pasó nada
+        if (vivo || bytes > 1000) up.run(c.id, router.id, 1, t, t);
+        else if (bytes !== undefined) up.run(c.id, router.id, 0, t, null); // se pudo medir su cola y no pasó nada
       }
     }
     db.prepare('INSERT OR REPLACE INTO router_ultima_lectura (router_id, ts, error) VALUES (?, ?, NULL)').run(router.id, t);
@@ -328,12 +334,13 @@ const ANT_CONECTADO = `(EXISTS (SELECT 1 FROM estaciones s JOIN antenas a ON a.i
 const hayAntenas = () => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'estaciones'").get();
 // Orden: 1) PPPoE por el router; 2) cola simple por el router (ARP o tráfico); 3) antenas
 function sqlConectados(estado = "c.estado != 'retirado'") {
-  const ant = hayAntenas() ? ` OR (NOT ${POR_PPP} AND NOT ${POR_COLA} AND ${ANT_CONECTADO})` : '';
+  const ant = hayAntenas() ? ` OR (NOT ${POR_PPP} AND ${ANT_CONECTADO})` : ''; // cola simple: basta que lo vea el router o su antena
   return `SELECT c.id FROM clientes c WHERE ${estado} AND ((${POR_PPP} AND ${PPP_CONECTADO}) OR (${POR_COLA} AND ${COLA_CONECTADO})${ant})`;
 }
 function sqlDesconectados() {
+  const antNo = hayAntenas() ? `NOT ${ANT_CONECTADO}` : '1';
   const ant = hayAntenas() ? ` OR (NOT ${POR_PPP} AND NOT ${POR_COLA} AND ${ANT_SABE} AND NOT ${ANT_CONECTADO})` : '';
-  return `SELECT c.id FROM clientes c WHERE c.estado = 'activo' AND ((${POR_PPP} AND NOT ${PPP_CONECTADO}) OR (${POR_COLA} AND NOT ${COLA_CONECTADO})${ant})`;
+  return `SELECT c.id FROM clientes c WHERE c.estado = 'activo' AND ((${POR_PPP} AND NOT ${PPP_CONECTADO}) OR (${POR_COLA} AND NOT ${COLA_CONECTADO} AND ${antNo})${ant})`;
 }
 // Activos de los que no se sabe nada ahora: así conectados + desconectados + sin datos = activos
 function sqlSinDatos() {

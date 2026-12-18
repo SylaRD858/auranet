@@ -5,7 +5,7 @@ process.env.DATA_DIR = dir; process.env.DB_PATH = path.join(dir, 'a.db');
 const test = require('node:test'), assert = require('node:assert');
 const { db } = require('../src/db');
 const mk = require('../src/mikrotik');
-require('../src/antenas');
+require('../src/facturacion'); require('../src/antenas');
 const tr = require('../src/trafico');
 
 let lectura;
@@ -50,4 +50,22 @@ test('si el router no se lee hace rato, sus clientes pasan a sin datos', () => {
   db.prepare('UPDATE router_ultima_lectura SET ts = ts - 3600').run();
   assert.strictEqual(tr.sinDatosAhora(), 6);
   assert.match(tr.porQueSinDatos(db.prepare('SELECT * FROM clientes WHERE id = ?').get(ids.PPP1)), /no se ha podido leer/);
+});
+
+test('cliente de cola sin usar internet un rato (de noche) sigue conectado; a los 20 minutos sin tráfico, desconectado', async () => {
+  db.prepare('UPDATE router_ultima_lectura SET ts = ts + 3600').run(); // el router vuelve a estar al día
+  // COLA3 tuvo tráfico; ahora su cola no se mueve
+  lectura.colas = [cola('*1', '192.168.1.10', '100/100', 'AuraNet COLA1'), cola('*2', '192.168.1.11', '150/150', 'AuraNet COLA2'), cola('*3', '192.168.1.12', '90000/400000', 'AuraNet COLA3')];
+  await tr.leerRouter(db.prepare('SELECT * FROM routers').get());
+  assert.ok(db.prepare(tr.sqlConectados()).all().some((x) => x.id === ids.COLA3), 'hace un momento tuvo tráfico');
+  db.prepare('UPDATE cola_estado SET visto = visto - 1500 WHERE cliente_id = ?').run(ids.COLA3);
+  await tr.leerRouter(db.prepare('SELECT * FROM routers').get());
+  assert.ok(db.prepare(tr.sqlDesconectados()).all().some((x) => x.id === ids.COLA3), '25 minutos sin tráfico');
+});
+
+test('si su antena está conectada al AP, cuenta como conectado aunque su cola no se mueva', () => {
+  const ap = db.prepare("INSERT INTO antenas (nombre, tipo, ip, ultima_ts) VALUES ('AP', 'ap', '10.0.0.5', ?)").run(Math.floor(Date.now() / 1000)).lastInsertRowid;
+  db.prepare('INSERT INTO estaciones (antena_id, mac, cliente_id, conectada) VALUES (?, ?, ?, 1)').run(ap, 'FC:EC:DA:C6:B2:14', ids.COLA3);
+  assert.ok(db.prepare(tr.sqlConectados()).all().some((x) => x.id === ids.COLA3));
+  assert.ok(!db.prepare(tr.sqlDesconectados()).all().some((x) => x.id === ids.COLA3));
 });
