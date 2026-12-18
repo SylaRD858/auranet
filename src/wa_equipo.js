@@ -28,6 +28,7 @@ function reconocer(chat) {
   if (!chat) return null;
   if (chat.tipo === 'equipo' && chat.usuario_id) return db.prepare('SELECT * FROM usuarios WHERE id = ? AND activo = 1').get(chat.usuario_id) || null;
   if (chat.tipo && chat.tipo !== 'equipo') return null;
+  if (/^lid:/.test(chat.telefono || '')) return null;
   const tel = soloNum(chat.telefono);
   if (tel.length < 7) return null;
   const u = db.prepare("SELECT * FROM usuarios WHERE activo = 1 AND coalesce(telefono, '') != ''").all().find((x) => soloNum(x.telefono) === tel);

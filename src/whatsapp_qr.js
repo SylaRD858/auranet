@@ -12,6 +12,17 @@ const carpeta = (emp) => path.join(DATA_DIR, 'whatsapp-sesion', String(emp));
 const conCtx = (emp, fn) => conEmpresa(Number(emp) || null, fn);
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// El número de teléfono de quien escribe. Si WhatsApp solo manda su código interno (LID), se busca su número;
+// si todavía no se sabe, el chat queda como "lid:…" y se junta con el de su número cuando se sepa.
+const W = () => require('./whatsapp');
+async function telefonoDe(c, jid, alt) {
+  const num = (x) => String(x).split('@')[0].split(':')[0];
+  if (alt && /@s\.whatsapp\.net$/.test(alt)) { if (/@lid$/.test(jid)) W().mapearLid(jid, num(alt)); return num(alt); }
+  if (!/@lid$/.test(jid || '')) return num(jid);
+  try { const pn = c.sock && c.sock.signalRepository && c.sock.signalRepository.lidMapping && await c.sock.signalRepository.lidMapping.getPNForLID(jid); if (pn) { W().mapearLid(jid, num(pn)); return num(pn); } } catch { /* no se sabe */ }
+  const ya = W().chatPorJid(jid); if (ya) return ya.telefono;
+  return 'lid:' + num(jid);
+}
 async function libreria() {
   const B = await import('@whiskeysockets/baileys');
   return { ...B, makeWASocket: crear || B.makeWASocket || B.default };
@@ -55,6 +66,19 @@ async function conectar(emp) {
       conexiones.delete(emp); conectar(emp).catch((e) => console.error('WhatsApp QR:', e.message));
     }
   });
+  // WhatsApp identifica a muchos con un código interno (LID): cuando dice su número, se guarda; y los nombres de tus contactos
+  sock.ev.on('lid-mapping.update', (m) => conCtx(emp, () => { for (const x of [].concat(m || [])) if (x && x.lid && x.pn) W().mapearLid(x.lid, x.pn.split('@')[0].split(':')[0]); }));
+  const contactos = (l) => conCtx(emp, () => {
+    for (const x of l || []) {
+      const pn = [x.phoneNumber, x.id].find((v) => /@s\.whatsapp\.net$/.test(v || '')), lid = [x.lid, x.id].find((v) => /@lid$/.test(v || ''));
+      const tel = pn ? pn.split('@')[0].split(':')[0] : '';
+      if (lid && tel) W().mapearLid(lid, tel);
+      W().nombreContacto({ telefono: tel, lid, nombre: x.name, perfil: x.notify || x.verifiedName });
+    }
+  });
+  sock.ev.on('contacts.upsert', contactos);
+  sock.ev.on('contacts.update', contactos);
+  sock.ev.on('messaging-history.set', (h) => { conCtx(emp, () => { for (const x of h.lidPnMappings || []) if (x.lid && x.pn) W().mapearLid(x.lid, x.pn.split('@')[0].split(':')[0]); }); contactos(h.contacts); });
   sock.ev.on('messages.upsert', (ev) => conCtx(emp, () => recibir(emp, c, ev)).catch((e) => console.error('WhatsApp QR mensajes:', e.message)));
   return estadoDe(emp);
 }
@@ -94,7 +118,7 @@ async function recibir(emp, c, ev) {
       const otro = Object.keys(cont).find((x) => /Message$/.test(x) && !/^(protocol|reaction|senderKeyDistribution|messageContextInfo)/.test(x));
       if (!otro) continue; tipo = otro.replace(/Message$/, ''); texto = `[${tipo}]`;
     }
-    const tel = (k.remoteJidAlt && /@s\.whatsapp\.net$/.test(k.remoteJidAlt) ? k.remoteJidAlt : jid).split('@')[0].split(':')[0];
+    const tel = await telefonoDe(c, jid, k.remoteJidAlt);
     if (k.fromMe) {
       if (c.propios.has(k.id)) continue; // lo mandó AuraNet
       await wa.entrante({ telefono: tel, jid, id: k.id, tipo, texto, media, deMi: true });

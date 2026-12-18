@@ -50,7 +50,7 @@
   async function lista() {
     const d = await fetch('/whatsapp/chats.json').then((r) => r.json());
     document.getElementById('wa-pend').textContent = d.pendientes ? d.pendientes + ' esperando' : '';
-    document.getElementById('wa-items').innerHTML = d.chats.length ? d.chats.map((c) => '<div class="wa-it' + (c.id === abierto ? ' sel' : '') + '" data-id="' + c.id + '"><b>' + esc(c.cliente ? c.codigo + ' · ' + c.cliente : c.miembro ? c.miembro + ' (equipo)' : c.nombre || '+' + c.telefono) + '</b>'
+    document.getElementById('wa-items').innerHTML = d.chats.length ? d.chats.map((c) => '<div class="wa-it' + (c.id === abierto ? ' sel' : '') + '" data-id="' + c.id + '"><b>' + esc(c.cliente ? c.codigo + ' · ' + c.cliente : c.miembro ? c.miembro + ' (equipo)' : c.nombre || (/^lid:/.test(c.telefono) ? 'Contacto (WhatsApp no muestra su número)' : '+' + c.telefono)) + '</b>'
       + (c.no_leidos ? '<span class="wa-n">' + c.no_leidos + '</span>' : '<span class="wa-modo' + (c.modo === 'humano' || c.tipo ? ' humano' : '') + '">' + (c.tipo === 'equipo' ? 'Equipo' : c.tipo === 'proveedor' ? 'Proveedor' : c.tipo === 'personal' ? 'Personal' : c.modo === 'humano' ? 'Persona' : 'IA') + '</span>')
       + '<small>' + esc(c.ultimo_texto || '') + ' · ' + hora(c.ultimo) + '</small></div>').join('') : '<div class="wa-vacio">Todavía no hay chats.</div>';
     document.querySelectorAll('.wa-it').forEach((x) => (x.onclick = () => { abierto = Number(x.dataset.id); ultimo = ''; chat(); lista(); }));

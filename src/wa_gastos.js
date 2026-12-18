@@ -17,6 +17,7 @@ function esProveedor(chat) {
   if (!chat) return false;
   if (chat.tipo === 'proveedor') return true;
   if (chat.tipo) return false; // lo marcaste como otra cosa
+  if (/^lid:/.test(chat.telefono || '')) return false;
   const tel = soloNum(chat.telefono);
   if (tel.length < 7) return false;
   let p = null;

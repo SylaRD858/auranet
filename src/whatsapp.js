@@ -45,15 +45,76 @@ const firmaValida = (raw, firma, secreto) => {
 };
 
 // ---------- chats ----------
-function chatDe(telefono, nombre) {
+// ¿Es un número de verdad o un código interno de WhatsApp (LID)?
+const esLid = (t) => /^lid:/.test(String(t || ''));
+function chatDe(telefono, nombre, jid = null) {
   let c = db.prepare('SELECT * FROM wa_chats WHERE telefono = ?').get(telefono);
+  // Si solo llegó el código interno (LID), el chat puede existir ya con su número de verdad
+  if (!c && jid && /@lid$/.test(jid)) c = db.prepare("SELECT * FROM wa_chats WHERE jid = ? ORDER BY telefono LIKE 'lid:%', id LIMIT 1").get(jid);
   if (!c) {
-    const t10 = ultimos10(telefono);
-    const cl = db.prepare("SELECT id, telefono, telefono2 FROM clientes WHERE estado != 'retirado'").all().find((x) => ultimos10(x.telefono) === t10 || ultimos10(x.telefono2) === t10);
+    const t10 = esLid(telefono) ? null : ultimos10(telefono); // un código interno no es un teléfono: no se busca cliente con él
+    const cl = t10 ? db.prepare("SELECT id, telefono, telefono2 FROM clientes WHERE estado != 'retirado'").all().find((x) => ultimos10(x.telefono) === t10 || ultimos10(x.telefono2) === t10) : null;
     db.prepare('INSERT INTO wa_chats (telefono, nombre, cliente_id) VALUES (?, ?, ?)').run(telefono, nombre || null, cl ? cl.id : null);
     c = db.prepare('SELECT * FROM wa_chats WHERE telefono = ?').get(telefono);
   } else if (nombre && !c.nombre) db.prepare('UPDATE wa_chats SET nombre = ? WHERE id = ?').run(nombre, c.id);
   return c;
+}
+// Junta dos chats de la misma persona (uno con su número y otro con el código interno de WhatsApp)
+function unirChats(destino, origen) {
+  if (!destino || !origen || destino === origen) return;
+  const d = db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(destino), o = db.prepare('SELECT * FROM wa_chats WHERE id = ?').get(origen);
+  if (!d || !o) return;
+  db.exec('BEGIN');
+  try {
+    db.prepare('UPDATE wa_mensajes SET chat_id = ? WHERE chat_id = ?').run(d.id, o.id);
+    for (const t of ['wa_gastos', 'wa_por_confirmar', 'wa_lecciones']) { try { db.prepare(`UPDATE ${t} SET chat_id = ? WHERE chat_id = ?`).run(d.id, o.id); } catch { /* tabla aún no existe */ } }
+    db.prepare(`UPDATE wa_chats SET nombre = coalesce(nombre, ?), cliente_id = coalesce(cliente_id, ?), tipo = coalesce(tipo, ?), usuario_id = coalesce(usuario_id, ?),
+      jid = coalesce(jid, ?), no_leidos = no_leidos + ?, ultimo = max(coalesce(ultimo, ''), coalesce(?, '')),
+      ultimo_texto = CASE WHEN coalesce(?, '') > coalesce(ultimo, '') THEN ? ELSE ultimo_texto END WHERE id = ?`)
+      .run(o.nombre, o.cliente_id, o.tipo, o.usuario_id ?? null, o.jid, o.no_leidos || 0, o.ultimo, o.ultimo, o.ultimo_texto, d.id);
+    db.prepare('DELETE FROM wa_chats WHERE id = ?').run(o.id);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+// Ya se sabe el número de un código interno (LID): el chat queda con el número y, si había dos, se juntan
+function mapearLid(lidJid, telefono) {
+  telefono = String(telefono || '').replace(/\D/g, ''); if (!lidJid || !/@lid$/.test(lidJid) || telefono.length < 7) return;
+  const lid = lidJid.split('@')[0].split(':')[0];
+  const conNumero = db.prepare('SELECT * FROM wa_chats WHERE telefono = ?').get(telefono);
+  const sinNumero = db.prepare("SELECT * FROM wa_chats WHERE (telefono = ? OR telefono = ? OR (jid = ? AND telefono LIKE 'lid:%')) AND telefono != ?").all('lid:' + lid, lid, lidJid, telefono);
+  for (const o of sinNumero) {
+    if (conNumero) unirChats(conNumero.id, o.id);
+    else {
+      const t10 = ultimos10(telefono);
+      const cl = o.cliente_id ? null : db.prepare("SELECT id, telefono, telefono2 FROM clientes WHERE estado != 'retirado'").all().find((x) => ultimos10(x.telefono) === t10 || ultimos10(x.telefono2) === t10);
+      db.prepare('UPDATE wa_chats SET telefono = ?, jid = coalesce(jid, ?), cliente_id = coalesce(cliente_id, ?) WHERE id = ?').run(telefono, lidJid, cl ? cl.id : null, o.id);
+    }
+  }
+  if (conNumero && !conNumero.jid) db.prepare('UPDATE wa_chats SET jid = ? WHERE id = ?').run(lidJid, conNumero.id);
+}
+// Nombre de tus contactos del teléfono (o el que la persona puso en su WhatsApp)
+function nombreContacto({ telefono, lid, nombre, perfil }) {
+  const n = String(nombre || '').trim().slice(0, 80), p = String(perfil || '').trim().slice(0, 80);
+  if (!n && !p) return;
+  const tel = String(telefono || '').replace(/\D/g, ''), l = lid ? String(lid).split('@')[0].split(':')[0] : '';
+  const chats = db.prepare('SELECT * FROM wa_chats WHERE (? != \'\' AND telefono = ?) OR (? != \'\' AND (telefono = ? OR jid = ?))').all(tel, tel, l, 'lid:' + l, String(lid || ''));
+  for (const c of chats) {
+    if (n && c.nombre !== n) db.prepare('UPDATE wa_chats SET nombre = ? WHERE id = ?').run(n, c.id); // el nombre con que lo guardaste manda
+    else if (!n && p && !c.nombre) db.prepare('UPDATE wa_chats SET nombre = ? WHERE id = ?').run(p, c.id);
+  }
+}
+// Arreglo de chats viejos: el que quedó con el código interno como "número" se junta con el de su número
+function limpiarDuplicados() {
+  let n = 0;
+  for (const g of db.prepare("SELECT jid FROM wa_chats WHERE jid LIKE '%@lid' GROUP BY jid HAVING COUNT(*) > 1").all()) {
+    const l = db.prepare('SELECT * FROM wa_chats WHERE jid = ? ORDER BY id').all(g.jid);
+    const lid = g.jid.split('@')[0];
+    const bueno = l.find((c) => c.telefono !== lid && !esLid(c.telefono)) || l[0];
+    for (const c of l) if (c.id !== bueno.id) { unirChats(bueno.id, c.id); n++; }
+  }
+  // chats que quedaron con el código como número: se marcan como código
+  for (const c of db.prepare("SELECT * FROM wa_chats WHERE jid LIKE '%@lid'").all()) if (c.telefono === c.jid.split('@')[0]) db.prepare('UPDATE wa_chats SET telefono = ? WHERE id = ?').run('lid:' + c.telefono, c.id);
+  return n;
 }
 function guardar(chatId, m) {
   const r = db.prepare('INSERT OR IGNORE INTO wa_mensajes (chat_id, de, tipo, texto, media, wa_id, estado, error, usuario_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -68,7 +129,7 @@ const historial = (chatId, n = 20) => db.prepare('SELECT * FROM wa_mensajes WHER
 // ---------- recibir (webhook) ----------
 // Un mensaje que llega (de Meta o del QR) o que tú mandaste desde el teléfono (deMi)
 async function entrante({ telefono, jid = null, nombre = null, id = null, tipo = 'texto', texto = null, media = null, deMi = false, ubicacion = null }) {
-  const chat = chatDe(String(telefono), nombre);
+  const chat = chatDe(String(telefono), nombre, jid);
   if (jid && chat.jid !== jid) db.prepare('UPDATE wa_chats SET jid = ? WHERE id = ?').run(jid, chat.id);
   if (deMi) { // contestaste desde el teléfono: se guarda y la IA se calla en este chat
     if (tipo === 'audio') texto = (media && cfg().wa_gemini_clave ? await transcribir(media).catch(() => null) : null) || '[audio]';
@@ -712,5 +773,5 @@ async function probarIA() {
   return (out.parts || []).map((p) => p.text || (p.functionCall ? '[' + p.functionCall.name + ']' : '')).join('').trim();
 }
 
-module.exports = { modeloIA, RESPALDO, reintentarAudios, guardarSistema, geminiPedir, rutaMedia, avisarEquipo, horario, enHorario, contestarPendientes, averiaGeneral, cobertura, aprenderDe, lecciones, leccion, preguntar, actividad, transcribir, enviarVoz, aOpus, appMeta, conectarCoexistencia, modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
+module.exports = { chatPorJid: (jid) => db.prepare("SELECT * FROM wa_chats WHERE jid = ? ORDER BY telefono LIKE 'lid:%', id LIMIT 1").get(jid), esLid, unirChats, mapearLid, nombreContacto, limpiarDuplicados, modeloIA, RESPALDO, reintentarAudios, guardarSistema, geminiPedir, rutaMedia, avisarEquipo, horario, enHorario, contestarPendientes, averiaGeneral, cobertura, aprenderDe, lecciones, leccion, preguntar, actividad, transcribir, enviarVoz, aOpus, appMeta, conectarCoexistencia, modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
   _http: (f) => { http = f; } };

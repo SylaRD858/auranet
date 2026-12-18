@@ -4501,6 +4501,8 @@ setInterval(() => paraCadaEmpresa(() => sv.corteAutomatico()), 60 * 60 * 1000);
 // Correos: cada minuto se envía lo que está en cola; cada hora se revisan recordatorios y facturas vencidas
 setInterval(() => paraCadaEmpresa(() => correo.enviarPendientes()), 60 * 1000);
 // WhatsApp: al abrir, la IA contesta lo que quedó para el día siguiente
+// Chats repetidos de WhatsApp (número y código interno): se juntan al arrancar
+setTimeout(() => paraCadaEmpresa(() => { try { const n = wa.limpiarDuplicados(); if (n) console.log('WhatsApp: chats repetidos juntados:', n); } catch (e) { if (!/no such table/.test(e.message)) console.error('WhatsApp duplicados:', e.message); } }), 15000);
 setInterval(() => paraCadaEmpresa(() => { try { wa.reintentarAudios().catch((e) => console.error('WhatsApp audios:', e.message)); } catch { /* sin tablas */ } }), 3 * 60 * 1000);
 setInterval(() => paraCadaEmpresa(() => { try { wa.contestarPendientes().catch((e) => console.error('WhatsApp pendientes:', e.message)); } catch (e) { if (!/no such table/.test(e.message)) console.error('WhatsApp pendientes:', e.message); } }), 60 * 1000);
 // Alarmas de caídas sin ver: se repiten al celular cada tantos minutos (lo elige cada usuario)
