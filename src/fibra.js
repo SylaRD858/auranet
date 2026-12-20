@@ -121,7 +121,7 @@ function datos() {
   const enNap = db.prepare("SELECT id, codigo, nombre, estado, nap_id, nap_puerto FROM clientes WHERE nap_id IS NOT NULL AND estado != 'retirado'").all();
   const tipos = tiposFibra();
   let olts = []; try { olts = db.prepare(`SELECT o.id, o.nombre, o.modelo, (SELECT COUNT(*) FROM onus u WHERE u.olt_id = o.id AND u.estado = 'en_linea') en_linea,
-    (SELECT COUNT(*) FROM onus u WHERE u.olt_id = o.id) total, (SELECT MAX(pon) FROM onus u WHERE u.olt_id = o.id) pons FROM olts o ORDER BY o.nombre`).all(); } catch { /* sin OLT */ }
+    (SELECT COUNT(*) FROM onus u WHERE u.olt_id = o.id AND u.estado != 'eliminada') total, (SELECT MAX(pon) FROM onus u WHERE u.olt_id = o.id) pons FROM olts o ORDER BY o.nombre`).all(); } catch { /* sin OLT */ }
   const splitters = db.prepare('SELECT * FROM fibra_splitters ORDER BY COALESCE(orden, id), id').all().map((x) => { const no = odfDe(x.tipo); return no ? { ...x, odf: no, salidas: no, perdidas: [] } : { ...x, salidas: salidasSplitter(x.tipo), perdidas: Array.from({ length: salidasSplitter(x.tipo) }, (_, i) => perdidaSalida(x.tipo, i + 1)) }; });
   for (const e of elementos) if (e.tipo === 'olt') e.datos = { ...e.datos, olts: oltsDe(e) }; // la central siempre con su lista de OLT
   const pasan = db.prepare('SELECT * FROM fibra_pasan').all();

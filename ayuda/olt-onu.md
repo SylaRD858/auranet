@@ -21,3 +21,12 @@ En **OLT** registras la tuya (marca, IP de administración, SNMP). El sistema le
 Las ONU que se **reportan al sistema** (por TR-069) aparecen en **ONU remotas**. Desde ahí, y desde la ficha del cliente, puedes cambiar el WiFi, reiniciarlas y ver su señal.
 
 Ahí también están los **archivos de configuración** por modelo, para cuando una ONU es nueva o se resetea. → [WiFi y archivo de la ONU](/ayuda/wifi-onu)
+
+## ONU repetidas y quitar una ONU de la lista
+
+La OLT recuerda cada ONU en todos los puertos donde se conectó. Por ejemplo, si la configuras en el PON 3 y después la instalas en un cliente del PON 1, la OLT la tiene en los dos.
+
+- **Solo:** cuando el sistema ve la misma ONU en línea en un puerto, quita de la lista la del otro puerto. Si esa tenía cliente, el cliente pasa a la que está en línea.
+- **A mano:** en una ONU caída, toca **Quitar de la lista**, en la página de la ONU o en la ficha del cliente, y confirma con **Sí, quitar**. Una ONU en línea no se puede quitar.
+
+Esto la quita de la lista del sistema. En la OLT sigue guardada. Si quieres borrarla también de la OLT, hazlo en la página de la OLT. Si una ONU quitada vuelve a estar en línea, reaparece sola.

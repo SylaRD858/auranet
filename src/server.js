@@ -1030,7 +1030,7 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const planSugerido = planActual ? planesPrueba.find((p) => velocidad(p.bajada) > velocidad(planActual.bajada) || (velocidad(p.bajada) === velocidad(planActual.bajada) && velocidad(p.subida) > velocidad(planActual.subida))) || null : null;
   const estCliente = tiene(req, 'antenas.ver') ? db.prepare(`SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?`).all(c.id)
     .map((e) => ({ ...e, historial: ant.historialConexiones({ mac: e.mac }, 12), caidas: ant.caidas24h(e.mac) })) : [];
-  const onus = tiene(req, 'olt.ver') ? db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.cliente_id = ?').all(c.id)
+  const onus = tiene(req, 'olt.ver') ? db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.cliente_id = ? AND u.estado != \'eliminada\'').all(c.id)
     .map((u) => ({ ...u, hist: olt.historial(u.id, 24) })) : [];
   // A qué servicio (y usuario PPPoE) es cada ONU: lo marcado a mano, o lo que se deduce de su ONU remota
   try {
@@ -1045,7 +1045,7 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   } catch (e) { console.error('Servicio de la ONU:', e.message); }
   // ONU sin cliente, para vincular desde la ficha
   const onusLibres = tiene(req, 'olt.gestionar') ? db.prepare(`SELECT u.id, u.pon, u.onu, u.mac, u.nombre, u.rx, u.estado, u.distancia, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id
-    WHERE u.cliente_id IS NULL AND u.estado != 'no_registrada' ORDER BY o.nombre, u.pon, u.onu`).all() : [];
+    WHERE u.cliente_id IS NULL AND u.estado NOT IN ('no_registrada', 'eliminada') ORDER BY o.nombre, u.pon, u.onu`).all() : [];
   const conexiones = cxs.deCliente(c.id).map((x) => { const p = x.plan_id && db.prepare('SELECT * FROM planes WHERE id = ?').get(x.plan_id); return { ...x, precio: x.gratis || !p ? 0 : precioPlan(p, c.zona_id) }; });
   // Estado de cada conexión adicional en su router (en paralelo, sin demorar la ficha)
   if (tiene(req, 'clientes.activar') || tiene(req, 'routers.ver')) {
@@ -2216,7 +2216,7 @@ function onusDeRouter(routerId) {
   let ids = db.prepare('SELECT id FROM olts WHERE router_id = ?').all(routerId).map((o) => o.id);
   if (!ids.length) ids = db.prepare('SELECT id FROM olts').all().map((o) => o.id);
   if (!ids.length) return [];
-  return db.prepare(`SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.olt_id IN (${ids.map(() => '?').join(',')}) AND u.estado != 'no_registrada'`).all(...ids);
+  return db.prepare(`SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.olt_id IN (${ids.map(() => '?').join(',')}) AND u.estado NOT IN ('no_registrada', 'eliminada')`).all(...ids);
 }
 const onuDeMac = (onus, mac) => mac ? (onus.find((u) => macHex(u.mac) === macHex(mac)) || onus.find((u) => macCerca(u.mac, mac))) : null;
 
@@ -2247,7 +2247,7 @@ app.get('/routers/:id/onus-libres', permiso('clientes.ver'), async (req, res) =>
   if (req.query.leer) for (const o of olts) { try { await conTimeout(olt.leerOlt(o.id), 45000); } catch (e) { errores.push(`${o.nombre}: ${e.message}`); } }
   const yo = Number(req.query.cliente) || 0;
   const lista = db.prepare(`SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.olt_id IN (${olts.map(() => '?').join(',')})
-    AND (u.cliente_id IS NULL OR u.cliente_id = ?) AND u.estado != 'no_registrada'`).all(...olts.map((o) => o.id), yo);
+    AND (u.cliente_id IS NULL OR u.cliente_id = ?) AND u.estado NOT IN ('no_registrada', 'eliminada')`).all(...olts.map((o) => o.id), yo);
   // Sesiones PPPoE del router, para ver si la ONU ya navega con algún usuario
   let ses = [];
   if (!r.simulacion && (r.servicio || 'mixto') !== 'cola') { try { ses = (await conTimeout(mk.sesionesRouter(r), 8000)).pppoe; } catch { /* sin sesiones */ } }
@@ -2972,7 +2972,7 @@ app.get('/mapa/datos', permiso('mapa.ver'), (req, res) => {
       return { ...a, senal: d.senal ?? null, consumo: d.consumo || null }; });
   const routers = db.prepare('SELECT id, nombre, lat, lng, vpn_ip, simulacion FROM routers').all().filter((r) => routerOk(req, r.id));
   const olts = tiene(req, 'olt.ver') ? db.prepare(`SELECT o.id, o.nombre, o.lat, o.lng, o.router_id, o.modelo,
-      (SELECT COUNT(*) FROM onus u WHERE u.olt_id = o.id AND u.estado = 'en_linea') en_linea, (SELECT COUNT(*) FROM onus u WHERE u.olt_id = o.id) total FROM olts o`).all()
+      (SELECT COUNT(*) FROM onus u WHERE u.olt_id = o.id AND u.estado = 'en_linea') en_linea, (SELECT COUNT(*) FROM onus u WHERE u.olt_id = o.id AND u.estado != 'eliminada') total FROM olts o`).all()
     .filter((o) => !o.router_id || routerOk(req, o.router_id)) : [];
   // Las OLT que están dentro de una central de fibra salen solo como la central
   const enCentral = fib.oltsEnCentral();
@@ -3086,11 +3086,11 @@ app.get('/olt', permiso('olt.ver'), (req, res) => {
   const filtro = ['todas', 'caidas', 'malas', 'sin_cliente'].includes(req.query.filtro) ? req.query.filtro : 'todas';
   const q = String(req.query.q || '').trim().toLowerCase();
   const onus = db.prepare(`SELECT u.*, o.nombre olt, c.nombre cliente, c.codigo, c.estado estado_cliente FROM onus u JOIN olts o ON o.id = u.olt_id
-    LEFT JOIN clientes c ON c.id = u.cliente_id ORDER BY o.nombre, u.pon, u.onu`).all()
+    LEFT JOIN clientes c ON c.id = u.cliente_id WHERE u.estado != 'eliminada' ORDER BY o.nombre, u.pon, u.onu`).all()
     .filter((u) => filtro === 'todas' ? true : filtro === 'caidas' ? u.estado !== 'en_linea' : filtro === 'malas' ? u.estado === 'en_linea' && u.rx != null && u.rx < -27 : !u.cliente_id)
     .filter((u) => !q || [u.nombre, u.mac, u.cliente, u.codigo].some((x) => String(x || '').toLowerCase().includes(q)))
     .map((u) => ({ ...u, sug: !u.cliente_id ? olt.sugerirCliente(u) : null }));
-  const tot = db.prepare(`SELECT COUNT(*) n, SUM(estado = 'en_linea') en, SUM(estado = 'caida') caidas, SUM(estado = 'en_linea' AND rx < -27) malas, SUM(cliente_id IS NULL) sin FROM onus`).get();
+  const tot = db.prepare(`SELECT COUNT(*) n, SUM(estado = 'en_linea') en, SUM(estado = 'caida') caidas, SUM(estado = 'en_linea' AND rx < -27) malas, SUM(cliente_id IS NULL) sin FROM onus WHERE estado != 'eliminada'`).get();
   const editar = req.query.editar && tiene(req, 'olt.gestionar') ? olts.find((o) => o.id === Number(req.query.editar)) : (req.query.nueva ? {} : null);
   res.render('olt', { olts, onus, tot, filtro, q, editar, calificar: olt.calificar,
     routers: db.prepare('SELECT id, nombre, conexion, simulacion FROM routers ORDER BY nombre').all() });
@@ -3565,6 +3565,15 @@ function onuServicioDeducido(clienteId, onus) {
   if (onus.length === 1 && out[onus[0].id] == null && !cxs.deCliente(clienteId).length) out[onus[0].id] = 0;
   return out;
 }
+app.post('/onus/:id/eliminar', permiso('olt.gestionar'), (req, res) => {
+  try {
+    const { u, otra } = olt.eliminar(req.params.id);
+    registrar('ONU quitada de la lista', { usuario_id: req.usuario.id, cliente_id: u.cliente_id || null, detalle: `${u.nombre || u.mac} (PON ${u.pon} / ONU ${u.onu})${otra ? ` · la misma ONU está en PON ${otra.pon} / ONU ${otra.onu}` : ''}` });
+    flash(req, 'ok', `Listo: la ONU del PON ${u.pon} / ONU ${u.onu} ya no sale en la lista.${otra && u.cliente_id ? ` Su cliente pasó a la del PON ${otra.pon} / ONU ${otra.onu}.` : ''} En la OLT sigue guardada: si quieres, bórrala también en la página de la OLT.`);
+    return res.redirect(otra ? `/onus/${otra.id}` : '/olt');
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(`/onus/${req.params.id}`);
+});
 app.post('/onus/:id/servicio', permiso('olt.gestionar'), (req, res) => {
   const u = db.prepare('SELECT * FROM onus WHERE id = ?').get(req.params.id);
   if (u && u.cliente_id) {

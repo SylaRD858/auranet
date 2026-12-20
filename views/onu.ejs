@@ -3,7 +3,9 @@
 <div class="cab-cliente">
   <span class="avatar"><%- icono('Cable') %></span>
   <div><h1><%= u.nombre || u.mac %></h1><div class="sub"><%= u.olt %> · PON <%= u.pon %> / ONU <%= u.onu %><% if (u.cliente) { %> · <a href="/clientes/<%= u.cliente_id %>"><%= u.cliente %></a><% } %></div></div>
-  <div class="acciones"><form class="enlinea" method="post" action="/olt/<%= u.olt_id %>/leer"><button class="btn prim"><%- icono('RefreshCw') %>Leer ahora</button></form><a class="btn" href="/olt"><%- icono('ArrowLeft') %>OLT</a></div>
+  <div class="acciones"><form class="enlinea" method="post" action="/olt/<%= u.olt_id %>/leer"><button class="btn prim"><%- icono('RefreshCw') %>Leer ahora</button></form><a class="btn" href="/olt"><%- icono('ArrowLeft') %>OLT</a>
+    <% if (puede('olt.gestionar') && u.estado !== 'en_linea') { %><span id="el1"><button type="button" class="btn rojo" onclick="this.parentNode.hidden=true;document.getElementById('el2').hidden=false"><%- icono('Trash2') %>Quitar de la lista</button></span>
+    <form id="el2" hidden class="enlinea" method="post" action="/onus/<%= u.id %>/eliminar"><small>¿Quitar esta ONU <%= u.estado === 'no_registrada' ? 'que la OLT ya no tiene' : 'caída' %> de la lista<%= u.cliente ? ' (y de ' + u.cliente + ')' : '' %>?</small> <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('el1').hidden=false">No</button> <button class="btn peq rojo">Sí, quitar</button></form><% } %></div>
 </div>
 <div class="stats">
   <div class="stat"><span class="bola b-<%= k.clase === 'activo' ? 'verde' : k.clase === 'atraso' ? 'ambar' : 'rojo' %>"><%- icono('Signal') %></span><div><div class="num"><%= u.rx != null && u.estado === 'en_linea' ? u.rx + ' dBm' : '—' %></div><div class="lbl">Señal Rx · <%= k.txt %></div></div></div>

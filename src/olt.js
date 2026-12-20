@@ -336,7 +336,7 @@ function guardar(oltId, res) {
       if (ex) {
         // Antirrebote: se marca caída después de 2 lecturas seguidas abajo.
         const faltas = enLinea ? 0 : ex.faltas + 1;
-        const estado = enLinea ? 'en_linea' : faltas >= 2 || ex.estado !== 'en_linea' ? u.estado : 'en_linea';
+        const estado = enLinea ? 'en_linea' : ex.estado === 'eliminada' ? 'eliminada' : faltas >= 2 || ex.estado !== 'en_linea' ? u.estado : 'en_linea';
         db.prepare(`UPDATE onus SET mac = ?, nombre = ?, estado = ?, rx = COALESCE(?, CASE WHEN ? THEN rx END), distancia = COALESCE(?, distancia), visto = ?, faltas = ?,
           en_linea_desde = CASE WHEN ? = 'en_linea' AND estado != 'en_linea' THEN ? ELSE en_linea_desde END,
           caida_desde = CASE WHEN ? != 'en_linea' AND estado = 'en_linea' THEN ? WHEN ? = 'en_linea' THEN NULL ELSE caida_desde END WHERE id = ?`)
@@ -354,8 +354,9 @@ function guardar(oltId, res) {
     }
     // ONUs que ya no aparecen en la OLT (borradas): quedan como "no registrada".
     for (const o of db.prepare('SELECT id FROM onus WHERE olt_id = ?').all(oltId)) {
-      if (!vistos.has(o.id)) db.prepare("UPDATE onus SET estado = 'no_registrada' WHERE id = ?").run(o.id);
+      if (!vistos.has(o.id)) db.prepare("UPDATE onus SET estado = 'no_registrada' WHERE id = ? AND estado != 'eliminada'").run(o.id);
     }
+    limpiarRepetidas();
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
@@ -388,6 +389,33 @@ function iniciar() {
 }
 
 // Calificación de la potencia recibida (dBm) en EPON
+// La OLT recuerda una ONU en cada puerto donde se conectó (ej.: se configuró en el PON 3 y se instaló en el PON 1).
+// Si la misma MAC está en línea en un puerto, la de los otros puertos se quita de la lista y su cliente pasa a la que está en línea.
+function limpiarRepetidas() {
+  const n = (m) => String(m || '').replace(/[^0-9a-f]/gi, '').toLowerCase();
+  const vivas = db.prepare("SELECT * FROM onus WHERE estado = 'en_linea' AND coalesce(mac, '') != ''").all();
+  let quitadas = 0;
+  for (const v of vivas) {
+    if (n(v.mac).length < 8) continue;
+    for (const r of db.prepare("SELECT * FROM onus WHERE id != ? AND estado NOT IN ('en_linea', 'eliminada') AND coalesce(mac, '') != ''").all(v.id).filter((x) => n(x.mac) === n(v.mac))) {
+      if (r.cliente_id && !v.cliente_id) { db.prepare('UPDATE onus SET cliente_id = ?, conexion_id = ? WHERE id = ?').run(r.cliente_id, r.conexion_id, v.id); v.cliente_id = r.cliente_id; }
+      db.prepare("UPDATE onus SET estado = 'eliminada', cliente_id = NULL, conexion_id = NULL WHERE id = ?").run(r.id);
+      quitadas++;
+    }
+  }
+  return quitadas;
+}
+// Quitar a mano de la lista una ONU que ya no está (caída o que ya no registra la OLT). Si la misma MAC está en otro puerto, el cliente pasa a esa.
+function eliminar(id) {
+  const u = db.prepare('SELECT * FROM onus WHERE id = ?').get(Number(id));
+  if (!u) throw new Error('Esa ONU no existe');
+  if (u.estado === 'en_linea') throw new Error('Esa ONU está en línea: no se puede quitar de la lista');
+  const n = (m) => String(m || '').replace(/[^0-9a-f]/gi, '').toLowerCase();
+  const otra = u.mac ? db.prepare("SELECT * FROM onus WHERE id != ? AND estado != 'eliminada'").all(u.id).find((x) => n(x.mac) && n(x.mac) === n(u.mac)) : null;
+  if (otra && u.cliente_id && !otra.cliente_id) db.prepare('UPDATE onus SET cliente_id = ?, conexion_id = ? WHERE id = ?').run(u.cliente_id, u.conexion_id, otra.id);
+  db.prepare("UPDATE onus SET estado = 'eliminada', cliente_id = NULL, conexion_id = NULL WHERE id = ?").run(u.id);
+  return { u, otra };
+}
 function calificar(rx, estado) {
   if (estado && estado !== 'en_linea') return { txt: estado === 'caida' ? 'Caída' : estado === 'no_registrada' ? 'No registrada' : 'Sin datos', clase: 'suspendido' };
   if (rx == null) return { txt: 'En línea', clase: 'activo' };
@@ -411,4 +439,4 @@ function sugerirCliente(onu) {
     lower(replace(replace(pppoe_usuario, '.', ''), '_', '')) = ? OR lower(replace(replace(nombre, ' ', ''), '.', '')) = ? OR lower(codigo) = ?) LIMIT 1`).get(n, n, n) || null;
 }
 
-module.exports = { consultarWeb, onuWeb, consultar, consultarConComunidad, guardar, leerOlt, leerTodas, iniciar, prepararAcceso, quitarAcceso, calificar, historial, sugerirCliente, COL, BASE };
+module.exports = { limpiarRepetidas, eliminar, consultarWeb, onuWeb, consultar, consultarConComunidad, guardar, leerOlt, leerTodas, iniciar, prepararAcceso, quitarAcceso, calificar, historial, sugerirCliente, COL, BASE };
