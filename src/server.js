@@ -3195,7 +3195,9 @@ app.post('/onus-remotas/plantillas', permiso('olt.gestionar'), express.json({ li
     const buf = req.body.b64 ? Buffer.from(String(req.body.b64), 'base64') : Buffer.from(String(req.body.xml || ''), 'latin1');
     const r = plantillas.guardar(req.body.nombre, buf, req.usuario.nombre);
     const avisos = [];
-    if (r.tipo === 'huawei' && !r.acsUrl.includes(req.hostname)) avisos.push(`La ONU modelo no tenía la dirección del sistema (tenía "${r.acsUrl || 'vacía'}"). En los archivos de los clientes se pone la correcta, pero la clave del ACS debe ser la de AuraNet.`);
+    if (r.tipo === 'huawei' && !r.acsUrl.includes(req.hostname)) avisos.push(r.acsUrl
+      ? `La ONU modelo tenía otra dirección de TR-069 ("${r.acsUrl}"). En los archivos de los clientes se pone la del sistema, pero la clave de TR-069 se copia del modelo tal cual: tiene que ser la que sale arriba en esta página, o las ONU no van a poder entrar.`
+      : 'La ONU modelo no tenía TR-069 puesto. Así las ONU de los clientes no van a llamar al sistema, porque la clave de TR-069 va cifrada y se copia del modelo. Ponle a esa ONU el TR-069 con los datos de arriba en esta página, guarda, vuelve a bajar su archivo, elimina este modelo y súbelo otra vez.');
     if (!/TR069/i.test(r.servicio)) avisos.push(`La conexión PPPoE del modelo tiene servicio "${r.servicio || '?'}". Debe ser TR069_INTERNET para que la ONU llame al sistema.`);
     registrar('Archivo modelo de ONU subido', { usuario_id: req.usuario.id, detalle: String(req.body.nombre || '') });
     res.json({ ok: true, avisos });
