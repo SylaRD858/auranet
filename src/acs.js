@@ -498,7 +498,9 @@ function manejar(req, res) {
   const { usuario, clave } = credenciales();
   const auth = String(req.headers.authorization || '');
   const [u, c] = /^Basic /i.test(auth) ? Buffer.from(auth.slice(6), 'base64').toString().split(/:(.*)/s) : [];
+  if (auth && (u !== usuario || c !== clave)) try { ponCfg('acs_rechazo', JSON.stringify({ cuando: new Date().toISOString(), ip: String(req.socket.remoteAddress || '').replace(/^::ffff:/, ''), usuario: String(u || '').slice(0, 40), malUsuario: u !== usuario })); } catch { /* no importa */ }
   if (u !== usuario || c !== clave) { res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="AuraNet"', 'Content-Length': 0 }); return res.end(); }
+  try { const r = JSON.parse(cfg('acs_rechazo') || 'null'); if (r && r.ip === String(req.socket.remoteAddress || '').replace(/^::ffff:/, '')) ponCfg('acs_rechazo', ''); } catch { /* no importa */ }
   const partes = []; let tam = 0;
   req.on('data', (x) => { tam += x.length; if (tam > 2e6) req.destroy(); else partes.push(x); });
   req.on('end', () => {
@@ -583,4 +585,4 @@ function ponerWifiCliente(empresaId, clienteId, conexionId = null) {
   return ordenWifi(equipo(e.id), w, `WiFi del cliente (${w.ssid24}) tras subir su archivo`);
 }
 
-module.exports = { wifiConocido, deshacerCambio, ponerWifiCliente, modelosAprendidos, olvidarModelo, modeloDe, pendienteWifi, tareaEncender, leerParams, iniciar, credenciales, resumen, equipo, equipoDeCliente, clienteDe, enlazar, buscarClientePorPppoe, encolar, tareaWifi, tareaPppoe, tareas, pedirConexion, manejar };
+module.exports = { rechazoReciente: () => { try { const r = JSON.parse(cfg('acs_rechazo') || 'null'); return r && Date.now() - Date.parse(r.cuando) < 48 * 3600e3 ? r : null; } catch { return null; } }, wifiConocido, deshacerCambio, ponerWifiCliente, modelosAprendidos, olvidarModelo, modeloDe, pendienteWifi, tareaEncender, leerParams, iniciar, credenciales, resumen, equipo, equipoDeCliente, clienteDe, enlazar, buscarClientePorPppoe, encolar, tareaWifi, tareaPppoe, tareas, pedirConexion, manejar };

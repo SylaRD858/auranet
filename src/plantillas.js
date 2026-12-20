@@ -46,7 +46,7 @@ function revisar(buf) {
   const ppp = [...xml.matchAll(/<WANPPPConnectionInstance\s[^>]*>/g)].map((m) => m[0]);
   if (!ppp.length) throw new Error('El archivo no tiene una conexión PPPoE. Configura la ONU modelo con PPPoE antes de bajar el archivo.');
   const ms = (xml.match(/<ManagementServer\s[^>]*>/) || [])[0] || '';
-  return { tipo: 'huawei', acsUrl: attr(ms, 'URL') || '', servicio: ppp.map((t) => attr(t, 'X_HW_SERVICELIST')).filter(Boolean).join(', '), redes: [...xml.matchAll(/<WLANConfigurationInstance\s[^>]*>/g)].length };
+  return { tipo: 'huawei', acsUrl: attr(ms, 'URL') || '', cwmp: attr(ms, 'EnableCWMP') !== '0', servicio: ppp.map((t) => attr(t, 'X_HW_SERVICELIST')).filter(Boolean).join(', '), redes: [...xml.matchAll(/<WLANConfigurationInstance\s[^>]*>/g)].length };
 }
 
 // Quita lo que es de la casa donde estaba la ONU modelo (lista de equipos conectados)
@@ -114,7 +114,8 @@ function paraCliente(id, cliente, { acsUrl, acsUsuario, acsClave, crUsuario, crC
   }
   // La dirección de AuraNet, por si la ONU modelo tenía otra
   const ms = (xml.match(/<ManagementServer\s[^>]*>/) || [])[0];
-  if (ms) xml = cambiar(xml, ms, ponAttr(ponAttr(ponAttr(ms, 'URL', acsUrl), 'Username', acsUsuario), 'PeriodicInformInterval', '60'));
+  // y TR-069 encendido: si la ONU modelo lo tenía apagado, la del cliente nunca llamaría (y no recibiría la clave del WiFi)
+  if (ms) xml = cambiar(xml, ms, ponAttr(ponAttr(ponAttr(ponAttr(ponAttr(ms, 'URL', acsUrl), 'Username', acsUsuario), 'PeriodicInformInterval', '60'), 'PeriodicInformEnable', '1'), 'EnableCWMP', '1'));
   return { datos: Buffer.from(xml, 'latin1'), plantilla: p, ext: 'xml' };
 }
 

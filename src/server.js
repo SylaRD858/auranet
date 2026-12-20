@@ -3187,7 +3187,7 @@ app.get('/onus-remotas', permiso('olt.ver'), (req, res) => {
     .filter((e) => e.revision !== 'baja' && (e.cliente_id || e.revision ? (e.empresa_id || null) === emp : !emp)) // cada empresa ve las suyas; las sin cliente, la principal; las dadas de baja ya no
     .map((e) => ({ ...e, r: acs.resumen(e), cli: clienteDeEquipo(e) }));
   const cr = acs.credenciales();
-  res.render('onus_remotas', { titulo: 'ONU remotas', lista, cr, modelos: acs.modelosAprendidos(), archivos: plantillas.lista(), url: `http://${req.hostname}:${process.env.ACS_PORT || 7547}/` });
+  res.render('onus_remotas', { titulo: 'ONU remotas', lista, cr, rechazo: acs.rechazoReciente(), modelos: acs.modelosAprendidos(), archivos: plantillas.lista(), url: `http://${req.hostname}:${process.env.ACS_PORT || 7547}/` });
 });
 // Archivos de configuración de ONU: el modelo se sube una vez; cada cliente baja el suyo
 app.post('/onus-remotas/plantillas', permiso('olt.gestionar'), express.json({ limit: '8mb' }), (req, res) => {
@@ -3198,6 +3198,7 @@ app.post('/onus-remotas/plantillas', permiso('olt.gestionar'), express.json({ li
     if (r.tipo === 'huawei' && !r.acsUrl.includes(req.hostname)) avisos.push(r.acsUrl
       ? `La ONU modelo tenía otra dirección de TR-069 ("${r.acsUrl}"). En los archivos de los clientes se pone la del sistema, pero la clave de TR-069 se copia del modelo tal cual: tiene que ser la que sale arriba en esta página, o las ONU no van a poder entrar.`
       : 'La ONU modelo no tenía TR-069 puesto. Así las ONU de los clientes no van a llamar al sistema, porque la clave de TR-069 va cifrada y se copia del modelo. Ponle a esa ONU el TR-069 con los datos de arriba en esta página, guarda, vuelve a bajar su archivo, elimina este modelo y súbelo otra vez.');
+    if (r.tipo === 'huawei' && !r.cwmp) avisos.push('La ONU modelo tenía TR-069 apagado. En los archivos de los clientes el sistema lo enciende solo.');
     if (!/TR069/i.test(r.servicio)) avisos.push(`La conexión PPPoE del modelo tiene servicio "${r.servicio || '?'}". Debe ser TR069_INTERNET para que la ONU llame al sistema.`);
     registrar('Archivo modelo de ONU subido', { usuario_id: req.usuario.id, detalle: String(req.body.nombre || '') });
     res.json({ ok: true, avisos });

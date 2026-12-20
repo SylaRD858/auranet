@@ -76,6 +76,7 @@
       <dt>Connection Request User Name</dt><dd><code><%= cr.crUsuario %></code></dd>
       <dt>Connection Request Password</dt><dd><code><%= cr.crClave %></code></dd>
     </dl>
+    <% if (rechazo) { %><div class="aviso error"><%- icono('TriangleAlert') %><div>El <%= new Date(rechazo.cuando).toLocaleString('es-DO', { timeZone: 'America/Santo_Domingo', dateStyle: 'short', timeStyle: 'short' }) %> una ONU (desde <%= rechazo.ip %>) llamó al sistema con <%= rechazo.malUsuario ? 'un usuario que no es (' + (rechazo.usuario || 'vacío') + ')' : 'la clave de ACS equivocada' %> y no la dejó entrar. Ponle en su TR-069 el usuario y la clave de aquí arriba.</div></div><% } %>
     <p class="ayuda">Si la ONU no pide los de <em>Connection Request</em>, déjalos vacíos: el sistema se los pone solo la primera vez que se reporta.</p>
     <div class="aviso info"><%- icono('Info') %><div>En la parte de <strong>WAN</strong> de la ONU, la conexión PPPoE debe tener el servicio <strong>TR069_INTERNET</strong> (o TR069 marcado). Si dice solo INTERNET, la ONU no sale a buscar al sistema.</div></div>
     <p class="ayuda">Cuando la ONU se reporta, se enlaza sola al cliente por su usuario PPPoE. Si se resetea, al volver a ponerle estos datos recibe sola su PPPoE y el WiFi que se le puso desde el sistema.</p>
