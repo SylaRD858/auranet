@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS onu_lecturas (
   const cu = db.prepare('PRAGMA table_info(onus)').all().map((c) => c.name);
   if (!cu.includes('temp')) db.exec('ALTER TABLE onus ADD COLUMN temp REAL');
   if (!cu.includes('tx')) db.exec('ALTER TABLE onus ADD COLUMN tx REAL');
+  if (!cu.includes('conexion_id')) db.exec('ALTER TABLE onus ADD COLUMN conexion_id INTEGER'); // servicio del cliente: 0 = el principal, otro = cliente_conexiones.id, vacío = no se sabe
 }
 
 const BASE = '1.3.6.1.4.1.25355.3.2.6';

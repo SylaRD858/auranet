@@ -21,3 +21,11 @@ La ONU nueva queda con el cliente y entra al inventario como instalada. La vieja
 Si la ONU vieja también se reportaba por TR-069, cuando la nueva llame al sistema recibe el WiFi que tenía la vieja.
 
 Si la ONU nueva todavía no sale en la lista, espera a que la OLT la registre o toca **Leer la OLT ahora**.
+
+## De qué servicio es cada ONU
+
+Debajo del nombre de cada ONU sale su **servicio** y su **usuario PPPoE** (por ejemplo, «Casa 2 · PPPoE eucarcasa2»).
+
+- Si la ONU también se reporta por TR-069, el sistema lo deduce solo y dice «según su ONU remota».
+- Si dice **No se sabe de qué servicio es**, elígelo en la lista que sale debajo. También puedes cambiarlo ahí si quedó mal.
+- Al reemplazar una ONU, la nueva se queda con el servicio de la vieja. Al vincular otra ONU, el sistema pregunta de qué servicio es.

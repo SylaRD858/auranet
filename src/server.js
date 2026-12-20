@@ -1032,6 +1032,17 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
     .map((e) => ({ ...e, historial: ant.historialConexiones({ mac: e.mac }, 12), caidas: ant.caidas24h(e.mac) })) : [];
   const onus = tiene(req, 'olt.ver') ? db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.cliente_id = ?').all(c.id)
     .map((u) => ({ ...u, hist: olt.historial(u.id, 24) })) : [];
+  // A qué servicio (y usuario PPPoE) es cada ONU: lo marcado a mano, o lo que se deduce de su ONU remota
+  try {
+    const servs = [{ id: 0, nombre: cxs.deCliente(c.id).length ? 'Servicio principal' : 'Su servicio', pppoe: c.pppoe_usuario }, ...cxs.deCliente(c.id).map((x) => ({ id: x.id, nombre: x.nombre || 'Conexión ' + x.numero, pppoe: x.pppoe_usuario }))];
+    const deduc = onuServicioDeducido(c.id, onus);
+    for (const u of onus) {
+      const sid = u.conexion_id != null ? u.conexion_id : deduc[u.id];
+      u.servicio = sid != null ? servs.find((x) => x.id === sid) || null : null;
+      u.servicioAuto = u.conexion_id == null && sid != null;
+    }
+    res.locals.serviciosOnu = servs;
+  } catch (e) { console.error('Servicio de la ONU:', e.message); }
   // ONU sin cliente, para vincular desde la ficha
   const onusLibres = tiene(req, 'olt.gestionar') ? db.prepare(`SELECT u.id, u.pon, u.onu, u.mac, u.nombre, u.rx, u.estado, u.distancia, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id
     WHERE u.cliente_id IS NULL AND u.estado != 'no_registrada' ORDER BY o.nombre, u.pon, u.onu`).all() : [];
@@ -3539,6 +3550,32 @@ app.post('/clientes/:id/diagnostico', permiso('clientes.activar', 'routers.ver')
   res.json({ conclusion, mk: d, onus: onus.map((u) => ({ nombre: u.nombre || u.mac, olt: u.olt, estado: u.estado, rx: u.rx, cal: olt.calificar(u.rx, u.estado), visto: u.visto })), leidoOlt: rOlt.length > 0 && !errOlt.length });
 });
 
+// La ONU de la OLT y la remota (TR-069) son el mismo aparato si sus MAC casi coinciden (la del PON y la de la WAN van seguidas)
+function onuServicioDeducido(clienteId, onus) {
+  const out = {}, num = (m) => { const h = String(m || '').replace(/[^0-9a-f]/gi, ''); return h.length === 12 ? parseInt(h, 16) : null; };
+  const remotas = dbPrincipal.prepare('SELECT * FROM acs_equipos WHERE cliente_id = ? AND coalesce(empresa_id, 0) = ?').all(clienteId, empresaIdActual() || 0);
+  const macsDe = (e) => { let p = {}; try { p = JSON.parse(e.parametros || '{}'); } catch { /* nada */ }
+    return Object.entries(p).filter(([k]) => /MACAddress$/.test(k) && !/Hosts\.Host|AssociatedDevice/.test(k)).map(([, x]) => num(x && x.v)).filter((x) => x != null); };
+  for (const u of onus) {
+    const m = num(u.mac);
+    const r = m != null && remotas.find((e) => macsDe(e).some((x) => Math.abs(x - m) <= 4));
+    if (r) out[u.id] = r.conexion_id || 0;
+  }
+  // Una sola ONU y un solo servicio: no hay duda
+  if (onus.length === 1 && out[onus[0].id] == null && !cxs.deCliente(clienteId).length) out[onus[0].id] = 0;
+  return out;
+}
+app.post('/onus/:id/servicio', permiso('olt.gestionar'), (req, res) => {
+  const u = db.prepare('SELECT * FROM onus WHERE id = ?').get(req.params.id);
+  if (u && u.cliente_id) {
+    const v = req.body.servicio === '' ? null : Number(req.body.servicio);
+    if (v && !db.prepare('SELECT 1 FROM cliente_conexiones WHERE id = ? AND cliente_id = ?').get(v, u.cliente_id)) { flash(req, 'error', 'Ese servicio no es de este cliente'); return res.redirect(`/clientes/${u.cliente_id}#fibra`); }
+    db.prepare('UPDATE onus SET conexion_id = ? WHERE id = ?').run(v, u.id);
+    flash(req, 'ok', 'Listo: quedó anotado de qué servicio es esa ONU.');
+    return res.redirect(`/clientes/${u.cliente_id}#fibra`);
+  }
+  res.redirect('/clientes');
+});
 // Reemplazar la ONU de un cliente: la nueva (sin cliente) toma su lugar y la vieja va a revisión o se da de baja
 app.post('/clientes/:id/onu-reemplazar', permiso('olt.gestionar'), (req, res) => {
   const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
@@ -3551,8 +3588,9 @@ app.post('/clientes/:id/onu-reemplazar', permiso('olt.gestionar'), (req, res) =>
     if (nueva.cliente_id) throw new Error('La ONU nueva ya tiene cliente');
     const destino = req.body.destino === 'baja' ? 'baja' : 'revision', quien = req.usuario.nombre;
     const nom = (u) => `${u.nombre || u.mac} (${u.olt} · PON ${u.pon} / ONU ${u.onu})`;
-    db.prepare('UPDATE onus SET cliente_id = NULL WHERE id = ?').run(vieja.id);
-    db.prepare('UPDATE onus SET cliente_id = ? WHERE id = ?').run(c.id, nueva.id);
+    const sid = vieja.conexion_id != null ? vieja.conexion_id : onuServicioDeducido(c.id, [vieja])[vieja.id];
+    db.prepare('UPDATE onus SET cliente_id = NULL, conexion_id = NULL WHERE id = ?').run(vieja.id);
+    db.prepare('UPDATE onus SET cliente_id = ?, conexion_id = ? WHERE id = ?').run(c.id, sid ?? null, nueva.id);
     const nota = `Reemplazada por ${nueva.nombre || nueva.mac} en ${c.nombre} (${c.codigo}) el ${new Date().toLocaleDateString('es-DO')}`;
     let eqInv = null; try { eqInv = inv.retirarOnuOlt(vieja, destino, quien, nota); } catch (e) { console.error('Inventario al reemplazar ONU:', e.message); }
     // Si la vieja también se reportaba por TR-069, cuando la nueva llame se le pasa el WiFi y la vieja queda como se eligió aquí
@@ -3572,7 +3610,8 @@ app.post('/onus/:id/cliente', permiso('olt.gestionar'), (req, res) => {
   const u = db.prepare('SELECT * FROM onus WHERE id = ?').get(req.params.id);
   if (u) {
     const cid = req.body.cliente_id ? Number(req.body.cliente_id) : null;
-    db.prepare('UPDATE onus SET cliente_id = ? WHERE id = ?').run(cid, u.id);
+    const sv0 = cid && req.body.servicio !== undefined && req.body.servicio !== '' ? Number(req.body.servicio) : null;
+    db.prepare('UPDATE onus SET cliente_id = ?, conexion_id = ? WHERE id = ?').run(cid, sv0, u.id);
     registrar(cid ? 'ONU vinculada' : 'ONU desvinculada', { usuario_id: req.usuario.id, cliente_id: cid || u.cliente_id, detalle: `${u.nombre || u.mac} (PON ${u.pon} / ONU ${u.onu})` });
     flash(req, 'ok', cid ? 'ONU vinculada al cliente' : 'ONU desvinculada');
   }

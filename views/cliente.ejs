@@ -416,7 +416,13 @@
        onus.forEach((u, i) => { const k = calOnu(u.rx, u.estado); const vivo = u.estado === 'en_linea'; %>
       <div class="onu-cli" style="<%= i ? 'border-top:1px solid var(--borde);margin-top:10px;padding-top:10px' : '' %>">
         <div style="display:flex;align-items:flex-start;gap:10px">
-          <div style="flex:1"><a href="/onus/<%= u.id %>"><strong><%= u.nombre || u.mac %></strong></a><br><small class="ayuda"><%= u.olt %> · PON <%= u.pon %> / ONU <%= u.onu %><%= u.nombre ? ' · ' + u.mac : '' %></small></div>
+          <div style="flex:1"><a href="/onus/<%= u.id %>"><strong><%= u.nombre || u.mac %></strong></a><br><small class="ayuda"><%= u.olt %> · PON <%= u.pon %> / ONU <%= u.onu %><%= u.nombre ? ' · ' + u.mac : '' %></small>
+            <div class="onu-srv" style="margin-top:4px"><% if (u.servicio) { %><span class="chip activo"><%= u.servicio.nombre %></span> <% if (u.servicio.pppoe) { %><small>PPPoE <strong><%= u.servicio.pppoe %></strong></small><% } %><% if (u.servicioAuto) { %> <small class="ayuda">(según su ONU remota)</small><% } %>
+              <% } else { %><span class="chip atraso">No se sabe de qué servicio es</span><% } %>
+              <% if (puede('olt.gestionar') && (typeof serviciosOnu !== 'undefined') && (serviciosOnu.length > 1 || !u.servicio)) { %>
+              <form method="post" action="/onus/<%= u.id %>/servicio" class="enlinea" style="margin-top:4px"><select name="servicio" onchange="this.form.requestSubmit()" style="max-width:100%">
+                <option value=""<%= u.conexion_id == null ? ' selected' : '' %>><%= u.servicio ? 'Cambiar de servicio…' : 'Elegir su servicio…' %></option>
+                <% serviciosOnu.forEach((x) => { %><option value="<%= x.id %>"<%= u.conexion_id === x.id ? ' selected' : '' %>><%= x.nombre %><%= x.pppoe ? ' · PPPoE ' + x.pppoe : '' %></option><% }) %></select></form><% } %></div></div>
           <div style="text-align:right"><strong style="font-size:1.25em"><%= vivo && u.rx != null ? u.rx + ' dBm' : '—' %></strong><br><span class="chip <%= k.clase %>"><%= k.txt %></span></div>
         </div>
         <dl style="margin-top:8px">
@@ -453,6 +459,7 @@
         <input type="hidden" name="cliente_id" value="<%= c.id %>">
         <div class="campo"><label><%= onus.length ? 'Vincular otra ONU' : 'Vincular su ONU' %></label><select id="onu-libre" required><option value="">— Elegir ONU sin cliente —</option>
           <% onusLibres.forEach(u => { %><option value="<%= u.id %>"><%= u.olt %> · PON <%= u.pon %> / ONU <%= u.onu %> · <%= u.nombre || u.mac %><%= u.estado === 'en_linea' && u.rx != null ? ' · ' + u.rx + ' dBm' : (u.estado !== 'en_linea' ? ' · caída' : '') %><%= u.distancia ? ' · ' + u.distancia + ' m' : '' %></option><% }) %></select></div>
+        <% if (typeof serviciosOnu !== 'undefined' && serviciosOnu.length > 1) { %><div class="campo"><label>¿De qué servicio?</label><select name="servicio"><% serviciosOnu.forEach((x) => { %><option value="<%= x.id %>"><%= x.nombre %><%= x.pppoe ? ' · PPPoE ' + x.pppoe : '' %></option><% }) %></select></div><% } %>
         <div class="pie-form"><button class="btn peq prim"><%- icono('Link') %>Vincular</button></div>
       </form>
       <script>document.getElementById('onu-vincular-cli').addEventListener('submit', function () { this.action = '/onus/' + document.getElementById('onu-libre').value + '/cliente'; });</script>
