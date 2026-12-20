@@ -3539,6 +3539,35 @@ app.post('/clientes/:id/diagnostico', permiso('clientes.activar', 'routers.ver')
   res.json({ conclusion, mk: d, onus: onus.map((u) => ({ nombre: u.nombre || u.mac, olt: u.olt, estado: u.estado, rx: u.rx, cal: olt.calificar(u.rx, u.estado), visto: u.visto })), leidoOlt: rOlt.length > 0 && !errOlt.length });
 });
 
+// Reemplazar la ONU de un cliente: la nueva (sin cliente) toma su lugar y la vieja va a revisión o se da de baja
+app.post('/clientes/:id/onu-reemplazar', permiso('olt.gestionar'), (req, res) => {
+  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
+  if (!c) return res.redirect('/clientes');
+  try {
+    const vieja = db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.id = ?').get(Number(req.body.vieja));
+    const nueva = db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.id = ?').get(Number(req.body.nueva));
+    if (!vieja || vieja.cliente_id !== c.id) throw new Error('Esa ONU ya no es de este cliente');
+    if (!nueva) throw new Error('Elige la ONU nueva');
+    if (nueva.cliente_id) throw new Error('La ONU nueva ya tiene cliente');
+    const destino = req.body.destino === 'baja' ? 'baja' : 'revision', quien = req.usuario.nombre;
+    const nom = (u) => `${u.nombre || u.mac} (${u.olt} · PON ${u.pon} / ONU ${u.onu})`;
+    db.prepare('UPDATE onus SET cliente_id = NULL WHERE id = ?').run(vieja.id);
+    db.prepare('UPDATE onus SET cliente_id = ? WHERE id = ?').run(c.id, nueva.id);
+    const nota = `Reemplazada por ${nueva.nombre || nueva.mac} en ${c.nombre} (${c.codigo}) el ${new Date().toLocaleDateString('es-DO')}`;
+    let eqInv = null; try { eqInv = inv.retirarOnuOlt(vieja, destino, quien, nota); } catch (e) { console.error('Inventario al reemplazar ONU:', e.message); }
+    // Si la vieja también se reportaba por TR-069, cuando la nueva llame se le pasa el WiFi y la vieja queda como se eligió aquí
+    try {
+      // El inventario junta la misma ONU vista por la OLT (MAC) y por TR-069 (serie): por esa serie se sabe cuál es
+      const emp = empresaIdActual(), series = [eqInv && eqInv.serie, inv.normMac(vieja.mac) ? null : inv.normSerie(vieja.mac)].filter(Boolean);
+      for (const a of dbPrincipal.prepare('SELECT id, serie FROM acs_equipos WHERE cliente_id = ? AND coalesce(empresa_id, 0) = ?').all(c.id, emp || 0))
+        if (series.includes(inv.normSerie(a.serie))) dbPrincipal.prepare('UPDATE acs_equipos SET destino_retiro = ? WHERE id = ?').run(destino, a.id);
+    } catch { /* sin ONU remotas */ }
+    try { inv.sincronizar(); } catch { /* sin inventario */ }
+    registrar('ONU reemplazada', { usuario_id: req.usuario.id, cliente_id: c.id, detalle: `${nom(vieja)} → ${nom(nueva)}. La vieja ${destino === 'baja' ? 'se dio de baja' : 'pasó a revisión'}` });
+    flash(req, 'ok', `Listo: ahora tiene la ONU ${nueva.nombre || nueva.mac}. La vieja ${destino === 'baja' ? 'salió del inventario (dada de baja)' : 'quedó en revisión en el inventario'}.`);
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(`/clientes/${c.id}#fibra`);
+});
 app.post('/onus/:id/cliente', permiso('olt.gestionar'), (req, res) => {
   const u = db.prepare('SELECT * FROM onus WHERE id = ?').get(req.params.id);
   if (u) {
@@ -4190,6 +4219,33 @@ app.post('/clientes/:id/cargos', permiso('cargos.gestionar'), (req, res) => {
   registrar(monto < 0 ? 'Descuento agregado' : 'Cargo agregado', { cliente_id: c.id, usuario_id: req.usuario.id, detalle: `${concepto}: ${monto} ${cuando}` });
   flash(req, 'ok', `${monto < 0 ? 'Descuento' : 'Cargo'} "${concepto}" agregado: ${res.locals.dinero(Math.abs(monto))} ${cuando}. Sale en las próximas facturas.`);
   res.redirect(`/clientes/${c.id}#cargos`);
+});
+// Descuento desde la ficha: a una factura pendiente (se rebaja ya) o a la próxima factura
+app.post('/clientes/:id/descuento', permiso('cargos.gestionar'), async (req, res) => {
+  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
+  if (!c) return res.redirect('/clientes');
+  const b = req.body, concepto = String(b.concepto || '').trim().slice(0, 80) || 'Descuento';
+  const monto = Math.round(Math.abs(Number(String(b.monto || '').replace(/,/g, ''))) * 100) / 100;
+  try {
+    if (!(monto > 0)) throw new Error('Pon el monto del descuento');
+    if (b.a === 'proxima') {
+      db.prepare("INSERT INTO cargos (cliente_id, concepto, monto, tipo, creado_por, nota) VALUES (?, ?, ?, 'una_vez', ?, ?)").run(c.id, concepto, -monto, req.usuario.id, String(b.nota || '').trim() || null);
+      registrar('Descuento agregado', { cliente_id: c.id, usuario_id: req.usuario.id, detalle: `${concepto}: -${monto} en la próxima factura` });
+      flash(req, 'ok', `Descuento de ${res.locals.dinero(monto)} para la próxima factura.`);
+    } else {
+      const f0 = db.prepare('SELECT * FROM facturas WHERE id = ? AND cliente_id = ?').get(Number(b.a), c.id);
+      if (!f0) throw new Error('Elige la factura');
+      const f = fac.descontarFactura(f0.id, monto, concepto);
+      registrar('Descuento a factura', { cliente_id: c.id, usuario_id: req.usuario.id, detalle: `${f.numero}: -${monto} (${concepto})${b.nota ? ' · ' + String(b.nota).slice(0, 100) : ''}` });
+      let txt = `Descuento de ${res.locals.dinero(monto)} en la factura ${f.numero}. ${f.estado === 'pagada' ? 'Quedó pagada.' : 'Ahora debe ' + res.locals.dinero(f.monto - f.pagado) + '.'}`;
+      const cc = db.prepare('SELECT * FROM clientes WHERE id = ?').get(c.id);
+      if (cc.estado === 'suspendido' && config().reconectar_al_pagar === '1' && !fac.cumpleCorte(cc)) {
+        try { await conTimeout(sv.activarCliente(c.id, req.usuario.id, 'Reconexión: quedó al día con un descuento'), 20000); txt += ' Se reconectó.'; } catch (e) { txt += ' No se pudo reconectar: ' + e.message; }
+      }
+      flash(req, 'ok', txt);
+    }
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(`/clientes/${c.id}`);
 });
 app.post('/cargos/:id/quitar', permiso('cargos.gestionar'), (req, res) => {
   const k = db.prepare('SELECT * FROM cargos WHERE id = ?').get(req.params.id);

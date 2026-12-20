@@ -371,7 +371,21 @@ function financiar(clienteId, { cuotas, recargo = 0, usuarioId = null } = {}) {
   });
 }
 
-module.exports = { facturaOtros, esOtros, reconexionPendiente, montoReconexion, cobrarReconexion,
+// Descuento a una factura que todavía se debe: se rebaja de lo que falta pagar (no se devuelve nada de lo ya pagado)
+function descontarFactura(facturaId, monto, concepto) {
+  const f = db.prepare('SELECT * FROM facturas WHERE id = ?').get(Number(facturaId));
+  if (!f || f.estado !== 'pendiente') throw new Error('Esa factura no está pendiente');
+  const debe = plataDe(f.monto - f.pagado), m = plataDe(monto);
+  if (!(m > 0)) throw new Error('Pon el monto del descuento');
+  if (m > debe + 0.001) throw new Error(`El descuento no puede pasar de lo que debe esa factura (${debe.toFixed(2)})`);
+  const orden = (db.prepare('SELECT max(orden) o FROM factura_lineas WHERE factura_id = ?').get(f.id).o || 0) + 1;
+  db.prepare("INSERT INTO factura_lineas (factura_id, concepto, monto, tipo, orden) VALUES (?, ?, ?, 'descuento', ?)").run(f.id, String(concepto || 'Descuento').slice(0, 80), -m, orden);
+  const nuevo = plataDe(f.monto - m);
+  db.prepare('UPDATE facturas SET monto = ?, estado = ? WHERE id = ?').run(nuevo, f.pagado >= nuevo - 0.001 ? 'pagada' : 'pendiente', f.id);
+  actualizarPagadoHasta(f.cliente_id);
+  return { ...db.prepare('SELECT * FROM facturas WHERE id = ?').get(f.id), descuento: m };
+}
+module.exports = { descontarFactura, facturaOtros, esOtros, reconexionPendiente, montoReconexion, cobrarReconexion,
   lineasDe, totalDe, financiar,
   ciclo, metodoDe, metodoGeneral, generar, generarAutomatico, facturarCliente, aplicarPago, revertirPago, anularFactura,
   vencidas, paraCorte, cumpleCorte, deuda, actualizarPagadoHasta, nombrePeriodo, rangoPeriodo, hoy,

@@ -15,6 +15,7 @@
     <% if (puede('pagos.registrar') && c.estado !== 'retirado') { %><a class="btn prim" href="/pagos/nuevo?cliente=<%= c.id %>"><%- icono('Banknote') %>Registrar pago</a>
       <% if (promesa) { %><span class="chip sim" title="<%= promesa.nota || '' %>">Promete pagar el <%= fecha(promesa.hasta) %><%= promesa.monto ? ' · ' + dinero(promesa.monto) : '' %></span>
       <% } else if (deuda.n) { %><button type="button" class="btn" onclick="document.getElementById('f-promesa').hidden = !document.getElementById('f-promesa').hidden"><%- icono('CalendarClock') %>Promesa de pago</button><% } %><% } %>
+    <% if (puede('cargos.gestionar') && c.estado !== 'retirado') { %><button type="button" class="btn" onclick="const f = document.getElementById('f-descuento'); f.hidden = !f.hidden; if (!f.hidden) f.querySelector('[name=monto]').focus()"><%- icono('BadgePercent') %>Descuento</button><% } %>
     <% if (puede('clientes.editar') || puede('clientes.editar_servicio')) { %><a class="btn" href="/clientes/<%= c.id %>/editar"><%- icono('Pencil') %>Editar</a><% } %>
   </div>
 </div>
@@ -25,6 +26,18 @@
   <strong>Promesa de pago</strong> <small class="ayuda">· debe <%= dinero(deuda.t) %>. Hasta esa fecha no se corta<%= c.estado === 'suspendido' ? ', y se reconecta ahora' : '' %>.</small>
   <div class="campos" style="grid-template-columns:1fr 1fr 2fr;margin-top:8px"><div class="campo"><label>Paga el</label><input type="date" name="hasta" required></div><div class="campo"><label>Cuánto</label><input name="monto" inputmode="decimal" value="<%= Number(deuda.t).toFixed(2) %>"></div><div class="campo"><label>Nota</label><input name="nota" maxlength="200"></div></div>
   <div class="pie-form"><button class="btn prim"><%- icono('CalendarClock') %>Guardar promesa</button></div></form><% } %>
+
+<% if (puede('cargos.gestionar') && c.estado !== 'retirado') { const fpend = facturas.filter((f) => f.estado === 'pendiente').sort((a, b) => (a.vence < b.vence ? -1 : 1)); %><form id="f-descuento" hidden method="post" action="/clientes/<%= c.id %>/descuento" class="tarjeta" style="padding:12px 14px;margin:10px 0">
+  <strong>Descuento</strong> <small class="ayuda">· a una factura que debe (se rebaja ahora) o a la próxima factura.</small>
+  <div class="campos" style="grid-template-columns:1fr 1fr;margin-top:8px">
+    <div class="campo" style="grid-column:1/-1"><label>¿A qué factura?</label><select name="a">
+      <% fpend.forEach((f, i) => { %><option value="<%= f.id %>"<%= i === 0 ? ' selected' : '' %>><%= f.numero %> · <%= f.descripcion %> · debe <%= dinero(f.monto - f.pagado) %></option><% }) %>
+      <option value="proxima"<%= fpend.length ? '' : ' selected' %>>A la próxima factura</option></select></div>
+    <div class="campo"><label>Monto</label><input name="monto" inputmode="decimal" placeholder="300" required></div>
+    <div class="campo"><label>Concepto</label><input name="concepto" list="desc-conceptos" value="Descuento"><datalist id="desc-conceptos"><option value="Descuento por avería"><option value="Descuento promocional"><option value="Descuento por días sin servicio"></datalist></div>
+    <div class="campo" style="grid-column:1/-1"><label>Nota <small class="ayuda">(opcional)</small></label><input name="nota"></div>
+  </div>
+  <div class="pie-form"><button type="button" class="btn" onclick="this.form.hidden=true">Cancelar</button><button class="btn prim"><%- icono('BadgePercent') %>Aplicar descuento</button></div></form><% } %>
 
 <div class="tres">
 <div>
@@ -415,7 +428,24 @@
         <% if (u.hist.length > 1) { %><div class="ayuda" style="margin-top:6px">Señal Rx últimas 24 h</div><div class="g-onu" data-i="<%= i %>"></div><% } %>
         <div class="ayuda" style="margin-top:6px">Leída de la OLT <%= u.visto ? 'hace ' + haceOnu(u.visto) : '—' %></div>
         <form class="enlinea" method="post" action="/onus/<%= u.id %>/leer" style="margin-top:6px" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').lastChild.textContent='Leyendo la OLT…'"><button class="btn peq"><%- icono('RefreshCw') %>Leer la OLT ahora</button></form>
-        <% if (puede('olt.gestionar')) { %><form class="enlinea" method="post" action="/onus/<%= u.id %>/cliente" onsubmit="return confirm('¿Quitar esta ONU del cliente?')" style="margin-top:6px"><input type="hidden" name="cliente_id" value=""><button class="btn peq"><%- icono('Unlink') %>Desvincular</button></form><% } %>
+        <% if (puede('olt.gestionar')) { %>
+        <% if (onusLibres.length) { %><button type="button" class="btn peq prim" style="margin-top:6px" onclick="const p = document.getElementById('rz-<%= u.id %>'); p.hidden = !p.hidden"><%- icono('Repeat') %>Reemplazar esta ONU</button><% } %>
+        <span id="dv1-<%= u.id %>"><button type="button" class="btn peq" style="margin-top:6px" onclick="this.parentNode.hidden=true;document.getElementById('dv2-<%= u.id %>').hidden=false"><%- icono('Unlink') %>Desvincular</button></span>
+        <form id="dv2-<%= u.id %>" hidden class="enlinea" method="post" action="/onus/<%= u.id %>/cliente" style="margin-top:6px"><input type="hidden" name="cliente_id" value=""><small>¿Quitar esta ONU del cliente?</small> <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('dv1-<%= u.id %>').hidden=false">No</button> <button class="btn peq rojo">Sí</button></form>
+        <% if (onusLibres.length) { const mismas = onusLibres.filter((x) => x.olt === u.olt), otras = onusLibres.filter((x) => x.olt !== u.olt); %>
+        <form id="rz-<%= u.id %>" hidden method="post" action="/clientes/<%= c.id %>/onu-reemplazar" class="rz" style="margin-top:10px;padding:10px;border:1px solid var(--borde);border-radius:10px">
+          <input type="hidden" name="vieja" value="<%= u.id %>">
+          <div class="rz-1"><strong>1. Elige la ONU nueva</strong> <small class="ayuda">(las de la OLT que no tienen cliente)</small>
+            <div class="campo" style="margin-top:6px"><select name="nueva" required><option value="">— Elegir ONU sin cliente —</option>
+              <% [[u.olt, mismas], ['Otras OLT', otras]].forEach(([g, l]) => { if (!l.length) return; %><optgroup label="<%= g %>"><% l.forEach((x) => { %><option value="<%= x.id %>"><%= x.olt %> · PON <%= x.pon %> / ONU <%= x.onu %> · <%= x.nombre || x.mac %><%= x.estado === 'en_linea' && x.rx != null ? ' · ' + x.rx + ' dBm' : (x.estado !== 'en_linea' ? ' · caída' : '') %><%= x.distancia ? ' · ' + x.distancia + ' m' : '' %></option><% }) %></optgroup><% }) %></select></div>
+            <div class="pie-form"><button type="button" class="btn peq" onclick="this.form.hidden=true">Cancelar</button><button type="button" class="btn peq prim" onclick="if (!this.form.nueva.value) { this.form.nueva.focus(); return; } this.form.querySelector('.rz-1').hidden=true; this.form.querySelector('.rz-2').hidden=false; this.form.querySelector('.rz-nom').textContent = this.form.nueva.selectedOptions[0].textContent"><%- icono('Link') %>Asignar</button></div></div>
+          <div class="rz-2" hidden><div class="ayuda">ONU nueva: <strong class="rz-nom"></strong></div>
+            <strong style="display:block;margin-top:8px">2. ¿Qué hacemos con la ONU vieja (<%= u.nombre || u.mac %>)?</strong>
+            <label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:6px 0"><input type="radio" name="destino" value="revision" checked style="margin-top:3px"><span><b>A revisión</b>: queda en el inventario para probarla o repararla.</span></label>
+            <label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:6px 0"><input type="radio" name="destino" value="baja" style="margin-top:3px"><span><b>Sacarla del inventario</b>: está dañada, se da de baja.</span></label>
+            <div class="pie-form"><button type="button" class="btn peq" onclick="this.form.querySelector('.rz-2').hidden=true; this.form.querySelector('.rz-1').hidden=false">Atrás</button><button class="btn peq prim"><%- icono('Check') %>Listo, reemplazar</button></div></div>
+        </form><% } %>
+        <% } %>
       </div>
     <% }) %>
     <% if (onusLibres.length) { %>

@@ -99,6 +99,7 @@ function sincronizar() {
     if ((a.empresa_id || null) !== emp && (a.cliente_id || a.revision)) continue;
     const serie = normSerie(a.serie);
     if (a.cliente_id) {
+      if (a.destino_retiro) continue; // ya se reemplazó en la ficha: se retira cuando la ONU nueva llame
       if (!db.prepare('SELECT id FROM clientes WHERE id = ?').get(a.cliente_id)) continue;
       n += instalarDesdeRed({ tipo: 'onu', marca: a.fabricante, modelo: a.modelo || a.clase, serie, cliente_id: a.cliente_id, conexion_id: cx(a.conexion_id) ? a.conexion_id : null });
       continue;
@@ -366,5 +367,18 @@ function marcarAcs(e, revision) {
   }
 }
 
-module.exports = { usarMateriales, CATEGORIAS, gasto, totalesMes, TIPOS, ESTADOS, normSerie, normMac, sincronizar, equipos, equipo, conteo, materiales, porTecnico, movimientos, proveedores, compras, compra, precios,
+// ONU de la OLT que se le quita a un cliente al reemplazarla: a revisión o dada de baja (si no estaba en el inventario, se anota)
+function retirarOnuOlt(o, destino, quien, nota) {
+  const mac = normMac(o.mac), serie = mac ? null : normSerie(o.mac);
+  if (!mac && !serie) return null;
+  let e = buscar({ serie, mac });
+  if (!e) {
+    const id = Number(db.prepare("INSERT INTO inv_equipos (tipo, serie, mac, estado, origen, notas, actualizado) VALUES ('onu', ?, ?, 'instalado', 'red', ?, ?)").run(serie, mac, nota || null, ahora()).lastInsertRowid);
+    e = equipo(id);
+  }
+  const est = destino === 'baja' ? 'baja' : 'revision';
+  ponerEstado(e.id, { estado: est, cliente_id: null, conexion_id: null, tecnico_id: null, notas: nota || e.notas || null }, { tipo: est === 'baja' ? 'baja' : 'retiro', cliente_id: o.cliente_id || e.cliente_id || null, quien, nota });
+  return equipo(e.id);
+}
+module.exports = { retirarOnuOlt, usarMateriales, CATEGORIAS, gasto, totalesMes, TIPOS, ESTADOS, normSerie, normMac, sincronizar, equipos, equipo, conteo, materiales, porTecnico, movimientos, proveedores, compras, compra, precios,
   entrada, guardarFoto, rutaFoto, entregar, devolverMaterial, accionEquipo, mover };
