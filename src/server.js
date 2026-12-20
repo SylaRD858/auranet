@@ -3598,7 +3598,7 @@ app.post('/clientes/:id/onu-reemplazar', permiso('olt.gestionar'), (req, res) =>
     const destino = req.body.destino === 'baja' ? 'baja' : 'revision', quien = req.usuario.nombre;
     const nom = (u) => `${u.nombre || u.mac} (${u.olt} · PON ${u.pon} / ONU ${u.onu})`;
     const sid = vieja.conexion_id != null ? vieja.conexion_id : onuServicioDeducido(c.id, [vieja])[vieja.id];
-    db.prepare('UPDATE onus SET cliente_id = NULL, conexion_id = NULL WHERE id = ?').run(vieja.id);
+    db.prepare(`UPDATE onus SET cliente_id = NULL, conexion_id = NULL${destino === 'baja' ? ", estado = CASE WHEN estado = 'en_linea' THEN estado ELSE 'eliminada' END" : ''} WHERE id = ?`).run(vieja.id);
     db.prepare('UPDATE onus SET cliente_id = ?, conexion_id = ? WHERE id = ?').run(c.id, sid ?? null, nueva.id);
     const nota = `Reemplazada por ${nueva.nombre || nueva.mac} en ${c.nombre} (${c.codigo}) el ${new Date().toLocaleDateString('es-DO')}`;
     let eqInv = null; try { eqInv = inv.retirarOnuOlt(vieja, destino, quien, nota); } catch (e) { console.error('Inventario al reemplazar ONU:', e.message); }
@@ -3611,7 +3611,7 @@ app.post('/clientes/:id/onu-reemplazar', permiso('olt.gestionar'), (req, res) =>
     } catch { /* sin ONU remotas */ }
     try { inv.sincronizar(); } catch { /* sin inventario */ }
     registrar('ONU reemplazada', { usuario_id: req.usuario.id, cliente_id: c.id, detalle: `${nom(vieja)} → ${nom(nueva)}. La vieja ${destino === 'baja' ? 'se dio de baja' : 'pasó a revisión'}` });
-    flash(req, 'ok', `Listo: ahora tiene la ONU ${nueva.nombre || nueva.mac}. La vieja ${destino === 'baja' ? 'salió del inventario (dada de baja)' : 'quedó en revisión en el inventario'}.`);
+    flash(req, 'ok', `Listo: ahora tiene la ONU ${nueva.nombre || nueva.mac}. La vieja ${destino === 'baja' ? 'salió del inventario (dada de baja) y de la lista de la OLT' : 'quedó en revisión en el inventario'}.`);
   } catch (e) { flash(req, 'error', e.message); }
   res.redirect(`/clientes/${c.id}#fibra`);
 });

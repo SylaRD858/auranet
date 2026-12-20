@@ -36,3 +36,12 @@ test('quitar a mano una ONU caída; una en línea no se puede quitar', () => {
   olt.guardar(oltId, { web: true, sistema: {}, onus: [{ pon: 2, onu: 1, mac: 'AA:BB:CC:DD:EE:01', nombre: '', estado: 'en_linea', rx: -20, distancia: null }] });
   assert.strictEqual(db.prepare('SELECT estado FROM onus WHERE id = ?').get(c.id).estado, 'en_linea');
 });
+
+test('ONU dada de baja en el inventario: sale de la lista de la OLT', () => {
+  const inv = require('../src/inventario');
+  const oltId = db.prepare('SELECT id FROM olts').get().id;
+  olt.guardar(oltId, { web: true, sistema: {}, onus: [{ pon: 1, onu: 7, mac: 'E4:2D:7B:E5:8E:BF', nombre: '', estado: 'en_linea', rx: -19, distancia: null }, { pon: 2, onu: 1, mac: 'AA:BB:CC:DD:EE:01', nombre: '', estado: 'en_linea', rx: -20, distancia: null }, { pon: 4, onu: 2, mac: '11:22:33:44:55:66', nombre: '', estado: 'caida', rx: null, distancia: null }] });
+  const id = Number(db.prepare("INSERT INTO inv_equipos (tipo, mac, estado) VALUES ('onu', '11:22:33:44:55:66', 'revision')").run().lastInsertRowid);
+  inv.accionEquipo(id, 'baja', {}, 'prueba');
+  assert.strictEqual(db.prepare('SELECT estado FROM onus WHERE pon = 4').get().estado, 'eliminada');
+});

@@ -110,7 +110,7 @@ function sincronizar() {
         db.prepare("INSERT INTO inv_equipos (tipo, marca, modelo, serie, estado, origen, notas, actualizado) VALUES ('onu', ?, ?, ?, 'revision', 'red', ?, ?)").run(a.fabricante, a.modelo || a.clase, serie, a.revision_nota, ahora());
         n++;
       } else if (e.estado === 'instalado') { ponerEstado(e.id, { estado: 'revision', cliente_id: null, conexion_id: null, notas: a.revision_nota || null }, { tipo: 'retiro', cliente_id: e.cliente_id, nota: a.revision_nota || 'Retirada en un cambio de ONU: a revisión' }); n++; }
-    } else if (a.revision === 'baja' && e && e.estado !== 'baja') { ponerEstado(e.id, { estado: 'baja', cliente_id: null, conexion_id: null }, { tipo: 'baja', nota: 'Dañada (marcada en ONU remotas)' }); n++; }
+    } else if (a.revision === 'baja' && e && e.estado !== 'baja') { ponerEstado(e.id, { estado: 'baja', cliente_id: null, conexion_id: null }, { tipo: 'baja', nota: 'Dañada (marcada en ONU remotas)' }); quitarDeOlt(equipo(e.id)); n++; }
     else if (a.revision === 'reparada' && e && e.estado === 'revision') { ponerEstado(e.id, { estado: 'disponible' }, { tipo: 'disponible', nota: 'Revisada: sirve (marcada en ONU remotas)' }); n++; }
   }
   // ONU de la OLT enlazadas a clientes
@@ -337,7 +337,7 @@ function accionEquipo(id, accion, { tecnico_id, cliente_id, conexion_id, nota } 
     instalar: () => { if (!cliente_id) throw new Error('Elige el cliente'); ponerEstado(e.id, { estado: 'instalado', cliente_id, conexion_id: conexion_id || null, tecnico_id: null }, { tipo: 'instalado', cliente_id, tecnico_id: e.tecnico_id, quien, nota: nota || 'Instalado (a mano)' }); },
     retirar: () => { if (e.estado !== 'instalado') throw new Error('Ese equipo no está instalado'); ponerEstado(e.id, { estado: 'revision', cliente_id: null, conexion_id: null }, { tipo: 'retiro', cliente_id: e.cliente_id, quien, nota: nota || 'Retirado del cliente: a revisión' }); },
     sirve: () => { ponerEstado(e.id, { estado: 'disponible', cliente_id: null, conexion_id: null, tecnico_id: null }, { tipo: 'disponible', quien, nota: nota || 'Revisado: sirve' }); marcarAcs(e, 'reparada'); },
-    baja: () => { ponerEstado(e.id, { estado: 'baja', cliente_id: null, conexion_id: null, tecnico_id: null }, { tipo: 'baja', quien, nota: nota || 'Dañado: dado de baja' }); marcarAcs(e, 'baja'); },
+    baja: () => { ponerEstado(e.id, { estado: 'baja', cliente_id: null, conexion_id: null, tecnico_id: null }, { tipo: 'baja', quien, nota: nota || 'Dañado: dado de baja' }); marcarAcs(e, 'baja'); quitarDeOlt(equipo(e.id)); },
   };
   if (!A[accion]) throw new Error('Acción no válida');
   A[accion]();
@@ -358,6 +358,18 @@ function usarMateriales(items, salida, clienteId, quien, nota) {
   }
   for (const { m, q } of usar) mover({ tipo: 'uso', material_id: m.id, cantidad: q, tecnico_id: tec, cliente_id: clienteId || null, quien, nota: nota || null });
   return usar.map(({ m, q }) => ({ id: m.id, nombre: m.nombre, unidad: m.unidad, cantidad: q }));
+}
+// Una ONU dada de baja (dañada) ya no está en la red: sale de la lista de la OLT. Si vuelve a estar en línea, la OLT la muestra otra vez.
+function quitarDeOlt(e) {
+  if (e.tipo !== 'onu') return 0;
+  try {
+    const m = normMac(e.mac), s = e.serie;
+    let n = 0;
+    for (const o of db.prepare("SELECT id, mac FROM onus WHERE estado NOT IN ('en_linea', 'eliminada')").all()) {
+      if ((m && normMac(o.mac) === m) || (s && normSerie(o.mac) === s)) { db.prepare("UPDATE onus SET estado = 'eliminada', cliente_id = NULL, conexion_id = NULL WHERE id = ?").run(o.id); n++; }
+    }
+    return n;
+  } catch { return 0; } // sin OLT
 }
 // Lo marcado en el inventario se refleja en ONU remotas (y al revés lo trae sincronizar)
 function marcarAcs(e, revision) {
@@ -380,5 +392,5 @@ function retirarOnuOlt(o, destino, quien, nota) {
   ponerEstado(e.id, { estado: est, cliente_id: null, conexion_id: null, tecnico_id: null, notas: nota || e.notas || null }, { tipo: est === 'baja' ? 'baja' : 'retiro', cliente_id: o.cliente_id || e.cliente_id || null, quien, nota });
   return equipo(e.id);
 }
-module.exports = { retirarOnuOlt, usarMateriales, CATEGORIAS, gasto, totalesMes, TIPOS, ESTADOS, normSerie, normMac, sincronizar, equipos, equipo, conteo, materiales, porTecnico, movimientos, proveedores, compras, compra, precios,
+module.exports = { quitarDeOlt, retirarOnuOlt, usarMateriales, CATEGORIAS, gasto, totalesMes, TIPOS, ESTADOS, normSerie, normMac, sincronizar, equipos, equipo, conteo, materiales, porTecnico, movimientos, proveedores, compras, compra, precios,
   entrada, guardarFoto, rutaFoto, entregar, devolverMaterial, accionEquipo, mover };
