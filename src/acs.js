@@ -100,14 +100,17 @@ function resumen(e) {
       const canal = Number(v(b + 'Channel') || 0), std = String(v(b + 'Standard') || '') + String(v(b + 'OperatingFrequencyBand') || '') + String(v(b + 'X_HW_RFBand') || '');
       const cinco = canal > 14 || /5\s?G|ac|ax|^a$|5GHz/i.test(std) || /5g/i.test(v(k) || '');
       // La clave del WiFi según el fabricante: KeyPassphrase (Realtek y otros) o PreSharedKey.1.* (Huawei y clones)
-      const rutaClave = [b + 'KeyPassphrase', b + 'PreSharedKey.1.KeyPassphrase', b + 'PreSharedKey.1.PreSharedKey'].find((x) => p[x]) || b + 'KeyPassphrase';
+      // Algunas (Huawei y clones) aceptan KeyPassphrase pero guardan la clave en PreSharedKey: se manda a todas las que tenga
+      const rutasClave = [b + 'KeyPassphrase', b + 'PreSharedKey.1.KeyPassphrase', b + 'PreSharedKey.1.PreSharedKey'].filter((x) => p[x]);
+      if (!rutasClave.length) rutasClave.push(b + 'KeyPassphrase');
+      const rutaClave = rutasClave[0];
       // Encendido: depende del fabricante (Enable de la red, RadioEnabled del radio, Status, o uno propio X_..._WlanEnable)
       const ext = Object.keys(p).filter((x) => x.startsWith(b) && /^X_\w+_(Wlan|Radio|WiFi)?Enable$/i.test(x.slice(b.length)));
       const radios = Object.keys(p).map((x) => x.match(/^(InternetGatewayDevice\.LANDevice\.1\.WiFi\.Radio\.\d+\.)Enable$/)).filter(Boolean)
         .filter((x) => (/5/.test(String(v(x[1] + 'OperatingFrequencyBand') || '')) === cinco)).map((x) => x[0]);
       const rutasEnable = [b + 'Enable', b + 'RadioEnabled', ...ext, ...radios].filter((x) => p[x]);
       const apagado = rutasEnable.some((x) => esFalso(v(x))) || /disabled|down|error/i.test(String(v(b + 'Status') || ''));
-      out.wifi.push({ i: m[1], ssid: v(k), banda: cinco ? '5' : '2.4', activo: !apagado, rutasEnable, rutaSsid: k, rutaClave,
+      out.wifi.push({ i: m[1], ssid: v(k), banda: cinco ? '5' : '2.4', activo: !apagado, rutasEnable, rutaSsid: k, rutaClave, rutasClave,
         conectados: v(b + 'TotalAssociations') != null ? Number(v(b + 'TotalAssociations')) : null });
     }
     const pp = Object.keys(p).map((k) => k.match(/^(InternetGatewayDevice\.WANDevice\.1\.WANConnectionDevice\.\d+\.WANPPPConnection\.\d+\.)Username$/)).filter(Boolean)
@@ -195,7 +198,7 @@ function pendienteWifi(e) {
     if (!w) continue;
     for (const [ruta, valor] of t.valores) {
       if (ruta === w.rutaSsid) o.ssid = valor;
-      else if (ruta === w.rutaClave) o.clave = valor;
+      else if ((w.rutasClave || [w.rutaClave]).includes(ruta)) o.clave = valor;
       else if (w.rutasEnable.includes(ruta)) o.on = valor === '1' || valor === 'true';
     }
   }
@@ -219,7 +222,7 @@ function tareaWifi(e, { b24 = {}, b5 = {} }, quien) { // eslint-disable-line pre
       cambios.push(d.on ? 'encender' : 'apagar');
     }
     if (ssid && ssid !== w.ssid) { valores.push([w.rutaSsid, ssid, 'string']); cambios.push('nombre'); }
-    if (clave) { valores.push([w.rutaClave, clave, 'string']); cambios.push('clave'); }
+    if (clave) { for (const x of w.rutasClave || [w.rutaClave]) valores.push([x, clave, 'string']); cambios.push('clave'); }
     if (cambios.length) resumenTxt.push(`${nb}: ${cambios.join(', ')}`);
   }
   if (!r.wifi.length) throw new Error('Todavía no se ha leído el WiFi de este equipo. Espera a que se reporte.');
@@ -350,7 +353,7 @@ function armarCola(e, eventos) {
 // El WiFi que se sabe de un equipo: lo puesto desde AuraNet y, si no, lo que el equipo reporta (nombre y, si la deja leer, la clave)
 function wifiConocido(eq) {
   let w = {}; try { w = JSON.parse(eq.wifi_deseado || '{}'); } catch { /* nada */ }
-  const r = resumen(eq), p = leerParams(eq), clave = (x) => (x && p[x.rutaClave] && p[x.rutaClave].v) || '';
+  const r = resumen(eq), p = leerParams(eq), clave = (x) => (x && (x.rutasClave || [x.rutaClave]).map((k) => p[k] && p[k].v).find(Boolean)) || '';
   return { ssid24: w.ssid24 || (r.wifi24 && r.wifi24.ssid) || '', clave24: w.clave24 || clave(r.wifi24),
     ssid5: w.ssid5 || (r.wifi5 && r.wifi5.ssid) || '', clave5: w.clave5 || clave(r.wifi5) };
 }
@@ -363,10 +366,10 @@ function wifiDeCliente(c, base = {}) {
 function ordenWifi(e, w, que) {
   const r = resumen(e), v = [];
   if (r.wifi24 && w.ssid24 && w.ssid24 !== r.wifi24.ssid) v.push([r.wifi24.rutaSsid, w.ssid24, 'string']);
-  if (r.wifi24 && w.clave24) v.push([r.wifi24.rutaClave, w.clave24, 'string']);
+  if (r.wifi24 && w.clave24) for (const x of r.wifi24.rutasClave || [r.wifi24.rutaClave]) v.push([x, w.clave24, 'string']);
   // Si la ONU nueva solo tiene 2.4, se queda con el nombre y la clave de la 2.4
   if (r.wifi5 && (w.ssid5 || w.ssid24) && (w.ssid5 || w.ssid24 + ' 5G') !== r.wifi5.ssid) v.push([r.wifi5.rutaSsid, w.ssid5 || w.ssid24 + ' 5G', 'string']);
-  if (r.wifi5 && (w.clave5 || w.clave24)) v.push([r.wifi5.rutaClave, w.clave5 || w.clave24, 'string']);
+  if (r.wifi5 && (w.clave5 || w.clave24)) for (const x of r.wifi5.rutasClave || [r.wifi5.rutaClave]) v.push([x, w.clave5 || w.clave24, 'string']);
   if (!v.length) return null;
   try { return encolar(e.id, 'spv', { valores: v, intentos: intentosPara(e, v), grupo: 'wifi', que }, 'Sistema'); } catch { return null; }
 }
