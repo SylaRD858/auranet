@@ -29,11 +29,16 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
         <% if (t.estado !== 'en_proceso') { %><form class="enlinea" method="post" action="/tickets/<%= t.id %>/estado"><input type="hidden" name="estado" value="en_proceso"><button class="btn"><%- icono('Play') %>En proceso</button></form><% } %>
         <% if (t.estado !== 'en_espera') { %><form class="enlinea" method="post" action="/tickets/<%= t.id %>/estado"><input type="hidden" name="estado" value="en_espera"><button class="btn"><%- icono('Pause') %>Esperando al cliente</button></form><% } %>
-        <form class="enlinea" method="post" action="/tickets/<%= t.id %>/estado" onsubmit="return confirm('¿Cancelar este ticket?')"><input type="hidden" name="estado" value="cancelado"><button class="btn"><%- icono('XCircle') %>Cancelar</button></form>
+        <span id="tc1"><button type="button" class="btn" onclick="this.parentNode.hidden=true;document.getElementById('tc2').hidden=false"><%- icono('XCircle') %>Cancelar</button></span>
+        <form id="tc2" hidden class="enlinea" method="post" action="/tickets/<%= t.id %>/estado"><input type="hidden" name="estado" value="cancelado"><small>¿Cancelar este ticket?</small> <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('tc1').hidden=false">No</button> <button class="btn peq rojo">Sí, cancelar</button></form>
       </div>
       <form method="post" action="/tickets/<%= t.id %>/estado">
         <input type="hidden" name="estado" value="resuelto">
-        <div class="campo"><label>¿Qué se hizo para resolverlo?</label><textarea name="solucion" rows="2" required placeholder="Ej.: Se cambió el conector RJ45 de la antena y se realineó; señal -58 dBm"></textarea></div>
+        <% const sugeridas = ['Se cambió el conector RJ45', 'Se cambió el cable', 'Se realineó la antena', 'Se reinició el equipo', 'Se reemplazó la antena', 'Se reemplazó la ONU', 'Se reconfiguró el router del cliente', 'Se limpió el conector de fibra', 'El cliente tenía el equipo apagado'];
+           if (est && est.conectada && est.senal != null) sugeridas.push('señal ' + est.senal + ' dBm'); %>
+        <div class="campo"><label>¿Qué se hizo para resolverlo?</label><textarea id="t-sol" name="solucion" rows="2" required placeholder="Escribe o toca las frases de abajo"></textarea>
+          <div class="ayuda" style="margin-top:6px">Toca para agregar:</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px"><% sugeridas.forEach((x) => { %><button type="button" class="chip" style="border:1px solid var(--borde);cursor:pointer;font-size:13px" onclick="const t = document.getElementById('t-sol'); const v = t.value.trim(); t.value = v ? v.replace(/[.;,]?$/, '') + (/^señal/.test(this.textContent) ? '; ' : ' y ') + this.textContent.charAt(0).toLowerCase() + this.textContent.slice(1) : this.textContent; t.focus()"><%= x %></button><% }) %></div></div>
         <div class="pie-form" style="margin-top:8px"><button class="btn verde"><%- icono('CheckCircle2') %>Marcar resuelto</button></div>
       </form>
     </div></div>
