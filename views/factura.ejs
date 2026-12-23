@@ -8,6 +8,7 @@
   :root { --acento: <%= /^#[0-9a-fA-F]{6}$/.test(cfg.fac_color || '') ? cfg.fac_color : '#1f6feb' %>; }
   @page { size: letter; margin: 12mm; }
   * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   body { margin: 0; background: #e5e7eb; font: 13px/1.45 Arial, Helvetica, sans-serif; color: #1f2937; }
   .barra { display: flex; gap: 8px; justify-content: center; padding: 12px; }
   .barra button, .barra a { font: 600 14px Arial; padding: 9px 16px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #1f2937; cursor: pointer; text-decoration: none; }
@@ -15,6 +16,10 @@
   .barra .wa { background: #16a34a; border-color: #16a34a; color: #fff; }
   .barra .wa[disabled] { opacity: .6; cursor: wait; }
   .wa-aviso { max-width: 520px; margin: 0 auto 12px; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+  .hoja.capturando { zoom: 1 !important; width: 816px !important; min-height: 0; margin: 0; box-shadow: none; padding-top: calc(70px + 6mm); padding-bottom: 90px; }
+  .hoja.capturando .ola { position: absolute; left: 0; top: 0; width: 816px; height: 70px; margin: 0; }
+  .hoja.capturando .vacio-config { display: none; }
+  .hoja.capturando a { text-decoration: none; }
   .wa-aviso.error { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
   .hoja { width: 216mm; min-height: 279mm; margin: 0 auto 30px; background: #fff; padding: 0 12mm 12mm; box-shadow: 0 4px 20px rgba(0,0,0,.12); position: relative; overflow: hidden; }
   .ola { display: block; width: calc(100% + 24mm); margin: 0 -12mm 6mm; height: 70px; }
@@ -43,13 +48,13 @@
   .sello { position: absolute; top: 120px; right: 40px; transform: rotate(-14deg); border: 4px solid #16a34a; color: #16a34a; font: 800 30px Arial; padding: 4px 16px; border-radius: 8px; opacity: .75; }
   .sello.anulada { border-color: #dc2626; color: #dc2626; }
   .vacio-config { background: #fef3c7; color: #92400e; padding: 8px 10px; border-radius: 6px; font-size: 12px; }
-  @media print { body { background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; } .barra, .wa-aviso { display: none; } .hoja { zoom: 1 !important; box-shadow: none; margin: 0; width: auto; min-height: auto; padding: 0; } .ola { width: 100%; margin: 0 0 6mm; } }
+  @media print { body { background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; } .barra, .wa-aviso { display: none; } .hoja { zoom: var(--zprint, 1) !important; box-shadow: none; max-width: none !important; width: calc(192mm / var(--zprint, 1)) !important; margin: 0; width: auto; min-height: auto; padding: 0; } .ola { width: 100%; margin: 0 0 6mm; } }
   @media screen and (max-width: 860px) { .barra { flex-wrap: wrap; } }
 </style>
 </head>
 <body>
 <% if (!muestra) { %><div class="barra">
-  <button class="prim" onclick="print()">Imprimir</button>
+  <button class="prim" onclick="window.imprimirHoja ? imprimirHoja() : print()">Imprimir</button>
   <button type="button" id="wa-png" class="wa">WhatsApp (imagen)</button>
   <% if (!(typeof previa !== 'undefined' && previa) && f.id) { %><a id="pdf-dl" href="/facturas/<%= f.id %>/pdf" target="_blank" rel="noopener">Descargar PDF</a><% } %>
   <a href="<%= propio ? '/mi-cuenta' : '/clientes/' + f.cid %>">Volver</a>
@@ -157,7 +162,37 @@
   const hoja = document.querySelector('.hoja');
   const ajustar = () => { hoja.style.zoom = ''; const w = document.documentElement.clientWidth, ancho = hoja.offsetWidth + 16; hoja.style.zoom = w < ancho ? String((w - 16) / hoja.offsetWidth) : ''; };
   ajustar(); addEventListener('resize', ajustar); addEventListener('load', ajustar);
-  const imagen = () => html2canvas(document.querySelector('.hoja'), { scale: 2, backgroundColor: '#ffffff', useCORS: true, windowWidth: 1100, onclone: (d) => { const h = d.querySelector('.hoja'); h.style.zoom = '1'; h.style.boxShadow = 'none'; h.style.margin = '0'; h.style.minHeight = 'auto'; const o = d.querySelector('.ola'); if (o) { o.style.width = '100%'; o.style.margin = '0 0 6mm'; } d.querySelectorAll('.vacio-config').forEach((x) => x.remove()); d.querySelectorAll('.hoja a').forEach((x) => { x.style.textDecoration = 'none'; }); } });
+  // Al imprimir, todo en una sola hoja carta: si no cabe, se achica lo necesario
+  const unaHoja = () => {
+    const st = hoja.style, antes = [st.width, st.padding, st.minHeight];
+    st.zoom = ''; st.width = '192mm'; st.padding = '0'; st.minHeight = 'auto'; // el achique de pantalla no va al papel
+    const alto = hoja.scrollHeight, cabe = 250 * 96 / 25.4;
+    [st.width, st.padding, st.minHeight] = antes;
+    document.documentElement.style.setProperty('--zprint', alto > cabe ? (cabe / alto).toFixed(3) : '1');
+  };
+  addEventListener('beforeprint', unaHoja); addEventListener('afterprint', ajustar);
+  try { matchMedia('print').addEventListener('change', (e) => { if (e.matches) unaHoja(); }); } catch { /* navegador viejo */ }
+  window.imprimirHoja = () => { unaHoja(); print(); };
+  // Para la imagen se pone la hoja como en papel (tamaño real) mientras se dibuja, y luego vuelve como estaba
+  const imagen = async () => {
+    const y = scrollY; scrollTo(0, 0); hoja.style.zoom = ''; hoja.classList.add('capturando');
+    try {
+      const v = hoja.querySelector('.ola2'), rh = hoja.getBoundingClientRect(), rv = v && v.getBoundingClientRect();
+      const lienzo = await html2canvas(hoja, { scale: 2, backgroundColor: '#ffffff', useCORS: true, windowWidth: 1100, scrollX: 0, scrollY: 0, onclone: (d) => {
+        const color = getComputedStyle(document.documentElement).getPropertyValue('--acento').trim() || '#1f6feb';
+        d.querySelectorAll('.hoja svg [fill="var(--acento)"]').forEach((x) => x.setAttribute('fill', color));
+        d.querySelectorAll('.hoja .ola2').forEach((x) => x.remove()); // se dibuja después, encima
+      } });
+      // El adorno de abajo (html2canvas no dibuja ese SVG): se pinta como imagen en su mismo lugar
+      if (v) {
+        const k = lienzo.width / rh.width, ctx = lienzo.getContext('2d'), x0 = (rv.left - rh.left) * k, y0 = (rv.top - rh.top) * k, e = rv.width * k / 100;
+        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.beginPath(); ctx.rect(x0, y0, rv.width * k, rv.height * k); ctx.clip(); ctx.globalAlpha = 0.9;
+        for (const [cx, cy, r, col] of [[70, 70, 40, '#bfe6fb'], [85, 55, 22, '#5cc3f0'], [62, 88, 14, '#1592d6']]) { ctx.beginPath(); ctx.arc(x0 + cx * e, y0 + cy * e, r * e, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill(); }
+        ctx.restore();
+      }
+      return lienzo;
+    } finally { hoja.classList.remove('capturando'); ajustar(); scrollTo(0, y); }
+  };
   // PDF con el mismo diseño de la factura (si algo falla, se usa el PDF del servidor)
   const pdf = document.getElementById('pdf-dl');
   if (pdf && window.jspdf) pdf.addEventListener('click', async (ev) => {
