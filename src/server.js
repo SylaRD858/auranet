@@ -51,6 +51,7 @@ app.use('/static/vendor/tesseract', express.static(path.join(__dirname, '..', 'n
 app.use('/static/vendor/tesseract-core', express.static(path.join(__dirname, '..', 'node_modules', 'tesseract.js-core')));
 app.use('/static/vendor/tessdata', express.static(path.join(__dirname, '..', 'node_modules', '@tesseract.js-data', 'spa', '4.0.0')));
 app.use('/static/vendor/html2canvas', express.static(path.join(__dirname, '..', 'node_modules', 'html2canvas', 'dist')));
+app.use('/static/vendor/jspdf', express.static(path.join(__dirname, '..', 'node_modules', 'jspdf', 'dist')));
 app.use('/static/vendor/pdfjs', express.static(path.join(__dirname, '..', 'node_modules', 'pdfjs-dist', 'build')));
 app.use('/static/leaflet', express.static(path.join(__dirname, '..', 'node_modules', 'leaflet', 'dist')));
 app.get('/api/salud', (req, res) => res.json({ ok: true }));

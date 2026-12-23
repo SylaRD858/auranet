@@ -11,6 +11,9 @@ const logo = () => { try { const f = require('./empresas').archivoLogo((empresaA
 function documento(armar) {
   return new Promise((ok, mal) => {
     const doc = new PDFDocument({ size: 'LETTER', margin: 48, info: { Producer: config().nombre_empresa || 'Sistema' } });
+    // Helvetica solo tiene letras latinas: el \r de los saltos de línea salía como "Ð"
+    const texto = doc.text.bind(doc);
+    doc.text = (t, ...resto) => texto(typeof t === 'string' ? t.replace(/\r\n?/g, '\n').replace(/[\u2028\u2029]/g, '\n').replace(/[\t\u000b\u00a0]/g, ' ').replace(/[^\n\x20-\x7e\u00a1-\u00ff€•–—‘’“”…]/g, '') : t, ...resto);
     const partes = []; doc.on('data', (b) => partes.push(b)); doc.on('end', () => ok(Buffer.concat(partes))); doc.on('error', mal);
     try { armar(doc); doc.end(); } catch (e) { mal(e); }
   });

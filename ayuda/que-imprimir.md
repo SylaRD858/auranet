@@ -21,4 +21,4 @@ En la factura (donde está el botón **Imprimir**) toca **WhatsApp (imagen)**. E
 - **En el celular** se abre el menú de compartir: elige **WhatsApp** y luego el chat del cliente.
 - **En la computadora** la imagen se descarga y se copia. Se abre WhatsApp con el número del cliente: pega la imagen con **Ctrl+V** o adjunta el archivo descargado.
 
-La imagen sale igual que la factura en hoja, también si la haces desde el celular.
+La imagen sale igual que la factura en hoja, también si la haces desde el celular. En el celular la factura se ve igual que impresa, solo más pequeña, y **Descargar PDF** baja un PDF con ese mismo diseño.
