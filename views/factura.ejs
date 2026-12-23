@@ -12,6 +12,10 @@
   .barra { display: flex; gap: 8px; justify-content: center; padding: 12px; }
   .barra button, .barra a { font: 600 14px Arial; padding: 9px 16px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #1f2937; cursor: pointer; text-decoration: none; }
   .barra .prim { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+  .barra .wa { background: #16a34a; border-color: #16a34a; color: #fff; }
+  .barra .wa[disabled] { opacity: .6; cursor: wait; }
+  .wa-aviso { max-width: 520px; margin: 0 auto 12px; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+  .wa-aviso.error { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
   .hoja { width: 216mm; min-height: 279mm; margin: 0 auto 30px; background: #fff; padding: 0 12mm 12mm; box-shadow: 0 4px 20px rgba(0,0,0,.12); position: relative; overflow: hidden; }
   .ola { display: block; width: calc(100% + 24mm); margin: 0 -12mm 6mm; height: 70px; }
   .ola2 { position: absolute; right: -10px; bottom: -10px; width: 120px; opacity: .9; }
@@ -46,6 +50,7 @@
 <body>
 <% if (!muestra) { %><div class="barra">
   <button class="prim" onclick="print()">Imprimir</button>
+  <button type="button" id="wa-png" class="wa">WhatsApp (imagen)</button>
   <% if (!(typeof previa !== 'undefined' && previa) && f.id) { %><a href="/facturas/<%= f.id %>/pdf" target="_blank" rel="noopener">Descargar PDF</a><% } %>
   <a href="<%= propio ? '/mi-cuenta' : '/clientes/' + f.cid %>">Volver</a>
   <% if (typeof previa !== 'undefined' && previa) { %><span style="margin-left:auto;font-weight:600;color:#b45309">Vista previa: esta factura no existe todavía; el número se le pone al generarla.</span><% } %>
@@ -137,5 +142,38 @@
   function ajustar() { const h = document.querySelector('.hoja'); document.body.style.zoom = 1; const k = (innerWidth - 16) / h.offsetWidth; document.body.style.zoom = k < 1 ? k : 1; }
   addEventListener('resize', ajustar); ajustar();
 </script><style>body { padding-top: 8px; }</style><% } %>
+<% if (!muestra) { %><div id="wa-msg" class="wa-aviso" hidden></div>
+<script src="/static/vendor/html2canvas/html2canvas.min.js"></script>
+<script>
+(() => {
+  const btn = document.getElementById('wa-png'); if (!btn) return;
+  const msg = (t, error) => { const m = document.getElementById('wa-msg'); m.textContent = t; m.className = 'wa-aviso' + (error ? ' error' : ''); m.hidden = !t; document.querySelector('.barra').after(m); };
+  // Teléfono del cliente en formato internacional (RD: 809/829/849 → 1 + 10 dígitos)
+  const tel = (() => { const d = <%- JSON.stringify(String(f.telefono || '')).replace(/</g, '\\u003c') %>.split(/[\/,;]/)[0].replace(/\D/g, ''); return d.length === 10 ? '1' + d : d.length === 11 && d[0] === '1' ? d : d; })();
+  const texto = <%- JSON.stringify(`Factura ${f.numero} · ${f.nombre}`).replace(/</g, '\\u003c') %>;
+  const nombre = <%- JSON.stringify(`Factura-${f.numero || 'previa'}.png`.replace(/[^\w.-]+/g, '-')) %>;
+  btn.addEventListener('click', async () => {
+    btn.disabled = true; const antes = btn.textContent; btn.textContent = 'Preparando imagen…'; msg('');
+    try {
+      // Se dibuja como en computadora (ancho de hoja), aunque se esté viendo en el celular
+      const canvas = await html2canvas(document.querySelector('.hoja'), { scale: 2, backgroundColor: '#ffffff', useCORS: true, windowWidth: 1100, onclone: (d) => { const h = d.querySelector('.hoja'); h.style.boxShadow = 'none'; h.style.margin = '0'; h.style.minHeight = 'auto'; const o = d.querySelector('.ola'); if (o) { o.style.width = '100%'; o.style.margin = '0 0 6mm'; } d.querySelectorAll('.vacio-config').forEach((x) => x.remove()); d.querySelectorAll('.hoja a').forEach((x) => { x.style.textDecoration = 'none'; }); } });
+      const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/png'));
+      const archivo = new File([blob], nombre, { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+        // Celular: sale el menú de compartir; ahí se elige WhatsApp
+        try { await navigator.share({ files: [archivo], title: texto, text: texto }); } catch (e) { if (e.name !== 'AbortError') throw e; }
+      } else {
+        // Computadora: se copia la imagen (para pegarla en WhatsApp Web) y también se descarga
+        let copiada = false;
+        try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); copiada = true; } catch { /* sin permiso */ }
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        if (tel) window.open('https://wa.me/' + tel + '?text=' + encodeURIComponent(texto), '_blank', 'noopener');
+        msg(copiada ? 'Imagen copiada y descargada. En el chat de WhatsApp pégala con Ctrl+V.' : 'Imagen descargada. Adjúntala en el chat de WhatsApp.');
+      }
+    } catch (e) { msg('No se pudo hacer la imagen: ' + e.message, true); }
+    btn.disabled = false; btn.textContent = antes;
+  });
+})();
+</script><% } %>
 </body>
 </html>
