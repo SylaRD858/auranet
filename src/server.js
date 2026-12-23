@@ -155,7 +155,9 @@ app.use((req, res, next) => {
   if (req.session.staffId) {
     const u = db.prepare(`SELECT u.*, r.nombre rol, r.permisos rol_permisos, r.sistema FROM usuarios u
       JOIN roles r ON r.id = u.rol_id WHERE u.id = ? AND u.activo = 1`).get(req.session.staffId);
-    if (!u) { req.session.destroy(() => {}); return res.redirect('/login'); }
+    // al administrador que entró a otra empresa no se le compara: su usuario allá es otro
+    const claveCambio = u && req.session.claveH && !req.session.principalId && req.session.claveH !== huellaClave(u.password_hash);
+    if (!u || claveCambio) { req.session.destroy(() => {}); return res.redirect('/login'); }
     let permisos = permisosDeRol({ permisos: u.rol_permisos, sistema: u.sistema });
     if (!u.sistema && u.permisos_propios) { try { permisos = JSON.parse(u.permisos_propios).filter((p) => TODOS.includes(p)); } catch { /* usa el rol */ } }
     const set = new Set(permisos);
@@ -456,6 +458,14 @@ app.post('/registro', (req, res) => {
   } catch (e) { res.status(400).render('registro', { cerrado: false, error: e.message, v, listo: null, nuevas: sus.ajustesNuevas() }); }
 });
 
+// «Mantener la sesión en este equipo»: 60 días desde el último uso (si no se marca, 12 horas como siempre).
+// Se guarda una huella de la contraseña: si se la cambian al usuario, esas sesiones se cierran solas.
+const huellaClave = (h) => crypto.createHash('sha256').update(String(h || '')).digest('hex').slice(0, 16);
+function recordar(req, hash) {
+  if (!req.body || !req.body.recordar) return;
+  req.session.cookie.maxAge = 60 * 24 * 3600 * 1000;
+  if (hash) req.session.claveH = huellaClave(hash);
+}
 app.post('/login', (req, res) => {
   if (bloqueado(req.ip)) return res.status(429).render('login', { error: 'Demasiados intentos. Espera 15 minutos.', usuarioIngresado: '' });
   const usuario = String(req.body.usuario || '').trim();
@@ -466,6 +476,7 @@ app.post('/login', (req, res) => {
     const u = b.prepare('SELECT * FROM usuarios WHERE usuario = ? AND activo = 1 AND espejo_de IS NULL').get(usuario);
     if (u && bcrypt.compareSync(clave, u.password_hash)) {
       req.session.regenerate(() => {
+        recordar(req, u.password_hash);
         req.session.staffId = u.id;
         if (id) req.session.empresaId = id;
         conEmpresa(id, () => registrar('Inicio de sesión', { usuario_id: u.id }));
@@ -478,6 +489,7 @@ app.post('/login', (req, res) => {
     const c = po.buscarAcceso(b, usuario, clave); // teléfono, código, usuario PPPoE o cédula + PIN o su contraseña
     if (c) {
       req.session.regenerate(() => {
+        recordar(req);
         req.session.clienteId = c.id;
         if (id) req.session.empresaId = id;
         res.redirect('/mi-cuenta');

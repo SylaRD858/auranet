@@ -593,3 +593,6 @@ details.otras-empresas[open] > summary .ayuda:last-child { display: none; }
 #alarma .al-conf { display: block; margin-top: 10px; font-size: 13px; }
 #push-banner { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 14px; border-radius: 10px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; font-size: 14px; }
 #push-banner > span { flex: 1; min-width: 200px; }
+
+.login .recordar { display: flex; align-items: center; gap: 9px; margin: 0 0 16px; font-size: 14px; cursor: pointer; }
+.login .recordar input { width: 18px; height: 18px; margin: 0; flex: none; }

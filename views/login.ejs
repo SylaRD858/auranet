@@ -14,6 +14,7 @@
     <div class="campo"><label>Usuario</label><input name="usuario" value="<%= usuarioIngresado %>" autofocus autocomplete="username" required>
       <div class="ayuda">Clientes: tu cédula, código o usuario PPPoE</div></div>
     <div class="campo"><label>Contraseña</label><input name="clave" type="password" autocomplete="current-password" required></div>
+    <label class="recordar"><input type="checkbox" name="recordar" value="1"> Mantener la sesión en este equipo</label>
     <button class="btn prim">Entrar</button>
     <% if (typeof registroAbierto === 'function' && registroAbierto()) { %><p class="ayuda" style="text-align:center;margin:14px 0 0">¿Tienes un WISP o ISP? <a href="/registro">Pruébalo gratis</a></p><% } %>
   </form>
