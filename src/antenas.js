@@ -50,6 +50,7 @@ db.exec('CREATE INDEX IF NOT EXISTS estacion_eventos_ant ON estacion_eventos (an
   const cols = db.prepare('PRAGMA table_info(estaciones)').all().map((c) => c.name);
   if (!cols.includes('enlace')) db.exec('ALTER TABLE estaciones ADD COLUMN enlace INTEGER'); // calidad del enlace (en AC, en lugar del CCQ)
   if (!cols.includes('lan')) db.exec('ALTER TABLE estaciones ADD COLUMN lan TEXT');
+  if (!cols.includes('lan_visto')) db.exec('ALTER TABLE estaciones ADD COLUMN lan_visto INTEGER');
   if (!cols.includes('modelo')) db.exec('ALTER TABLE estaciones ADD COLUMN modelo TEXT');
   for (const c of ['cap_bajada REAL', 'cap_subida REAL', 'bytes_bajada INTEGER', 'bytes_subida INTEGER', 'bytes_ts INTEGER', 'bps_bajada INTEGER', 'bps_subida INTEGER']) {
     if (!cols.includes(c.split(' ')[0])) db.exec(`ALTER TABLE estaciones ADD COLUMN ${c}`);
@@ -183,7 +184,7 @@ function guardarEstaciones(antenaId, lista, t) {
     VALUES (@antena_id, @mac, @nombre, @ip, @senal, @senal_remota, @ccq, @enlace, @calidad, @distancia, @tx, @rx, @lan, @modelo, 1, @visto)
     ON CONFLICT(mac) DO UPDATE SET antena_id = excluded.antena_id, nombre = excluded.nombre, ip = COALESCE(NULLIF(excluded.ip, ''), ip),
       senal = excluded.senal, senal_remota = excluded.senal_remota, ccq = excluded.ccq, enlace = excluded.enlace, calidad = excluded.calidad, distancia = excluded.distancia,
-      tx = excluded.tx, rx = excluded.rx, lan = COALESCE(excluded.lan, lan), modelo = COALESCE(excluded.modelo, modelo), conectada = 1, visto = excluded.visto`);
+      tx = excluded.tx, rx = excluded.rx, lan = COALESCE(excluded.lan, lan), lan_visto = CASE WHEN excluded.lan IS NOT NULL THEN excluded.visto ELSE lan_visto END, modelo = COALESCE(excluded.modelo, modelo), conectada = 1, visto = excluded.visto`);
   const macs = [];
   const prev = db.prepare('SELECT bytes_bajada, bytes_subida, bytes_ts, conectada, antena_id, cliente_id FROM estaciones WHERE mac = ?');
   const evento = db.prepare('INSERT INTO estacion_eventos (antena_id, mac, cliente_id, tipo, ts, senal) VALUES (?, ?, ?, ?, ?, ?)');
@@ -285,7 +286,24 @@ async function reiniciar(id) {
 
 // Reinicia la antena de un cliente (CPE): abre un acceso temporal por el router del AP y entra con las
 // claves guardadas en Configuración (una para M5/airOS 6 y otra para AC/airOS 8); al terminar quita el acceso.
-async function reiniciarEstacion(estacionId, { config, mk }) {
+const reiniciarEstacion = (estacionId, deps) => conCpe(estacionId, deps, (des, u, c) => air.reiniciar(des, u, c));
+// Leer la antena del cliente: primero su AP (sin tocar nada); si el AP no dice cómo está su LAN, se lee el equipo mismo
+// por el mismo acceso temporal que usa Reiniciar
+async function leerEstacion(estacionId, deps) {
+  const e0 = db.prepare('SELECT * FROM estaciones WHERE id = ?').get(estacionId);
+  if (!e0) throw new Error('Equipo no encontrado');
+  let ap = null;
+  try { ap = await leerAntena(e0.antena_id); } catch (er) { ap = { error: er.message }; }
+  const e = db.prepare('SELECT * FROM estaciones WHERE id = ?').get(estacionId);
+  if (!e.conectada) return { e, ap, directo: false, aviso: 'El AP no lo ve conectado ahora' };
+  if (ap && !ap.error && e.visto >= ahora() - 120 && e.lan_visto && e.lan_visto >= ahora() - 120) return { e, ap, directo: false };
+  try {
+    const d = await conCpe(estacionId, deps, (des, u, c) => air.leer(des, u, c));
+    if (d && d.lan) db.prepare('UPDATE estaciones SET lan = ?, lan_visto = ? WHERE id = ?').run(d.lan.length ? JSON.stringify(d.lan) : null, ahora(), estacionId);
+    return { e: db.prepare('SELECT * FROM estaciones WHERE id = ?').get(estacionId), ap, directo: true };
+  } catch (er) { return { e, ap, directo: false, aviso: er.message }; }
+}
+async function conCpe(estacionId, { config, mk }, accion) {
   const e = db.prepare('SELECT * FROM estaciones WHERE id = ?').get(estacionId);
   if (!e) throw new Error('Equipo no encontrado');
   if (!e.ip) throw new Error('El equipo no reporta su IP en el AP; no se puede llegar a él');
@@ -308,8 +326,8 @@ async function reiniciarEstacion(estacionId, { config, mk }) {
       }
       for (const clave of claves) {
         try {
-          await air.reiniciar({ host: router.vpn_ip || router.host, port: puerto_nat, proto }, usuario, clave);
-          return { equipo: e.nombre || e.mac, ip: e.ip };
+          const r = await accion({ host: router.vpn_ip || router.host, port: puerto_nat, proto }, usuario, clave);
+          return r && typeof r === 'object' && !Array.isArray(r) && r.modo !== undefined ? r : { equipo: e.nombre || e.mac, ip: e.ip, ...(r && typeof r === 'object' ? r : {}) };
         } catch (er) {
           ultimo = er;
           if (!/incorrect|sesión|permisos/i.test(er.message)) break; // no responde por este puerto: probar el otro
@@ -333,4 +351,4 @@ function zonasDe(a) {
 const visible = (a, zonas) => !zonas || [...zonasDe(a)].some((z) => zonas.includes(z));
 
 const crudos = new Map();
-module.exports = { historialConexiones, caidas24h, rolDeEquipo, reiniciarEstacion, reiniciar, vivo, zonasDe, visible, leerLan, crudos, guardarEstaciones, sugerirCliente, vincular, estacionesDe, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };
+module.exports = { leerEstacion, historialConexiones, caidas24h, rolDeEquipo, reiniciarEstacion, reiniciar, vivo, zonasDe, visible, leerLan, crudos, guardarEstaciones, sugerirCliente, vincular, estacionesDe, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };

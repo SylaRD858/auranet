@@ -2637,6 +2637,18 @@ app.post('/antenas/:id/reiniciar', permiso('antenas.reiniciar'), async (req, res
   } catch (e) { flash(req, 'error', `No se pudo reiniciar ${a.nombre}: ${e.message}`); }
   volver(req, res, `/antenas/${a.id}`);
 });
+app.post('/estaciones/:id/leer', permiso('antenas.ver'), async (req, res) => {
+  const e0 = db.prepare('SELECT e.*, a.router_id FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.id = ?').get(req.params.id);
+  if (!e0) return res.redirect('/antenas');
+  if (!routerOk(req, e0.router_id)) { flash(req, 'error', 'No tienes acceso a este equipo'); return volver(req, res, '/antenas'); }
+  try {
+    const r = await conTimeout(ant.leerEstacion(e0.id, { config, mk }), 60000);
+    const lan = ant.leerLan(r.e.lan), txtLan = lan.length ? lan.map((p) => (p.conectado ? `LAN ${p.velocidad || ''}${p.velocidad ? ' Mbps' : ''} conectado` : 'LAN desconectado')).join(', ') : 'sin datos del LAN';
+    if (!r.e.conectada) flash(req, 'error', `${r.e.nombre || r.e.mac}: el AP no lo ve conectado ahora.${r.ap && r.ap.error ? ' (' + r.ap.error + ')' : ''}`);
+    else flash(req, r.aviso && !r.directo ? 'error' : 'ok', `Leída ahora: señal ${r.e.senal ?? '—'} dBm · ${txtLan}${r.aviso && !r.directo ? `. No se pudo leer la antena del cliente directamente: ${r.aviso}` : ''}`);
+  } catch (er) { flash(req, 'error', `No se pudo leer ${e0.nombre || e0.mac}: ${er.message}`); }
+  volver(req, res, e0.cliente_id && /\/clientes\//.test(req.get('referer') || '') ? `/clientes/${e0.cliente_id}` : `/antenas/${e0.antena_id}`);
+});
 app.post('/estaciones/:id/reiniciar', permiso('antenas.reiniciar'), async (req, res) => {
   const e = db.prepare('SELECT e.*, a.router_id, a.zona_id, a.zonas_extra, a.cliente_id ap_cliente FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.id = ?').get(req.params.id);
   if (!e) return res.redirect('/antenas');
