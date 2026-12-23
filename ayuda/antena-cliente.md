@@ -1,4 +1,11 @@
-
+---
+titulo: Leer ahora la antena del cliente
+resumen: Actualizar al momento la señal y el LAN de la antena de un cliente desde su ficha.
+grupo: Red y equipos
+para: tecnicos, admin
+rutas: /clientes, /antenas
+orden: 6
+---
 ## Leer ahora la antena del cliente
 
 En la ficha del cliente, en la tarjeta **Antena**, toca **Leer ahora** para que el estado se actualice al momento. Por ejemplo, después de arreglar un cable, para que deje de decir «LAN desconectado».
