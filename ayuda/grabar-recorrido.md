@@ -14,3 +14,9 @@ En el panel de Fibra toca **Grabar recorrido con el GPS**. Dale permiso de ubica
 4. **Terminar**: eliges el tipo de fibra y se guarda el cable con todo lo que marcaste.
 
 > La pantalla se queda encendida mientras grabas. Hazlo al aire libre: bajo techo el GPS no es preciso.
+
+## El GPS antes de grabar
+
+Al abrir el mapa sale siempre tu ubicación: un **punto azul**, con un círculo que muestra qué tan preciso está el GPS. Así el GPS ya está listo cuando vas a grabar.
+
+Al tocar **Grabar**, el sistema espera a que el GPS esté preciso y quieto antes de poner el primer punto. Mientras tanto, la barra dice «Esperando que el GPS se quede quieto…»: quédate en el punto de inicio unos segundos. Así no se graban los saltos que da el GPS al calibrarse. Durante el recorrido también se ignoran los saltos imposibles.

@@ -85,12 +85,27 @@
   // Botón "dónde estoy" para el técnico en la calle
   const Yo = L.Control.extend({ options: { position: 'topleft' }, onAdd() {
     const b = L.DomUtil.create('a', 'leaflet-bar'); b.href = '#'; b.title = 'Dónde estoy'; b.innerHTML = ICON_LOC; b.style.cssText = 'display:grid;place-items:center;width:34px;height:34px;background:#fff';
-    L.DomEvent.on(b, 'click', (e) => { L.DomEvent.preventDefault(e); mapa.locate({ setView: true, maxZoom: 17, enableHighAccuracy: true }); }); return b; } });
+    L.DomEvent.on(b, 'click', (e) => { L.DomEvent.preventDefault(e); centrarEnMi = true; if (window.miUbicacion) { mapa.setView(window.miUbicacion.ll, Math.max(mapa.getZoom(), 17)); centrarEnMi = false; } else empezarGps(true); }); return b; } });
   const ICON_LOC = <%- json(icono('LocateFixed')) %>;
   mapa.addControl(new Yo());
-  let yoMarca = null;
-  mapa.on('locationfound', (e) => { if (yoMarca) yoMarca.remove(); yoMarca = L.circleMarker(e.latlng, { radius: 8, color: '#fff', weight: 3, fillColor: '#1f6feb', fillOpacity: 1 }).addTo(mapa).bindTooltip('Tú estás aquí'); });
-  mapa.on('locationerror', () => alert('No se pudo obtener tu ubicación. Revisa el permiso de ubicación del navegador.'));
+  // Tu ubicación siempre en el mapa (punto azul con su margen de error). Así el GPS ya está listo cuando se graba un recorrido.
+  let yoMarca = null, yoCirculo = null, centrarEnMi = false, gpsId = null;
+  function empezarGps(avisarError) {
+    if (!navigator.geolocation) { if (avisarError) alert('Este equipo no da la ubicación'); return; }
+    if (gpsId != null) return;
+    gpsId = navigator.geolocation.watchPosition((p) => {
+      const ll = L.latLng(p.coords.latitude, p.coords.longitude), prec = p.coords.accuracy;
+      window.miUbicacion = { ll, prec, t: Date.now() };
+      if (!yoMarca) {
+        yoCirculo = L.circle(ll, { radius: prec, color: '#1f6feb', weight: 1, fillColor: '#1f6feb', fillOpacity: 0.12, interactive: false }).addTo(mapa);
+        yoMarca = L.circleMarker(ll, { radius: 8, color: '#fff', weight: 3, fillColor: '#1f6feb', fillOpacity: 1 }).addTo(mapa).bindTooltip('Tú estás aquí');
+      } else { yoMarca.setLatLng(ll); yoCirculo.setLatLng(ll).setRadius(prec); }
+      if (centrarEnMi) { centrarEnMi = false; mapa.setView(ll, Math.max(mapa.getZoom(), 17)); }
+      window.dispatchEvent(new CustomEvent('mi-ubicacion', { detail: window.miUbicacion }));
+    }, (e) => { gpsId = null; if (avisarError || centrarEnMi) { centrarEnMi = false; alert(e.code === 1 ? 'No diste permiso de ubicación. Actívalo en el navegador para ver dónde estás.' : 'No se pudo obtener tu ubicación: sal a un lugar abierto.'); } },
+    { enableHighAccuracy: true, maximumAge: 3000, timeout: 30000 });
+  }
+  empezarGps(false);
 
   const capas = { activo: L.layerGroup(), moroso: L.layerGroup(), suspendido: L.layerGroup(), antenas: L.layerGroup(), lineas: L.layerGroup(), routers: L.layerGroup(), olts: L.layerGroup() };
   Object.values(capas).forEach((c) => c.addTo(mapa));

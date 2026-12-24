@@ -394,13 +394,25 @@
     const pts = [], marcasG = [], linea = L.polyline([], { color: '#d64545', weight: 5 }).addTo(mapa), capaM = L.layerGroup().addTo(mapa);
     let pausa = false, yo = null, prec = null, wake = null;
     try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then((w) => (wake = w)).catch(() => {}); } catch {}
-    const act = () => barraTxt((pausa ? '⏸ En pausa · ' : '● Grabando · ') + metros(largo(pts)) + (prec != null ? ' · GPS ±' + Math.round(prec) + ' m' : ' · buscando GPS…') + (marcasG.length ? ' · ' + marcasG.length + ' marcas' : ''));
+    const act = () => barraTxt(!pts.length ? (prec != null ? '◌ Esperando que el GPS se quede quieto (±' + Math.round(prec) + ' m)… quédate en el punto de inicio' : '◌ Buscando GPS…')
+      : (pausa ? '⏸ En pausa · ' : '● Grabando · ') + metros(largo(pts)) + (prec != null ? ' · GPS ±' + Math.round(prec) + ' m' : '') + (marcasG.length ? ' · ' + marcasG.length + ' marcas' : ''));
+    // El GPS "se calibra" al arrancar y salta de un lado a otro: el recorrido empieza cuando ya está preciso y quieto,
+    // y se ignoran los saltos imposibles (más rápido que un vehículo)
+    let estable = 0, ultimo = null;
     const id = navigator.geolocation.watchPosition((p) => {
-      const ll = [p.coords.latitude, p.coords.longitude]; prec = p.coords.accuracy;
+      const ll = [p.coords.latitude, p.coords.longitude], t = Date.now(); prec = p.coords.accuracy;
       if (yo) yo.setLatLng(ll); else yo = L.circleMarker(ll, { radius: 8, color: '#fff', weight: 3, fillColor: '#d64545', fillOpacity: 1 }).addTo(mapa);
-      if (!pausa && prec <= 35 && (!pts.length || dist(pts[pts.length - 1], ll) >= 4)) { pts.push(ll); linea.setLatLngs(pts); if (pts.length === 1) mapa.setView(ll, 18); else mapa.panTo(ll); }
+      const salto = ultimo && dist(ultimo.ll, ll) / Math.max(1, (t - ultimo.t) / 1000) > 40;
+      if (!pts.length) {
+        if (prec <= 20 && ultimo && dist(ultimo.ll, ll) <= Math.max(6, prec / 2)) estable++; else estable = 0;
+        ultimo = { ll, t };
+        if (!pausa && estable >= 2) { pts.push(ll); linea.setLatLngs(pts); mapa.setView(ll, 18); }
+      } else if (!salto) {
+        ultimo = { ll, t };
+        if (!pausa && prec <= 35 && dist(pts[pts.length - 1], ll) >= 4) { pts.push(ll); linea.setLatLngs(pts); mapa.panTo(ll); }
+      }
       act();
-    }, (e) => barraTxt('GPS: ' + e.message), { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+    }, (e) => barraTxt('GPS: ' + e.message), { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
     const marcar = () => elegirTipo((t) => { const ll = pts.length ? pts[pts.length - 1] : (yo && [yo.getLatLng().lat, yo.getLatLng().lng]); if (!ll) return avisar('Todavía no hay señal de GPS');
       marcasG.push({ tipo: t, lat: ll[0], lng: ll[1], nombre: D.TIPOS[t] + ' ' + (marcasG.filter((m) => m.tipo === t).length + 1) }); L.marker(ll, { icon: icono({ tipo: t }) }).addTo(capaM); act(); }, '¿Qué hay aquí?');
     barra('● Buscando GPS…', [['Marcar aquí', marcar], ['Pausar', (ev) => { pausa = !pausa; ev.target.textContent = pausa ? 'Seguir' : 'Pausar'; act(); }], ['Terminar', () => {

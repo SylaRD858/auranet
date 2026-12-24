@@ -1911,6 +1911,7 @@ function leerAntenaForm(b) {
     usuario: String(b.usuario || '').trim() || 'ubnt', router_id: b.router_id ? Number(b.router_id) : null,
     acceso: b.acceso === 'directa' ? 'directa' : 'nat', cliente_id: b.cliente_id ? Number(b.cliente_id) : null,
     zona_id: b.zona_id ? Number(b.zona_id) : null, notas: String(b.notas || '').trim() || null,
+    altura_equipo: b.altura_equipo !== undefined && String(b.altura_equipo).trim() !== '' && isFinite(Number(b.altura_equipo)) ? Math.max(0, Math.min(200, Number(b.altura_equipo))) : null,
     zonas_extra: (() => { const z = [].concat(b.zonas_extra || []).map(Number).filter(Boolean); return z.length ? JSON.stringify(z) : null; })(),
     enlace_id: b.enlace_id ? Number(b.enlace_id) : null,
     ...coords(b),
@@ -1951,14 +1952,14 @@ app.post('/antenas', permiso('antenas.gestionar'), async (req, res) => {
     if (d.acceso === 'nat' && !d.router_id) throw new Error('Elige el router por el que se llega a la antena');
     let id = b.id ? Number(b.id) : null;
     const antes = id ? db.prepare('SELECT * FROM antenas WHERE id = ?').get(id) : null;
-    const cols = 'nombre=@nombre, tipo=@tipo, ip=@ip, puerto_web=@puerto_web, protocolo=@protocolo, usuario=@usuario, router_id=@router_id, acceso=@acceso, cliente_id=@cliente_id, zona_id=@zona_id, notas=@notas, zonas_extra=@zonas_extra, enlace_id=@enlace_id, lat=@lat, lng=@lng';
+    const cols = 'nombre=@nombre, tipo=@tipo, ip=@ip, puerto_web=@puerto_web, protocolo=@protocolo, usuario=@usuario, router_id=@router_id, acceso=@acceso, cliente_id=@cliente_id, zona_id=@zona_id, notas=@notas, altura_equipo=@altura_equipo, zonas_extra=@zonas_extra, enlace_id=@enlace_id, lat=@lat, lng=@lng';
     if (id) {
       if (antes.router_id !== d.router_id || antes.acceso !== d.acceso) await ant.quitarAcceso(antes);
       db.prepare(`UPDATE antenas SET ${cols} WHERE id=@id`).run({ ...d, id });
       if (b.clave) db.prepare('UPDATE antenas SET clave = ? WHERE id = ?').run(b.clave, id);
     } else {
-      id = Number(db.prepare(`INSERT INTO antenas (nombre, tipo, ip, puerto_web, protocolo, usuario, clave, router_id, acceso, cliente_id, zona_id, notas, zonas_extra, enlace_id, lat, lng)
-        VALUES (@nombre,@tipo,@ip,@puerto_web,@protocolo,@usuario,@clave,@router_id,@acceso,@cliente_id,@zona_id,@notas,@zonas_extra,@enlace_id,@lat,@lng)`).run({ ...d, clave: b.clave || '' }).lastInsertRowid);
+      id = Number(db.prepare(`INSERT INTO antenas (nombre, tipo, ip, puerto_web, protocolo, usuario, clave, router_id, acceso, cliente_id, zona_id, notas, altura_equipo, zonas_extra, enlace_id, lat, lng)
+        VALUES (@nombre,@tipo,@ip,@puerto_web,@protocolo,@usuario,@clave,@router_id,@acceso,@cliente_id,@zona_id,@notas,@altura_equipo,@zonas_extra,@enlace_id,@lat,@lng)`).run({ ...d, clave: b.clave || '' }).lastInsertRowid);
     }
     registrar(b.id ? 'Antena editada' : 'Antena agregada', { usuario_id: req.usuario.id, cliente_id: d.cliente_id, detalle: `${d.nombre} (${d.ip})` });
     if (!empresaActual() && 'compartir_form' in b) {
@@ -2991,7 +2992,7 @@ app.get('/mapa/datos', permiso('mapa.ver'), (req, res) => {
       (SELECT COUNT(*) FROM facturas f WHERE f.cliente_id = c.id AND f.estado = 'pendiente' AND f.vence < ?) vencidas, x.id cx
     FROM cliente_conexiones x JOIN clientes c ON c.id = x.cliente_id LEFT JOIN planes p ON p.id = x.plan_id
     WHERE x.estado != 'retirado' AND c.estado != 'retirado' AND x.lat IS NOT NULL ${zonaSql(req)}`).all(hoy));
-  const antenas = db.prepare(`SELECT a.id, a.nombre, a.tipo, a.ip, a.lat, a.lng, a.zona_id, a.router_id, a.cliente_id, a.enlace_id, a.error, a.zonas_extra, a.modelo, a.torre_id,
+  const antenas = db.prepare(`SELECT a.id, a.nombre, a.tipo, a.ip, a.lat, a.lng, a.altura_equipo, a.zona_id, a.router_id, a.cliente_id, a.enlace_id, a.error, a.zonas_extra, a.modelo, a.torre_id,
       (SELECT COUNT(*) FROM estaciones s WHERE s.antena_id = a.id AND s.conectada = 1) conectados, a.ultima FROM antenas a`).all()
     .filter((a) => ant.visible(a, req.zonas))
     .map((a) => { let d = {}; try { d = JSON.parse(a.ultima || '{}'); } catch { /* nada */ } delete a.ultima; delete a.zonas_extra;
@@ -3054,6 +3055,10 @@ app.post('/fibra/splitters', permiso('fibra.gestionar'), express.json(), fibraJs
 app.post('/fibra/splitters/:id/mover', permiso('fibra.gestionar'), express.json(), fibraJson((req) => { fib.moverSplitterCaja(req.params.id, req.body.dir); }));
 app.post('/fibra/splitters/:id/borrar', permiso('fibra.gestionar'), fibraJson((req) => { fib.borrarSplitterCaja(req.params.id); }));
 app.post('/fibra/nap/:id/puerto', permiso('fibra.gestionar'), express.json(), fibraJson((req) => ({ cliente: fib.ponerEnPuerto(req.params.id, req.body.puerto, req.body.cliente) })));
+app.get('/mapa/altitud', permiso('mapa.ver'), async (req, res) => {
+  const pts = String(req.query.p || '').split('|').slice(0, 300).map((x) => x.split(',').map(Number)).filter((x) => x.length === 2 && x.every(isFinite));
+  res.json({ metros: await require('./altitud').de(pts) });
+});
 app.post('/mapa/ubicar', permiso('mapa.ubicar'), (req, res) => {
   const tabla = TABLAS_MAPA[req.body.tipo], id = Number(req.body.id);
   if (!tabla || !id) return res.status(400).json({ error: 'Datos incompletos' });

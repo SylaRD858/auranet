@@ -115,13 +115,26 @@
   fetch('/mapa/datos').then((r) => r.json()).then((d) => {
     const sinUbic = d.antenas.filter((a) => a.tipo !== 'cpe' && (a.lat == null || a.lng == null)).length;
     torres = d.antenas.filter((a) => a.tipo !== 'cpe' && a.lat != null && a.lng != null)
-      .map((a) => ({ id: 'a' + a.id, nombre: a.nombre, tipo: a.tipo === 'ap' ? 'AP' : 'Enlace', lat: a.lat, lng: a.lng, caido: !!a.error, conectados: a.conectados }));
+      .map((a) => ({ id: 'a' + a.id, nombre: a.nombre, tipo: a.tipo === 'ap' ? 'AP' : 'Enlace', lat: a.lat, lng: a.lng, caido: !!a.error, conectados: a.conectados, hEquipo: a.altura_equipo }));
     for (const r of d.routers) if (r.lat != null && r.lng != null) torres.push({ id: 'r' + r.id, nombre: r.nombre, tipo: 'Router', lat: r.lat, lng: r.lng });
+    alturasTorres();
     if (sinUbic) $('sin-ubic').textContent = sinUbic + ' antena(s) no tienen ubicación en el mapa y no se mostrarán. Ponles la ubicación en Mapa.';
     if (!torres.length) $('sin-ubic').textContent = 'Ninguna antena tiene ubicación en el mapa todavía. Ponlas primero en Mapa → Ubicar.';
     pintarLista();
   }).catch(() => estado('No se pudieron cargar las antenas', true));
 
+  // Altura del terreno (metros sobre el mar) de cada antena y la tuya: una antena en una loma se ve más arriba
+  // Primero el servidor (la guarda); si no pudo, el teléfono le pregunta directo al servicio gratis
+  const directo = (pts) => fetch('https://api.open-meteo.com/v1/elevation?latitude=' + pts.map((p) => p.lat.toFixed(5)).join(',') + '&longitude=' + pts.map((p) => p.lng.toFixed(5)).join(',')).then((r) => r.json()).then((j) => j.elevation || []).catch(() => []);
+  const altitud = (pts) => fetch('/mapa/altitud?p=' + pts.map((p) => p.lat.toFixed(5) + ',' + p.lng.toFixed(5)).join('|')).then((r) => r.json()).then((j) => j.metros || []).catch(() => [])
+    .then((m) => (m.length === pts.length && m.every((x) => x != null) ? m : directo(pts).then((d) => pts.map((_, i) => m[i] ?? d[i] ?? null))));
+  function alturasTorres() { if (torres.length) altitud(torres).then((m) => torres.forEach((t, i) => { if (m[i] != null) t.alt = m[i]; })); }
+  let altYoEn = null;
+  function alturaYo() {
+    if (!yo || (altYoEn && distancia(altYoEn, yo) < 40)) return;
+    altYoEn = { lat: yo.lat, lng: yo.lng };
+    altitud([yo]).then((m) => { if (m[0] != null && yo) yo.alt = m[0]; });
+  }
   function estado(t, mal) { $('estado').innerHTML = t ? '<span class="' + (mal ? 'mal' : '') + '">' + t + '</span>' : ''; }
 
   // ---- arranque (los permisos piden un toque del usuario, sobre todo en iPhone) ----
@@ -142,7 +155,7 @@
     // GPS también desde el toque (así iOS muestra su pregunta).
     if (navigator.geolocation) {
       navigator.geolocation.watchPosition((p) => {
-        yo = { lat: p.coords.latitude, lng: p.coords.longitude, prec: p.coords.accuracy };
+        yo = { lat: p.coords.latitude, lng: p.coords.longitude, prec: p.coords.accuracy, alt: yo && yo.alt }; alturaYo();
         $('precision').textContent = 'GPS ±' + Math.round(yo.prec) + ' m';
         if (yo.prec > 60) estado('GPS impreciso (±' + Math.round(yo.prec) + ' m): sal a un lugar abierto y espera un momento', true); else if (/GPS|ubicación/.test($('estado').textContent)) estado('');
         if (!sel && torres.length) sel = masCercana();
@@ -208,7 +221,8 @@
       b.className = t.id === sel ? 'sel' : '';
       b.innerHTML = '<strong></strong><small></small>';
       b.querySelector('strong').textContent = t.nombre;
-      b.querySelector('small').textContent = t.tipo + (d != null ? ' · ' + dist(d) + ' · ' + Math.round(azimut(yo, t)) + '° ' + cardinal(azimut(yo, t)) : '');
+      const ang = t.elev != null && Math.abs(t.elev) >= 1 ? ' · ' + (t.elev > 0 ? '↑ ' : '↓ ') + Math.round(Math.abs(t.elev)) + '° ' + (t.elev > 0 ? 'hacia arriba' : 'hacia abajo') : '';
+      b.querySelector('small').textContent = t.tipo + (d != null ? ' · ' + dist(d) + ' · ' + Math.round(azimut(yo, t)) + '° ' + cardinal(azimut(yo, t)) + ang : '');
       b.onclick = () => { sel = t.id; vibro = false; pintarLista(); };
       l.appendChild(b);
     }
@@ -239,7 +253,9 @@
       }
       if (!yo || r == null) { m.style.opacity = 0; continue; }
       const d = distancia(yo, t), az = azimut(yo, t), dx = dif(az, r);
-      const elev = gra(Math.atan2(ALTURA_TORRE - 1.5, Math.max(d, 1)));
+      // Ángulo hacia arriba: lo alto del equipo (terreno + torre) menos lo alto de tu mano (terreno + 1.5 m)
+      const sube = (t.alt != null && yo.alt != null ? t.alt - yo.alt : 0) + (t.hEquipo != null ? t.hEquipo : ALTURA_TORRE) - 1.5;
+      const elev = gra(Math.atan2(sube, Math.max(d, 1))); t.elev = elev;
       const x = W / 2 + (dx / HFOV) * W, y = H / 2 - ((elev - inclin) / VFOV) * H;
       const dentro = Math.abs(dx) < HFOV / 2 + 8;
       m.style.opacity = dentro ? 1 : 0;

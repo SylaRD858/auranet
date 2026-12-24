@@ -51,6 +51,7 @@ db.exec('CREATE INDEX IF NOT EXISTS estacion_eventos_ant ON estacion_eventos (an
   if (!cols.includes('enlace')) db.exec('ALTER TABLE estaciones ADD COLUMN enlace INTEGER'); // calidad del enlace (en AC, en lugar del CCQ)
   if (!cols.includes('lan')) db.exec('ALTER TABLE estaciones ADD COLUMN lan TEXT');
   if (!cols.includes('lan_visto')) db.exec('ALTER TABLE estaciones ADD COLUMN lan_visto INTEGER');
+  try { if (!db.prepare('PRAGMA table_info(antenas)').all().some((c) => c.name === 'altura_equipo')) db.exec('ALTER TABLE antenas ADD COLUMN altura_equipo REAL'); } catch { /* sin tabla */ }
   if (!cols.includes('modelo')) db.exec('ALTER TABLE estaciones ADD COLUMN modelo TEXT');
   for (const c of ['cap_bajada REAL', 'cap_subida REAL', 'bytes_bajada INTEGER', 'bytes_subida INTEGER', 'bytes_ts INTEGER', 'bps_bajada INTEGER', 'bps_subida INTEGER']) {
     if (!cols.includes(c.split(' ')[0])) db.exec(`ALTER TABLE estaciones ADD COLUMN ${c}`);

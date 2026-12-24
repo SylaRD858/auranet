@@ -28,3 +28,9 @@ Una **torre** junta en un solo punto del mapa los AP y enlaces que están montad
 El panel está dividido por tipo de red: **Clientes**, **Wireless** (torres, AP, enlaces y las líneas de cada cliente a su AP) y **Fibra** (cables, centrales, NAP…). Las OLT van con las **Centrales** de la fibra. Los **servidores (routers)** salen en Wireless y en Fibra porque sirven a las dos: si los apagas en una, se apagan en la otra.
 
 Cada sección (**Clientes**, **Wireless**, **Fibra**, **Filtrar**…) se **encoge o se abre tocando su título**, y se queda como la dejaste. La casilla al lado del título prende o apaga **todo el paquete** de una vez.
+
+## Antenas en una loma
+
+Al buscar una antena con la cámara, el sistema calcula hacia arriba o hacia abajo hay que mirar. Para eso usa la altura del terreno donde está la antena (la loma) y la de donde estás tú. Esas alturas las saca solo de un servicio gratis de mapas. En la lista sale, por ejemplo, «↑ 6° hacia arriba».
+
+Para que sea más exacto, en **Antenas → Editar** pon la **altura sobre el suelo**: qué tan alto está el equipo en la torre o el techo. Si no la pones, el sistema usa 18 m.
