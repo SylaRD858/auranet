@@ -217,7 +217,7 @@
       </div><div class="pie-form"><button class="btn prim">Agregar</button></div></form>
     </details>
     <% if (deuda.n) { %>
-    <details class="cargo-form"><summary class="enlace"><%- icono('CalendarClock') %> Financiar la deuda (<%= dinero(deuda.t) %>)</summary>
+    <details class="cargo-form" id="financiar"><summary class="enlace"><%- icono('CalendarClock') %> Financiar la deuda (<%= dinero(deuda.t) %>)</summary>
       <form method="post" action="/clientes/<%= c.id %>/financiar" class="fin-form" data-debe="<%= deuda.t %>"><div class="campos" style="grid-template-columns:1fr 1fr">
         <div class="campo"><label>Cuotas (meses)</label><input name="cuotas" type="number" min="2" max="36" value="4"></div>
         <div class="campo"><label>Recargo %</label><input name="recargo" type="number" min="0" max="100" step="0.5" value="0"></div>
@@ -235,6 +235,7 @@
   <div class="tarjeta"><div class="cab"><%- icono('FileText') %><h2>Facturas</h2>
     <% if (puede('facturacion.gestionar') && c.estado !== 'retirado') { %><form method="post" action="/clientes/<%= c.id %>/facturar"><button class="btn peq"><%- icono('FilePlus') %>Generar factura del período</button></form><% } %>
     <% if (puede('facturacion.gestionar') && c.estado !== 'retirado') { %><a class="btn peq" href="/clientes/<%= c.id %>/factura-otros"><%- icono('ShoppingCart') %>Factura de otros servicios</a><% } %>
+    <% if (puede('cargos.gestionar') && c.estado !== 'retirado' && deuda.n) { %><a class="btn peq" href="#financiar" onclick="const d = document.getElementById('financiar'); if (d) { d.open = true; setTimeout(() => d.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); } return false"><%- icono('CalendarClock') %>Financiar deuda</a><% } %>
     <% if (puede('facturas.ver') && c.plan_id) { %><a class="btn peq" href="/clientes/<%= c.id %>/factura-previa" target="_blank"><%- icono('Eye') %>Ver cómo sale la factura</a><% } %></div>
     <div class="cuerpo sin tabla-scroll">
     <% if (!facturas.length) { %><div class="vacio">Sin facturas todavía</div><% } else { %>
