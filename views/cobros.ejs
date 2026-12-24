@@ -39,6 +39,7 @@
       <% if (c.lat && c.lng) { %><a class="btn peq" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=<%= c.lat %>,<%= c.lng %>"><%- icono('Navigation') %>Ir</a><% } %>
       <button type="button" class="btn peq prim" onclick="abrir(<%= c.id %>, 'pagar')"><%- icono('Banknote') %>Cobrar</button>
       <% if (!c.promesa) { %><button type="button" class="btn peq" onclick="abrir(<%= c.id %>, 'promesa')"><%- icono('CalendarClock') %>Promesa</button><% } %>
+      <button type="button" class="btn peq" onclick="abrir(<%= c.id %>, 'financiar')"><%- icono('Split') %>Financiar</button>
     </div>
     <form method="post" action="/cobros/<%= c.id %>/pagar" class="cob-form" data-f="pagar" hidden>
       <div class="campos" style="grid-template-columns:1fr 1fr">
@@ -57,9 +58,38 @@
       <p class="ayuda" style="margin:0">Hasta esa fecha no se corta<%= c.estado !== 'activo' ? ', y se reconecta ahora' : '' %>. Máximo <%= reglas.diasMax %> días.</p>
       <div class="pie-form"><button type="button" class="btn peq" onclick="this.closest('form').hidden = true">Cancelar</button><button class="btn prim"><%- icono('CalendarClock') %>Guardar promesa</button></div>
     </form>
+    <form method="post" action="/clientes/<%= c.id %>/financiar" class="cob-form fin-form" data-f="financiar" data-debe="<%= c.deuda %>" hidden>
+      <input type="hidden" name="volver" value="cobros">
+      <div class="campos" style="grid-template-columns:1fr 1fr">
+        <div class="campo"><label>Pagos (cuotas)</label><input name="cuotas" type="number" min="1" max="36" value="4" required></div>
+        <div class="campo"><label>Recargo %</label><input name="recargo" type="number" min="0" max="100" step="0.5"></div>
+        <div class="campo fin-motivo" style="grid-column:1/-1" hidden><label>¿Por qué otro recargo? <small class="ayuda">(lo ve el supervisor)</small></label><input name="motivo" maxlength="300"></div>
+      </div>
+      <p class="ayuda fin-tabla" style="margin:0"></p>
+      <p class="ayuda fin-calc" style="margin:4px 0 0"></p>
+      <p class="ayuda" style="margin:4px 0 0">Las facturas que debe ya no cuentan para el corte; cada pago sale en sus próximas facturas.</p>
+      <div class="pie-form"><button type="button" class="btn peq" onclick="this.closest('form').hidden = true">Cancelar</button><button class="btn prim"><%- icono('Split') %><span class="fin-txt">Financiar</span></button></div>
+    </form>
   </div>
 <% }) %>
 </div>
+<script>(function () {
+  const tabla = <%- JSON.stringify(finTabla) %>, aprueba = <%= puede('cargos.financiar_aprobar') ? 'true' : 'false' %>;
+  const sug = (n) => { const x = tabla.find((t) => n >= t.desde && n <= t.hasta); return x ? x.recargo : null; };
+  const fmt = (v) => 'RD$ ' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  document.querySelectorAll('.fin-form').forEach((f) => {
+    let ultimo = null;
+    const calc = (cambioCuotas) => {
+      const d = +f.dataset.debe, n = Math.max(1, +f.cuotas.value || 1), s = sug(n);
+      if (cambioCuotas && s != null && (f.recargo.value === '' || +f.recargo.value === ultimo)) f.recargo.value = s; ultimo = s;
+      const r = +f.recargo.value || 0, t = d * (1 + r / 100), pedir = !aprueba && (s == null || Math.abs(r - s) > 0.001);
+      f.querySelector('.fin-tabla').innerHTML = s != null ? 'Según la tabla: <strong>' + s + ' %</strong> para ' + n + ' pago(s).' : '<strong>' + n + ' pagos no está en la tabla.</strong>';
+      f.querySelector('.fin-calc').innerHTML = 'Total <strong>' + fmt(t) + '</strong> en ' + n + ' pago(s) de <strong>' + fmt(t / n) + '</strong>.';
+      f.querySelector('.fin-motivo').hidden = !pedir; f.querySelector('.fin-txt').textContent = pedir ? 'Pedir aprobación' : 'Financiar';
+    };
+    f.cuotas.addEventListener('input', () => calc(true)); f.recargo.addEventListener('input', () => calc(false)); calc(true);
+  });
+})();</script>
 <script>function abrir(id, f) { const c = document.getElementById('c' + id); c.querySelectorAll('.cob-form').forEach((x) => (x.hidden = x.dataset.f !== f || !x.hidden)); const i = c.querySelector(`[data-f=${f}] input`); if (i) setTimeout(() => i.focus(), 50); }</script>
 <% } else { %>
 <div class="tarjeta"><div class="cab"><%- icono('CalendarClock') %><h2>Promesas de pago activas</h2></div><div class="cuerpo sin tabla-scroll">

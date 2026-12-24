@@ -3,10 +3,10 @@ titulo: Financiar la deuda de un cliente
 resumen: Repartir lo que debe en pagos, con el recargo de la tabla o con aprobación del supervisor.
 grupo: Cobros y dinero
 para: oficina, cobradores, admin
-rutas: /clientes, /configuracion
+rutas: /clientes, /cobros, /configuracion
 orden: 5
 ---
-En la ficha del cliente, en **Facturas**, toca **Financiar deuda**. También está en **Cargos extra y descuentos**.
+En la ficha del cliente, en **Facturas**, toca **Financiar deuda**. También está en **Cargos extra y descuentos**, y en **Cobros en la calle** (botón **Financiar** de cada cliente).
 
 1. Pon en cuántos **pagos (cuotas)**. El **recargo %** se llena solo, según la tabla.
 2. El sistema calcula el total y cuánto es cada pago.

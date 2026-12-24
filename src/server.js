@@ -1663,7 +1663,7 @@ app.get('/cobros', permiso('pagos.registrar'), (req, res) => {
   if (ultimo) ultimo.facturas = db.prepare('SELECT f.id, f.numero, f.descripcion FROM pago_factura pf JOIN facturas f ON f.id = pf.factura_id WHERE pf.pago_id = ?').all(ultimo.id);
   const preguntar = ultimo && req.session.preguntarImprimir === ultimo.id; delete req.session.preguntarImprimir;
   delete req.session.ultimoPago;
-  res.render('cobros', { titulo: 'Cobros en la calle', preguntar, v, f, zonas, lista, promesas, ultimo, reglas: cob.reglas(), caja: cob.cajaDe(req.usuario.id), hoy: cob.hoy() });
+  res.render('cobros', { finTabla: fac.tablaRecargos(), titulo: 'Cobros en la calle', preguntar, v, f, zonas, lista, promesas, ultimo, reglas: cob.reglas(), caja: cob.cajaDe(req.usuario.id), hoy: cob.hoy() });
 });
 app.post('/cobros/:id/pagar', permiso('pagos.registrar'), async (req, res) => {
   const id = Number(req.params.id);
@@ -4342,7 +4342,7 @@ function hacerFinanciamiento(req, res, c, cuotas, recargo, extra = '') {
   registrar('Deuda financiada', { cliente_id: c.id, usuario_id: req.usuario.id, detalle: `${r.facturas.join(', ')}: debía ${r.debe}, total ${r.total} en ${r.cuotas} cuota(s) de ${r.cuota}${recargo ? ` (recargo ${recargo} %)` : ''}${extra}` });
   return `Deuda de ${res.locals.dinero(r.debe)} financiada: ${r.cuotas} cuota(s) de ${res.locals.dinero(r.cuota)} (total ${res.locals.dinero(r.total)}). Las facturas ${r.facturas.join(', ')} ya no cuentan para el corte.`;
 }
-app.post('/clientes/:id/financiar', permiso('cargos.gestionar'), (req, res) => {
+app.post('/clientes/:id/financiar', permiso('cargos.gestionar', 'pagos.registrar'), (req, res) => {
   const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
   if (!c) return res.redirect('/clientes');
   try {
@@ -4362,7 +4362,7 @@ app.post('/clientes/:id/financiar', permiso('cargos.gestionar'), (req, res) => {
       flash(req, 'ok', `Se le pidió aprobación a un supervisor: ${cuotas} cuota(s) con ${recargo} % de recargo. Cuando lo apruebe, la deuda queda financiada.`);
     }
   } catch (e) { flash(req, 'error', e.message); }
-  res.redirect(`/clientes/${c.id}#financiar`);
+  res.redirect(req.body.volver === 'cobros' ? `/cobros#c${c.id}` : `/clientes/${c.id}#financiar`);
 });
 app.post('/financiar/:id/:accion', permiso('cargos.financiar_aprobar'), (req, res) => {
   const s0 = db.prepare("SELECT * FROM fin_solicitudes WHERE id = ? AND estado = 'pendiente'").get(req.params.id);
