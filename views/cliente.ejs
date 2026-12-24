@@ -216,17 +216,35 @@
         <div class="campo" style="grid-column:1/-1"><label>Nota <small class="ayuda">(opcional)</small></label><input name="nota"></div>
       </div><div class="pie-form"><button class="btn prim">Agregar</button></div></form>
     </details>
-    <% if (deuda.n) { %>
-    <details class="cargo-form" id="financiar"><summary class="enlace"><%- icono('CalendarClock') %> Financiar la deuda (<%= dinero(deuda.t) %>)</summary>
-      <form method="post" action="/clientes/<%= c.id %>/financiar" class="fin-form" data-debe="<%= deuda.t %>"><div class="campos" style="grid-template-columns:1fr 1fr">
-        <div class="campo"><label>Cuotas (meses)</label><input name="cuotas" type="number" min="2" max="36" value="4"></div>
-        <div class="campo"><label>Recargo %</label><input name="recargo" type="number" min="0" max="100" step="0.5" value="0"></div>
+    <% if (deuda.n || finSolicitudes.length) { const aprueba = puede('cargos.financiar_aprobar'); %>
+    <details class="cargo-form" id="financiar"<%= finSolicitudes.length ? ' open' : '' %>><summary class="enlace"><%- icono('CalendarClock') %> Financiar la deuda (<%= dinero(deuda.t) %>)<%= finSolicitudes.length ? ' · ' + finSolicitudes.length + ' por aprobar' : '' %></summary>
+      <% finSolicitudes.forEach((q) => { %><div class="aviso info" style="margin:8px 0"><%- icono('Hourglass') %><div><strong>Esperando aprobación:</strong> <%= q.cuotas %> cuota(s) con <%= q.recargo %> % de recargo<%= q.sugerido != null ? ' (la tabla dice ' + q.sugerido + ' %)' : ' (fuera de la tabla)' %> · deuda <%= dinero(q.debe) %> · pedido por <%= q.pedido || '—' %><%= q.motivo ? ' · «' + q.motivo + '»' : '' %>
+        <% if (aprueba) { %><div style="display:flex;gap:6px;margin-top:6px"><form method="post" action="/financiar/<%= q.id %>/aprobar"><button class="btn peq prim"><%- icono('Check') %>Aprobar</button></form><form method="post" action="/financiar/<%= q.id %>/rechazar"><button class="btn peq"><%- icono('X') %>No aprobar</button></form></div><% } %></div></div><% }) %>
+      <% if (deuda.n) { %>
+      <form method="post" action="/clientes/<%= c.id %>/financiar" class="fin-form" data-debe="<%= deuda.t %>" data-tabla="<%= JSON.stringify(finTabla) %>" data-aprueba="<%= aprueba ? 1 : 0 %>"><div class="campos" style="grid-template-columns:1fr 1fr">
+        <div class="campo"><label>Pagos (cuotas)</label><input name="cuotas" type="number" min="1" max="36" value="4"></div>
+        <div class="campo"><label>Recargo %</label><input name="recargo" type="number" min="0" max="100" step="0.5" value=""></div>
+        <div class="campo fin-motivo" style="grid-column:1/-1" hidden><label>¿Por qué otro recargo? <small class="ayuda">(lo ve el supervisor)</small></label><input name="motivo" maxlength="300" placeholder="Ej.: cliente de muchos años, perdió el empleo"></div>
       </div>
+      <p class="ayuda fin-tabla"></p>
       <p class="ayuda fin-calc"></p>
       <p class="ayuda">Las <%= deuda.n %> factura(s) pendiente(s) quedan como <strong>financiadas</strong>: ya no cuentan para el corte, y cada cuota sale en las próximas facturas junto con su internet. Si se atrasa con esas facturas, se corta como siempre.</p>
-      <div class="pie-form"><span class="fin-1"><button type="button" class="btn prim" onclick="this.parentNode.hidden=true;this.closest('form').querySelector('.fin-2').hidden=false">Financiar</button></span>
-        <span class="fin-2" hidden><small>¿Financiar la deuda de este cliente?</small> <button type="button" class="btn peq" onclick="this.parentNode.hidden=true;this.closest('form').querySelector('.fin-1').hidden=false">No</button> <button class="btn peq prim">Sí, financiar</button></span></div></form>
-      <script>(function(){const f=document.querySelector('.fin-form');const calc=()=>{const d=+f.dataset.debe,n=+f.cuotas.value||1,r=+f.recargo.value||0,t=d*(1+r/100);f.querySelector('.fin-calc').innerHTML='Total <strong><%= dinero(0).replace(/[\d.,\s]+$/, "") %> '+t.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+'</strong> en <strong>'+n+' cuotas de <%= dinero(0).replace(/[\d.,\s]+$/, "") %> '+(t/n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+'</strong>.';};f.addEventListener('input',calc);calc();})();</script>
+      <div class="pie-form"><span class="fin-1"><button type="button" class="btn prim" onclick="this.parentNode.hidden=true;this.closest('form').querySelector('.fin-2').hidden=false"><span class="fin-txt">Financiar</span></button></span>
+        <span class="fin-2" hidden><small class="fin-preg">¿Financiar la deuda de este cliente?</small> <button type="button" class="btn peq" onclick="this.parentNode.hidden=true;this.closest('form').querySelector('.fin-1').hidden=false">No</button> <button class="btn peq prim">Sí</button></span></div></form>
+      <script>(function(){const f=document.querySelector('.fin-form');if(!f)return;const tabla=JSON.parse(f.dataset.tabla||'[]'),aprueba=f.dataset.aprueba==='1',mon=<%- JSON.stringify(dinero(0).replace(/[\d.,\s]+$/, '')) %>;
+        const sug=(n)=>{const x=tabla.find((t)=>n>=t.desde&&n<=t.hasta);return x?x.recargo:null;};
+        const fmt=(v)=>mon+' '+v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+        let ultimoSug=null;
+        const calc=(cambioCuotas)=>{const d=+f.dataset.debe,n=Math.max(1,+f.cuotas.value||1),s=sug(n);
+          if(cambioCuotas&&s!=null&&(f.recargo.value===''||+f.recargo.value===ultimoSug))f.recargo.value=s; ultimoSug=s;
+          const r=+f.recargo.value||0,t=d*(1+r/100),fuera=s==null||Math.abs(r-s)>0.001;
+          f.querySelector('.fin-tabla').innerHTML=s!=null?'Según la tabla: <strong>'+s+' %</strong> para '+n+' pago(s).':'<strong>'+n+' pagos no está en la tabla.</strong>';
+          f.querySelector('.fin-calc').innerHTML='Total <strong>'+fmt(t)+'</strong> en '+n+' pago(s) de <strong>'+fmt(t/n)+'</strong>.';
+          const pedir=fuera&&!aprueba; f.querySelector('.fin-motivo').hidden=!pedir;
+          f.querySelector('.fin-txt').textContent=pedir?'Pedir aprobación':'Financiar';
+          f.querySelector('.fin-preg').textContent=pedir?'¿Enviar al supervisor para que lo apruebe?':'¿Financiar la deuda de este cliente?';};
+        f.cuotas.addEventListener('input',()=>calc(true));f.recargo.addEventListener('input',()=>calc(false));calc(true);})();</script>
+      <% } %>
     </details><% } %>
     <% } %>
   </div></div>

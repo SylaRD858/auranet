@@ -1096,7 +1096,7 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const remoto = eqRemoto ? { e: eqRemoto, r: acs.resumen(eqRemoto), pend: acs.pendienteWifi(eqRemoto), tareas: acs.tareas(eqRemoto.id, 5), deseado: (() => { try { return JSON.parse(eqRemoto.wifi_deseado || '{}'); } catch { return {}; } })() } : null;
   const archivosOnu = tiene(req, 'clientes.editar_servicio') ? plantillas.lista() : [];
   c.vencidas = fac.vencidas(c.id).length;
-  res.render('cliente', { remoto, archivosOnu, srv, cs, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), promesa: cob.promesaActiva(c.id), reconexion: fac.reconexionPendiente(c.id), prueba, planesPrueba, planActual, planSugerido, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
+  res.render('cliente', { finSolicitudes: fac.solicitudesDe(c.id), finTabla: fac.tablaRecargos(), remoto, archivosOnu, srv, cs, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), promesa: cob.promesaActiva(c.id), reconexion: fac.reconexionPendiente(c.id), prueba, planesPrueba, planActual, planSugerido, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
     contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_estado rec_estado, rk.puede_consultar rec_consultar
       FROM contactos_cliente k LEFT JOIN clientes r ON r.id = k.cliente_ref LEFT JOIN contactos_cliente rk ON rk.cliente_id = k.cliente_ref AND rk.cliente_ref = k.cliente_id
       WHERE k.cliente_id = ? ORDER BY k.nombre`).all(c.id),
@@ -3910,7 +3910,7 @@ app.get('/historial', permiso('historial.ver'), (req, res) => {
 });
 
 app.get('/configuracion', permiso('config.gestionar'), (req, res) => {
-  res.render('configuracion', { correoEstado: correo.resumen(), sinPin: db.prepare("SELECT COUNT(*) n FROM clientes WHERE estado != 'retirado' AND portal_pin IS NULL AND portal_propia = 0").get().n, sinWifi: sinWifi().length, morosos: sv.morososParaCorte(), copias: respaldos.estado(), codigoScript: respaldos.codigoScript() });
+  res.render('configuracion', { finDefecto: fac.RECARGOS_DEFECTO, correoEstado: correo.resumen(), sinPin: db.prepare("SELECT COUNT(*) n FROM clientes WHERE estado != 'retirado' AND portal_pin IS NULL AND portal_propia = 0").get().n, sinWifi: sinWifi().length, morosos: sv.morososParaCorte(), copias: respaldos.estado(), codigoScript: respaldos.codigoScript() });
 });
 // ---------- copias de seguridad ----------
 // Las copias de seguridad son de todo el sistema (todas las empresas): solo se manejan desde la empresa principal
@@ -3957,6 +3957,7 @@ app.post('/configuracion', permiso('config.gestionar'), (req, res) => {
   set.run(String(b.moneda || 'RD$'), 'moneda');
   set.run(b.corte_automatico ? '1' : '0', 'corte_automatico');
   set.run(b.reconectar_al_pagar ? '1' : '0', 'reconectar_al_pagar');
+  if ('fin_recargos' in b) { const t = String(b.fin_recargos || '').trim(); if (t && !fac.tablaRecargos(t).length) flash(req, 'error', 'La tabla de recargos no se entendió; quedó la de antes.'); else db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)').run('fin_recargos', t); }
   { const up = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)'); up.run('reconexion_activo', b.reconexion_activo ? '1' : '0');
     up.run('reconexion_monto', String(Math.max(0, Number(String(b.reconexion_monto || '').replace(/,/g, '')) || 0))); }
   if ('correo_usuario' in b) guardarCorreo(b);
@@ -4330,15 +4331,50 @@ app.post('/cargos/:id/quitar', permiso('cargos.gestionar'), (req, res) => {
   flash(req, 'ok', `"${k.concepto}" quitado: ya no sale en las próximas facturas`);
   res.redirect(`/clientes/${k.cliente_id}#cargos`);
 });
+// Financiar: con el recargo de la tabla se hace al momento; con otro recargo (o fuera de la tabla) lo aprueba un supervisor
+function hacerFinanciamiento(req, res, c, cuotas, recargo, extra = '') {
+  const r = fac.financiar(c.id, { cuotas, recargo, usuarioId: req.usuario.id });
+  registrar('Deuda financiada', { cliente_id: c.id, usuario_id: req.usuario.id, detalle: `${r.facturas.join(', ')}: debía ${r.debe}, total ${r.total} en ${r.cuotas} cuota(s) de ${r.cuota}${recargo ? ` (recargo ${recargo} %)` : ''}${extra}` });
+  return `Deuda de ${res.locals.dinero(r.debe)} financiada: ${r.cuotas} cuota(s) de ${res.locals.dinero(r.cuota)} (total ${res.locals.dinero(r.total)}). Las facturas ${r.facturas.join(', ')} ya no cuentan para el corte.`;
+}
 app.post('/clientes/:id/financiar', permiso('cargos.gestionar'), (req, res) => {
   const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
   if (!c) return res.redirect('/clientes');
   try {
-    const r = fac.financiar(c.id, { cuotas: req.body.cuotas, recargo: req.body.recargo, usuarioId: req.usuario.id });
-    registrar('Deuda financiada', { cliente_id: c.id, usuario_id: req.usuario.id, detalle: `${r.facturas.join(', ')}: debía ${r.debe}, total ${r.total} en ${r.cuotas} cuotas de ${r.cuota}` });
-    flash(req, 'ok', `Deuda de ${res.locals.dinero(r.debe)} financiada: ${r.cuotas} cuotas de ${res.locals.dinero(r.cuota)} (total ${res.locals.dinero(r.total)}). Las facturas ${r.facturas.join(', ')} ya no cuentan para el corte.`);
+    const cuotas = Math.round(Number(req.body.cuotas)), recargo = Math.max(0, Number(req.body.recargo) || 0), sug = fac.recargoSugerido(cuotas);
+    if (!(cuotas >= 1 && cuotas <= 36)) throw new Error('Elige entre 1 y 36 cuotas');
+    if (tiene(req, 'cargos.financiar_aprobar') || (sug != null && Math.abs(recargo - sug) < 0.001)) {
+      flash(req, 'ok', hacerFinanciamiento(req, res, c, cuotas, recargo));
+    } else {
+      const debe = db.prepare("SELECT coalesce(sum(monto - pagado), 0) d FROM facturas WHERE cliente_id = ? AND estado = 'pendiente'").get(c.id).d;
+      if (!(debe > 0)) throw new Error('El cliente no tiene deuda pendiente');
+      const motivo = String(req.body.motivo || '').trim().slice(0, 300) || null;
+      const id = Number(db.prepare('INSERT INTO fin_solicitudes (cliente_id, cuotas, recargo, sugerido, debe, motivo, pedido_por, creado) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(c.id, cuotas, recargo, sug, debe, motivo, req.usuario.id, Math.floor(Date.now() / 1000)).lastInsertRowid);
+      const sup = po.conPermiso('cargos.financiar_aprobar').filter((u) => u !== req.usuario.id);
+      tk.avisar(sup, { titulo: `Aprobar financiamiento: ${c.nombre}`, texto: `${req.usuario.nombre} pide financiar ${res.locals.dinero(debe)} en ${cuotas} cuota(s) con ${recargo} % de recargo${sug != null ? ` (la tabla dice ${sug} %)` : ' (fuera de la tabla)'}${motivo ? ': ' + motivo : ''}`, url: `/clientes/${c.id}#financiar` });
+      registrar('Financiamiento pedido para aprobación', { cliente_id: c.id, usuario_id: req.usuario.id, detalle: `#${id}: ${cuotas} cuota(s), ${recargo} % (tabla: ${sug ?? 'fuera'})` });
+      flash(req, 'ok', `Se le pidió aprobación a un supervisor: ${cuotas} cuota(s) con ${recargo} % de recargo. Cuando lo apruebe, la deuda queda financiada.`);
+    }
   } catch (e) { flash(req, 'error', e.message); }
-  res.redirect(`/clientes/${c.id}#cargos`);
+  res.redirect(`/clientes/${c.id}#financiar`);
+});
+app.post('/financiar/:id/:accion', permiso('cargos.financiar_aprobar'), (req, res) => {
+  const s0 = db.prepare("SELECT * FROM fin_solicitudes WHERE id = ? AND estado = 'pendiente'").get(req.params.id);
+  if (!s0) { flash(req, 'error', 'Esa solicitud ya no está pendiente'); return volver(req, res, '/clientes'); }
+  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(s0.cliente_id);
+  const fin = (estado) => db.prepare('UPDATE fin_solicitudes SET estado = ?, resuelto_por = ?, resuelto = ? WHERE id = ?').run(estado, req.usuario.id, Math.floor(Date.now() / 1000), s0.id);
+  try {
+    if (req.params.accion === 'aprobar') {
+      const txt = hacerFinanciamiento(req, res, c, s0.cuotas, s0.recargo, ` · aprobado por ${req.usuario.nombre}`);
+      fin('aprobada'); flash(req, 'ok', 'Aprobado. ' + txt);
+      if (s0.pedido_por) tk.avisar([s0.pedido_por], { titulo: `Financiamiento aprobado: ${c.nombre}`, texto: txt, url: `/clientes/${c.id}` });
+    } else {
+      fin('rechazada'); flash(req, 'ok', 'Solicitud rechazada.');
+      if (s0.pedido_por) tk.avisar([s0.pedido_por], { titulo: `Financiamiento no aprobado: ${c.nombre}`, texto: `${req.usuario.nombre} no aprobó ${s0.cuotas} cuota(s) con ${s0.recargo} %. Usa el recargo de la tabla o habla con el supervisor.`, url: `/clientes/${c.id}` });
+    }
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect(`/clientes/${c.id}#financiar`);
 });
 
 app.get('/clientes/:id/factura-previa', permiso('facturas.ver'), (req, res) => {

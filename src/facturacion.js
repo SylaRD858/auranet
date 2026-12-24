@@ -355,7 +355,7 @@ function deuda(clienteId) {
 // y lo que se debe, con su recargo, se cobra en N cuotas en las próximas facturas.
 function financiar(clienteId, { cuotas, recargo = 0, usuarioId = null } = {}) {
   cuotas = Math.round(Number(cuotas)); recargo = Number(recargo) || 0;
-  if (!(cuotas >= 2 && cuotas <= 36)) throw new Error('Elige entre 2 y 36 cuotas');
+  if (!(cuotas >= 1 && cuotas <= 36)) throw new Error('Elige entre 1 y 36 cuotas');
   if (!(recargo >= 0 && recargo <= 100)) throw new Error('El recargo va de 0 a 100 %');
   return transaccion(() => {
     const pend = db.prepare("SELECT * FROM facturas WHERE cliente_id = ? AND estado = 'pendiente'").all(clienteId);
@@ -371,6 +371,25 @@ function financiar(clienteId, { cuotas, recargo = 0, usuarioId = null } = {}) {
   });
 }
 
+// Recargo por financiar según cuántas cuotas (Configuración → Cobros). Fuera de la tabla, lo aprueba un supervisor.
+const RECARGOS_DEFECTO = '1:0, 2-3:5, 4-6:10, 7-9:15, 10-12:20';
+function tablaRecargos(texto) {
+  const t = texto != null ? texto : (db.prepare("SELECT valor FROM config WHERE clave = 'fin_recargos'").get() || {}).valor;
+  const filas = [];
+  for (const parte of String(t == null || t === '' ? RECARGOS_DEFECTO : t).split(/[,;\n]+/)) {
+    const m = parte.trim().match(/^(\d+)\s*(?:-|a)\s*(\d+)\s*:\s*(\d+(?:\.\d+)?)\s*%?$/i) || parte.trim().match(/^(\d+)()\s*:\s*(\d+(?:\.\d+)?)\s*%?$/);
+    if (m) filas.push({ desde: Number(m[1]), hasta: Number(m[2] || m[1]), recargo: Number(m[3]) });
+  }
+  return filas.sort((a, b) => a.desde - b.desde);
+}
+function recargoSugerido(cuotas, tabla = tablaRecargos()) {
+  const f = tabla.find((x) => cuotas >= x.desde && cuotas <= x.hasta);
+  return f ? f.recargo : null;
+}
+db.exec(`CREATE TABLE IF NOT EXISTS fin_solicitudes (id INTEGER PRIMARY KEY, cliente_id INTEGER NOT NULL, cuotas INTEGER NOT NULL, recargo REAL NOT NULL, sugerido REAL,
+  debe REAL, motivo TEXT, pedido_por INTEGER, estado TEXT NOT NULL DEFAULT 'pendiente', resuelto_por INTEGER, nota_resuelve TEXT, creado INTEGER, resuelto INTEGER)`);
+const solicitudesDe = (clienteId) => db.prepare("SELECT s.*, u.nombre pedido FROM fin_solicitudes s LEFT JOIN usuarios u ON u.id = s.pedido_por WHERE s.cliente_id = ? AND s.estado = 'pendiente' ORDER BY s.id DESC").all(clienteId);
+
 // Descuento a una factura que todavía se debe: se rebaja de lo que falta pagar (no se devuelve nada de lo ya pagado)
 function descontarFactura(facturaId, monto, concepto) {
   const f = db.prepare('SELECT * FROM facturas WHERE id = ?').get(Number(facturaId));
@@ -385,7 +404,7 @@ function descontarFactura(facturaId, monto, concepto) {
   actualizarPagadoHasta(f.cliente_id);
   return { ...db.prepare('SELECT * FROM facturas WHERE id = ?').get(f.id), descuento: m };
 }
-module.exports = { descontarFactura, facturaOtros, esOtros, reconexionPendiente, montoReconexion, cobrarReconexion,
+module.exports = { tablaRecargos, recargoSugerido, RECARGOS_DEFECTO, solicitudesDe, descontarFactura, facturaOtros, esOtros, reconexionPendiente, montoReconexion, cobrarReconexion,
   lineasDe, totalDe, financiar,
   ciclo, metodoDe, metodoGeneral, generar, generarAutomatico, facturarCliente, aplicarPago, revertirPago, anularFactura,
   vencidas, paraCorte, cumpleCorte, deuda, actualizarPagadoHasta, nombrePeriodo, rangoPeriodo, hoy,
