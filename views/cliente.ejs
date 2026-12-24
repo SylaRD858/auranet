@@ -201,7 +201,7 @@
     <% cargos.forEach(k => { %><div class="cargo-item">
       <div><strong><%= k.concepto %></strong><br><small class="ayuda"><%= k.tipo === 'mensual' ? 'Cada mes, hasta quitarlo' : k.tipo === 'una_vez' ? 'Solo en la próxima factura' : 'Próxima factura: cuota ' + Math.min(k.cobradas + 1, k.cuotas) + ' de ' + k.cuotas %><%= k.nota ? ' · ' + k.nota : '' %></small></div>
       <div class="cargo-monto <%= k.monto < 0 ? 'desc' : '' %>"><%= k.monto < 0 ? '-' + dinero(-k.monto) : dinero(k.monto) %></div>
-      <% if (puede('cargos.gestionar') && !k.financia) { %><form method="post" action="/cargos/<%= k.id %>/quitar" onsubmit="return confirm('¿Quitar «<%= k.concepto.replace(/'/g, '') %>»? Ya no saldrá en las próximas facturas.')"><button class="btn peq" title="Quitar">Quitar</button></form><% } %>
+      <% if (puede('cargos.gestionar') && !k.financia) { %><span id="cq1-<%= k.id %>"><button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('cq2-<%= k.id %>').hidden=false">Quitar</button></span><form id="cq2-<%= k.id %>" hidden class="enlinea" method="post" action="/cargos/<%= k.id %>/quitar"><small>¿Quitarlo? Ya no saldrá en las facturas.</small> <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('cq1-<%= k.id %>').hidden=false">No</button> <button class="btn peq rojo">Sí</button></form><% } %>
     </div><% }) %>
     <% if (puede('cargos.gestionar') && c.estado !== 'retirado') { %>
     <details class="cargo-form"><summary class="enlace"><%- icono('Plus') %> Agregar cargo o descuento</summary>
@@ -224,7 +224,8 @@
       </div>
       <p class="ayuda fin-calc"></p>
       <p class="ayuda">Las <%= deuda.n %> factura(s) pendiente(s) quedan como <strong>financiadas</strong>: ya no cuentan para el corte, y cada cuota sale en las próximas facturas junto con su internet. Si se atrasa con esas facturas, se corta como siempre.</p>
-      <div class="pie-form"><button class="btn prim" onclick="return confirm('¿Financiar la deuda de este cliente?')">Financiar</button></div></form>
+      <div class="pie-form"><span class="fin-1"><button type="button" class="btn prim" onclick="this.parentNode.hidden=true;this.closest('form').querySelector('.fin-2').hidden=false">Financiar</button></span>
+        <span class="fin-2" hidden><small>¿Financiar la deuda de este cliente?</small> <button type="button" class="btn peq" onclick="this.parentNode.hidden=true;this.closest('form').querySelector('.fin-1').hidden=false">No</button> <button class="btn peq prim">Sí, financiar</button></span></div></form>
       <script>(function(){const f=document.querySelector('.fin-form');const calc=()=>{const d=+f.dataset.debe,n=+f.cuotas.value||1,r=+f.recargo.value||0,t=d*(1+r/100);f.querySelector('.fin-calc').innerHTML='Total <strong><%= dinero(0).replace(/[\d.,\s]+$/, "") %> '+t.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+'</strong> en <strong>'+n+' cuotas de <%= dinero(0).replace(/[\d.,\s]+$/, "") %> '+(t/n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+'</strong>.';};f.addEventListener('input',calc);calc();})();</script>
     </details><% } %>
     <% } %>
