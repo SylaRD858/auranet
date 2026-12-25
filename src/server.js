@@ -1662,7 +1662,7 @@ app.post('/pagos/:id/anular', permiso('pagos.anular'), (req, res) => {
 app.get('/cobros', permiso('pagos.registrar'), (req, res) => {
   try { cob.vencerPromesas(); } catch { /* nada */ }
   const v = req.query.v === 'promesas' ? 'promesas' : 'deben';
-  const f = { q: String(req.query.q || '').trim(), zona: Number(req.query.zona) || null, todas: req.query.todas === '1' };
+  const f = { q: String(req.query.q || '').trim(), zona: Number(req.query.zona) || null, solo: req.query.solo === '1' }; f.todas = !f.solo;
   const zonas = db.prepare(`SELECT id, nombre FROM zonas ${req.zonas ? `WHERE id IN (${req.zonas.join(',')})` : ''} ORDER BY nombre`).all();
   const lista = v === 'deben' ? cob.porCobrar({ q: f.q, zonaId: f.zona, soloVencidas: !f.todas, zonasSql: zonaSql(req) }) : [];
   const promesas = cob.promesasActivas(zonaSql(req));

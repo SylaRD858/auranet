@@ -16,7 +16,7 @@
 <form method="get" action="/cobros" class="cob-filtro">
   <input name="q" value="<%= f.q %>" placeholder="Nombre, código, sector, teléfono…" enterkeyhint="search">
   <select name="zona" onchange="this.form.submit()"><option value="">Todas las zonas</option><% zonas.forEach(z => { %><option value="<%= z.id %>" <%= f.zona === z.id ? 'selected' : '' %>><%= z.nombre %></option><% }) %></select>
-  <label class="check"><input type="checkbox" name="todas" value="1" <%= f.todas ? 'checked' : '' %> onchange="this.form.submit()"> Incluir las que no han vencido</label>
+  <label class="check"><input type="checkbox" name="solo" value="1" <%= f.solo ? 'checked' : '' %> onchange="this.form.submit()"> Solo las vencidas</label>
 </form>
 <% const total = lista.reduce((s, x) => s + x.deuda, 0); %>
 <p class="ayuda" style="margin:4px 0 10px"><%= lista.length %> cliente<%= lista.length === 1 ? '' : 's' %> · <%= dinero(total) %> por cobrar</p>
