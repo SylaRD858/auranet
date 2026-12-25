@@ -170,6 +170,7 @@ function facturarCliente(c, fecha = hoy()) {
   const f = db.prepare('SELECT * FROM facturas WHERE id = ?').get(info.lastInsertRowid);
   const insL = db.prepare('INSERT INTO factura_lineas (factura_id, concepto, monto, tipo, ref_id, orden) VALUES (?, ?, ?, ?, ?, ?)');
   lineas.forEach((x, i) => insL.run(f.id, x.concepto + (x.detalle ? ` (${x.detalle})` : ''), x.monto, x.tipo, x.ref_id || null, i));
+  try { require('./fiscal').asignar(f.id); } catch (e) { console.error('NCF:', e.message); } // NCF si la empresa factura con comprobantes
   // Cuotas y cargos de una sola vez: se cuentan como cobrados
   for (const x of lineas) if (x.tipo === 'cargo' || x.tipo === 'descuento') {
     const k = db.prepare('SELECT * FROM cargos WHERE id = ?').get(x.ref_id);
@@ -316,6 +317,7 @@ function facturaOtros(clienteId, d) {
     lineas.forEach((x, i) => ins.run(id, x.concepto, x.monto, 'otro', i, x.cantidad, x.precio));
     if (desc) ins.run(id, 'Descuento', -desc, 'descuento', 900, 1, -desc);
     if (itbis) ins.run(id, 'ITBIS 18%', itbis, 'itbis', 950, 1, itbis);
+    try { require('./fiscal').asignar(id); } catch (e) { console.error('NCF:', e.message); }
     // Saldo a favor del cliente: se usa aquí también
     const saldo = db.prepare('SELECT saldo_favor FROM clientes WHERE id = ?').get(c.id).saldo_favor || 0;
     if (saldo > 0) {
@@ -346,6 +348,7 @@ function cobrarReconexion(c) {
   const info = db.prepare(`INSERT INTO facturas (numero, cliente_id, periodo, descripcion, monto, emision, vence) VALUES (?, ?, ?, ?, ?, ?, ?)`)
     .run(siguienteNumero(), c.id, `0RX-${Date.now()}`, 'Cargo por reconexión', monto, f, f);
   db.prepare("INSERT INTO factura_lineas (factura_id, concepto, monto, tipo, orden) VALUES (?, 'Cargo por reconexión', ?, 'reconexion', 0)").run(info.lastInsertRowid, monto);
+  try { require('./fiscal').asignar(Number(info.lastInsertRowid)); } catch (e) { console.error('NCF:', e.message); }
   actualizarPagadoHasta(c.id);
   return db.prepare('SELECT * FROM facturas WHERE id = ?').get(info.lastInsertRowid);
 }

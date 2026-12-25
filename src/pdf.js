@@ -27,7 +27,7 @@ function encabezado(doc, titulo, numero, filasDerecha) {
   doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(15).text(c.fac_razon_social || c.nombre_empresa || '', x0, y, { width: 230 });
   doc.font('Helvetica').fontSize(9).fillColor('#475569');
   for (const t of [c.fac_lema, c.fac_rnc && 'RNC: ' + c.fac_rnc, c.fac_telefono, c.fac_email, c.fac_web].filter(Boolean)) doc.text(t, x0, doc.y, { width: 230 });
-  doc.font('Helvetica-Bold').fontSize(20).fillColor(color).text(titulo, 380, y, { width: 184, align: 'right' });
+  doc.font('Helvetica-Bold').fontSize(titulo.length > 14 ? 13 : 20).fillColor(color).text(titulo, 380, y, { width: 184, align: 'right' });
   doc.font('Helvetica').fontSize(10).fillColor('#0f172a').text(numero, 380, doc.y, { width: 184, align: 'right' });
   doc.fontSize(9).fillColor('#475569');
   for (const [a, b] of filasDerecha) doc.text(`${a}: ${b}`, 380, doc.y + 1, { width: 184, align: 'right' });
@@ -87,13 +87,17 @@ function facturaPdf(id) {
   const lineas = db.prepare('SELECT * FROM factura_lineas WHERE factura_id = ? ORDER BY orden, id').all(f.id);
   const pagaHasta = f.periodo && !/^0/.test(f.periodo) ? fecha(new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA')) : fecha(f.vence);
   return documento((doc) => {
-    encabezado(doc, 'FACTURA', f.numero || '', [['Fecha', fecha(f.emision)], ['Paga a más tardar', pagaHasta]]);
+    const tn = { B01: 'CRÉDITO FISCAL', B02: 'CONSUMO', B14: 'RÉG. ESPECIALES', B15: 'GUBERNAMENTAL' }[f.ncf_tipo];
+    encabezado(doc, tn ? `FACTURA DE ${tn}` : 'FACTURA', f.numero || '', [['Fecha', fecha(f.emision)], ['Paga a más tardar', pagaHasta],
+      ...(f.ncf_tipo ? [['NCF', f.ncf || 'pendiente'], ...(f.ncf_vence ? [['Válido hasta', fecha(f.ncf_vence)]] : [])] : [])]);
     cliente(doc, f);
     const filas = (lineas.length ? lineas : [{ concepto: f.descripcion, monto: f.monto, cantidad: 1, precio: f.monto }])
       .map((l) => [l.concepto, l.cantidad != null ? Number(l.cantidad) : 1, l.precio != null ? dinero(l.precio) : dinero(l.monto), dinero(l.monto)]);
     tabla(doc, [{ t: 'DESCRIPCIÓN', w: 276 }, { t: 'CANT.', w: 60, a: 'right' }, { t: 'PRECIO', w: 90, a: 'right' }, { t: 'TOTAL', w: 90, a: 'right' }], filas);
     const resta = Math.max(0, (f.monto || 0) - (f.pagado || 0));
-    totales(doc, [['Total', dinero(f.monto), true], ...(f.pagado ? [['Pagado', dinero(f.pagado)], ['Pendiente', dinero(resta), true]] : [])]);
+    const imp = f.ncf_tipo && f.f_base != null && !lineas.some((l) => l.tipo === 'itbis')
+      ? [['Subtotal', dinero(f.f_base)], ...(f.f_itbis ? [['ITBIS', dinero(f.f_itbis)]] : []), ...(f.f_isc ? [['ISC', dinero(f.f_isc)]] : []), ...(f.f_otros ? [['Otros impuestos', dinero(f.f_otros)]] : [])] : [];
+    totales(doc, [...imp, ['Total', dinero(f.monto), true], ...(f.pagado ? [['Pagado', dinero(f.pagado)], ['Pendiente', dinero(resta), true]] : [])]);
     if (f.estado === 'pagada') doc.font('Helvetica-Bold').fontSize(14).fillColor('#15803d').text('PAGADA', 48, doc.y - 30, { width: 200 });
     if (f.estado === 'anulada') doc.font('Helvetica-Bold').fontSize(14).fillColor('#b91c1c').text('ANULADA', 48, doc.y - 30, { width: 200 });
     if (f.nota) { doc.font('Helvetica').fontSize(9).fillColor('#334155').text('Nota: ' + f.nota, 48, doc.y, { width: 516 }); doc.moveDown(0.6); }

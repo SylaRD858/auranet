@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS nomina_pagos (id INTEGER PRIMARY KEY, usuario_id INTE
 CREATE UNIQUE INDEX IF NOT EXISTS nomina_pagos_mes ON nomina_pagos(usuario_id, mes) WHERE anulado = 0;
 CREATE TABLE IF NOT EXISTS nomina_descuentos (id INTEGER PRIMARY KEY, pago_id INTEGER NOT NULL, adelanto_id INTEGER NOT NULL, monto REAL NOT NULL);
 `);
+// Si se le aplican los descuentos de ley (TSS e ISR) a este empleado cuando la empresa los usa
+if (!db.prepare('PRAGMA table_info(nomina_esquemas)').all().some((x) => x.name === 'legal')) db.exec('ALTER TABLE nomina_esquemas ADD COLUMN legal INTEGER NOT NULL DEFAULT 1');
 // Quién vendió y quién instaló cada cliente (para sus comisiones)
 for (const c of ['vendedor_id', 'instalador_id']) if (!db.prepare('PRAGMA table_info(clientes)').all().some((x) => x.name === c)) db.exec(`ALTER TABLE clientes ADD COLUMN ${c} INTEGER`);
 
@@ -28,6 +30,7 @@ function guardarEsquema(usuarioId, v) {
     ON CONFLICT(usuario_id) DO UPDATE SET sueldo = excluded.sueldo, com_cobro_pct = excluded.com_cobro_pct, com_instalacion = excluded.com_instalacion,
     com_venta = excluded.com_venta, com_ticket = excluded.com_ticket, activo = excluded.activo, nota = excluded.nota`)
     .run(Number(usuarioId), n(v.sueldo), n(v.com_cobro_pct, 100), n(v.com_instalacion), n(v.com_venta), n(v.com_ticket), v.activo === '0' ? 0 : 1, String(v.nota || '').trim().slice(0, 200) || null);
+  if ('legal' in v || 'legal_marca' in v) db.prepare('UPDATE nomina_esquemas SET legal = ? WHERE usuario_id = ?').run(v.legal ? 1 : 0, Number(usuarioId));
 }
 
 // Lo que tiene pendiente de cada adelanto o préstamo
@@ -67,7 +70,13 @@ function calcular(usuarioId, mes = mesActual()) {
   const bruto = redondo(L.reduce((s, x) => s + x.monto, 0));
   // Cuotas de adelantos y préstamos (sin pasar de lo que gana ese mes)
   const D = [];
-  let queda = bruto;
+  let queda = bruto, legal = null;
+  // Descuentos de ley primero (TSS e ISR), si la empresa los usa y el empleado no está excluido
+  const nl = require('./nomina_legal');
+  if (nl.ajustes().activo && e.legal !== 0 && bruto > 0) {
+    legal = nl.calcular(bruto, mes);
+    for (const l of legal.lineas) { D.push({ legal: l.tipo, texto: l.texto, monto: l.monto }); queda = redondo(queda - l.monto); }
+  }
   for (const a of adelantos(usuarioId, { pendientes: true }).reverse()) {
     const c = redondo(Math.min(a.saldo, a.cuota, queda));
     if (c <= 0) continue;
@@ -75,7 +84,7 @@ function calcular(usuarioId, mes = mesActual()) {
     queda = redondo(queda - c);
   }
   const descuentos = redondo(D.reduce((s, x) => s + x.monto, 0));
-  return { esquema: e, mes, lineas: L, descuentos: D, sueldo: redondo(e.sueldo || 0), comisiones: redondo(bruto - (e.sueldo || 0)), bruto, totalDescuentos: descuentos, total: redondo(bruto - descuentos),
+  return { esquema: e, mes, lineas: L, descuentos: D, legal, sueldo: redondo(e.sueldo || 0), comisiones: redondo(bruto - (e.sueldo || 0)), bruto, totalDescuentos: descuentos, total: redondo(bruto - descuentos),
     cuenta: { cobrado, instalaciones: instalaciones.length, ventas: ventas.length, tickets: tickets.length } };
 }
 const pagoDe = (usuarioId, mes) => db.prepare('SELECT * FROM nomina_pagos WHERE usuario_id = ? AND mes = ? AND anulado = 0').get(usuarioId, mes) || null;
@@ -94,8 +103,8 @@ function pagar(usuarioId, mes, { metodo } = {}, quien) {
   db.exec('BEGIN');
   try {
     const id = Number(db.prepare('INSERT INTO nomina_pagos (usuario_id, mes, sueldo, comisiones, descuentos, total, detalle, metodo, quien) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(u.id, mes, c.sueldo, c.comisiones, c.totalDescuentos, c.total, JSON.stringify({ lineas: c.lineas, descuentos: c.descuentos, cuenta: c.cuenta }), String(metodo || 'efectivo').slice(0, 30), quien).lastInsertRowid);
-    for (const d of c.descuentos) db.prepare('INSERT INTO nomina_descuentos (pago_id, adelanto_id, monto) VALUES (?, ?, ?)').run(id, d.adelanto_id, d.monto);
+      .run(u.id, mes, c.sueldo, c.comisiones, c.totalDescuentos, c.total, JSON.stringify({ lineas: c.lineas, descuentos: c.descuentos, cuenta: c.cuenta, legal: c.legal }), String(metodo || 'efectivo').slice(0, 30), quien).lastInsertRowid);
+    for (const d of c.descuentos.filter((x) => x.adelanto_id)) db.prepare('INSERT INTO nomina_descuentos (pago_id, adelanto_id, monto) VALUES (?, ?, ?)').run(id, d.adelanto_id, d.monto);
     // Como gasto del mes (para ver las finanzas completas)
     try { db.prepare("INSERT INTO inv_compras (tipo, fecha, total, lugar, categoria, nota, quien) VALUES ('gasto', date('now','localtime'), ?, ?, 'pago', ?, ?)").run(c.total, `Sueldo y comisiones de ${u.nombre}`, nombreMes(mes), quien); } catch { /* sin inventario */ }
     db.exec('COMMIT');

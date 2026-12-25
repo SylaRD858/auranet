@@ -6,6 +6,7 @@
     <div class="campo"><label>Por cada venta</label><input name="com_venta" inputmode="decimal" value="<%= e ? e.com_venta || '' : '' %>" placeholder="RD$"></div>
     <div class="campo"><label>Por cada avería resuelta</label><input name="com_ticket" inputmode="decimal" value="<%= e ? e.com_ticket || '' : '' %>" placeholder="RD$"></div>
     <div class="campo"><label>Nota</label><input name="nota" maxlength="200" value="<%= e ? e.nota || '' : '' %>"></div>
+    <% if (typeof nominaLegal !== 'undefined' && nominaLegal) { %><div class="campo" style="grid-column:1/-1"><input type="hidden" name="legal_marca" value="1"><label class="check"><input type="checkbox" name="legal" value="1" <%= !e || e.legal !== 0 ? 'checked' : '' %>> Descontarle TSS (AFP y SFS) e ISR</label></div><% } %>
     <div class="campo" style="grid-column:1/-1"><label class="check"><input type="checkbox" name="activo" value="0" <%= e && !e.activo ? 'checked' : '' %>> Ya no se le paga por aquí</label></div>
   </div>
   <div class="pie-form"><button class="btn peq prim">Guardar</button></div>

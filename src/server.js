@@ -177,6 +177,8 @@ app.use((req, res, next) => {
     res.locals.routersUsuario = req.routersOk;
     res.locals.usuario = u;
     res.locals.fotoDe = (tipo, id) => require('./fotos').datos(tipo, id);
+    res.locals.fiscalActivo = (() => { try { return require('./fiscal').activo(); } catch { return false; } })();
+    res.locals.nominaLegal = (() => { try { return require('./nomina_legal').ajustes().activo; } catch { return false; } })();
     res.locals.carnetListas = { SANGRE: require('./carnets').SANGRE, ARS: require('./carnets').ARS };
     res.locals.permisos = permisos;
     res.locals.puede = (p) => set.has(p);
@@ -4627,6 +4629,125 @@ app.get('/registro-conexiones/descargar', permiso('registro.ver'), (req, res) =>
   for (const r of filas) fila([`${r.codigo || ''} ${r.nombre || '(sin cliente)'}`, tipoRegistro(r), r.ip, r.mac, r.router, fechaHoraRD(r.inicio), r.fin ? fechaHoraRD(r.fin) : 'Conectado']);
   if (!filas.length) doc.font('Helvetica').fontSize(10).text('No hay conexiones con esos datos.');
   doc.end();
+});
+
+// ---------- Fiscal (DGII): NCF, 606/607/608, IT-1, IR-17 y nómina de ley ----------
+const fisc = require('./fiscal');
+const nomLegal = require('./nomina_legal');
+const mesFiscal = (m) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(m || '') ? m : (() => { const d = new Date(); d.setDate(0); return d.toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' }).slice(0, 7); })());
+// Nómina del mes con los descuentos de ley: lo pagado (con su detalle) y lo que falta por pagar (calculado)
+function nominaFiscal(mes) {
+  const docs = new Map();
+  try { db.prepare('SELECT usuario_id, documento FROM carnets').all().forEach((x) => docs.set(x.usuario_id, x.documento)); } catch { /* sin carnets */ }
+  return nom.delMes(mes).filter((u) => u.esquema && (u.pago || (u.calc && u.calc.bruto > 0))).map((u) => {
+    const d = u.pago ? (u.detalle || {}) : u.calc;
+    const bruto = u.pago ? r2(u.pago.sueldo + u.pago.comisiones) : u.calc.bruto;
+    const legal = d.legal || (nomLegal.ajustes().activo && u.esquema.legal !== 0 ? nomLegal.calcular(bruto, mes) : null);
+    return { id: u.id, nombre: u.nombre, rol: u.rol, cedula: docs.get(u.id) || '', pagado: !!u.pago, bruto,
+      afp: legal ? legal.afp : 0, sfs: legal ? legal.sfs : 0, isr: legal ? legal.isr : 0, neto: r2(bruto - (legal ? legal.total : 0)),
+      patronal: legal ? legal.patronal : { afp: 0, sfs: 0, srl: 0, infotep: 0, total: 0 }, legal: !!legal };
+  });
+}
+const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+app.get('/fiscal', permiso('fiscal.ver', 'fiscal.gestionar'), (req, res) => {
+  fisc.asegurarColumnas();
+  const mes = mesFiscal(req.query.mes), ver = ['resumen', '607', '606', '608', 'nomina', 'ajustes'].includes(req.query.ver) ? req.query.ver : 'resumen';
+  const a = fisc.ajustes();
+  const datos = { resumen: null, ventas: null, compras: null, anulados: null, nomina: null };
+  if (a.activo || ver === 'nomina') {
+    if (ver === 'resumen') { datos.resumen = fisc.resumen(mes); datos.nomina = nominaFiscal(mes); }
+    if (ver === '607') datos.ventas = fisc.ventas(mes);
+    if (ver === '606') datos.compras = fisc.compras(mes);
+    if (ver === '608') datos.anulados = fisc.anulados(mes);
+    if (ver === 'nomina') datos.nomina = nominaFiscal(mes);
+  }
+  res.render('fiscal', { titulo: 'Fiscal (DGII)', mes, ver, a, ...datos, avisos: fisc.avisos(), secuencias: fisc.secuencias(), sinNcf: a.activo ? fisc.sinNcf(50) : [],
+    nl: nomLegal.ajustes(), F: fisc, mesNombre: nom.nombreMes(mes),
+    mesAnt: (() => { const [y, m] = mes.split('-').map(Number); const d = new Date(y, m - 2, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })(),
+    mesSig: (() => { const [y, m] = mes.split('-').map(Number); const d = new Date(y, m, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })() });
+});
+app.post('/fiscal/ajustes', permiso('fiscal.gestionar'), (req, res) => {
+  const b = req.body, set = db.prepare('INSERT INTO config (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor');
+  const rnc = String(b.rnc || '').replace(/\D/g, '');
+  if (b.activo && rnc.length !== 9 && rnc.length !== 11) { flash(req, 'error', 'Pon el RNC de la empresa (9 dígitos) o la cédula (11) para encender la parte fiscal'); return res.redirect('/fiscal?ver=ajustes'); }
+  set.run('fiscal_activo', b.activo ? '1' : '0');
+  set.run('fiscal_rnc', rnc);
+  if (rnc && !config().fac_rnc) set.run('fac_rnc', rnc);
+  const p = (v, d) => { if (v == null || String(v).trim() === '') return d; const n = Number(String(v).replace(',', '.')); return Number.isFinite(n) && n >= 0 && n <= 100 ? String(n) : d; };
+  set.run('fiscal_itbis_pct', p(b.itbis, '18')); set.run('fiscal_isc_pct', p(b.isc, '0')); set.run('fiscal_otros_pct', p(b.otros, '0'));
+  set.run('fiscal_precios_con_itbis', b.con_impuestos ? '1' : '0');
+  set.run('fiscal_tipo_ingreso', fisc.TIPOS_INGRESO[b.tipo_ingreso] ? b.tipo_ingreso : '01');
+  set.run('fiscal_aviso_quedan', String(Math.max(1, parseInt(b.aviso, 10) || 50)));
+  set.run('nomina_legal', b.nomina_legal ? '1' : '0');
+  set.run('nomina_srl_pct', p(b.srl, '1.10'));
+  const sm = Number(String(b.salario_minimo || '').replace(/,/g, ''));
+  if (sm > 0) set.run('nomina_salario_minimo', String(sm));
+  registrar('Ajustes fiscales cambiados', { usuario_id: req.usuario.id, detalle: b.activo ? `Encendida · RNC ${rnc}` : 'Apagada' });
+  flash(req, 'ok', 'Ajustes fiscales guardados');
+  res.redirect('/fiscal?ver=ajustes');
+});
+app.post('/fiscal/secuencias', permiso('fiscal.gestionar'), (req, res) => {
+  try {
+    fisc.agregarSecuencia(req.body);
+    registrar('Rango de NCF agregado', { usuario_id: req.usuario.id, detalle: `${req.body.tipo} ${req.body.desde}-${req.body.hasta}` });
+    flash(req, 'ok', 'Rango de NCF agregado');
+  } catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/fiscal?ver=ajustes#ncf');
+});
+app.post('/fiscal/secuencias/:id/apagar', permiso('fiscal.gestionar'), (req, res) => {
+  fisc.apagarSecuencia(req.params.id);
+  registrar('Rango de NCF apagado', { usuario_id: req.usuario.id, detalle: `#${req.params.id}` });
+  flash(req, 'ok', 'Rango apagado: ya no se usa');
+  res.redirect('/fiscal?ver=ajustes#ncf');
+});
+app.post('/fiscal/asignar-faltantes', permiso('fiscal.gestionar'), (req, res) => {
+  try { const n = fisc.asignarFaltantes(); flash(req, n ? 'ok' : 'error', n ? `Listo: ${n} factura(s) con NCF` : 'No hay rango disponible para esas facturas'); registrar('NCF puestos a facturas', { usuario_id: req.usuario.id, detalle: String(n) }); }
+  catch (e) { flash(req, 'error', e.message); }
+  res.redirect('/fiscal');
+});
+app.post('/fiscal/compras/:id', permiso('fiscal.gestionar'), (req, res) => {
+  fisc.guardarCompra(req.params.id, req.body);
+  flash(req, 'ok', 'Compra corregida');
+  res.redirect(`/fiscal?ver=606&mes=${mesFiscal(req.body.mes)}#c${req.params.id}`);
+});
+app.post('/fiscal/anulacion/:id', permiso('fiscal.gestionar'), (req, res) => {
+  fisc.asegurarColumnas();
+  if (fisc.TIPOS_ANULACION[req.body.tipo]) db.prepare('UPDATE facturas SET f_anulacion = ? WHERE id = ?').run(req.body.tipo, Number(req.params.id));
+  res.redirect(`/fiscal?ver=608&mes=${mesFiscal(req.body.mes)}`);
+});
+app.post('/clientes/:id/ncf-tipo', permiso('clientes.editar'), (req, res) => {
+  fisc.asegurarColumnas();
+  const t = fisc.TIPOS_CLIENTE[req.body.tipo] ? req.body.tipo : 'auto';
+  db.prepare('UPDATE clientes SET ncf_tipo = ? WHERE id = ?').run(t, Number(req.params.id));
+  registrar('Comprobante fiscal del cliente cambiado', { usuario_id: req.usuario.id, cliente_id: Number(req.params.id), detalle: t });
+  flash(req, 'ok', 'Comprobante fiscal guardado');
+  res.redirect(`/clientes/${req.params.id}`);
+});
+app.get('/fiscal/descargar/:que', permiso('fiscal.ver', 'fiscal.gestionar'), (req, res) => {
+  const mes = mesFiscal(req.query.mes), que = req.params.que, a = fisc.ajustes(), per = mes.replace('-', '');
+  const csv = (cab, filas) => '\ufeff' + [cab].concat(filas).map((f) => f.map((v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  registrar('Informe fiscal descargado', { usuario_id: req.usuario.id, detalle: `${que} · ${mes}` });
+  if (['606', '607', '608'].includes(que)) {
+    if (!a.rnc) { flash(req, 'error', 'Falta el RNC de la empresa en los ajustes fiscales'); return res.redirect('/fiscal?ver=ajustes'); }
+    const txt = que === '606' ? fisc.txt606(mes) : que === '607' ? fisc.txt607(mes) : fisc.txt608(mes);
+    return res.type('text/plain; charset=utf-8').attachment(`DGII_F_${que}_${a.rnc}_${per}.TXT`).send(txt);
+  }
+  if (que === '607.csv') {
+    const v = fisc.ventas(mes);
+    return res.type('text/csv; charset=utf-8').attachment(`ventas-607-${mes}.csv`).send(csv(['Cliente', 'RNC/Cédula', 'NCF', 'Tipo', 'Fecha', 'Monto sin impuestos', 'ITBIS', 'ISC', 'Otros', 'Total', 'Efectivo', 'Banco', 'Tarjeta', 'A crédito'],
+      v.map((f) => [`${f.codigo} ${f.nombre}`, f.doc, f.ncf, f.ncf_tipo, f.emision, f.base, f.itbis, f.isc, f.otros, f.total, f.forma.efectivo, f.forma.banco, f.forma.tarjeta, f.forma.credito])));
+  }
+  if (que === '606.csv') {
+    const v = fisc.compras(mes);
+    return res.type('text/csv; charset=utf-8').attachment(`compras-606-${mes}.csv`).send(csv(['Proveedor', 'RNC/Cédula', 'NCF', 'Fecha', 'Tipo', 'Servicios', 'Bienes', 'ITBIS', 'ITBIS retenido', 'ISR retenido', 'Forma de pago', 'Avisos'],
+      v.map((x) => [x.proveedor || x.lugar || '', x.doc, x.ncf, x.fecha, fisc.TIPOS_COMPRA[x.tipoCompra], x.servicios, x.bienes, x.itbis, x.f_itbis_ret || 0, x.f_isr_ret || 0, fisc.FORMAS_PAGO[x.forma], x.excluir ? 'No se envía' : x.avisos.join('; ')])));
+  }
+  if (que === 'nomina.csv') {
+    const v = nominaFiscal(mes);
+    return res.type('text/csv; charset=utf-8').attachment(`nomina-ley-${mes}.csv`).send(csv(['Empleado', 'Cédula', 'Salario bruto', 'AFP empleado', 'SFS empleado', 'ISR retenido', 'Neto', 'AFP empresa', 'SFS empresa', 'Riesgos laborales', 'INFOTEP', 'Pagado'],
+      v.map((x) => [x.nombre, x.cedula, x.bruto, x.afp, x.sfs, x.isr, x.neto, x.patronal.afp, x.patronal.sfs, x.patronal.srl, x.patronal.infotep, x.pagado ? 'Sí' : 'No'])));
+  }
+  res.status(404).send('No existe');
 });
 
 app.get('/trafico', permiso('trafico.ver'), (req, res) => {

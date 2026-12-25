@@ -1,0 +1,212 @@
+<%- include('partials/top', { titulo: 'Fiscal (DGII)' }) %>
+<%
+  const m = (n) => dinero(n || 0);
+  const fch = (d) => d ? String(d).slice(0, 10).split('-').reverse().join('/') : '';
+  const [yy, mm] = mes.split('-').map(Number);
+  const sigMes = new Date(yy, mm, 1), mesPago = `${['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][sigMes.getMonth()]} ${sigMes.getFullYear()}`;
+  const tab = (id, txt) => `<a class="btn peq${ver === id ? ' prim' : ''}" href="/fiscal?ver=${id}&mes=${mes}">${txt}</a>`;
+%>
+<style>
+  .f-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .f-mes { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .f-mes strong { font-size: 1.15em; text-transform: capitalize; }
+  .f-cifras { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+  .f-cifra { border: 1px solid var(--borde, #e5e7eb); border-radius: 12px; padding: 10px 12px; background: #fff; }
+  .f-cifra small { color: #64748b; display: block; } .f-cifra b { font-size: 1.15em; }
+  .f-renglon { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px dashed #e2e8f0; }
+  .f-renglon:last-child { border: 0; } .f-renglon.total { font-weight: 800; }
+  .f-bajar { display: flex; gap: 6px; flex-wrap: wrap; }
+  .f-aviso { color: #b45309; font-size: .85em; } .f-mal { color: #b91c1c; }
+  .f-tabla td, .f-tabla th { white-space: nowrap; }
+</style>
+
+<div class="f-tabs">
+  <%- tab('resumen', 'Resumen del mes') %><%- tab('607', '607 Ventas') %><%- tab('606', '606 Compras') %><%- tab('608', '608 Anulados') %><%- tab('nomina', 'Nómina (TSS e ISR)') %>
+  <% if (puede('fiscal.gestionar')) { %><%- tab('ajustes', 'Ajustes y NCF') %><% } %>
+</div>
+<% if (ver !== 'ajustes') { %>
+<div class="f-mes"><a class="btn peq" href="/fiscal?ver=<%= ver %>&mes=<%= mesAnt %>">‹</a><strong><%= mesNombre %></strong><a class="btn peq" href="/fiscal?ver=<%= ver %>&mes=<%= mesSig %>">›</a>
+  <span class="ayuda">Se declara en <%= mesPago %></span></div>
+<% } %>
+
+<% if (!a.activo && ver !== 'ajustes' && ver !== 'nomina') { %>
+  <div class="aviso"><%- icono('Landmark') %><div><strong>La parte fiscal está apagada.</strong> Es para las empresas que facturan con RNC y comprobantes fiscales (NCF).
+    <% if (puede('fiscal.gestionar')) { %>Enciéndela en <a href="/fiscal?ver=ajustes">Ajustes y NCF</a> con el RNC de la empresa y sus rangos de NCF.<% } else { %>Pídele al administrador que la encienda.<% } %>
+    <div class="ayuda" style="margin-top:6px">La nómina con TSS e ISR funciona aunque la empresa no tenga RNC.</div></div></div>
+<% } %>
+<% avisos.forEach(x => { %><div class="aviso <%= x.grave ? 'error' : '' %>"><%- icono('AlertTriangle') %><div><%= x.texto %></div></div><% }) %>
+
+<% if (ver === 'resumen' && resumen) { const r = resumen; const tss = (nomina || []).reduce((s, x) => s + x.afp + x.sfs + x.patronal.afp + x.patronal.sfs + x.patronal.srl, 0), isr3 = (nomina || []).reduce((s, x) => s + x.isr, 0), infotep = (nomina || []).reduce((s, x) => s + x.patronal.infotep, 0); %>
+<div class="f-cifras" style="margin-bottom:12px">
+  <div class="f-cifra"><small>Ventas con NCF</small><b><%= r.ventas.n %></b><br><span class="ayuda"><%= m(r.ventas.total) %></span></div>
+  <div class="f-cifra"><small>ITBIS cobrado</small><b><%= m(r.ventas.itbis) %></b></div>
+  <div class="f-cifra"><small>Compras con NCF</small><b><%= r.compras.n %></b><br><span class="ayuda"><%= m(r.compras.servicios + r.compras.bienes) %></span></div>
+  <div class="f-cifra"><small>ITBIS pagado en compras</small><b><%= m(r.compras.itbis) %></b></div>
+  <div class="f-cifra"><small>Anulados</small><b><%= r.anulados %></b></div>
+</div>
+
+<div class="tarjeta"><div class="cab"><%- icono('Receipt') %><h2>IT-1 · Declaración de ITBIS</h2><span class="ayuda" style="margin-left:auto">Vence el 20 de <%= mesPago %></span></div><div class="cuerpo">
+  <div class="f-renglon"><span>Ventas gravadas (sin impuestos)</span><b><%= m(r.ventas.base) %></b></div>
+  <div class="f-renglon"><span>ITBIS facturado (cobrado a los clientes)</span><b><%= m(r.it1.itbisCobrado) %></b></div>
+  <div class="f-renglon"><span>ITBIS pagado en compras (se descuenta)</span><b>− <%= m(r.it1.itbisPagado) %></b></div>
+  <% if (r.ir17.itbisRetenido) { %><div class="f-renglon"><span>ITBIS que retuviste a proveedores (va en el IR-17)</span><b><%= m(r.ir17.itbisRetenido) %></b></div><% } %>
+  <div class="f-renglon total"><span><%= r.it1.aFavor ? 'Saldo a favor' : 'ITBIS a pagar (aproximado)' %></span><span><%= m(r.it1.aFavor || r.it1.aPagar) %></span></div>
+  <% if (r.ventas.isc || r.ventas.otros) { %><div class="ayuda">También se cobraron <%= m(r.ventas.isc) %> de ISC y <%= m(r.ventas.otros) %> de otros impuestos.</div><% } %>
+  <div class="ayuda">Es una guía para llenar el IT-1 en la Oficina Virtual. Si tienes saldos a favor de meses anteriores, compensaciones o retenciones que te hicieron, súmalos allá.</div>
+</div></div>
+
+<div class="tarjeta"><div class="cab"><%- icono('FileText') %><h2>Formatos de envío de datos</h2><span class="ayuda" style="margin-left:auto">Vencen el 15 de <%= mesPago %></span></div><div class="cuerpo">
+  <div class="f-renglon"><span><strong>606</strong> · Compras <% if (r.compras.conAviso) { %><span class="f-aviso">· <%= r.compras.conAviso %> con datos por corregir</span><% } %></span>
+    <span class="f-bajar"><a class="btn peq prim" href="/fiscal/descargar/606?mes=<%= mes %>">TXT</a><a class="btn peq" href="/fiscal?ver=606&mes=<%= mes %>">Ver</a></span></div>
+  <div class="f-renglon"><span><strong>607</strong> · Ventas (<%= r.ventas.n %>)</span>
+    <span class="f-bajar"><a class="btn peq prim" href="/fiscal/descargar/607?mes=<%= mes %>">TXT</a><a class="btn peq" href="/fiscal?ver=607&mes=<%= mes %>">Ver</a></span></div>
+  <div class="f-renglon"><span><strong>608</strong> · Anulados (<%= r.anulados %>)</span>
+    <span class="f-bajar"><a class="btn peq prim" href="/fiscal/descargar/608?mes=<%= mes %>">TXT</a><a class="btn peq" href="/fiscal?ver=608&mes=<%= mes %>">Ver</a></span></div>
+  <div class="ayuda" style="margin-top:6px">En la Oficina Virtual de la DGII: <b>Declaraciones → Envío de Archivos</b>, eliges el formato y el período, y subes el TXT. Si un mes no tuviste compras o ventas, se envía "informativo" (en cero) desde allá.
+    Las facturas de consumo (B02) van en el 607 igual que las demás.</div>
+</div></div>
+
+<div class="tarjeta"><div class="cab"><%- icono('Users') %><h2>Retenciones y TSS</h2><span class="ayuda" style="margin-left:auto">IR-3 e IR-17 vencen el 10 de <%= mesPago %></span></div><div class="cuerpo">
+  <div class="f-renglon"><span><strong>IR-3</strong> · ISR retenido a los empleados</span><b><%= m(isr3) %></b></div>
+  <div class="f-renglon"><span><strong>IR-17</strong> · ISR retenido a proveedores</span><b><%= m(r.ir17.isrRetenido) %></b></div>
+  <% r.ir17.porTipo.forEach(t => { %><div class="f-renglon" style="padding-left:14px"><span class="ayuda"><%= t.nombre %></span><span class="ayuda"><%= m(t.monto) %></span></div><% }) %>
+  <div class="f-renglon"><span><strong>IR-17</strong> · ITBIS retenido a proveedores</span><b><%= m(r.ir17.itbisRetenido) %></b></div>
+  <div class="f-renglon"><span><strong>TSS</strong> · AFP, SFS y riesgos (empleados + empresa)</span><b><%= m(tss) %></b></div>
+  <div class="f-renglon"><span><strong>INFOTEP</strong> · 1% de la nómina</span><b><%= m(infotep) %></b></div>
+  <div class="ayuda">La TSS se paga en el SUIR+ (normalmente antes del 3er día hábil del mes). El detalle por empleado está en <a href="/fiscal?ver=nomina&mes=<%= mes %>">Nómina</a>.</div>
+</div></div>
+<% } %>
+
+<% if (ver === '607' && ventas) { %>
+<div class="tarjeta"><div class="cab"><%- icono('FileText') %><h2>607 · Ventas con NCF (<%= ventas.length %>)</h2>
+  <span class="f-bajar" style="margin-left:auto"><a class="btn peq prim" href="/fiscal/descargar/607?mes=<%= mes %>">TXT para la DGII</a><a class="btn peq" href="/fiscal/descargar/607.csv?mes=<%= mes %>">Excel</a></span></div>
+  <div class="cuerpo sin"><% if (!ventas.length) { %><div class="vacio">No hay facturas con NCF en este mes</div><% } else { %>
+  <div class="tabla-scroll"><table class="f-tabla"><thead><tr><th>NCF</th><th>Cliente</th><th>RNC / cédula</th><th>Fecha</th><th class="num">Sin impuestos</th><th class="num">ITBIS</th><th class="num">Total</th><th>Cobrado</th></tr></thead>
+  <tbody><% ventas.forEach(f => { %><tr>
+    <td><a href="/facturas/<%= f.id %>/ver"><code><%= f.ncf %></code></a><% f.avisos.forEach(x => { %><div class="f-aviso"><%= x %></div><% }) %></td>
+    <td><a href="/clientes/<%= f.cliente_id %>"><%= f.codigo %> <%= f.nombre %></a></td><td><%= f.doc || '—' %></td><td><%= fch(f.emision) %></td>
+    <td class="num"><%= m(f.base) %></td><td class="num"><%= m(f.itbis) %></td><td class="num"><%= m(f.total) %></td>
+    <td><%= f.forma.credito >= f.total - 0.01 ? 'Pendiente' : f.forma.credito > 0 ? 'Parcial' : 'Pagada' %></td></tr><% }) %></tbody></table></div><% } %></div></div>
+<% } %>
+
+<% if (ver === '606' && compras) { %>
+<div class="tarjeta"><div class="cab"><%- icono('ShoppingCart') %><h2>606 · Compras y gastos con NCF (<%= compras.length %>)</h2>
+  <span class="f-bajar" style="margin-left:auto"><a class="btn peq prim" href="/fiscal/descargar/606?mes=<%= mes %>">TXT para la DGII</a><a class="btn peq" href="/fiscal/descargar/606.csv?mes=<%= mes %>">Excel</a></span></div>
+  <div class="cuerpo">
+  <div class="ayuda" style="margin-bottom:8px">Salen de <a href="/inventario?v=compras">Compras y gastos</a> los que tienen NCF del proveedor. Las que tienen datos por corregir no van en el TXT hasta que se arreglen. Toca una para corregirla o decir qué tipo de gasto es.</div>
+  <% if (!compras.length) { %><div class="vacio">No hay compras con NCF en este mes. Al registrar una compra, pon el RNC y el NCF de la factura del proveedor.</div><% } %>
+  <% compras.forEach(x => { %>
+  <details id="c<%= x.id %>" style="border:1px solid var(--borde,#e5e7eb);border-radius:10px;padding:8px 10px;margin-bottom:8px">
+    <summary style="cursor:pointer;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+      <span><strong><%= x.proveedor || x.lugar || 'Proveedor' %></strong> · <code><%= x.ncf %></code> · <%= fch(x.fecha) %>
+        <% if (x.excluir) { %><span class="ayuda">· no se envía</span><% } %><% x.avisos.forEach(a2 => { %><span class="f-mal"> · <%= a2 %></span><% }) %></span>
+      <span><%= m(x.montoTotal + x.itbis) %> <small class="ayuda">(ITBIS <%= m(x.itbis) %>)</small></span></summary>
+    <% if (puede('fiscal.gestionar')) { %>
+    <form method="post" action="/fiscal/compras/<%= x.id %>" style="margin-top:8px"><input type="hidden" name="mes" value="<%= mes %>">
+      <div class="campos">
+        <div class="campo"><label>RNC o cédula del proveedor</label><input name="rnc" value="<%= x.doc %>" inputmode="numeric"></div>
+        <div class="campo"><label>NCF</label><input name="ncf" value="<%= x.ncf %>" maxlength="13" style="text-transform:uppercase"></div>
+        <div class="campo"><label>Tipo de gasto</label><select name="f_tipo"><% Object.entries(F.TIPOS_COMPRA).forEach(([k, t]) => { %><option value="<%= k %>" <%= x.tipoCompra === k ? 'selected' : '' %>><%= k %> · <%= t %></option><% }) %></select></div>
+        <div class="campo"><label>Forma de pago</label><select name="f_forma"><% Object.entries(F.FORMAS_PAGO).forEach(([k, t]) => { %><option value="<%= k %>" <%= x.forma === k ? 'selected' : '' %>><%= t %></option><% }) %></select></div>
+        <div class="campo"><label>Monto en servicios (sin ITBIS)</label><input name="f_servicios" value="<%= x.servicios %>" inputmode="decimal"></div>
+        <div class="campo"><label>Monto en bienes (sin ITBIS)</label><input name="f_bienes" value="<%= x.bienes %>" inputmode="decimal"></div>
+        <div class="campo"><label>ITBIS facturado</label><input name="itbis" value="<%= x.itbis %>" inputmode="decimal"></div>
+        <div class="campo"><label>ITBIS que le retuviste</label><input name="f_itbis_ret" value="<%= x.f_itbis_ret || '' %>" inputmode="decimal" placeholder="0"></div>
+        <div class="campo"><label>ISR que le retuviste</label><input name="f_isr_ret" value="<%= x.f_isr_ret || '' %>" inputmode="decimal" placeholder="0"></div>
+        <div class="campo"><label>Tipo de retención de ISR</label><select name="f_isr_tipo"><% Object.entries(F.RET_ISR).forEach(([k, t]) => { %><option value="<%= k %>" <%= (x.f_isr_tipo || '') === k ? 'selected' : '' %>><%= t %></option><% }) %></select></div>
+        <div class="campo"><label>Fecha del pago (si retuviste)</label><input type="date" name="f_fecha_pago" value="<%= x.f_fecha_pago || '' %>"></div>
+        <div class="campo"><label class="check"><input type="checkbox" name="f_excluir" value="1" <%= x.excluir ? 'checked' : '' %>> No enviarla en el 606</label></div>
+      </div>
+      <div class="pie-form"><button class="btn peq prim">Guardar</button></div>
+    </form>
+    <% } %>
+  </details>
+  <% }) %>
+  </div></div>
+<% } %>
+
+<% if (ver === '608' && anulados) { %>
+<div class="tarjeta"><div class="cab"><%- icono('FileX') %><h2>608 · Comprobantes anulados (<%= anulados.length %>)</h2>
+  <span class="f-bajar" style="margin-left:auto"><a class="btn peq prim" href="/fiscal/descargar/608?mes=<%= mes %>">TXT para la DGII</a></span></div>
+  <div class="cuerpo sin"><% if (!anulados.length) { %><div class="vacio">No se anuló ninguna factura con NCF en este mes</div><% } else { %>
+  <div class="tabla-scroll"><table class="f-tabla"><thead><tr><th>NCF</th><th>Cliente</th><th>Fecha</th><th>Motivo de la anulación</th></tr></thead><tbody>
+  <% anulados.forEach(f => { %><tr><td><code><%= f.ncf %></code></td><td><%= f.codigo %> <%= f.nombre %></td><td><%= fch(f.emision) %></td>
+    <td><% if (puede('fiscal.gestionar')) { %><form method="post" action="/fiscal/anulacion/<%= f.id %>" style="display:flex;gap:6px"><input type="hidden" name="mes" value="<%= mes %>">
+      <select name="tipo" onchange="this.form.submit()"><% Object.entries(F.TIPOS_ANULACION).forEach(([k, t]) => { %><option value="<%= k %>" <%= f.tipo === k ? 'selected' : '' %>><%= k %> · <%= t %></option><% }) %></select></form>
+      <% } else { %><%= F.TIPOS_ANULACION[f.tipo] %><% } %></td></tr><% }) %></tbody></table></div><% } %></div></div>
+<% } %>
+
+<% if (ver === 'nomina') { const n = nomina || [], T = (k) => n.reduce((s, x) => s + (typeof k === 'function' ? k(x) : x[k]), 0); %>
+<% if (!nl.activo) { %><div class="aviso"><%- icono('Info') %><div>Los descuentos de ley (TSS e ISR) están apagados: la nómina se paga sin descontarlos.
+  <% if (puede('fiscal.gestionar')) { %>Se encienden en <a href="/fiscal?ver=ajustes#nomina">Ajustes</a>.<% } %></div></div><% } %>
+<div class="tarjeta"><div class="cab"><%- icono('Users') %><h2>Nómina de <%= mesNombre %> con descuentos de ley</h2>
+  <span class="f-bajar" style="margin-left:auto"><a class="btn peq" href="/fiscal/descargar/nomina.csv?mes=<%= mes %>">Excel</a></span></div>
+  <div class="cuerpo sin"><% if (!n.length) { %><div class="vacio">No hay pagos al equipo en este mes. El sueldo de cada uno se pone en <a href="/nomina">Sueldos y comisiones</a>.</div><% } else { %>
+  <div class="tabla-scroll"><table class="f-tabla"><thead><tr><th>Empleado</th><th>Cédula</th><th class="num">Bruto</th><th class="num">AFP</th><th class="num">SFS</th><th class="num">ISR</th><th class="num">Neto</th><th class="num">Empresa paga</th><th></th></tr></thead><tbody>
+  <% n.forEach(x => { %><tr><td><%= x.nombre %></td><td><%= x.cedula || '—' %></td><td class="num"><%= m(x.bruto) %></td><td class="num"><%= m(x.afp) %></td><td class="num"><%= m(x.sfs) %></td>
+    <td class="num"><%= m(x.isr) %></td><td class="num"><strong><%= m(x.neto) %></strong></td><td class="num"><%= m(x.patronal.total) %></td><td><%= x.pagado ? 'Pagado' : 'Por pagar' %><%= x.legal ? '' : ' · sin descuentos' %></td></tr><% }) %>
+  <tr style="font-weight:800"><td>Total</td><td></td><td class="num"><%= m(T('bruto')) %></td><td class="num"><%= m(T('afp')) %></td><td class="num"><%= m(T('sfs')) %></td><td class="num"><%= m(T('isr')) %></td><td class="num"><%= m(T('neto')) %></td><td class="num"><%= m(T((x) => x.patronal.total)) %></td><td></td></tr>
+  </tbody></table></div><% } %></div></div>
+<% if (n.length) { %>
+<div class="tarjeta"><div class="cab"><%- icono('Landmark') %><h2>Para pagar</h2></div><div class="cuerpo">
+  <div class="f-renglon"><span><strong>IR-3</strong> (DGII) · ISR retenido a empleados · vence el 10 de <%= mesPago %></span><b><%= m(T('isr')) %></b></div>
+  <div class="f-renglon"><span><strong>TSS</strong> · AFP <%= m(T('afp') + T((x) => x.patronal.afp)) %> · SFS <%= m(T('sfs') + T((x) => x.patronal.sfs)) %> · Riesgos <%= m(T((x) => x.patronal.srl)) %></span><b><%= m(T('afp') + T('sfs') + T((x) => x.patronal.afp + x.patronal.sfs + x.patronal.srl)) %></b></div>
+  <div class="f-renglon"><span><strong>INFOTEP</strong> · 1% de la nómina</span><b><%= m(T((x) => x.patronal.infotep)) %></b></div>
+  <div class="ayuda">Porcentajes: empleado AFP <%= nl.afp %>% y SFS <%= nl.sfs %>%; empresa AFP <%= nl.afpPat %>%, SFS <%= nl.sfsPat %>%, riesgos <%= nl.srl %>% e INFOTEP <%= nl.infotep %>%.
+    Topes con salario mínimo de <%= m(nl.salarioMinimo) %>: SFS hasta <%= m(nl.topeSfs) %>, AFP hasta <%= m(nl.topeAfp) %>, riesgos hasta <%= m(nl.topeSrl) %>.
+    El ISR usa la escala anual de la DGII del año del pago. La cédula de cada uno se pone en su ficha de Equipo.</div>
+</div></div>
+<% } } %>
+
+<% if (ver === 'ajustes' && puede('fiscal.gestionar')) { %>
+<form method="post" action="/fiscal/ajustes">
+<div class="tarjeta"><div class="cab"><%- icono('Landmark') %><h2>Datos fiscales de la empresa</h2></div><div class="cuerpo">
+  <label class="check" style="margin-bottom:10px"><input type="checkbox" name="activo" value="1" <%= a.activo ? 'checked' : '' %>> <strong>La empresa factura con RNC y NCF</strong></label>
+  <div class="ayuda" style="margin-bottom:10px">Al encenderlo, cada factura nueva lleva su NCF y sale en el 607. Las facturas ya hechas se quedan como están.</div>
+  <div class="campos">
+    <div class="campo"><label>RNC (o cédula del dueño)</label><input name="rnc" value="<%= a.rnc %>" inputmode="numeric" placeholder="9 u 11 dígitos"></div>
+    <div class="campo"><label>ITBIS %</label><input name="itbis" value="<%= a.itbis %>" inputmode="decimal"></div>
+    <div class="campo"><label>Impuesto selectivo (ISC) %</label><input name="isc" value="<%= a.isc %>" inputmode="decimal"></div>
+    <div class="campo"><label>Otros impuestos o tasas % (ej.: CDT)</label><input name="otros" value="<%= a.otros %>" inputmode="decimal"></div>
+    <div class="campo"><label>Tipo de ingreso (607)</label><select name="tipo_ingreso"><% Object.entries(F.TIPOS_INGRESO).forEach(([k, t]) => { %><option value="<%= k %>" <%= a.tipoIngreso === k ? 'selected' : '' %>><%= t %></option><% }) %></select></div>
+    <div class="campo"><label>Avisar cuando queden</label><input name="aviso" value="<%= a.aviso %>" inputmode="numeric"> <span class="ayuda">NCF</span></div>
+    <div class="campo" style="grid-column:1/-1"><label class="check"><input type="checkbox" name="con_impuestos" value="1" <%= a.conImpuestos ? 'checked' : '' %>> Los precios de los planes ya incluyen los impuestos</label>
+      <div class="ayuda">Así, una mensualidad de RD$ 1,180 con ITBIS 18% queda en RD$ 1,000 + RD$ 180 de ITBIS. Si lo desmarcas, el impuesto se calcula encima del precio solo en los informes. Confirma con tu contable qué impuestos lleva tu servicio.</div></div>
+  </div>
+</div></div>
+<div class="tarjeta" id="nomina"><div class="cab"><%- icono('Users') %><h2>Nómina de ley</h2></div><div class="cuerpo">
+  <label class="check"><input type="checkbox" name="nomina_legal" value="1" <%= nl.activo ? 'checked' : '' %>> <strong>Descontar TSS (AFP y SFS) e ISR en los pagos al equipo</strong></label>
+  <div class="ayuda" style="margin:6px 0 10px">Se aplica a los pagos que se hagan desde ahora. A alguien en particular se le puede quitar en <a href="/nomina">Sueldos y comisiones</a>.</div>
+  <div class="campos">
+    <div class="campo"><label>Riesgos laborales % (lo paga la empresa)</label><input name="srl" value="<%= nl.srl %>" inputmode="decimal"></div>
+    <div class="campo"><label>Salario mínimo para los topes de la TSS</label><input name="salario_minimo" value="<%= nl.salarioMinimo %>" inputmode="decimal"></div>
+  </div>
+</div></div>
+<div class="pie-form" style="margin-bottom:14px"><button class="btn prim"><%- icono('Save') %>Guardar ajustes</button></div>
+</form>
+
+<div class="tarjeta" id="ncf"><div class="cab"><%- icono('Hash') %><h2>Rangos de NCF autorizados</h2></div><div class="cuerpo">
+  <div class="ayuda" style="margin-bottom:8px">Los rangos se piden en la Oficina Virtual de la DGII (Solicitud de comprobantes fiscales). Pon aquí el que te autorizaron, con su fecha de vencimiento.</div>
+  <% if (secuencias.length) { %><div class="tabla-scroll"><table class="f-tabla"><thead><tr><th>Tipo</th><th>Rango</th><th>Próximo</th><th>Quedan</th><th>Vence</th><th></th></tr></thead><tbody>
+  <% secuencias.forEach(s => { %><tr style="<%= s.activa ? '' : 'opacity:.5' %>"><td><strong><%= s.tipo %></strong> <span class="ayuda"><%= s.nombre %></span></td><td><%= s.desde %> – <%= s.hasta %></td>
+    <td><code><%= s.proximo || '—' %></code></td><td><%= s.quedan %></td><td class="<%= s.vencida ? 'f-mal' : '' %>"><%= s.vence ? fch(s.vence) : '—' %><%= s.vencida ? ' (vencido)' : '' %></td>
+    <td><% if (s.activa) { %><span id="ap<%= s.id %>"><button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('apq<%= s.id %>').hidden=false">Apagar</button></span>
+      <form id="apq<%= s.id %>" hidden method="post" action="/fiscal/secuencias/<%= s.id %>/apagar" style="display:inline-flex;gap:4px;align-items:center"><small>¿Apagar?</small><button class="btn peq prim">Sí</button><button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('ap<%= s.id %>').hidden=false">No</button></form><% } else { %>Apagado<% } %></td></tr><% }) %>
+  </tbody></table></div><% } else { %><div class="vacio">Todavía no hay rangos puestos</div><% } %>
+  <form method="post" action="/fiscal/secuencias" style="margin-top:12px"><div class="campos">
+    <div class="campo"><label>Tipo</label><select name="tipo"><% Object.entries(F.TIPOS_NCF).forEach(([k, t]) => { %><option value="<%= k %>"><%= k %> · <%= t %></option><% }) %></select></div>
+    <div class="campo"><label>Desde (número)</label><input name="desde" inputmode="numeric" placeholder="1"></div>
+    <div class="campo"><label>Hasta (número)</label><input name="hasta" inputmode="numeric" placeholder="500"></div>
+    <div class="campo"><label>Vence</label><input type="date" name="vence"></div>
+  </div><div class="ayuda">Ej.: si te autorizaron del B0100000001 al B0100000500, pon desde 1 hasta 500.</div>
+  <div class="pie-form"><button class="btn prim"><%- icono('Plus') %>Agregar rango</button></div></form>
+</div></div>
+
+<% if (sinNcf.length) { %>
+<div class="tarjeta"><div class="cab"><%- icono('AlertTriangle') %><h2>Facturas sin NCF (<%= sinNcf.length %>)</h2>
+  <form method="post" action="/fiscal/asignar-faltantes" style="margin-left:auto"><button class="btn peq prim">Ponerles NCF</button></form></div>
+  <div class="cuerpo sin"><table><tbody><% sinNcf.forEach(f => { %><tr><td><a href="/facturas/<%= f.id %>/ver"><%= f.numero %></a> · <%= f.codigo %> <%= f.nombre %></td><td><%= f.ncf_tipo %></td><td><%= fch(f.emision) %></td><td class="num"><%= m(f.monto) %></td></tr><% }) %></tbody></table></div></div>
+<% } %>
+<% } %>
+<p class="ayuda">El sistema prepara los datos y los archivos; la declaración la presentas tú (o tu contable) en la Oficina Virtual de la DGII. Revisa los montos antes de enviar.</p>
+<%- include('partials/bottom') %>

@@ -276,6 +276,14 @@
   </div></div>
   <% } %>
 
+  <% if (fiscalActivo) { const _tc = { auto: 'Automático', B01: 'Crédito Fiscal (B01)', B02: 'Consumo (B02)', B14: 'Regímenes Especiales (B14)', B15: 'Gubernamental (B15)' }; const _rnc = String(c.cedula || '').replace(/\D/g, ''); %>
+  <div class="tarjeta"><div class="cab"><%- icono('Landmark') %><h2>Comprobante fiscal</h2></div><div class="cuerpo">
+    <form method="post" action="/clientes/<%= c.id %>/ncf-tipo" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <select name="tipo" <%= puede('clientes.editar') ? '' : 'disabled' %>><% Object.entries(_tc).forEach(([k, t]) => { %><option value="<%= k %>" <%= (c.ncf_tipo || 'auto') === k ? 'selected' : '' %>><%= t %></option><% }) %></select>
+      <% if (puede('clientes.editar')) { %><button class="btn peq">Guardar</button><% } %></form>
+    <div class="ayuda" style="margin-top:6px">Automático: <%= _rnc.length === 9 ? 'tiene RNC, le sale Crédito Fiscal (B01).' : 'le sale Consumo (B02); con RNC en su ficha (en Cédula/RNC) le saldría Crédito Fiscal.' %></div>
+  </div></div>
+  <% } %>
   <div class="tarjeta"><div class="cab"><%- icono('History') %><h2>Historial</h2><% if (puede('registro.ver')) { %><a class="btn peq" style="margin-left:auto" href="/registro-conexiones?cliente=<%= c.id %>" title="Quién tuvo cada IP y cuándo (Ley 53-07)"><%- icono('ScrollText') %>Registro de conexiones</a><% } %></div><div class="cuerpo sin">
     <% if (!historial.length) { %><div class="vacio">Sin movimientos</div><% } else { %>
     <table><tbody><% historial.forEach(h => { %>

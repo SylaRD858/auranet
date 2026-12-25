@@ -22,7 +22,7 @@
     <% } else if (c) { %>
       <% if (!c.lineas.length) { %><div class="ayuda">Nada este mes todavía.</div><% } %>
       <% c.lineas.forEach(l => { %><div class="nom-l"><span><%= l.texto %><% if (l.items && l.items.length) { %> <small class="ayuda" title="<%= l.items.join(', ') %>">(<%= l.items.slice(0, 3).join(', ') %><%= l.items.length > 3 ? '…' : '' %>)</small><% } %></span><span><%= dinero(l.monto) %></span></div><% }) %>
-      <% c.descuentos.forEach(l => { %><div class="nom-l desc"><span><%= l.texto %> <small class="ayuda">· le quedan <%= dinero(l.saldoDespues) %></small></span><span>− <%= dinero(l.monto) %></span></div><% }) %>
+      <% c.descuentos.forEach(l => { %><div class="nom-l desc"><span><%= l.texto %><% if (l.saldoDespues != null) { %> <small class="ayuda">· le quedan <%= dinero(l.saldoDespues) %></small><% } %></span><span>− <%= dinero(l.monto) %></span></div><% }) %>
       <div class="nom-l tot"><span>A pagar</span><span><%= dinero(c.total) %></span></div>
       <% if (c.total > 0 || c.bruto > 0) { %><div style="margin-top:8px"><span id="pg1-<%= u.id %>"><button type="button" class="btn prim peq" onclick="this.parentNode.hidden=true;document.getElementById('pg2-<%= u.id %>').hidden=false"><%- icono('Banknote') %>Pagar <%= nombreMes(mes) %></button></span>
         <form id="pg2-<%= u.id %>" hidden method="post" action="/nomina/pagar/<%= u.id %>" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input type="hidden" name="mes" value="<%= mes %>">

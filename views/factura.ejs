@@ -88,11 +88,14 @@
       <div class="chico">Cliente: <span class="azul"><%= f.nombre %></span> <span class="chico">(<%= f.codigo %>)</span></div>
       <div>Cel.: <strong><%= f.telefono || '' %></strong></div>
       <div>Dirección: <%= f.direccion || '' %></div>
-      <% if (f.cedula) { %><div>Cédula: <%= f.cedula %></div><% } %>
+      <% if (f.cedula) { %><div><%= String(f.cedula).replace(/\D/g, '').length === 9 ? 'RNC' : 'Cédula' %>: <%= f.cedula %></div><% } %>
       <% if (f.email && cfg.fac_mostrar_email !== '0') { %><div class="fac-email">Correo: <%= f.email %></div><% } %>
       <% if (f.zona) { %><div>Zona: <%= f.zona %></div><% } %>
     </div>
     <div class="caja chico">
+      <% const _tn = { B01: 'Factura de Crédito Fiscal', B02: 'Factura de Consumo', B14: 'Factura de Regímenes Especiales', B15: 'Comprobante Gubernamental' }; %>
+      <% if (f.ncf_tipo) { %><div class="azul" style="font-weight:700"><%= _tn[f.ncf_tipo] || 'Comprobante fiscal' %></div>
+      <div>NCF: <strong><%= f.ncf || 'pendiente' %></strong></div><% if (f.ncf_vence) { %><div>Válido hasta: <%= fecha(f.ncf_vence) %></div><% } %><% } %>
       <div class="azul" style="text-decoration:underline">Factura <%= f.numero %></div>
       <div>Fecha de emisión: <%= fecha(f.emision) %></div>
       <% if (f.otros) { %><div>Pagar a más tardar: <strong><%= fecha(f.vence) %></strong></div>
@@ -120,8 +123,12 @@
     <% if (extras.length) { const sub = f.lineas.filter(l => !extras.includes(l)).reduce((t, l) => t + l.monto, 0); %>
     <tr><td></td><td class="et">SUBTOTAL</td><td class="v"><%= dinero(sub) %></td></tr>
     <% extras.forEach(l => { %><tr><td></td><td class="et"><%= l.concepto.toUpperCase() %></td><td class="v"><%= l.monto < 0 ? '-' + dinero(-l.monto) : dinero(l.monto) %></td></tr><% }) %>
+    <% } else if (f.ncf_tipo && f.f_base != null) { %><tr><td></td><td class="et">SUBTOTAL</td><td class="v"><%= dinero(f.f_base) %></td></tr>
+    <% if (f.f_itbis) { %><tr><td></td><td class="et">ITBIS</td><td class="v"><%= dinero(f.f_itbis) %></td></tr><% } %>
+    <% if (f.f_isc) { %><tr><td></td><td class="et">ISC</td><td class="v"><%= dinero(f.f_isc) %></td></tr><% } %>
+    <% if (f.f_otros) { %><tr><td></td><td class="et">OTROS IMPUESTOS</td><td class="v"><%= dinero(f.f_otros) %></td></tr><% } %>
     <% } else { %><tr><td></td><td class="et">SUBTOTAL</td><td class="v"><%= dinero(f.monto) %></td></tr><% } %>
-    <% if (cfg.fac_mostrar_impuestos === '1' && !extras.length) { %><tr><td></td><td class="et">DESCUENTO</td><td class="v"><%= dinero(0) %></td></tr>
+    <% if (cfg.fac_mostrar_impuestos === '1' && !extras.length && !f.ncf_tipo) { %><tr><td></td><td class="et">DESCUENTO</td><td class="v"><%= dinero(0) %></td></tr>
     <tr><td></td><td class="et">IMPUESTOS 0 %</td><td class="v"><%= dinero(0) %></td></tr><% } %>
     <% if (f.pagado > 0 && f.estado !== 'anulada') { %><tr><td></td><td class="et">PAGADO</td><td class="v">-<%= dinero(f.pagado) %></td></tr><% } %>
     <tr class="grand"><td></td><td class="et">TOTAL A PAGAR</td><td class="v"><%= dinero(f.estado === 'anulada' || f.estado === 'financiada' ? 0 : f.monto - f.pagado) %></td></tr>

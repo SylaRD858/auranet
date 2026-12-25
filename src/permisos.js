@@ -60,6 +60,8 @@ const MODULOS = [
       { clave: 'cobros.recibir', nombre: 'Recibir el cuadre de caja de los cobradores y ver sus cajas' },
       { clave: 'finanzas.reportes', nombre: 'Ver finanzas (entradas, salidas y ganancia)' },
       { clave: 'finanzas.gestionar', nombre: 'Registrar otros ingresos y gastos fijos' },
+      { clave: 'fiscal.ver', nombre: 'Ver y descargar los informes para la DGII (606, 607, 608, IT-1, IR-17, IR-3)' },
+      { clave: 'fiscal.gestionar', nombre: 'Configurar la parte fiscal: RNC, impuestos y rangos de NCF' },
       { clave: 'facturas.ver', nombre: 'Ver facturas' },
       { clave: 'facturas.anular', nombre: 'Anular facturas' },
       { clave: 'cargos.gestionar', nombre: 'Cargos extra, descuentos y financiar deudas' },
@@ -135,6 +137,7 @@ const MENU = [
       { texto: 'Cuadre de caja', url: '/cobros/caja', icono: 'Calculator', permiso: ['pagos.registrar', 'cobros.recibir'] },
       { texto: 'Facturas', url: '/facturas', icono: 'FileText', permiso: 'facturas.ver' },
       { texto: 'Finanzas', url: '/finanzas', icono: 'BarChart3', permiso: 'finanzas.reportes' },
+      { texto: 'Fiscal (DGII)', url: '/fiscal', icono: 'Landmark', permiso: ['fiscal.ver', 'fiscal.gestionar'] },
     ],
   },
   {
