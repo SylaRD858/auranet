@@ -89,6 +89,7 @@
       <div>Cel.: <strong><%= f.telefono || '' %></strong></div>
       <div>Dirección: <%= f.direccion || '' %></div>
       <% if (f.cedula) { %><div>Cédula: <%= f.cedula %></div><% } %>
+      <% if (f.email && cfg.fac_mostrar_email !== '0') { %><div class="fac-email">Correo: <%= f.email %></div><% } %>
       <% if (f.zona) { %><div>Zona: <%= f.zona %></div><% } %>
     </div>
     <div class="caja chico">

@@ -29,6 +29,7 @@
     <div class="campo"><label>Concepto del cobro</label><input name="fac_concepto" value="<%= cfg.fac_concepto %>"><div class="ayuda">Sale antes de la zona y el plan: "<%= cfg.fac_concepto %>: Villa Sombrero · Plan de Internet…"</div></div>
     <div class="campo"><label class="check"><input type="checkbox" name="fac_mostrar_impuestos" value="1" <%= cfg.fac_mostrar_impuestos === '1' ? 'checked' : '' %>> Mostrar líneas de descuento e impuestos</label></div>
     <div class="campo"><label class="check"><input type="checkbox" name="fac_mostrar_atendido" value="1" <%= cfg.fac_mostrar_atendido === '1' ? 'checked' : '' %>> Mostrar "Atendido por"</label></div>
+    <div class="campo"><label class="check"><input type="checkbox" name="fac_mostrar_email" value="1" <%= cfg.fac_mostrar_email !== '0' ? 'checked' : '' %>> Mostrar el correo del cliente (si lo tiene)</label></div>
   </div></div></div>
 
   <div class="tarjeta"><div class="cab"><%- icono('Wallet') %><h2>Formas de pago</h2></div><div class="cuerpo"><div class="campos" style="grid-template-columns:1fr">

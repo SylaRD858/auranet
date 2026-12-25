@@ -40,7 +40,7 @@ function cliente(doc, cl) {
   doc.font('Helvetica-Bold').fontSize(9).fillColor('#64748b').text('CLIENTE', 48, y);
   doc.font('Helvetica-Bold').fontSize(11).fillColor('#0f172a').text(cl.nombre || '', 48, doc.y + 2, { width: 300 });
   doc.font('Helvetica').fontSize(9).fillColor('#334155');
-  for (const t of [`Código: ${cl.codigo || ''}`, cl.cedula && 'Cédula/RNC: ' + cl.cedula, cl.telefono && 'Tel.: ' + cl.telefono, cl.direccion].filter(Boolean)) doc.text(t, 48, doc.y, { width: 300 });
+  for (const t of [`Código: ${cl.codigo || ''}`, cl.cedula && 'Cédula/RNC: ' + cl.cedula, cl.telefono && 'Tel.: ' + cl.telefono, cl.email && config().fac_mostrar_email !== '0' && 'Correo: ' + cl.email, cl.direccion].filter(Boolean)) doc.text(t, 48, doc.y, { width: 300 });
   doc.moveDown(1);
 }
 function tabla(doc, cols, filas) {
@@ -81,7 +81,7 @@ function pie(doc) {
 }
 
 function facturaPdf(id) {
-  const f = db.prepare(`SELECT f.*, c.nombre, c.codigo, c.cedula, c.telefono, TRIM(COALESCE(c.direccion,'') || CASE WHEN COALESCE(c.sector,'') != '' THEN ', ' || c.sector ELSE '' END) direccion
+  const f = db.prepare(`SELECT f.*, c.nombre, c.codigo, c.cedula, c.email, c.telefono, TRIM(COALESCE(c.direccion,'') || CASE WHEN COALESCE(c.sector,'') != '' THEN ', ' || c.sector ELSE '' END) direccion
     FROM facturas f JOIN clientes c ON c.id = f.cliente_id WHERE f.id = ?`).get(Number(id));
   if (!f) return Promise.reject(new Error('Factura no encontrada'));
   const lineas = db.prepare('SELECT * FROM factura_lineas WHERE factura_id = ? ORDER BY orden, id').all(f.id);

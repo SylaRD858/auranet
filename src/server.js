@@ -4364,7 +4364,8 @@ app.get('/facturas', permiso('facturas.ver'), (req, res) => {
 const CAMPOS_FACTURA = ['fac_razon_social', 'fac_lema', 'fac_rnc', 'fac_telefono', 'fac_email', 'fac_web', 'fac_cobertura',
   'fac_concepto', 'fac_titulo_pagos', 'fac_formas_pago', 'fac_oficina', 'fac_gracias', 'fac_notas', 'fac_color'];
 app.get('/facturacion/diseno', permiso('facturacion.gestionar'), (req, res) => {
-  const muestra = db.prepare("SELECT id FROM facturas WHERE estado != 'anulada' ORDER BY id DESC LIMIT 1").get();
+  // De muestra, una factura reciente; mejor si el cliente tiene correo, para ver cómo sale
+  const muestra = db.prepare("SELECT f.id FROM facturas f JOIN clientes c ON c.id = f.cliente_id WHERE f.estado != 'anulada' ORDER BY (COALESCE(c.email, '') != '') DESC, f.id DESC LIMIT 1").get();
   const pagoMuestra = db.prepare('SELECT id FROM pagos WHERE anulado = 0 ORDER BY id DESC LIMIT 1').get();
   const e = empresaActual();
   res.render('factura_diseno', { logoPropio: fs.existsSync(emp.archivoLogo(e ? e.id : 0, 'logo')), esPrincipal: !e, muestra, pagoMuestra, ticket: ajustesTicket(), TICKET_VER, tieneLogo: res_marcaLogo() });
@@ -4375,6 +4376,7 @@ app.post('/facturacion/diseno', permiso('facturacion.gestionar'), (req, res) => 
   if (!/^#[0-9a-fA-F]{6}$/.test(req.body.fac_color || '')) set.run('fac_color', '#1f6feb');
   set.run('fac_mostrar_impuestos', req.body.fac_mostrar_impuestos ? '1' : '0');
   set.run('fac_mostrar_atendido', req.body.fac_mostrar_atendido ? '1' : '0');
+  set.run('fac_mostrar_email', req.body.fac_mostrar_email ? '1' : '0');
   set.run('fac_logo_tam', String(Math.max(60, Math.min(360, Math.round(Number(req.body.fac_logo_tam) || 200)))));
   registrar('Diseño de factura cambiado', { usuario_id: req.usuario.id });
   flash(req, 'ok', 'Factura guardada');
@@ -4386,7 +4388,7 @@ app.get('/facturacion/diseno/muestra', permiso('facturacion.gestionar'), (req, r
   const [y, m] = hoy.split('-');
   const f = { id: 0, numero: 'F000001', estado: 'pendiente', monto: 1000, pagado: 0, emision: `${y}-${m}-25`, vence: `${y}-${m}-06`,
     descripcion: 'Internet Residencial 10 Mb · mes de ejemplo', nombre: 'Cliente de Ejemplo', codigo: 'C0000', telefono: '809-000-0000',
-    direccion: 'Calle Principal #1', cedula: '', zona: 'Zona de ejemplo', bajada: '10M', subida: '5M', cid: 0 };
+    direccion: 'Calle Principal #1', cedula: '', email: 'cliente@correo.com', zona: 'Zona de ejemplo', bajada: '10M', subida: '5M', cid: 0 };
   res.render('factura', { f, limite: `${y}-${m}-05`, fechaPago: `${y}-${m}-01`, pagos: [], propio: false, muestra: true });
 });
 
@@ -4498,7 +4500,7 @@ app.get('/clientes/:id/factura-previa', permiso('facturas.ver'), (req, res) => {
   const lineas = fac.lineasDe(c).map((x) => ({ ...x, concepto: x.concepto + (x.detalle ? ` (${x.detalle})` : '') }));
   const f = { id: 0, numero: 'VISTA PREVIA', estado: 'pendiente', monto: fac.totalDe(lineas), pagado: 0, emision: cic.emision, vence: cic.vence, lineas, periodoTxt: `${fac.nombrePeriodo(cic.periodo)} (${fac.rangoPeriodo(cic.periodo)})`,
     descripcion: c.plan ? `Internet ${c.plan} · ${fac.nombrePeriodo(cic.periodo)} (${fac.rangoPeriodo(cic.periodo)})` : 'Sin plan',
-    nombre: c.nombre, codigo: c.codigo, telefono: c.telefono, cedula: c.cedula, direccion: [c.direccion, c.sector].filter(Boolean).join(', '),
+    nombre: c.nombre, codigo: c.codigo, telefono: c.telefono, cedula: c.cedula, email: c.email, direccion: [c.direccion, c.sector].filter(Boolean).join(', '),
     zona: c.zona, plan: c.plan, bajada: c.bajada, subida: c.subida, cid: c.id };
   const limite = new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA');
   const [vy, vm] = f.vence.split('-');
@@ -4522,7 +4524,7 @@ app.get('/pagos/:id/pdf', async (req, res) => {
   catch (e) { res.status(500).send(e.message); }
 });
 app.get('/facturas/:id/ver', (req, res) => {
-  const f = db.prepare(`SELECT f.*, c.nombre, c.codigo, c.cedula, c.telefono, TRIM(COALESCE(c.direccion,'') || CASE WHEN c.sector IS NOT NULL AND c.sector != '' THEN CASE WHEN c.direccion IS NOT NULL AND c.direccion != '' THEN ', ' ELSE '' END || c.sector ELSE '' END) direccion, c.id cid, z.nombre zona, p.nombre plan, p.bajada, p.subida
+  const f = db.prepare(`SELECT f.*, c.nombre, c.codigo, c.cedula, c.email, c.telefono, TRIM(COALESCE(c.direccion,'') || CASE WHEN c.sector IS NOT NULL AND c.sector != '' THEN CASE WHEN c.direccion IS NOT NULL AND c.direccion != '' THEN ', ' ELSE '' END || c.sector ELSE '' END) direccion, c.id cid, z.nombre zona, p.nombre plan, p.bajada, p.subida
     FROM facturas f JOIN clientes c ON c.id = f.cliente_id LEFT JOIN zonas z ON z.id = c.zona_id LEFT JOIN planes p ON p.id = c.plan_id
     WHERE f.id = ?`).get(req.params.id);
   if (!f) return res.status(404).render('403', { mensaje: 'Factura no encontrada' });
