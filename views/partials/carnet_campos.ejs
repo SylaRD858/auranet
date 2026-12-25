@@ -1,0 +1,13 @@
+<%
+  // Datos personales y de emergencia del empleado (salen en su carnet). k: datos actuales o null
+  const _k = k || {}; const _K = carnetListas;
+%>
+<div class="campos">
+  <div class="campo"><label>Cargo (en el carnet)</label><input name="cargo" value="<%= _k.cargoPropio || '' %>" maxlength="50" placeholder="<%= _k.rol ? 'Si lo dejas vacío: ' + _k.rol : 'Ej.: Técnico instalador' %>"></div>
+  <div class="campo"><label>Cédula</label><input name="documento" value="<%= _k.documento || '' %>" maxlength="30" placeholder="000-0000000-0" inputmode="numeric"></div>
+  <div class="campo"><label>Tipo de sangre</label><select name="sangre"><option value="">—</option><% _K.SANGRE.forEach(s => { %><option <%= _k.sangre === s ? 'selected' : '' %>><%= s %></option><% }) %></select></div>
+  <div class="campo"><label>Seguro médico (ARS)</label><input name="seguro" value="<%= _k.seguro || '' %>" maxlength="50" list="l-ars" placeholder="Ej.: SENASA"><datalist id="l-ars"><% _K.ARS.forEach(a => { %><option value="<%= a %>"><% }) %></datalist></div>
+  <div class="campo"><label>NSS (número de seguridad social)</label><input name="nss" value="<%= _k.nss || '' %>" maxlength="30" inputmode="numeric"></div>
+  <div class="campo"><label>Contacto de emergencia</label><input name="emerg_nombre" value="<%= _k.emerg_nombre || '' %>" maxlength="60" placeholder="Ej.: María (esposa)"></div>
+  <div class="campo"><label>Teléfono de emergencia</label><input name="emerg_tel" value="<%= _k.emerg_tel || '' %>" maxlength="30" inputmode="tel" placeholder="Ej.: 8095551234"></div>
+</div>

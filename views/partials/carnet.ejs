@@ -1,7 +1,7 @@
 <%
   // Carnet (frente y reverso). k: datos del miembro; d: diseño; foto: enlace o null; logo: enlace o null; qr: imagen o null
   const _est = d.estilo, _vert = _est === 'vertical';
-  const _oc = ['cargo', 'codigo', 'documento', 'telefono', 'sangre', 'vence', 'qr'].filter((x) => !d.campos.includes(x)).map((x) => 'sin-' + x).join(' ');
+  const _oc = ['cargo', 'codigo', 'documento', 'telefono', 'sangre', 'seguro', 'nss', 'emergencia', 'vence', 'qr'].filter((x) => !d.campos.includes(x)).map((x) => 'sin-' + x).join(' ');
   const _f = (s) => s ? s.split('-').reverse().join('/') : '—';
   const _ini = String(k.nombre || '?').trim().charAt(0).toUpperCase();
 %>
@@ -21,7 +21,6 @@
           <div class="k-c-codigo"><b>Código</b><%= k.codigo %></div>
           <div class="k-c-documento"><b>Cédula</b><%= k.documento || '—' %></div>
           <div class="k-c-telefono"><b>Teléfono</b><%= k.telefono || '—' %></div>
-          <div class="k-c-sangre"><b>Sangre</b><%= k.sangre || '—' %></div>
           <div class="k-c-vence"><b>Vence</b><%= _f(k.vence) %></div>
         </div>
       </div>
@@ -31,6 +30,15 @@
   <div class="carnet reverso">
     <div class="k-r-cab"><% if (logo) { %><img class="k-logo" src="<%= logo %>" alt=""><% } %><span class="k-emp"><%= empresa %></span></div>
     <p class="k-r-texto" data-b="reverso"><%= d.reverso %></p>
+    <div class="k-emerg">
+      <div class="k-emerg-t">En caso de emergencia</div>
+      <div class="k-emerg-g">
+        <div class="k-c-sangre"><b>Sangre</b><%= k.sangre || '—' %></div>
+        <div class="k-c-seguro"><b>Seguro</b><%= k.seguro || '—' %></div>
+        <div class="k-c-nss"><b>NSS</b><%= k.nss || '—' %></div>
+        <div class="k-c-emergencia k-emerg-c"><b>Llamar a</b><%= k.emerg_nombre || '—' %><%= k.emerg_tel ? ' · ' + k.emerg_tel : '' %></div>
+      </div>
+    </div>
     <div class="k-r-abajo">
       <div class="k-r-info">
         <div class="k-r-tel"><b>Teléfono</b><span data-b="telefono"><%= d.telefono || '—' %></span></div>

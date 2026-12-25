@@ -13,15 +13,24 @@ const CAMPOS = [
   { id: 'codigo', nombre: 'Código de empleado' },
   { id: 'documento', nombre: 'Cédula' },
   { id: 'telefono', nombre: 'Teléfono del empleado' },
-  { id: 'sangre', nombre: 'Tipo de sangre' },
+  { id: 'sangre', nombre: 'Tipo de sangre (reverso)' },
+  { id: 'seguro', nombre: 'Seguro médico / ARS (reverso)' },
+  { id: 'nss', nombre: 'NSS (reverso)' },
+  { id: 'emergencia', nombre: 'Contacto de emergencia (reverso)' },
   { id: 'vence', nombre: 'Fecha de vencimiento' },
   { id: 'qr', nombre: 'Código QR para verificar' },
 ];
-const CAMPOS_DEFECTO = ['cargo', 'codigo', 'vence', 'qr'];
+const CAMPOS_DEFECTO = ['cargo', 'codigo', 'vence', 'qr', 'sangre', 'seguro', 'nss', 'emergencia'];
+// Datos que se llenan en la ficha del empleado (y en su carnet)
+const DATOS = { cargo: 50, documento: 30, sangre: 5, nss: 30, seguro: 50, emerg_nombre: 60, emerg_tel: 30 };
+const SANGRE = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
+const ARS = ['SENASA', 'ARS Humano', 'ARS Universal', 'ARS Palic', 'ARS Mapfre Salud', 'ARS Monumental', 'ARS Futuro', 'ARS Renacer', 'ARS Yunén', 'ARS Primera', 'ARS Meta Salud', 'ARS Asemap', 'ARS CMD', 'ARS Simag', 'ARS Semma'];
 
 function asegurar() {
   db.exec(`CREATE TABLE IF NOT EXISTS carnets (usuario_id INTEGER PRIMARY KEY, cargo TEXT, documento TEXT, sangre TEXT,
     vence TEXT, token TEXT NOT NULL, creado TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
+  const cols = db.prepare('PRAGMA table_info(carnets)').all().map((c) => c.name);
+  for (const c of ['nss', 'seguro', 'emerg_nombre', 'emerg_tel']) if (!cols.includes(c)) db.exec(`ALTER TABLE carnets ADD COLUMN ${c} TEXT`);
 }
 
 const hoy = () => new Date().toLocaleDateString('en-CA');
@@ -36,6 +45,8 @@ function diseno() {
   const c = config();
   let campos = CAMPOS_DEFECTO;
   try { if (c.carnet_campos) campos = JSON.parse(c.carnet_campos).filter((x) => CAMPOS.some((k) => k.id === x)); } catch { /* defecto */ }
+  // Diseños guardados antes de que existieran los datos de emergencia: se les agregan
+  if (c.carnet_campos && c.carnet_campos_v !== '2') campos = [...new Set([...campos, 'sangre', 'seguro', 'nss', 'emergencia'])];
   const estilo = ESTILOS.some((e) => e.id === c.carnet_estilo) ? c.carnet_estilo : 'clasico';
   const meses = parseInt(c.carnet_meses, 10);
   return {
@@ -58,6 +69,7 @@ function guardarDiseno(d) {
   set.run('carnet_tel', String(d.telefono || '').trim().slice(0, 40));
   const campos = [].concat(d.campos || []).filter((x) => CAMPOS.some((k) => k.id === x));
   set.run('carnet_campos', JSON.stringify(campos));
+  set.run('carnet_campos_v', '2');
   const m = parseInt(d.meses, 10); if (m >= 1 && m <= 60) set.run('carnet_meses', String(m));
 }
 
@@ -73,7 +85,8 @@ function de(usuarioId) {
   }
   return {
     id: u.id, nombre: u.nombre, activo: !!u.activo, telefono: u.telefono || '',
-    cargo: k.cargo || u.rol || '', documento: k.documento || '', sangre: k.sangre || '',
+    cargo: k.cargo || u.rol || '', cargoPropio: k.cargo || '', rol: u.rol || '', documento: k.documento || '', sangre: k.sangre || '',
+    nss: k.nss || '', seguro: k.seguro || '', emerg_nombre: k.emerg_nombre || '', emerg_tel: k.emerg_tel || '',
     vence: k.vence || '', emitido: String(k.creado || '').slice(0, 10), token: k.token,
     codigo: 'EMP-' + String(u.id).padStart(4, '0'),
   };
@@ -81,10 +94,15 @@ function de(usuarioId) {
 
 function guardar(usuarioId, d) {
   de(usuarioId);
-  const vence = /^\d{4}-\d{2}-\d{2}$/.test(d.vence || '') ? d.vence : null;
-  db.prepare('UPDATE carnets SET cargo = ?, documento = ?, sangre = ?, vence = ? WHERE usuario_id = ?')
-    .run(String(d.cargo || '').trim().slice(0, 50) || null, String(d.documento || '').trim().slice(0, 30) || null,
-      String(d.sangre || '').trim().slice(0, 5) || null, vence, Number(usuarioId));
+  const sets = [], vals = [];
+  for (const [c, max] of Object.entries(DATOS)) {
+    if (!(c in d)) continue;
+    let v = String(d[c] || '').trim().slice(0, max);
+    if (c === 'sangre' && !SANGRE.includes(v)) v = '';
+    sets.push(`${c} = ?`); vals.push(v || null);
+  }
+  if ('vence' in d) { sets.push('vence = ?'); vals.push(/^\d{4}-\d{2}-\d{2}$/.test(d.vence || '') ? d.vence : null); }
+  if (sets.length) db.prepare(`UPDATE carnets SET ${sets.join(', ')} WHERE usuario_id = ?`).run(...vals, Number(usuarioId));
 }
 
 // Carnet nuevo: otro QR (el viejo deja de servir) y vigencia desde hoy
@@ -102,4 +120,4 @@ function porToken(token) {
 
 function borrar(usuarioId) { try { asegurar(); db.prepare('DELETE FROM carnets WHERE usuario_id = ?').run(Number(usuarioId)); } catch { /* nada */ } }
 
-module.exports = { ESTILOS, CAMPOS, diseno, guardarDiseno, de, guardar, renovar, porToken, borrar, hoy };
+module.exports = { ESTILOS, CAMPOS, SANGRE, ARS, diseno, guardarDiseno, de, guardar, renovar, porToken, borrar, hoy };

@@ -25,6 +25,12 @@
       <div class="campo"><label class="check"><input type="checkbox" name="activo" value="1" <%= e.activo ? 'checked' : '' %>> Puede entrar al sistema</label></div>
     </div>
 
+    <details class="caja-pers" style="margin:10px 0">
+      <summary style="cursor:pointer;font-weight:600"><%- icono('IdCard') %> Datos del carnet y emergencias</summary>
+      <div style="margin-top:10px"><%- include('partials/carnet_campos', { k: carnet }) %></div>
+      <div class="ayuda">Salen en su carnet si los marcas en <a href="/equipo/carnet">Diseño del carnet</a>.</div>
+    </details>
+
     <div id="personal">
       <fieldset class="caja-pers"><legend><%- icono('MapPin') %> Zonas que atiende</legend>
         <% if (!zonas.length) { %><div class="ayuda">Todavía no hay zonas creadas.</div><% } %>

@@ -25,13 +25,10 @@
 
 <% if (puede('staff.gestionar')) { %>
 <div class="tarjeta"><div class="cab"><%- icono('IdCard') %><h2>Datos de este carnet</h2></div><div class="cuerpo">
-  <form method="post" action="/equipo/<%= k.id %>/carnet"><div class="campos">
-    <div class="campo"><label>Cargo</label><input name="cargo" value="<%= k.cargo %>" maxlength="50" placeholder="Ej.: Técnico instalador"></div>
-    <div class="campo"><label>Cédula</label><input name="documento" value="<%= k.documento %>" maxlength="30" placeholder="000-0000000-0"></div>
-    <div class="campo"><label>Tipo de sangre</label><select name="sangre"><option value="">—</option><% ['O+','O-','A+','A-','B+','B-','AB+','AB-'].forEach(s => { %><option <%= k.sangre === s ? 'selected' : '' %>><%= s %></option><% }) %></select></div>
-    <div class="campo"><label>Vence</label><input type="date" name="vence" value="<%= k.vence %>"></div>
-  </div>
-  <div class="ayuda">El nombre, la foto y el teléfono salen de su ficha en Equipo. La foto se cambia tocando su círculo.</div>
+  <form method="post" action="/equipo/<%= k.id %>/carnet">
+  <%- include('partials/carnet_campos', { k }) %>
+  <div class="campos" style="margin-top:8px"><div class="campo"><label>Vence</label><input type="date" name="vence" value="<%= k.vence %>"></div></div>
+  <div class="ayuda">Estos datos también se llenan en su ficha de Equipo. El nombre, la foto y el teléfono salen de ahí; la foto se cambia tocando su círculo.</div>
   <div class="pie-form"><button class="btn prim"><%- icono('Save') %>Guardar</button></div></form>
   <hr style="border:0;border-top:1px solid var(--borde,#e5e7eb);margin:14px 0">
   <span id="kr1"><button type="button" class="btn" onclick="this.parentNode.hidden=true;document.getElementById('kr2').hidden=false"><%- icono('RefreshCw') %>Hacer carnet nuevo</button>

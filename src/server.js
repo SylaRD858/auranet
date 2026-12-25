@@ -177,6 +177,7 @@ app.use((req, res, next) => {
     res.locals.routersUsuario = req.routersOk;
     res.locals.usuario = u;
     res.locals.fotoDe = (tipo, id) => require('./fotos').datos(tipo, id);
+    res.locals.carnetListas = { SANGRE: require('./carnets').SANGRE, ARS: require('./carnets').ARS };
     res.locals.permisos = permisos;
     res.locals.puede = (p) => set.has(p);
     res.locals.menu = menuPara(permisos);
@@ -3936,6 +3937,7 @@ app.get('/equipo', permiso('staff.gestionar'), (req, res) => {
   const leer = (t) => { try { return t ? JSON.parse(t) : null; } catch { return null; } };
   res.render('equipo', { usuarios: usuarios.map((u) => ({ ...u, z: leer(u.zonas), pp: leer(u.permisos_propios) })), roles: roles.map((r) => ({ ...r, lista: permisosDeRol(r) })),
     editar: editar && { ...editar, z: leer(editar.zonas) || [], rs: leer(editar.routers) || [], pp: leer(editar.permisos_propios) }, MODULOS,
+    carnet: editar ? require('./carnets').de(editar.id) : null,
     zonas: db.prepare('SELECT id, nombre, router_id FROM zonas ORDER BY nombre').all(), routers: db.prepare('SELECT id, nombre FROM routers ORDER BY nombre').all() });
 });
 app.post('/equipo', permiso('staff.gestionar'), (req, res) => {
@@ -3959,6 +3961,7 @@ app.post('/equipo', permiso('staff.gestionar'), (req, res) => {
         .run(b.nombre, b.usuario, bcrypt.hashSync(b.clave, 10), b.rol_id, activo);
     }
     const uid = b.id ? Number(b.id) : Number(db.prepare('SELECT id FROM usuarios WHERE usuario = ?').get(b.usuario).id);
+    if ('nss' in b) require('./carnets').guardar(uid, b);
     if ('telefono' in b) { const tel = String(b.telefono || '').replace(/[^\d+]/g, '').slice(0, 20); db.prepare('UPDATE usuarios SET telefono = ? WHERE id = ?').run(tel || null, uid); }
     if ('email' in b) { const em = String(b.email || '').trim(); if (em && !correo.valido(em)) throw new Error('Ese correo no es válido'); db.prepare('UPDATE usuarios SET email = ? WHERE id = ?').run(em || null, uid); }
     const zs = [].concat(b.zonas || []).map(Number).filter(Boolean);
