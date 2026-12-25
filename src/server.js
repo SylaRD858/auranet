@@ -583,6 +583,13 @@ app.get('/panel', permiso('dashboard.ver'), (req, res) => {
       FROM pagos WHERE anulado = 0`).get();
     d.porCobrar = db.prepare("SELECT COALESCE(SUM(monto - pagado),0) t FROM facturas WHERE estado = 'pendiente'").get().t;
   }
+  if (tiene(req, 'facturas.ver')) {
+    const w = `f.estado = 'pendiente' ${zonaSql(req)}`;
+    d.facPend = db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(f.monto - f.pagado),0) t,
+      COALESCE(SUM(f.vence <= date('now','localtime')),0) vencidas FROM facturas f JOIN clientes c ON c.id = f.cliente_id WHERE ${w}`).get();
+    d.facPendLista = db.prepare(`SELECT f.id, f.numero, f.monto, f.pagado, f.vence, c.id cliente_id, c.nombre, c.codigo FROM facturas f
+      JOIN clientes c ON c.id = f.cliente_id WHERE ${w} ORDER BY f.emision DESC, f.id DESC LIMIT 8`).all();
+  }
   if (tiene(req, 'pagos.ver')) {
     d.ultimosPagos = db.prepare(`SELECT pg.*, c.nombre, c.codigo FROM pagos pg JOIN clientes c ON c.id = pg.cliente_id
       WHERE pg.anulado = 0 ${zonaSql(req)} ORDER BY pg.fecha DESC LIMIT 8`).all();
