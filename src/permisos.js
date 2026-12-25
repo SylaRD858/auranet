@@ -72,6 +72,7 @@ const MODULOS = [
     permisos: [
       { clave: 'estadisticas.ver', nombre: 'Ver estadísticas generales' },
       { clave: 'trafico.ver', nombre: 'Ver ancho de banda y consumo por cliente' },
+      { clave: 'registro.ver', nombre: 'Ver y descargar el registro de conexiones (Ley 53-07: quién tuvo cada IP)' },
     ],
   },
   {
@@ -141,6 +142,7 @@ const MENU = [
     items: [
       { texto: 'Ancho de banda', url: '/trafico', icono: 'Activity', permiso: 'trafico.ver' },
       { texto: 'Estadísticas', url: '/estadisticas', icono: 'PieChart', permiso: 'estadisticas.ver' },
+      { texto: 'Registro de conexiones', url: '/registro-conexiones', icono: 'ScrollText', permiso: 'registro.ver' },
     ],
   },
   {

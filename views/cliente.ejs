@@ -276,7 +276,7 @@
   </div></div>
   <% } %>
 
-  <div class="tarjeta"><div class="cab"><%- icono('History') %><h2>Historial</h2></div><div class="cuerpo sin">
+  <div class="tarjeta"><div class="cab"><%- icono('History') %><h2>Historial</h2><% if (puede('registro.ver')) { %><a class="btn peq" style="margin-left:auto" href="/registro-conexiones?cliente=<%= c.id %>" title="Quién tuvo cada IP y cuándo (Ley 53-07)"><%- icono('ScrollText') %>Registro de conexiones</a><% } %></div><div class="cuerpo sin">
     <% if (!historial.length) { %><div class="vacio">Sin movimientos</div><% } else { %>
     <table><tbody><% historial.forEach(h => { %>
       <tr><td style="white-space:nowrap"><%= h.fecha.slice(0,16).replace('T',' ') %></td><td><strong><%= h.accion %></strong><br><small class="ayuda"><%= h.detalle || '' %></small></td><td><%= h.quien || 'Sistema' %></td></tr>

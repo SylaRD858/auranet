@@ -7,6 +7,7 @@
 //   i:<routerId>:<nombre>  interfaz física del router (ether1, sfp1, vlan...)
 // rx / tx son desde el punto de vista del router. Para un cliente: tx = su bajada, rx = su subida.
 const { db, paraCadaEmpresa, llaveBase } = require('./db');
+const registro = require('./registro');
 const mk = require('./mikrotik');
 
 db.exec(`
@@ -84,9 +85,9 @@ async function leerRouter(router) {
   } catch { /* nada */ }
   const datos = await mk.leerTodo(router, { ping: porPing });
   // Cada cliente es la serie "c:<id>"; cada conexión adicional, "x:<id>" (con código C0010-2…)
-  const clientes = db.prepare("SELECT id, codigo, pppoe_usuario, ip, conexion, 'c:' || id serie FROM clientes WHERE router_id = ? AND estado != 'retirado'").all(router.id);
+  const clientes = db.prepare("SELECT id, id cliente_id, NULL conexion_id, codigo, nombre, pppoe_usuario, ip, conexion, 'c:' || id serie FROM clientes WHERE router_id = ? AND estado != 'retirado'").all(router.id);
   try {
-    clientes.push(...db.prepare(`SELECT x.id, c.codigo || '-' || x.numero codigo, x.pppoe_usuario, x.ip, x.conexion, 'x:' || x.id serie FROM cliente_conexiones x
+    clientes.push(...db.prepare(`SELECT x.id, c.id cliente_id, x.id conexion_id, c.codigo || '-' || x.numero codigo, c.nombre, x.pppoe_usuario, x.ip, x.conexion, 'x:' || x.id serie FROM cliente_conexiones x
       JOIN clientes c ON c.id = x.cliente_id WHERE x.router_id = ? AND x.estado != 'retirado'`).all(router.id));
   } catch { /* sin conexiones adicionales todavía */ }
   const porUsuario = new Map(clientes.filter((c) => c.pppoe_usuario && c.conexion !== 'cola').map((c) => [c.pppoe_usuario, c.serie]));
@@ -194,6 +195,20 @@ async function leerRouter(router) {
         else if (bytes !== undefined) up.run(c.id, router.id, 0, t, null); // se pudo medir su cola y no pasó nada
       }
     }
+    // Registro de conexiones (Ley 53-07): PPPoE activos y equipos de IP fija que el router ve en el ARP
+    try {
+      const porSerie = new Map(clientes.map((c) => [c.serie, c]));
+      const quien = (c) => c && { id: c.cliente_id, conexion_id: c.conexion_id, codigo: c.codigo, nombre: c.nombre };
+      const vistos = datos.activos.map((a) => ({ tipo: 'pppoe', usuario: a.name, ip: a.address || null, mac: String(a['caller-id'] || '').toUpperCase() || null,
+        inicio: t - segundosUptime(a.uptime), cliente: quien(porSerie.get(porUsuario.get(a.name))) }));
+      const ipCli = new Map(colaCli.map((c) => [c.ip, c]));
+      for (const x of datos.arp || []) {
+        if (x.dynamic !== 'true' || !x['mac-address'] || x.complete === 'false' || x.invalid === 'true') continue;
+        const c = ipCli.get(x.address);
+        if (c) vistos.push({ tipo: 'ip', usuario: null, ip: x.address, mac: String(x['mac-address']).toUpperCase(), inicio: t, cliente: quien(c) });
+      }
+      registro.anotar(router, vistos, t);
+    } catch (e) { console.error('Registro de conexiones:', e.message); }
     db.prepare('INSERT OR REPLACE INTO router_ultima_lectura (router_id, ts, error) VALUES (?, ?, NULL)').run(router.id, t);
   });
   anteriores.set(llaveBase(router.id), { t, contadores });
@@ -228,6 +243,7 @@ function limpiar() {
   db.prepare("DELETE FROM trafico WHERE nivel = 'h' AND ts < ?").run(t - 400 * 86400);
   db.prepare('DELETE FROM router_salud WHERE ts < ?').run(t - 30 * 86400);
   db.prepare('DELETE FROM conexiones WHERE fin IS NOT NULL AND fin < ?').run(t - 365 * 86400);
+  try { registro.limpiar(t); } catch (e) { console.error('Registro de conexiones:', e.message); }
 }
 
 function iniciar() {

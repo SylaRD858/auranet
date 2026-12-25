@@ -4557,6 +4557,78 @@ app.post('/facturas/:id/anular', permiso('facturas.anular'), (req, res) => {
 });
 
 // ---------- ancho de banda ----------
+// ---------- Registro de conexiones (Ley 53-07) ----------
+const regCon = require('./registro');
+const fechaHoraRD = (x) => x ? new Date(x * 1000).toLocaleString('es-DO', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }) : '';
+function filtrosRegistro(q) {
+  const f = { ip: String(q.ip || '').trim(), fecha: String(q.fecha || ''), hora: String(q.hora || ''), texto: String(q.q || '').trim(),
+    desde: String(q.desde || ''), hasta: String(q.hasta || ''), cliente: Number(q.cliente) || null };
+  const ts = (d, h = '00:00') => { const x = new Date(`${d}T${h}`); return Number.isNaN(x.getTime()) ? null : Math.floor(x.getTime() / 1000); };
+  const busq = { ip: f.ip || null, texto: f.texto || null, clienteId: f.cliente };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(f.fecha)) {
+    if (/^\d{2}:\d{2}/.test(f.hora)) busq.momento = ts(f.fecha, f.hora.slice(0, 5));
+    else { busq.desde = ts(f.fecha); busq.hasta = busq.desde + 86399; }
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(f.desde)) busq.desde = ts(f.desde);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(f.hasta)) busq.hasta = ts(f.hasta) + 86399;
+  f.hay = !!(busq.ip || busq.texto || busq.clienteId || busq.momento || busq.desde || busq.hasta);
+  return { f, busq };
+}
+const tipoRegistro = (r) => r.tipo === 'pppoe' ? `PPPoE ${r.usuario || ''}` : 'IP fija';
+app.get('/registro-conexiones', permiso('registro.ver'), (req, res) => {
+  const { f, busq } = filtrosRegistro(req.query);
+  const filas = regCon.buscar({ ...busq, limite: f.hay ? 2000 : 100 });
+  if (f.hay) registrar('Consulta del registro de conexiones', { usuario_id: req.usuario.id, ...(f.cliente ? { cliente_id: f.cliente } : {}),
+    detalle: [f.ip && `IP ${f.ip}`, f.fecha && `${f.fecha} ${f.hora}`, f.texto, f.desde && `desde ${f.desde}`, f.hasta && `hasta ${f.hasta}`].filter(Boolean).join(' · ') || 'Por cliente' });
+  const cli = f.cliente ? db.prepare('SELECT id, codigo, nombre FROM clientes WHERE id = ?').get(f.cliente) : null;
+  res.render('registro_conexiones', { titulo: 'Registro de conexiones', f, filas, cli, resumen: regCon.resumen(), fechaHoraRD, tipoRegistro,
+    consulta: new URLSearchParams(Object.entries(req.query).filter(([k, v]) => v && ['ip', 'fecha', 'hora', 'q', 'desde', 'hasta', 'cliente'].includes(k))).toString() });
+});
+app.post('/registro-conexiones/dias', permiso('config.gestionar'), (req, res) => {
+  const d = parseInt(req.body.dias, 10);
+  if (!(d >= 90 && d <= 730)) { flash(req, 'error', 'Elige entre 90 días y 2 años'); return res.redirect('/registro-conexiones'); }
+  db.prepare('INSERT INTO config (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor').run('registro_dias', String(d));
+  registrar('Tiempo del registro de conexiones cambiado', { usuario_id: req.usuario.id, detalle: `${d} días` });
+  flash(req, 'ok', `Listo: el registro se guarda ${d} días`);
+  res.redirect('/registro-conexiones');
+});
+app.get('/registro-conexiones/descargar', permiso('registro.ver'), (req, res) => {
+  const { f, busq } = filtrosRegistro(req.query);
+  const filas = regCon.buscar({ ...busq, limite: 5000 });
+  const formato = req.query.formato === 'pdf' ? 'pdf' : 'csv';
+  registrar('Registro de conexiones descargado', { usuario_id: req.usuario.id, ...(f.cliente ? { cliente_id: f.cliente } : {}), detalle: `${formato.toUpperCase()} · ${filas.length} filas` });
+  const nombre = `registro-conexiones-${new Date().toLocaleDateString('en-CA')}`;
+  if (formato === 'csv') {
+    const c = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+    const csv = ['Cliente,Código,Tipo,Usuario,IP,MAC,Router,Entró,Salió']
+      .concat(filas.map((r) => [r.nombre, r.codigo, r.tipo === 'pppoe' ? 'PPPoE' : 'IP fija', r.usuario, r.ip, r.mac, r.router, fechaHoraRD(r.inicio), r.fin ? fechaHoraRD(r.fin) : 'Conectado'].map(c).join(',')));
+    return res.type('text/csv; charset=utf-8').attachment(`${nombre}.csv`).send('\ufeff' + csv.join('\r\n'));
+  }
+  const PDFDocument = require('pdfkit');
+  const doc = new PDFDocument({ size: 'LETTER', layout: 'landscape', margin: 30 });
+  res.type('application/pdf').attachment(`${nombre}.pdf`);
+  doc.pipe(res);
+  const cfg0 = config();
+  doc.font('Helvetica-Bold').fontSize(14).text(`Registro de conexiones · ${cfg0.nombre_empresa || ''}`);
+  doc.font('Helvetica').fontSize(9).fillColor('#475569')
+    .text(`Generado el ${fechaHoraRD(Math.floor(Date.now() / 1000))} por ${req.usuario.nombre}. Datos de conexión (Ley 53-07); no incluye contenido ni páginas visitadas.`)
+    .text([f.ip && `IP: ${f.ip}`, f.fecha && `Fecha: ${f.fecha} ${f.hora}`, f.texto && `Búsqueda: ${f.texto}`, f.desde && `Desde: ${f.desde}`, f.hasta && `Hasta: ${f.hasta}`].filter(Boolean).join('   ') || 'Sin filtros (lo más reciente)');
+  doc.moveDown(.6).fillColor('#0f172a');
+  const cols = [['Cliente', 150], ['Tipo / usuario', 110], ['IP', 80], ['MAC', 95], ['Router', 70], ['Entró', 113], ['Salió', 113]];
+  const fila = (vals, negrita) => {
+    if (doc.y > 560) doc.addPage();
+    const y = doc.y; let x = 30;
+    doc.font(negrita ? 'Helvetica-Bold' : 'Helvetica').fontSize(8);
+    vals.forEach((v, i) => { doc.text(String(v || ''), x, y, { width: cols[i][1] - 4, lineBreak: false, ellipsis: true }); x += cols[i][1]; });
+    doc.moveTo(30, y + 12).lineTo(761, y + 12).strokeColor('#e2e8f0').lineWidth(.5).stroke();
+    doc.y = y + 15; doc.x = 30;
+  };
+  fila(cols.map((c) => c[0]), true);
+  for (const r of filas) fila([`${r.codigo || ''} ${r.nombre || '(sin cliente)'}`, tipoRegistro(r), r.ip, r.mac, r.router, fechaHoraRD(r.inicio), r.fin ? fechaHoraRD(r.fin) : 'Conectado']);
+  if (!filas.length) doc.font('Helvetica').fontSize(10).text('No hay conexiones con esos datos.');
+  doc.end();
+});
+
 app.get('/trafico', permiso('trafico.ver'), (req, res) => {
   const rango = tr.RANGOS[req.query.rango] ? req.query.rango : '24h';
   const routers = db.prepare('SELECT r.*, l.ts lectura, l.error FROM routers r LEFT JOIN router_ultima_lectura l ON l.router_id = r.id ORDER BY r.nombre').all();

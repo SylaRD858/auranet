@@ -84,3 +84,9 @@ test('sin tráfico hace rato pero responde el ping desde el router: sigue conect
   await tr.leerRouter(db.prepare('SELECT * FROM routers').get());
   assert.ok(db.prepare(tr.sqlDesconectados()).all().some((x) => x.id === ids.COLA3), 'no responde: desconectado');
 });
+
+test('la lectura del router también anota el registro de conexiones (Ley 53-07)', () => {
+  const { db } = require('../src/db');
+  const n = db.prepare('SELECT COUNT(*) n FROM registro_conexiones').get().n;
+  assert.ok(n > 0, 'debió anotar al menos una conexión');
+});

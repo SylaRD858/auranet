@@ -1,0 +1,62 @@
+<%- include('partials/top', { titulo: 'Registro de conexiones' }) %>
+<div class="aviso"><%- icono('ShieldCheck') %><div>
+  Aquí queda anotado <strong>quién tuvo cada IP y cuándo</strong>: cliente, usuario, IP, equipo (MAC), router, y la hora en que entró y salió.
+  <strong>No guarda lo que el cliente navega</strong> (ni páginas, ni búsquedas, ni mensajes).
+  Es lo que pide la Ley 53-07 cuando las autoridades preguntan quién tenía una IP.
+  <div class="ayuda" style="margin-top:6px">
+    Se guarda <strong><%= resumen.dias %> días</strong><% if (resumen.desde) { %> · hay datos desde el <%= fechaHoraRD(resumen.desde).split(',')[0] %><% } %>
+    · <%= (resumen.n || 0).toLocaleString('en-US') %> conexiones anotadas · <%= resumen.abiertas || 0 %> conectadas ahora.
+    Los routers en modo simulación no se anotan.
+  </div>
+  <% if (puede('config.gestionar')) { %>
+  <form method="post" action="/registro-conexiones/dias" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px">
+    <label for="rdias" style="font-size:.9em">Guardar durante</label>
+    <select id="rdias" name="dias"><% [[90, '90 días (lo mínimo)'], [180, '6 meses'], [365, '1 año'], [730, '2 años (lo máximo)']].forEach(([d, t]) => { %><option value="<%= d %>" <%= resumen.dias === d ? 'selected' : '' %>><%= t %></option><% }) %></select>
+    <button class="btn peq">Guardar</button>
+  </form>
+  <% } %>
+</div></div>
+
+<div class="tarjeta"><div class="cab"><%- icono('Search') %><h2>¿Quién tenía esta IP?</h2></div><div class="cuerpo">
+  <form method="get" action="/registro-conexiones">
+    <div class="campos">
+      <div class="campo"><label>IP</label><input name="ip" value="<%= f.ip %>" placeholder="Ej.: 10.10.5.23" inputmode="decimal"></div>
+      <div class="campo"><label>Fecha</label><input type="date" name="fecha" value="<%= f.fecha %>"></div>
+      <div class="campo"><label>Hora (opcional)</label><input type="time" name="hora" value="<%= f.hora %>"></div>
+    </div>
+    <details style="margin-top:8px" <%= f.texto || f.desde || f.hasta ? 'open' : '' %>><summary style="cursor:pointer">Buscar por cliente o por fechas</summary>
+      <div class="campos" style="margin-top:8px">
+        <div class="campo"><label>Cliente, código, usuario o MAC</label><input name="q" value="<%= f.texto %>"></div>
+        <div class="campo"><label>Desde</label><input type="date" name="desde" value="<%= f.desde %>"></div>
+        <div class="campo"><label>Hasta</label><input type="date" name="hasta" value="<%= f.hasta %>"></div>
+      </div>
+    </details>
+    <% if (cli) { %><input type="hidden" name="cliente" value="<%= cli.id %>"><% } %>
+    <div class="pie-form"><% if (f.hay) { %><a class="btn" href="/registro-conexiones">Limpiar</a><% } %><button class="btn prim"><%- icono('Search') %>Buscar</button></div>
+  </form>
+  <div class="ayuda">Con fecha y hora sale quién tenía la IP en ese momento (con 5 minutos de margen). Solo con fecha, todo lo de ese día.</div>
+</div></div>
+
+<div class="tarjeta"><div class="cab"><%- icono('ScrollText') %><h2><%= cli ? `Conexiones de ${cli.codigo} ${cli.nombre}` : f.hay ? 'Resultado' : 'Lo más reciente' %></h2>
+  <span style="margin-left:auto;display:flex;gap:6px">
+    <a class="btn peq" href="/registro-conexiones/descargar?formato=pdf&<%= consulta %>"><%- icono('FileText') %>PDF</a>
+    <a class="btn peq" href="/registro-conexiones/descargar?formato=csv&<%= consulta %>"><%- icono('Download') %>Excel (CSV)</a>
+  </span></div>
+  <div class="cuerpo sin">
+  <% if (!filas.length) { %><div class="vacio"><%= f.hay ? 'No hay conexiones con esos datos' : 'Todavía no hay conexiones anotadas: se empiezan a guardar en la próxima lectura de los routers (cada minuto).' %></div>
+  <% } else { %>
+  <div class="tabla-scroll"><table>
+    <thead><tr><th>Cliente</th><th>Tipo</th><th>IP</th><th>Equipo (MAC)</th><th>Router</th><th>Entró</th><th>Salió</th></tr></thead>
+    <tbody><% filas.forEach(r => { %>
+      <tr>
+        <td><% if (r.cliente_id) { %><a href="/clientes/<%= r.cliente_id %>"><%= r.codigo %> <%= r.nombre %></a><% } else { %><span class="ayuda">Sin cliente en el sistema</span><% } %></td>
+        <td><%= tipoRegistro(r) %></td><td><strong><%= r.ip || '—' %></strong></td><td><code><%= r.mac || '—' %></code></td><td><%= r.router || '' %></td>
+        <td style="white-space:nowrap"><%= fechaHoraRD(r.inicio) %></td>
+        <td style="white-space:nowrap"><%= r.fin ? fechaHoraRD(r.fin) : 'Conectado' %></td>
+      </tr>
+    <% }) %></tbody></table></div>
+    <% if (filas.length >= (f.hay ? 2000 : 100)) { %><div class="ayuda" style="padding:8px 12px">Se muestran las primeras <%= filas.length %>. Afina la búsqueda o descarga el archivo.</div><% } %>
+  <% } %>
+  </div></div>
+<p class="ayuda">Cada búsqueda y cada descarga queda anotada en el historial del sistema, con quién la hizo.</p>
+<%- include('partials/bottom') %>
