@@ -57,7 +57,7 @@
   <button class="prim" onclick="window.imprimirHoja ? imprimirHoja() : print()">Imprimir</button>
   <button type="button" id="wa-png" class="wa">WhatsApp (imagen)</button>
   <% if (!(typeof previa !== 'undefined' && previa) && f.id) { %><a id="pdf-dl" href="/facturas/<%= f.id %>/pdf" target="_blank" rel="noopener">Descargar PDF</a><% } %>
-  <a href="<%= propio ? '/mi-cuenta' : '/clientes/' + f.cid %>">Volver</a>
+  <a href="<%= typeof volverA !== 'undefined' && volverA ? volverA : propio ? '/mi-cuenta' : '/clientes/' + f.cid %>">Volver</a>
   <% if (typeof previa !== 'undefined' && previa) { %><span style="margin-left:auto;font-weight:600;color:#b45309">Vista previa: esta factura no existe todavía; el número se le pone al generarla.</span><% } %>
 </div><% } %>
 <div class="hoja">

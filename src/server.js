@@ -4444,7 +4444,14 @@ app.get('/facturas/:id/ver', (req, res) => {
   f.lineas = db.prepare('SELECT * FROM factura_lineas WHERE factura_id = ? ORDER BY orden, id').all(f.id);
   f.periodoTxt = /^\d{4}-\d{2}/.test(f.periodo) ? `${fac.nombrePeriodo(f.periodo)} (${fac.rangoPeriodo(f.periodo)})` : '';
   f.otros = fac.esOtros(f);
-  res.render('factura', { f, limite, fechaPago: `${vy}-${vm}-01`, pagos, propio, muestra: !!req.query.vista });
+  // Volver a la pantalla de donde vino (facturas pendientes, inicio, cobros…); si no se sabe, a la ficha del cliente
+  let volverA = null;
+  try {
+    const r = new URL(req.get('referer') || '', `${req.protocol}://${req.get('host')}`);
+    if (r.host === req.get('host') && !r.pathname.startsWith(`/facturas/${f.id}/`) && r.pathname !== '/login') volverA = r.pathname + r.search;
+  } catch { /* sin referencia */ }
+  if (/^\/[^/]/.test(String(req.query.volver || ''))) volverA = String(req.query.volver);
+  res.render('factura', { f, limite, fechaPago: `${vy}-${vm}-01`, pagos, propio, muestra: !!req.query.vista, volverA });
 });
 
 app.post('/facturas/:id/anular', permiso('facturas.anular'), (req, res) => {
