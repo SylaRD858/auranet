@@ -3,7 +3,7 @@
 <div class="tarjeta"><div class="cuerpo sin tabla-scroll"><table>
   <thead><tr><th>Nombre</th><th>Usuario</th><th>Rol</th><th>Zonas</th><th>Estado</th><th></th></tr></thead><tbody>
   <% usuarios.forEach(u => { const rol = roles.find(r => r.id === u.rol_id); %><tr style="<%= u.activo ? '' : 'opacity:.5' %>">
-    <td><strong><%= u.nombre %></strong></td><td><%= u.usuario %></td>
+    <td><div class="eq-nombre"><%- include('partials/avatar', { tipo: 'u', id: u.id, nombre: u.nombre, editable: true }) %><strong><%= u.nombre %></strong></div></td><td><%= u.usuario %></td>
     <td><%= u.rol %><% if (u.pp && !(rol && rol.sistema)) { %><br><small class="ayuda">permisos personalizados (<%= u.pp.length %>)</small><% } %></td>
     <td><small><%= rol && rol.sistema || !u.z || !u.z.length ? 'Todas' : u.z.map(id => (zonas.find(z => z.id === id) || {}).nombre).filter(Boolean).join(', ') %></small></td>
     <td><span class="chip <%= u.activo ? 'activo' : 'retirado' %>"><%= u.activo ? 'Activo' : 'Inactivo' %></span></td>

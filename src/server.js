@@ -176,6 +176,7 @@ app.use((req, res, next) => {
     }
     res.locals.routersUsuario = req.routersOk;
     res.locals.usuario = u;
+    res.locals.fotoDe = (tipo, id) => require('./fotos').datos(tipo, id);
     res.locals.permisos = permisos;
     res.locals.puede = (p) => set.has(p);
     res.locals.menu = menuPara(permisos);
@@ -3834,6 +3835,7 @@ app.post('/equipo/:id/eliminar', permiso('staff.gestionar'), (req, res) => {
     if (usos.length) throw new Error(`${u.nombre} tiene ${usos.join(', ')}: no se puede eliminar sin perder ese historial. Desmarca "Puede entrar al sistema" para quitarle el acceso.`);
     for (const t of ['usuario_prefs', 'push_suscripciones', 'avisos']) { try { db.prepare(`DELETE FROM ${t} WHERE usuario_id = ?`).run(id); } catch { /* nada */ } }
     db.prepare('DELETE FROM usuarios WHERE id = ?').run(id);
+    require('./fotos').borrar('u', id);
     require('./db').cerrarSesionesDe(id, empresaActual() ? empresaActual().id : null);
     registrar('Usuario eliminado', { usuario_id: req.usuario.id, detalle: `${u.nombre} (${u.usuario})` });
     flash(req, 'ok', `${u.nombre} fue eliminado`);
@@ -3841,6 +3843,29 @@ app.post('/equipo/:id/eliminar', permiso('staff.gestionar'), (req, res) => {
   } catch (e) { flash(req, 'error', e.message); }
   res.redirect(`/equipo?editar=${id}#form`);
 });
+// Fotos de perfil de clientes (c) y del equipo (u)
+const puedeFoto = (req, tipo, id) => tipo === 'u' ? (tiene(req, 'staff.gestionar') || req.usuario.id === id) : tiene(req, 'clientes.editar') && zonaOk(req, id);
+app.get('/fotos/:tipo/:id', (req, res) => {
+  const tipo = req.params.tipo, id = Number(req.params.id);
+  if (!['c', 'u'].includes(tipo)) return res.status(404).end();
+  if (!req.usuario || (tipo === 'c' && !zonaOk(req, id))) return res.status(403).end();
+  const img = require('./fotos').imagen(tipo, id);
+  if (!img) return res.status(404).end();
+  res.set('Cache-Control', 'private, max-age=31536000').type('jpeg').send(img);
+});
+app.post('/fotos/:tipo/:id', express.json({ limit: '1mb' }), (req, res) => {
+  const tipo = req.params.tipo, id = Number(req.params.id);
+  if (!req.usuario || !['c', 'u'].includes(tipo)) return res.status(403).json({ error: 'No permitido' });
+  if (!puedeFoto(req, tipo, id)) return res.status(403).json({ error: 'No tienes permiso para cambiar esta foto' });
+  const existe = tipo === 'c' ? db.prepare('SELECT id, nombre FROM clientes WHERE id = ?').get(id) : db.prepare('SELECT id, nombre FROM usuarios WHERE id = ?').get(id);
+  if (!existe) return res.status(404).json({ error: 'No encontrado' });
+  try {
+    const d = require('./fotos').guardar(tipo, id, { imagen: req.body.imagen, color: req.body.color, quitar: !!req.body.quitar });
+    registrar(req.body.imagen ? 'Foto cambiada' : req.body.quitar ? 'Foto quitada' : 'Color de perfil cambiado', { usuario_id: req.usuario.id, ...(tipo === 'c' ? { cliente_id: id } : {}), detalle: existe.nombre });
+    res.json({ ok: true, ...d });
+  } catch (e) { res.json({ error: e.message }); }
+});
+
 app.get('/equipo', permiso('staff.gestionar'), (req, res) => {
   const usuarios = db.prepare('SELECT u.*, r.nombre rol FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.espejo_de IS NULL ORDER BY u.activo DESC, u.nombre').all();
   const roles = db.prepare('SELECT * FROM roles ORDER BY sistema DESC, nombre').all();

@@ -64,7 +64,7 @@
       </details>
       <% } %>
       <div class="perfil">
-        <span class="avatar"><%= usuario.nombre.charAt(0).toUpperCase() %></span>
+        <%- include('avatar', { tipo: 'u', id: usuario.id, nombre: usuario.nombre, editable: true }) %>
         <div><%= usuario.nombre %><small><%= usuario.rol %></small></div>
         <form action="/salir" method="post" class="enlinea"><button class="btn peq" title="Salir"><%- icono('LogOut') %></button></form>
       </div>

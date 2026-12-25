@@ -1,6 +1,6 @@
 <%- include('partials/top', { titulo: 'Cliente ' + c.codigo }) %>
 <div class="cab-cliente">
-  <span class="avatar"><%= c.nombre.charAt(0).toUpperCase() %></span>
+  <%- include('partials/avatar', { tipo: 'c', id: c.id, nombre: c.nombre, editable: puede('clientes.editar') }) %>
   <div><h1><%= c.nombre %></h1><div class="sub"><%= c.codigo %> · <%- include('partials/chip', { c, hoy }) %><% if (c.gratis) { %> <span class="chip activo">Gratis</span><% } %><% if (prueba) { %> <span class="chip prueba">Probando <%= prueba.plan %></span><% } %></div></div>
   <div class="acciones">
     <% if (c.estado !== 'retirado') { %>

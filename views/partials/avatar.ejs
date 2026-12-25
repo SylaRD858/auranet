@@ -1,0 +1,7 @@
+<%
+  // Círculo de la persona: su foto, o la inicial con su color. editable: al tocarlo se cambia la foto.
+  const _d = (typeof fotoDe === 'function' ? fotoDe(tipo, id) : null) || { foto: false, color: null, v: 0 };
+  const _ini = String(nombre || '?').trim().charAt(0).toUpperCase() || '?';
+  const _ed = typeof editable !== 'undefined' && editable;
+  const _tag = _ed ? 'button' : 'span';
+%><<%= _tag %><%- _ed ? ' type="button" onclick="abrirFoto(this)" title="Cambiar foto"' : '' %> class="avatar<%= _d.foto ? ' con-foto' : '' %><%= _ed ? ' avatar-editable' : '' %>" data-tipo="<%= tipo %>" data-id="<%= id %>" data-nombre="<%= nombre %>" data-color="<%= _d.color || '' %>" data-foto="<%= _d.foto ? '1' : '' %>"<% if (!_d.foto && _d.color) { %> style="background:<%= _d.color %>;color:#fff"<% } %>><% if (_d.foto) { %><img src="/fotos/<%= tipo %>/<%= id %>?v=<%= _d.v %>" alt="" loading="lazy"><% } else { %><%= _ini %><% } %><% if (_ed) { %><span class="avatar-cam"><%- icono('Camera') %></span><% } %></<%= _tag %>>

@@ -596,3 +596,22 @@ details.otras-empresas[open] > summary .ayuda:last-child { display: none; }
 
 .login .recordar { display: flex; align-items: center; gap: 9px; margin: 0 0 16px; font-size: 14px; cursor: pointer; }
 .login .recordar input { width: 18px; height: 18px; margin: 0; flex: none; }
+/* Fotos de perfil */
+.avatar { position: relative; overflow: hidden; flex: none; }
+.avatar.con-foto { background: #e5e7eb; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; }
+button.avatar { border: 0; padding: 0; cursor: pointer; font: inherit; font-weight: 700; }
+.avatar-cam { position: absolute; right: 0; bottom: 0; width: 40%; height: 40%; min-width: 16px; min-height: 16px; border-radius: 50%; background: rgba(15,23,42,.65); color: #fff; display: grid; place-items: center; }
+.avatar-cam svg { width: 70%; height: 70%; }
+.avatar-cam { display: none; }
+.cab-cliente .avatar-cam { display: grid; }
+.foto-prev { display: flex; justify-content: center; margin: 4px 0 12px; }
+.foto-prev .avatar { width: 140px; height: 140px; font-size: 56px; }
+.foto-zoom { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.foto-zoom input { flex: 1; }
+.foto-botones { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.foto-botones .btn { justify-content: center; text-align: center; }
+.foto-colores { display: flex; flex-wrap: wrap; gap: 8px; }
+.f-col { width: 34px; height: 34px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
+.f-col.sel { border-color: #0f172a; box-shadow: 0 0 0 2px #fff inset; }
+.eq-nombre { display: flex; align-items: center; gap: 10px; }
