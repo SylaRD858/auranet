@@ -2,10 +2,17 @@
 <%- include('partials/tabs_facturacion', { activa: 'metodos' }) %>
 <% const auto = cfg.facturacion_automatica === '1'; %>
 <div class="aviso <%= auto ? 'ok' : 'info' %>"><%- icono(auto ? 'CheckCircle2' : 'Info') %><div style="flex:1">
-  <% if (auto) { %><strong>Facturación automática encendida.</strong> Cada método genera sus facturas solo, en su día de facturación.
+  <% const hf = (() => { const h = parseInt(cfg.facturacion_hora, 10); return h >= 0 && h <= 23 ? h : 0; })(); const h12 = (h) => `${h % 12 || 12}:00 ${h < 12 ? 'a. m.' : 'p. m.'}`; %>
+  <% if (auto) { %><strong>Facturación automática encendida.</strong> Cada método genera sus facturas solo, en su día de facturación, a partir de las <strong><%= h12(hf) %></strong>.
   <% } else { %><strong>Facturación automática apagada.</strong> Revisa los métodos y las zonas, y enciéndela cuando esté todo listo. Mientras tanto puedes generar facturas a mano.<% } %>
   <% if (cfg.corte_automatico !== '1') { %><br>El corte automático está apagado (se enciende en Configuración): nadie se suspende solo.<% } %>
-</div><form method="post" action="/facturacion/automatica"><input type="hidden" name="activar" value="<%= auto ? '0' : '1' %>"><button class="btn <%= auto ? '' : 'prim' %> peq"><%= auto ? 'Apagar' : 'Encender' %></button></form></div>
+<form method="post" action="/facturacion/hora" class="fila-hora" style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap">
+  <label for="fh" style="font-size:.9em">Hora de generar las facturas</label>
+  <select id="fh" name="hora"><% for (let h = 0; h < 24; h++) { %><option value="<%= h %>"<%= h === hf ? ' selected' : '' %>><%= h12(h) %></option><% } %></select>
+  <button class="btn peq">Guardar</button>
+</form>
+</div><form method="post" action="/facturacion/automatica"><input type="hidden" name="activar" value="<%= auto ? '0' : '1' %>"><button class="btn <%= auto ? '' : 'prim' %> peq"><%= auto ? 'Apagar' : 'Encender' %></button></form>
+</div>
 
 <div class="tres">
 <div class="tarjeta"><div class="cab"><%- icono('CalendarClock') %><h2>Métodos de facturación</h2></div><div class="cuerpo sin tabla-scroll">

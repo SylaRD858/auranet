@@ -4198,6 +4198,16 @@ app.post('/facturacion/automatica', permiso('facturacion.gestionar'), (req, res)
   res.redirect('/facturacion');
 });
 
+app.post('/facturacion/hora', permiso('facturacion.gestionar'), (req, res) => {
+  const h = parseInt(req.body.hora, 10);
+  if (!(h >= 0 && h <= 23)) { flash(req, 'error', 'Elige una hora válida'); return res.redirect('/facturacion'); }
+  db.prepare('INSERT INTO config (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor').run('facturacion_hora', String(h));
+  registrar('Hora de facturación cambiada', { usuario_id: req.usuario.id, detalle: `${h}:00` });
+  flash(req, 'ok', `Listo: las facturas automáticas salen a partir de las ${h12(h)} del día de facturación`);
+  res.redirect('/facturacion');
+});
+const h12 = (h) => `${h % 12 || 12}:00 ${h < 12 ? 'a. m.' : 'p. m.'}`;
+
 // Factura de otros servicios: artículos con cantidad y precio
 app.get('/clientes/:id/factura-otros', permiso('facturacion.gestionar'), (req, res) => {
   const c = db.prepare('SELECT id, codigo, nombre, saldo_favor, estado FROM clientes WHERE id = ?').get(req.params.id);
@@ -4715,6 +4725,8 @@ app.use((req, res) => res.status(404).render('403', { mensaje: 'Página no encon
 
 // Corte automático: revisa cada hora (solo actúa si está encendido en Configuración).
 setInterval(() => paraCadaEmpresa(() => sv.corteAutomatico()), 60 * 60 * 1000);
+// Facturas automáticas: se revisa cada 10 minutos para respetar la hora puesta en Facturación.
+setInterval(() => paraCadaEmpresa(() => { try { sv.facturarAutomatico(); } catch (e) { if (!/no such table/.test(e.message)) console.error('Facturas automáticas:', e.message); } }), 10 * 60 * 1000);
 // Correos: cada minuto se envía lo que está en cola; cada hora se revisan recordatorios y facturas vencidas
 setInterval(() => paraCadaEmpresa(() => correo.enviarPendientes()), 60 * 1000);
 // WhatsApp: al abrir, la IA contesta lo que quedó para el día siguiente

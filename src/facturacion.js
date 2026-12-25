@@ -196,11 +196,14 @@ function generar({ zonaId = null, fecha = hoy() } = {}) {
 }
 
 // Generación automática: solo para clientes cuyo método ya llegó a su día de facturación en el ciclo vigente.
-function generarAutomatico(fecha = hoy()) {
+// Con `hora` (0-23), el mismo día de facturación espera a esa hora; si ya pasó el día, factura igual.
+function generarAutomatico(fecha = hoy(), hora = null, horaActual = new Date().getHours()) {
   const clientes = db.prepare("SELECT * FROM clientes WHERE estado != 'retirado' AND plan_id IS NOT NULL").all();
   return transaccion(() => clientes.map((c) => {
     const cic = ciclo(metodoDe(c), fecha);
-    return cic.emision <= fecha ? facturarCliente(c, fecha) : null;
+    if (cic.emision > fecha) return null;
+    if (cic.emision === fecha && hora != null && horaActual < hora) return null;
+    return facturarCliente(c, fecha);
   }).filter(Boolean));
 }
 

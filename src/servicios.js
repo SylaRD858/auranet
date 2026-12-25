@@ -104,11 +104,21 @@ function morososParaCorte() {
   return fac.paraCorte();
 }
 
-async function corteAutomatico() {
-  if (config().facturacion_automatica === '1') try {
-    const nuevas = fac.generarAutomatico();
+// Facturas automáticas: el día de facturación de cada método, a partir de la hora puesta (0 = medianoche).
+function horaFacturar() {
+  const h = parseInt(config().facturacion_hora, 10);
+  return h >= 0 && h <= 23 ? h : 0;
+}
+function facturarAutomatico() {
+  if (config().facturacion_automatica !== '1') return;
+  try {
+    const nuevas = fac.generarAutomatico(undefined, horaFacturar());
     if (nuevas.length) registrar('Facturas generadas', { detalle: `${nuevas.length} facturas automáticas` });
   } catch (e) { registrar('Error generando facturas', { detalle: e.message }); }
+}
+
+async function corteAutomatico() {
+  facturarAutomatico();
   try { require('./cobros').vencerPromesas(); } catch { /* nada */ }
   if (config().corte_automatico !== '1') return [];
   const res = [];
@@ -127,4 +137,4 @@ async function corteAutomatico() {
   return res;
 }
 
-module.exports = { hoy, sumarMeses, suspenderCliente, activarCliente, sincronizarCliente, registrarPago, anularPago, morososParaCorte, corteAutomatico };
+module.exports = { hoy, sumarMeses, suspenderCliente, activarCliente, sincronizarCliente, registrarPago, anularPago, morososParaCorte, corteAutomatico, facturarAutomatico, horaFacturar };
