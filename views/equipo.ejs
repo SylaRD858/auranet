@@ -1,4 +1,5 @@
 <%- include('partials/top', { titulo: 'Equipo' }) %>
+<div style="display:flex;justify-content:flex-end;margin-bottom:10px"><a class="btn" href="/equipo/carnet"><%- icono('Palette') %>Diseño del carnet</a></div>
 <div class="tres">
 <div class="tarjeta"><div class="cuerpo sin tabla-scroll"><table>
   <thead><tr><th>Nombre</th><th>Usuario</th><th>Rol</th><th>Zonas</th><th>Estado</th><th></th></tr></thead><tbody>
@@ -7,7 +8,7 @@
     <td><%= u.rol %><% if (u.pp && !(rol && rol.sistema)) { %><br><small class="ayuda">permisos personalizados (<%= u.pp.length %>)</small><% } %></td>
     <td><small><%= rol && rol.sistema || !u.z || !u.z.length ? 'Todas' : u.z.map(id => (zonas.find(z => z.id === id) || {}).nombre).filter(Boolean).join(', ') %></small></td>
     <td><span class="chip <%= u.activo ? 'activo' : 'retirado' %>"><%= u.activo ? 'Activo' : 'Inactivo' %></span></td>
-    <td class="num"><a class="btn peq" href="/equipo?editar=<%= u.id %>#form"><%- icono('Pencil') %></a></td></tr>
+    <td class="num" style="white-space:nowrap"><a class="btn peq" href="/equipo/<%= u.id %>/carnet" title="Carnet"><%- icono('IdCard') %>Carnet</a> <a class="btn peq" href="/equipo?editar=<%= u.id %>#form" title="Editar"><%- icono('Pencil') %></a></td></tr>
   <% }) %></tbody></table></div></div>
 <% const e = editar || { activo: 1, z: [], rs: [], pp: null }; %>
 <div class="tarjeta" id="form"><div class="cab"><%- icono(editar ? 'Pencil' : 'UserPlus') %><h2><%= editar ? 'Editar: ' + e.nombre : 'Nuevo miembro del equipo' %></h2></div><div class="cuerpo">

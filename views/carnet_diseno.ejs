@@ -1,0 +1,59 @@
+<%- include('partials/top', { titulo: 'Diseño del carnet' }) %>
+<link rel="stylesheet" href="/static/carnet.css?v=<%= version %>">
+<style>
+  .k-estilos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .k-estilo { border: 2px solid var(--borde, #e5e7eb); border-radius: 12px; padding: 8px; cursor: pointer; text-align: center; background: #fff; overflow: hidden; }
+  .k-estilo.sel { border-color: var(--azul, #2563eb); box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
+  .k-estilo input { display: none; }
+  .k-mini { height: 100px; position: relative; overflow: hidden; pointer-events: none; }
+  .k-mini .carnet-par { position: absolute; left: 50%; top: 50%; width: max-content; flex-wrap: nowrap; transform: translate(-50%, -50%) scale(.38); }
+  .k-mini .est-vertical { transform: translate(-50%, -50%) scale(.3); }
+  .k-mini .reverso { display: none; }
+  .k-vista { overflow-x: auto; padding: 4mm 0 6mm; }
+  .k-campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+</style>
+<form method="post" action="/equipo/carnet" id="k-form">
+<div class="tarjeta"><div class="cab"><%- icono('Palette') %><h2>Estilo</h2></div><div class="cuerpo">
+  <div class="k-estilos">
+  <% estilos.forEach(e => { %>
+    <label class="k-estilo <%= d.estilo === e.id ? 'sel' : '' %>"><input type="radio" name="estilo" value="<%= e.id %>" <%= d.estilo === e.id ? 'checked' : '' %>>
+      <div class="k-mini"><%- include('partials/carnet', { k: muestra, d: { ...d, estilo: e.id }, empresa, logo, foto, qr: null }) %></div>
+      <strong><%= e.nombre %></strong></label>
+  <% }) %>
+  </div>
+</div></div>
+
+<div class="tarjeta"><div class="cab"><%- icono('Eye') %><h2>Así queda</h2><span class="ayuda" style="margin-left:auto">Con los datos de <%= muestra.nombre %></span></div><div class="cuerpo">
+  <div class="k-vista" id="k-vista"><%- include('partials/carnet', { k: muestra, d, empresa, logo, foto, qr }) %></div>
+</div></div>
+
+<div class="tarjeta"><div class="cab"><%- icono('Pencil') %><h2>Textos y color</h2></div><div class="cuerpo">
+  <div class="campos">
+    <div class="campo"><label>Color</label><input type="color" name="color" value="<%= d.color %>" style="height:42px;padding:2px"></div>
+    <div class="campo"><label>Título del frente</label><input name="titulo" value="<%= d.titulo %>" maxlength="40" data-v="titulo"></div>
+    <div class="campo"><label>Teléfono de la empresa (reverso)</label><input name="telefono" value="<%= d.telefono %>" maxlength="40" data-v="telefono"></div>
+    <div class="campo"><label>Vigencia de los carnets nuevos</label><select name="meses"><% [6, 12, 24, 36].forEach(m => { %><option value="<%= m %>" <%= d.meses === m ? 'selected' : '' %>><%= m %> meses</option><% }) %></select></div>
+    <div class="campo" style="grid-column:1/-1"><label>Texto del reverso</label><textarea name="reverso" rows="3" maxlength="300" data-v="reverso"><%= d.reverso %></textarea></div>
+  </div>
+  <label style="display:block;margin:12px 0 6px;font-weight:600">Qué mostrar</label>
+  <div class="k-campos">
+  <% campos.forEach(c => { %><label class="check"><input type="checkbox" name="campos" value="<%= c.id %>" <%= d.campos.includes(c.id) ? 'checked' : '' %>> <%= c.nombre %></label><% }) %>
+  </div>
+  <div class="ayuda" style="margin-top:8px">El logo y el nombre salen de los datos de la empresa. El QR abre una página que dice si la persona trabaja con ustedes ahora mismo.</div>
+  <div class="pie-form"><a class="btn" href="/equipo">Volver</a><button class="btn prim"><%- icono('Save') %>Guardar diseño</button></div>
+</div></div>
+</form>
+<script>
+(() => {
+  const f = document.getElementById('k-form'), vista = () => document.querySelector('#k-vista .carnet-par');
+  const todos = () => document.querySelectorAll('.carnet-par');
+  f.querySelectorAll('input[name=estilo]').forEach((r) => r.addEventListener('change', () => {
+    f.querySelectorAll('.k-estilo').forEach((l) => l.classList.toggle('sel', l.contains(r) && r.checked));
+    const p = vista(); p.className = p.className.replace(/est-\w+/, 'est-' + r.value);
+  }));
+  f.color.addEventListener('input', () => todos().forEach((p) => p.style.setProperty('--c', f.color.value)));
+  f.querySelectorAll('[data-v]').forEach((i) => i.addEventListener('input', () => todos().forEach((p) => p.querySelectorAll('[data-b="' + i.dataset.v + '"]').forEach((x) => { x.textContent = i.value || (i.dataset.v === 'telefono' ? '—' : ''); }))));
+  f.querySelectorAll('input[name=campos]').forEach((c) => c.addEventListener('change', () => todos().forEach((p) => p.classList.toggle('sin-' + c.value, !c.checked))));
+})();
+</script>
+<%- include('partials/bottom') %>

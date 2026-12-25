@@ -1,0 +1,44 @@
+<%
+  // Carnet (frente y reverso). k: datos del miembro; d: diseño; foto: enlace o null; logo: enlace o null; qr: imagen o null
+  const _est = d.estilo, _vert = _est === 'vertical';
+  const _oc = ['cargo', 'codigo', 'documento', 'telefono', 'sangre', 'vence', 'qr'].filter((x) => !d.campos.includes(x)).map((x) => 'sin-' + x).join(' ');
+  const _f = (s) => s ? s.split('-').reverse().join('/') : '—';
+  const _ini = String(k.nombre || '?').trim().charAt(0).toUpperCase();
+%>
+<div class="carnet-par est-<%= _est %> <%= _oc %>" style="--c:<%= d.color %>">
+  <div class="carnet frente">
+    <div class="k-banda">
+      <% if (logo) { %><img class="k-logo" src="<%= logo %>" alt=""><% } %>
+      <span class="k-emp"><%= empresa %></span>
+    </div>
+    <div class="k-titulo" data-b="titulo"><%= d.titulo %></div>
+    <div class="k-cuerpo">
+      <div class="k-foto"><% if (foto) { %><img src="<%= foto %>" alt=""><% } else { %><span><%= _ini %></span><% } %></div>
+      <div class="k-datos">
+        <div class="k-nombre"><%= k.nombre %></div>
+        <div class="k-cargo k-c-cargo"><%= k.cargo %></div>
+        <div class="k-filas">
+          <div class="k-c-codigo"><b>Código</b><%= k.codigo %></div>
+          <div class="k-c-documento"><b>Cédula</b><%= k.documento || '—' %></div>
+          <div class="k-c-telefono"><b>Teléfono</b><%= k.telefono || '—' %></div>
+          <div class="k-c-sangre"><b>Sangre</b><%= k.sangre || '—' %></div>
+          <div class="k-c-vence"><b>Vence</b><%= _f(k.vence) %></div>
+        </div>
+      </div>
+    </div>
+    <div class="k-pie"></div>
+  </div>
+  <div class="carnet reverso">
+    <div class="k-r-cab"><% if (logo) { %><img class="k-logo" src="<%= logo %>" alt=""><% } %><span class="k-emp"><%= empresa %></span></div>
+    <p class="k-r-texto" data-b="reverso"><%= d.reverso %></p>
+    <div class="k-r-abajo">
+      <div class="k-r-info">
+        <div class="k-r-tel"><b>Teléfono</b><span data-b="telefono"><%= d.telefono || '—' %></span></div>
+        <div><b>Emitido</b><%= _f(k.emitido) %></div>
+        <div class="k-firma">Firma autorizada</div>
+      </div>
+      <% if (qr) { %><div class="k-qr k-c-qr"><img src="<%= qr %>" alt=""><small>Escanea para verificar</small></div><% } %>
+    </div>
+    <div class="k-pie"></div>
+  </div>
+</div>

@@ -1,0 +1,69 @@
+/* Carnet tamaño tarjeta (CR80: 85.6 × 54 mm). Todo en mm para que imprima del tamaño real. */
+.carnet-par { display: flex; gap: 6mm; flex-wrap: wrap; justify-content: center; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #0f172a; }
+.carnet { width: 85.6mm; height: 54mm; border-radius: 3.2mm; border: .25mm solid #e2e8f0; overflow: hidden; position: relative; background: #fff; box-shadow: 0 1mm 4mm rgba(15,23,42,.18); box-sizing: border-box; flex: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.est-vertical .carnet { width: 54mm; height: 85.6mm; }
+.carnet img { display: block; }
+.k-logo { height: 6.5mm; max-width: 22mm; object-fit: contain; }
+.k-emp { font-weight: 800; font-size: 3.4mm; line-height: 1.1; }
+.k-foto { width: 21mm; height: 26mm; border-radius: 1.6mm; overflow: hidden; background: #e2e8f0; display: grid; place-items: center; flex: none; }
+.k-foto img { width: 100%; height: 100%; object-fit: cover; }
+.k-foto span { font-size: 11mm; font-weight: 800; color: var(--c); }
+.k-nombre { font-weight: 800; font-size: 3.9mm; line-height: 1.12; }
+.k-cargo { font-size: 2.9mm; color: var(--c); font-weight: 700; margin-top: .6mm; }
+.k-filas { margin-top: 1.6mm; display: grid; gap: .5mm; font-size: 2.35mm; }
+.k-filas b, .k-r-info b { display: inline-block; min-width: 12mm; color: #64748b; font-weight: 600; }
+.k-titulo { font-size: 2.3mm; font-weight: 800; letter-spacing: .5mm; text-transform: uppercase; }
+.sin-cargo .k-c-cargo, .sin-codigo .k-c-codigo, .sin-documento .k-c-documento, .sin-telefono .k-c-telefono, .sin-sangre .k-c-sangre, .sin-vence .k-c-vence, .sin-qr .k-c-qr { display: none !important; }
+
+/* Clásico: banda de color arriba */
+.est-clasico .k-banda { background: var(--c); color: #fff; height: 11mm; display: flex; align-items: center; gap: 2mm; padding: 0 4mm; }
+.est-clasico .k-banda .k-logo { background: #fff; border-radius: 1mm; padding: .6mm; height: 7mm; }
+.est-clasico .k-titulo { color: var(--c); padding: 1.4mm 4mm 0; }
+.est-clasico .k-cuerpo { display: flex; gap: 3mm; padding: 1.4mm 4mm; }
+.est-clasico .k-pie, .est-franja .k-pie { position: absolute; left: 0; right: 0; bottom: 0; height: 1.6mm; background: var(--c); }
+
+/* Vertical: cabecera de color, foto redonda al centro */
+.est-vertical .frente { text-align: center; }
+.est-vertical .k-banda { background: var(--c); color: #fff; height: 24mm; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 1mm; padding-top: 3.5mm; }
+.est-vertical .k-banda .k-logo { background: #fff; border-radius: 1mm; padding: .6mm; }
+.est-vertical .k-cuerpo { display: flex; flex-direction: column; align-items: center; margin-top: -10mm; padding: 0 3mm; }
+.est-vertical .k-foto { width: 24mm; height: 24mm; border-radius: 50%; border: 1.2mm solid #fff; box-shadow: 0 .5mm 2mm rgba(0,0,0,.15); }
+.est-vertical .k-nombre { margin-top: 2mm; }
+.est-vertical .k-filas { text-align: left; }
+.est-vertical .k-titulo { position: absolute; bottom: 0; left: 0; right: 0; background: var(--c); color: #fff; padding: 1.6mm 0; }
+.est-vertical .k-pie { display: none; }
+
+/* Moderno: fondo oscuro con un corte de color */
+.est-moderno .frente { background: #0f172a; color: #fff; }
+.est-moderno .frente::before { content: ''; position: absolute; right: -14mm; top: -10mm; width: 46mm; height: 74mm; background: var(--c); transform: rotate(18deg); opacity: .95; }
+.est-moderno .k-banda { position: relative; display: flex; align-items: center; gap: 2mm; padding: 3.4mm 4mm 0; }
+.est-moderno .k-banda .k-logo { background: #fff; border-radius: 1mm; padding: .6mm; }
+.est-moderno .k-titulo { position: relative; color: #94a3b8; padding: 1.2mm 4mm 0; }
+.est-moderno .k-cuerpo { position: relative; display: flex; flex-direction: row-reverse; justify-content: space-between; gap: 3mm; padding: 2mm 4mm; }
+.est-moderno .k-foto { width: 24mm; height: 24mm; border-radius: 50%; border: 1mm solid #fff; }
+.est-moderno .k-cargo { color: #fff; opacity: .85; }
+.est-moderno .k-filas b { color: #94a3b8; }
+.est-moderno .k-pie { display: none; }
+
+/* Franja lateral: barra de color a la izquierda */
+.est-franja .frente { padding-left: 15mm; }
+.est-franja .k-banda { position: absolute; left: 0; top: 0; bottom: 0; width: 15mm; background: var(--c); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 3mm 0; box-sizing: border-box; }
+.est-franja .k-banda .k-logo { background: #fff; border-radius: 1mm; padding: .5mm; max-width: 11mm; height: 9mm; }
+.est-franja .k-banda .k-emp { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 3mm; max-height: 32mm; overflow: hidden; }
+.est-franja .k-titulo { color: var(--c); padding: 3mm 3.5mm 0; }
+.est-franja .k-cuerpo { display: flex; gap: 3mm; padding: 2mm 3.5mm; }
+.est-franja .k-pie { left: 15mm; }
+
+/* Reverso (igual en todos, con el color elegido) */
+.reverso { padding: 3.4mm 4mm; display: flex; flex-direction: column; }
+.k-r-cab { display: flex; align-items: center; gap: 2mm; color: var(--c); }
+.k-r-texto { font-size: 2.3mm; line-height: 1.35; color: #334155; margin: 2mm 0 0; }
+.k-r-abajo { margin-top: auto; display: flex; align-items: flex-end; justify-content: space-between; gap: 2mm; }
+.k-r-info { font-size: 2.3mm; display: grid; gap: .6mm; }
+.k-firma { margin-top: 3mm; border-top: .25mm solid #94a3b8; padding-top: .5mm; width: 30mm; color: #64748b; font-size: 2mm; }
+.k-qr { text-align: center; }
+.k-qr img { width: 17mm; height: 17mm; }
+.k-qr small { font-size: 1.7mm; color: #64748b; }
+.reverso .k-pie { position: absolute; left: 0; right: 0; bottom: 0; height: 1.6mm; background: var(--c); }
+.est-vertical .reverso .k-r-abajo { flex-direction: column; align-items: center; }
+.est-vertical .k-r-texto { font-size: 2.5mm; }

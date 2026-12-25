@@ -1,0 +1,79 @@
+<%- include('partials/top', { titulo: 'Carnet de ' + k.nombre }) %>
+<link rel="stylesheet" href="/static/carnet.css?v=<%= version %>">
+<style>
+  .carnet-zona { overflow-x: auto; padding: 4mm 0 6mm; }
+  .carnet-barra { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  @media print {
+    @page { size: letter; margin: 15mm; }
+    body.k-print > *:not(#k-print) { display: none !important; }
+    body.k-print { background: #fff !important; margin: 0; padding: 0; }
+    #k-print .carnet-par { justify-content: flex-start; }
+    .carnet { box-shadow: none; outline: .2mm dashed #cbd5e1; }
+  }
+</style>
+<% if (!k.activo) { %><div class="aviso error"><%- icono('AlertTriangle') %><div>Este miembro está <strong>inactivo</strong>: al escanear su carnet sale que ya no está autorizado.</div></div><% } %>
+<div class="carnet-barra">
+  <button type="button" class="btn prim" onclick="print()"><%- icono('Printer') %>Imprimir</button>
+  <button type="button" class="btn" id="k-wa"><%- icono('MessageCircle') %>WhatsApp (imagen)</button>
+  <button type="button" class="btn" id="k-png"><%- icono('Download') %>Descargar imagen</button>
+  <% if (puede('staff.gestionar')) { %><a class="btn" href="/equipo/carnet"><%- icono('Palette') %>Diseño del carnet</a><% } %>
+  <a class="btn" href="<%= puede('staff.gestionar') ? '/equipo' : '/panel' %>">Volver</a>
+</div>
+<p class="ayuda" id="k-msg" hidden></p>
+<div class="carnet-zona" id="k-zona"><%- include('partials/carnet', { k, d, empresa, logo, foto, qr }) %></div>
+<p class="ayuda">Al imprimir sale del tamaño real de una tarjeta (8.6 × 5.4 cm): recórtalo por la línea y pega el frente con el reverso, o mándalo a plastificar.</p>
+
+<% if (puede('staff.gestionar')) { %>
+<div class="tarjeta"><div class="cab"><%- icono('IdCard') %><h2>Datos de este carnet</h2></div><div class="cuerpo">
+  <form method="post" action="/equipo/<%= k.id %>/carnet"><div class="campos">
+    <div class="campo"><label>Cargo</label><input name="cargo" value="<%= k.cargo %>" maxlength="50" placeholder="Ej.: Técnico instalador"></div>
+    <div class="campo"><label>Cédula</label><input name="documento" value="<%= k.documento %>" maxlength="30" placeholder="000-0000000-0"></div>
+    <div class="campo"><label>Tipo de sangre</label><select name="sangre"><option value="">—</option><% ['O+','O-','A+','A-','B+','B-','AB+','AB-'].forEach(s => { %><option <%= k.sangre === s ? 'selected' : '' %>><%= s %></option><% }) %></select></div>
+    <div class="campo"><label>Vence</label><input type="date" name="vence" value="<%= k.vence %>"></div>
+  </div>
+  <div class="ayuda">El nombre, la foto y el teléfono salen de su ficha en Equipo. La foto se cambia tocando su círculo.</div>
+  <div class="pie-form"><button class="btn prim"><%- icono('Save') %>Guardar</button></div></form>
+  <hr style="border:0;border-top:1px solid var(--borde,#e5e7eb);margin:14px 0">
+  <span id="kr1"><button type="button" class="btn" onclick="this.parentNode.hidden=true;document.getElementById('kr2').hidden=false"><%- icono('RefreshCw') %>Hacer carnet nuevo</button>
+    <small class="ayuda">Si lo perdió: el QR del carnet viejo deja de servir.</small></span>
+  <form id="kr2" hidden method="post" action="/equipo/<%= k.id %>/carnet/renovar" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap"><small>¿Hacer un carnet nuevo? El viejo ya no se podrá verificar.</small>
+    <button class="btn peq prim">Sí</button><button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('kr1').hidden=false">No</button></form>
+</div></div>
+<% } %>
+
+<script src="/static/vendor/html2canvas/html2canvas.min.js"></script>
+<script>
+(() => {
+  const zona = document.getElementById('k-zona'), nombre = 'carnet-<%= k.codigo %>.png', texto = 'Carnet de <%= k.nombre.replace(/'/g, '') %>';
+  const msg = (t, mal) => { const p = document.getElementById('k-msg'); p.hidden = !t; p.textContent = t || ''; p.style.color = mal ? '#c0392b' : ''; };
+  async function imagen() {
+    const par = zona.querySelector('.carnet-par');
+    par.style.flexDirection = 'column'; par.style.padding = '4mm';
+    try { return await html2canvas(par, { scale: 4, backgroundColor: '#ffffff', useCORS: true }); }
+    finally { par.style.flexDirection = ''; par.style.padding = ''; }
+  }
+  // Al imprimir solo sale el carnet, en una sola hoja
+  addEventListener('beforeprint', () => { if (document.getElementById('k-print')) return; const c = document.createElement('div'); c.id = 'k-print'; c.innerHTML = zona.innerHTML; document.body.appendChild(c); document.body.classList.add('k-print'); });
+  addEventListener('afterprint', () => { document.body.classList.remove('k-print'); const c = document.getElementById('k-print'); if (c) c.remove(); });
+  const blobDe = (cv) => new Promise((ok) => cv.toBlob(ok, 'image/png'));
+  const bajar = (blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+  document.getElementById('k-png').onclick = async () => { try { bajar(await blobDe(await imagen())); } catch (e) { msg('No se pudo hacer la imagen: ' + e.message, true); } };
+  document.getElementById('k-wa').onclick = async (ev) => {
+    const b = ev.currentTarget, antes = b.innerHTML; b.disabled = true; b.textContent = 'Preparando imagen…'; msg('');
+    try {
+      const blob = await blobDe(await imagen()), archivo = new File([blob], nombre, { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+        try { await navigator.share({ files: [archivo], title: texto, text: texto }); } catch (e) { if (e.name !== 'AbortError') throw e; }
+      } else {
+        let copiada = false;
+        try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); copiada = true; } catch { /* sin permiso */ }
+        bajar(blob);
+        <% if (k.telefono) { %>window.open('https://wa.me/<%= String(k.telefono).replace(/\D/g, '').replace(/^(\d{10})$/, '1$1') %>', '_blank', 'noopener');<% } %>
+        msg(copiada ? 'Imagen copiada y descargada. En el chat de WhatsApp pégala con Ctrl+V.' : 'Imagen descargada. Adjúntala en el chat de WhatsApp.');
+      }
+    } catch (e) { msg('No se pudo hacer la imagen: ' + e.message, true); }
+    b.disabled = false; b.innerHTML = antes;
+  };
+})();
+</script>
+<%- include('partials/bottom') %>

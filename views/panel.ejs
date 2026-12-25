@@ -1,4 +1,5 @@
 <%- include('partials/top', { titulo: 'Inicio' }) %>
+<a class="btn" href="/equipo/<%= usuario.id %>/carnet" style="margin:0 8px 12px 0;float:right"><%- icono('IdCard') %>Mi carnet</a>
 <% if (miPago !== null) { %><a class="btn" href="/mi-pago" style="margin:0 8px 12px 0;float:right"><%- icono('Coins') %>Mi pago: <%= dinero(miPago) %></a><% } %>
 <% if (puede('inventario.gestionar')) { %>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">

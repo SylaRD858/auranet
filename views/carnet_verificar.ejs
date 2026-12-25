@@ -1,0 +1,28 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Verificar carnet</title>
+<meta name="robots" content="noindex">
+<style>
+  body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: #f1f5f9; color: #0f172a; display: grid; place-items: center; min-height: 100vh; padding: 16px; box-sizing: border-box; }
+  .caja { background: #fff; border-radius: 18px; box-shadow: 0 10px 40px rgba(15,23,42,.12); max-width: 360px; width: 100%; overflow: hidden; text-align: center; }
+  .cab { background: <%= color %>; color: #fff; padding: 18px 16px 46px; font-weight: 800; }
+  .cab img { height: 40px; max-width: 140px; object-fit: contain; background: #fff; border-radius: 6px; padding: 3px; display: block; margin: 0 auto 8px; }
+  .foto { width: 96px; height: 96px; border-radius: 50%; border: 4px solid #fff; margin: -48px auto 0; overflow: hidden; background: #e2e8f0; display: grid; place-items: center; font-size: 40px; font-weight: 800; color: <%= color %>; box-shadow: 0 4px 14px rgba(0,0,0,.15); }
+  .foto img { width: 100%; height: 100%; object-fit: cover; }
+  h1 { font-size: 20px; margin: 12px 0 2px; } .cargo { color: #64748b; margin: 0 0 14px; }
+  .estado { margin: 0 16px 18px; padding: 12px; border-radius: 12px; font-weight: 700; }
+  .ok { background: #dcfce7; color: #166534; } .mal { background: #fee2e2; color: #991b1b; }
+  .pie { font-size: 13px; color: #64748b; padding: 0 16px 18px; }
+</style></head><body>
+<div class="caja">
+<% if (!k) { %>
+  <div class="cab" style="padding-bottom:18px"><%= empresa || 'Carnet' %></div>
+  <div class="estado mal" style="margin-top:18px">Este carnet no es válido.</div>
+  <div class="pie">No existe o fue reemplazado por uno nuevo. Si alguien lo está mostrando, comuníquese con la empresa.</div>
+<% } else { const vencido = k.vence && k.vence < hoy, ok = k.activo && !vencido; %>
+  <div class="cab"><% if (logo) { %><img src="<%= logo %>" alt=""><% } %><%= empresa %></div>
+  <div class="foto"><% if (foto) { %><img src="<%= foto %>" alt=""><% } else { %><%= k.nombre.charAt(0).toUpperCase() %><% } %></div>
+  <h1><%= k.nombre %></h1>
+  <p class="cargo"><%= k.cargo %> · <%= k.codigo %></p>
+  <div class="estado <%= ok ? 'ok' : 'mal' %>"><%= ok ? '✔ Trabaja con nosotros y está autorizado' : !k.activo ? '✖ Ya no trabaja con nosotros' : '✖ Este carnet está vencido' %></div>
+  <div class="pie"><% if (k.vence) { %>Vence el <%= k.vence.split('-').reverse().join('/') %>.<% } %><% if (tel) { %> Para cualquier duda llame al <strong><%= tel %></strong>.<% } %></div>
+<% } %>
+</div></body></html>

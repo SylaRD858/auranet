@@ -3835,7 +3835,7 @@ app.post('/equipo/:id/eliminar', permiso('staff.gestionar'), (req, res) => {
     if (usos.length) throw new Error(`${u.nombre} tiene ${usos.join(', ')}: no se puede eliminar sin perder ese historial. Desmarca "Puede entrar al sistema" para quitarle el acceso.`);
     for (const t of ['usuario_prefs', 'push_suscripciones', 'avisos']) { try { db.prepare(`DELETE FROM ${t} WHERE usuario_id = ?`).run(id); } catch { /* nada */ } }
     db.prepare('DELETE FROM usuarios WHERE id = ?').run(id);
-    require('./fotos').borrar('u', id);
+    require('./fotos').borrar('u', id); require('./carnets').borrar(id);
     require('./db').cerrarSesionesDe(id, empresaActual() ? empresaActual().id : null);
     registrar('Usuario eliminado', { usuario_id: req.usuario.id, detalle: `${u.nombre} (${u.usuario})` });
     flash(req, 'ok', `${u.nombre} fue eliminado`);
@@ -3864,6 +3864,69 @@ app.post('/fotos/:tipo/:id', express.json({ limit: '1mb' }), (req, res) => {
     registrar(req.body.imagen ? 'Foto cambiada' : req.body.quitar ? 'Foto quitada' : 'Color de perfil cambiado', { usuario_id: req.usuario.id, ...(tipo === 'c' ? { cliente_id: id } : {}), detalle: existe.nombre });
     res.json({ ok: true, ...d });
   } catch (e) { res.json({ error: e.message }); }
+});
+
+// ---------- Carnet del equipo ----------
+const kar = require('./carnets');
+const baseUrl = (req) => `${req.get('x-forwarded-proto') || req.protocol}://${req.get('host')}`;
+const empIdActual = () => (empresaActual() ? empresaActual().id : 0);
+async function datosCarnet(req, res, k) {
+  const e = empIdActual();
+  const qr = await require('qrcode').toDataURL(`${baseUrl(req)}/v/${e}/${k.token}`, { margin: 0, width: 240, errorCorrectionLevel: 'M' });
+  const f = require('./fotos').datos('u', k.id);
+  return { k, d: kar.diseno(), empresa: config().nombre_empresa || 'Empresa', logo: res.locals.marca().logo ? `/marca/logo.png?e=${e}` : null,
+    foto: f.foto ? `/fotos/u/${k.id}?v=${f.v}` : null, qr };
+}
+app.get('/equipo/carnet', permiso('staff.gestionar'), async (req, res) => {
+  const primero = db.prepare('SELECT id FROM usuarios WHERE activo = 1 ORDER BY id').get();
+  const k = kar.de(primero ? primero.id : req.usuario.id);
+  res.render('carnet_diseno', { titulo: 'Diseño del carnet', ...(await datosCarnet(req, res, k)), muestra: k, estilos: kar.ESTILOS, campos: kar.CAMPOS });
+});
+app.post('/equipo/carnet', permiso('staff.gestionar'), (req, res) => {
+  kar.guardarDiseno(req.body);
+  registrar('Diseño del carnet cambiado', { usuario_id: req.usuario.id });
+  flash(req, 'ok', 'Diseño del carnet guardado');
+  res.redirect('/equipo/carnet');
+});
+app.get('/equipo/:id/carnet', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!req.usuario) return res.redirect('/login');
+  if (!tiene(req, 'staff.gestionar') && req.usuario.id !== id) return res.status(403).render('403');
+  const k = kar.de(id);
+  if (!k) return res.redirect('/equipo');
+  res.render('carnet', { titulo: 'Carnet', ...(await datosCarnet(req, res, k)) });
+});
+app.post('/equipo/:id/carnet', permiso('staff.gestionar'), (req, res) => {
+  kar.guardar(Number(req.params.id), req.body);
+  registrar('Carnet editado', { usuario_id: req.usuario.id, detalle: `Usuario #${req.params.id}` });
+  flash(req, 'ok', 'Datos del carnet guardados');
+  res.redirect(`/equipo/${req.params.id}/carnet`);
+});
+app.post('/equipo/:id/carnet/renovar', permiso('staff.gestionar'), (req, res) => {
+  kar.renovar(Number(req.params.id));
+  registrar('Carnet nuevo', { usuario_id: req.usuario.id, detalle: `Usuario #${req.params.id}` });
+  flash(req, 'ok', 'Carnet nuevo listo: el QR del anterior ya no sirve. Imprímelo otra vez.');
+  res.redirect(`/equipo/${req.params.id}/carnet`);
+});
+// Verificación pública del carnet (lo que abre el QR): no hace falta entrar al sistema
+const empresaCarnet = (req) => { const e = Number(req.params.emp) || 0; return e && !empresas().some((x) => x.id === e) ? -1 : e; };
+app.get('/v/:emp/:token', (req, res) => {
+  const e = empresaCarnet(req);
+  if (e < 0) return res.status(404).render('carnet_verificar', { k: null, empresa: '', color: '#475569' });
+  conEmpresa(e || null, () => {
+    const k = kar.porToken(req.params.token), c = config(), d = kar.diseno(), f = k ? require('./fotos').datos('u', k.id) : {};
+    res.set('Cache-Control', 'no-store').render('carnet_verificar', { k, empresa: c.nombre_empresa || '', color: d.color, tel: d.telefono, hoy: kar.hoy(),
+      logo: fs.existsSync(emp.archivoLogo(e, 'logo')) ? `/marca/logo.png?e=${e}` : null, foto: f.foto ? `/v/${e}/${req.params.token}/foto?v=${f.v}` : null });
+  });
+});
+app.get('/v/:emp/:token/foto', (req, res) => {
+  const e = empresaCarnet(req);
+  if (e < 0) return res.status(404).end();
+  conEmpresa(e || null, () => {
+    const k = kar.porToken(req.params.token), img = k && require('./fotos').imagen('u', k.id);
+    if (!img) return res.status(404).end();
+    res.set('Cache-Control', 'public, max-age=86400').type('jpeg').send(img);
+  });
 });
 
 app.get('/equipo', permiso('staff.gestionar'), (req, res) => {
