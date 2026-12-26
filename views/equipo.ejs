@@ -1,5 +1,6 @@
 <%- include('partials/top', { titulo: 'Equipo' }) %>
-<div style="display:flex;justify-content:flex-end;margin-bottom:10px"><a class="btn" href="/equipo/carnet"><%- icono('Palette') %>Diseño del carnet</a></div>
+<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+  <% if (verArch) { %><a class="btn" href="/equipo"><%- icono('ArrowLeft') %>Volver al equipo</a><% } else if (archivados) { %><a class="btn" href="/equipo?archivados=1"><%- icono('Archive') %>Quitados de la lista (<%= archivados %>)</a><% } %><a class="btn" href="/equipo/carnet"><%- icono('Palette') %>Diseño del carnet</a></div>
 <div class="tres">
 <div class="tarjeta"><div class="cuerpo sin tabla-scroll"><table>
   <thead><tr><th>Nombre</th><th>Usuario</th><th>Rol</th><th>Zonas</th><th>Estado</th><th></th></tr></thead><tbody>
@@ -7,7 +8,7 @@
     <td><div class="eq-nombre"><%- include('partials/avatar', { tipo: 'u', id: u.id, nombre: u.nombre, editable: true }) %><strong><%= u.nombre %></strong></div></td><td><%= u.usuario %></td>
     <td><%= u.rol %><% if (u.pp && !(rol && rol.sistema)) { %><br><small class="ayuda">permisos personalizados (<%= u.pp.length %>)</small><% } %></td>
     <td><small><%= rol && rol.sistema || !u.z || !u.z.length ? 'Todas' : u.z.map(id => (zonas.find(z => z.id === id) || {}).nombre).filter(Boolean).join(', ') %></small></td>
-    <td><span class="chip <%= u.activo ? 'activo' : 'retirado' %>"><%= u.activo ? 'Activo' : 'Inactivo' %></span></td>
+    <td><% const pasado = !u.activo && /·en /.test(u.usuario || ''); %><span class="chip <%= u.activo ? 'activo' : pasado ? 'sim' : 'retirado' %>"><%= u.activo ? 'Activo' : pasado ? 'Pasado a ' + u.usuario.split('·en ').pop() : u.archivado ? 'Quitado' : 'Inactivo' %></span></td>
     <td class="num" style="white-space:nowrap"><a class="btn peq" href="/equipo/<%= u.id %>/carnet" title="Carnet"><%- icono('IdCard') %>Carnet</a> <a class="btn peq" href="/equipo?editar=<%= u.id %>#form" title="Editar"><%- icono('Pencil') %></a></td></tr>
   <% }) %></tbody></table></div></div>
 <% const e = editar || { activo: 1, z: [], rs: [], pp: null }; %>
@@ -19,7 +20,7 @@
       <div class="campo"><label>Usuario para entrar</label><input name="usuario" value="<%= e.usuario || '' %>" required autocomplete="off"></div>
       <div class="campo"><label>Teléfono (WhatsApp)</label><input name="telefono" inputmode="tel" value="<%= e.telefono || '' %>" placeholder="Ej.: 8095551234"><div class="ayuda">Con su número, la IA de WhatsApp lo reconoce cuando escribe y lo atiende como parte del equipo.</div></div>
       <div class="campo"><label>Correo (para avisos)</label><input name="email" type="email" value="<%= e.email || '' %>" placeholder="Opcional: le llegan los avisos también por correo"></div>
-      <div class="campo"><label>Contraseña</label><input name="clave" type="password" autocomplete="new-password" <%= editar ? 'placeholder=(sin cambios)' : 'required minlength=6' %>></div>
+      <div class="campo"><label>Contraseña</label><input name="clave" type="password" autocomplete="new-password" <%- editar ? 'placeholder="(sin cambios)"' : 'required minlength=6' %>></div>
       <div class="campo"><label>Rol</label><select name="rol_id" id="rol_id"><% roles.forEach(r => { %><option value="<%= r.id %>" data-sistema="<%= r.sistema ? 1 : 0 %>" data-permisos="<%= JSON.stringify(r.lista) %>" <%= e.rol_id == r.id ? 'selected' : '' %>><%= r.nombre %></option><% }) %></select>
         <div class="ayuda">Solo verá las secciones que permite su rol, o las que marques abajo.<% if (puede('roles.gestionar')) { %> <a href="/roles">Ver roles</a><% } %></div></div>
       <div class="campo"><label>Su página de inicio</label><select name="inicio" id="inicio-u">
@@ -76,13 +77,21 @@
       <div class="pie-form"><button class="btn"><%- icono('ArrowRightLeft') %>Pasar</button></div>
     </form>
     <% } %>
+    <% if (e.archivado) { %>
+    <form method="post" action="/equipo/<%= e.id %>/devolver" class="caja-accion">
+      <h3><%- icono('Archive') %>Quitado de la lista</h3>
+      <div class="ayuda">No sale en el equipo ni puede entrar. Su historial se conserva.</div>
+      <div class="pie-form"><button class="btn"><%- icono('Undo2') %>Volver a ponerlo en la lista</button></div>
+    </form>
+    <% } else { %>
     <form method="post" action="/equipo/<%= e.id %>/eliminar" class="caja-accion" id="form-eliminar">
       <h3><%- icono('Trash2') %>Eliminar</h3>
-      <div class="ayuda">Solo se puede eliminar a quien no ha registrado nada (pagos, tickets, cambios). Si ya trabajó en el sistema, desmarca "Puede entrar al sistema": queda sin acceso y su historial no se pierde.</div>
+      <div class="ayuda">Si nunca registró nada, se borra del todo. Si ya trabajó (pagos, tickets, cambios), primero quítale "Puede entrar al sistema"; al eliminarlo solo sale de la lista y su historial se conserva.</div>
       <div class="pie-form" id="eli-1"><button type="button" class="btn rojo" onclick="document.getElementById('eli-1').hidden=true;document.getElementById('eli-2').hidden=false"><%- icono('Trash2') %>Eliminar a <%= e.nombre %></button></div>
       <div class="pie-form" id="eli-2" hidden><span>¿Seguro que quieres eliminar a <strong><%= e.nombre %></strong>?</span>
         <button type="button" class="btn" onclick="document.getElementById('eli-2').hidden=true;document.getElementById('eli-1').hidden=false">No</button><button class="btn rojo">Sí, eliminar</button></div>
     </form>
+    <% } %>
   <% } %>
 </div></div>
 </div>

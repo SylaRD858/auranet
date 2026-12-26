@@ -246,6 +246,7 @@ function migrarPermisos(clave, pares) {
   const cols = db.prepare('PRAGMA table_info(usuarios)').all().map((c) => c.name);
   if (!cols.includes('permisos_propios')) db.exec('ALTER TABLE usuarios ADD COLUMN permisos_propios TEXT');
   if (!cols.includes('zonas')) db.exec('ALTER TABLE usuarios ADD COLUMN zonas TEXT');
+  if (!cols.includes('archivado')) db.exec('ALTER TABLE usuarios ADD COLUMN archivado TEXT'); // quitado de la lista del equipo (ya trabajó: su historial se conserva)
   if (!cols.includes('inicio')) db.exec('ALTER TABLE usuarios ADD COLUMN inicio TEXT'); // página de inicio propia (si no, la de su rol)
   if (!cols.includes('routers')) db.exec('ALTER TABLE usuarios ADD COLUMN routers TEXT');
   // Usuario "espejo": el administrador de la empresa principal cuando entra a otra empresa (no inicia sesión por sí solo)

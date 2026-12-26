@@ -24,3 +24,7 @@ Cada miembro del equipo tiene su carnet. En **Equipo**, toca **Carnet** al lado 
 El logo sale sin fondo, encima del color del estilo. Si tu logo es oscuro, se ve mejor en los estilos de color claro.
 
 **El código QR:** cualquier cliente lo escanea con la cámara del celular y ve la foto y el nombre de la persona, y si está **autorizada**. Si ya no trabaja con ustedes (porque se le quitó el acceso) o si el carnet venció, sale en rojo. Así el cliente sabe que el técnico que llega a su casa es de verdad.
+
+## Quitar de la lista a quien ya no trabaja
+
+Si alguien ya registró cosas (pagos, tickets, cambios), no se borra del todo para no perder ese historial. Primero desmarca **Puede entrar al sistema** y guarda. Después, con **Eliminar**, sale de la lista y su historial se conserva con su nombre. Los que quitaste salen en **Quitados de la lista**, y desde ahí los puedes volver a poner. Si lo pasaste a otra empresa, en la lista dice **Pasado a** y el nombre de esa empresa.
