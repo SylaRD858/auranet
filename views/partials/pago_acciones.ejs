@@ -1,0 +1,18 @@
+<%# Recibo, corregir y anular un pago (con Sí/No propio). p: el pago %>
+<a class="btn peq" href="/pagos/<%= p.id %>/recibo" title="Recibo"><%- icono('Printer') %></a>
+<% if (puede('pagos.anular') && !p.anulado) { %>
+<button type="button" class="btn peq" title="Corregir método o referencia" onclick="const d=document.getElementById('pc<%= p.id %>');d.hidden=!d.hidden"><%- icono('Pencil') %></button>
+<span id="pa<%= p.id %>"><button type="button" class="btn peq rojo" title="Anular" onclick="this.parentNode.hidden=true;document.getElementById('pq<%= p.id %>').hidden=false"><%- icono('Ban') %></button></span>
+<form id="pq<%= p.id %>" hidden method="post" action="/pagos/<%= p.id %>/anular" class="pago-anular">
+  <span>¿Anular el pago de <strong><%= dinero(p.monto) %></strong>? Se le quita a sus facturas o a su saldo a favor.</span>
+  <input name="motivo" placeholder="Motivo (ej.: registrado dos veces)" maxlength="120">
+  <span style="display:flex;gap:6px"><button class="btn peq prim">Sí, anular</button><button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('pa<%= p.id %>').hidden=false">No</button></span>
+</form>
+<form id="pc<%= p.id %>" hidden method="post" action="/pagos/<%= p.id %>/corregir" class="pago-anular">
+  <select name="metodo"><% [['efectivo','Efectivo'],['transferencia','Transferencia'],['deposito','Depósito'],['tarjeta','Tarjeta']].forEach(([v, t]) => { %><option value="<%= v %>" <%= p.metodo === v ? 'selected' : '' %>><%= t %></option><% }) %></select>
+  <input name="referencia" value="<%= p.referencia || '' %>" placeholder="Referencia" maxlength="80">
+  <input name="nota" value="<%= p.nota || '' %>" placeholder="Nota" maxlength="200">
+  <span style="display:flex;gap:6px"><button class="btn peq prim">Guardar</button><button type="button" class="btn peq" onclick="this.form.hidden=true">Cancelar</button></span>
+  <small class="ayuda">Para cambiar el monto, anula este pago y regístralo otra vez.</small>
+</form>
+<% } %>

@@ -18,8 +18,7 @@
     <td><%= p.meses %></td><td><%= p.metodo %></td><td><%= p.referencia || '' %></td><td><%= p.cobrador || '—' %></td>
     <td class="num"><%= dinero(p.monto) %><% if (p.anulado) { %><br><span class="chip suspendido">Anulado</span><% } %></td>
     <td class="num"><div class="acciones" style="justify-content:flex-end">
-      <a class="btn peq" href="/pagos/<%= p.id %>/recibo" title="Recibo"><%- icono('Printer') %></a>
-      <% if (puede('pagos.anular') && !p.anulado) { %><form class="enlinea" method="post" action="/pagos/<%= p.id %>/anular" onsubmit="return confirm('¿Anular este pago?')"><button class="btn peq rojo" title="Anular"><%- icono('Ban') %></button></form><% } %>
+      <%- include('partials/pago_acciones', { p }) %>
     </div></td>
   </tr>
 <% }) %></tbody></table><% } %>

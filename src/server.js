@@ -1528,12 +1528,26 @@ app.get('/pagos/nuevo', permiso('pagos.registrar'), (req, res) => {
     LEFT JOIN planes p ON p.id = c.plan_id WHERE c.id = ?`).get(req.query.cliente) : null;
   const resultados = !c && q ? listaClientes(q, 'todos', req).slice(0, 20) : [];
   const pendientes = c ? db.prepare("SELECT * FROM facturas WHERE cliente_id = ? AND estado = 'pendiente' ORDER BY vence").all(c.id) : [];
-  res.render('pago_form', { c, q, resultados, pendientes });
+  const repetido = c && req.query.repetido ? db.prepare(`SELECT pg.*, u.nombre cobrador FROM pagos pg LEFT JOIN usuarios u ON u.id = pg.usuario_id
+    WHERE pg.id = ? AND pg.cliente_id = ?`).get(Number(req.query.repetido), c.id) : null;
+  const hoyPagos = c ? db.prepare(`SELECT pg.*, u.nombre cobrador FROM pagos pg LEFT JOIN usuarios u ON u.id = pg.usuario_id
+    WHERE pg.cliente_id = ? AND pg.anulado = 0 AND date(pg.fecha) = date('now', 'localtime') ORDER BY pg.id DESC`).all(c.id) : [];
+  res.render('pago_form', { c, q, resultados, pendientes, repetido, hoyPagos, pre: { monto: req.query.monto || '', metodo: req.query.metodo || '', referencia: req.query.referencia || '' } });
 });
 
+// Si ya se cobró lo mismo a ese cliente hace poco, se pregunta antes de registrarlo otra vez
+function frenarRepetido(req, res, clienteId, monto) {
+  if (req.body.confirmar_repetido === '1') return false;
+  const rep = sv.pagoRepetido(clienteId, String(monto || '').replace(/,/g, ''));
+  if (!rep) return false;
+  const q = new URLSearchParams({ cliente: clienteId, repetido: rep.id, monto: String(monto || '').replace(/,/g, ''), metodo: req.body.metodo || '', referencia: req.body.referencia || '' });
+  res.redirect(`/pagos/nuevo?${q}`);
+  return true;
+}
 app.post('/pagos', permiso('pagos.registrar'), async (req, res) => {
   const { cliente_id, monto } = req.body;
   if (!cliente_id || !(Number(monto) > 0)) { flash(req, 'error', 'Indica el cliente y un monto válido'); return volver(req, res, '/pagos/nuevo'); }
+  if (frenarRepetido(req, res, Number(cliente_id), monto)) return;
   try {
     const r = await sv.registrarPago(Number(cliente_id), req.body, req.usuario.id);
     let txt = 'Pago registrado.';
@@ -1567,7 +1581,8 @@ app.get('/pagos/:id/recibo', permiso('pagos.ver'), (req, res) => {
   if (!p) return res.redirect('/pagos');
   const aplicadas = db.prepare(`SELECT f.id, f.numero, f.descripcion, pf.monto FROM pago_factura pf JOIN facturas f ON f.id = pf.factura_id
     WHERE pf.pago_id = ?`).all(p.id);
-  res.render('recibo', { p, aplicadas, deuda: fac.deuda(p.cliente_id), nuevo: !!req.query.nuevo && !p.anulado, imprimir: !!req.query.imprimir });
+  const saldo = (db.prepare('SELECT saldo_favor FROM clientes WHERE id = ?').get(p.cliente_id) || {}).saldo_favor || 0;
+  res.render('recibo', { p, aplicadas, saldo, deuda: fac.deuda(p.cliente_id), nuevo: !!req.query.nuevo && !p.anulado, imprimir: !!req.query.imprimir });
 });
 
 // Ticket para impresora térmica (58 u 80 mm): texto de ancho fijo que sirve para imprimir directo por Bluetooth (ESC/POS) o desde el navegador
@@ -1657,8 +1672,21 @@ app.post('/cobros/ticket', permiso('config.gestionar'), (req, res) => {
   flash(req, 'ok', 'Recibo térmico guardado.'); res.redirect(req.body.volver === 'diseno' ? '/facturacion/diseno#ticket' : '/cobros?v=promesas#ticket');
 });
 app.post('/pagos/:id/anular', permiso('pagos.anular'), (req, res) => {
-  try { sv.anularPago(Number(req.params.id), req.usuario.id); flash(req, 'ok', 'Pago anulado'); }
-  catch (e) { flash(req, 'error', e.message); }
+  try {
+    const p = sv.anularPago(Number(req.params.id), req.usuario.id, req.body.motivo);
+    const c = db.prepare('SELECT saldo_favor FROM clientes WHERE id = ?').get(p.cliente_id);
+    flash(req, 'ok', `Pago #${p.id} de ${res.locals.dinero(p.monto)} anulado.${c && c.saldo_favor > 0 ? ` Saldo a favor ahora: ${res.locals.dinero(c.saldo_favor)}.` : ''}`);
+  } catch (e) { flash(req, 'error', e.message); }
+  volver(req, res, '/pagos');
+});
+app.post('/pagos/:id/corregir', permiso('pagos.anular'), (req, res) => {
+  const p = db.prepare('SELECT * FROM pagos WHERE id = ? AND anulado = 0').get(Number(req.params.id));
+  if (!p) { flash(req, 'error', 'Pago no encontrado'); return volver(req, res, '/pagos'); }
+  const metodo = ['efectivo', 'transferencia', 'deposito', 'tarjeta'].includes(req.body.metodo) ? req.body.metodo : p.metodo;
+  db.prepare('UPDATE pagos SET metodo = ?, referencia = ?, nota = ? WHERE id = ?')
+    .run(metodo, String(req.body.referencia || '').trim().slice(0, 80) || null, String(req.body.nota || '').trim().slice(0, 200) || null, p.id);
+  registrar('Pago corregido', { cliente_id: p.cliente_id, usuario_id: req.usuario.id, detalle: `Pago #${p.id}: ${p.metodo} → ${metodo}${req.body.referencia ? ` · ref. ${req.body.referencia}` : ''}` });
+  flash(req, 'ok', `Pago #${p.id} corregido`);
   volver(req, res, '/pagos');
 });
 
@@ -1680,6 +1708,7 @@ app.post('/cobros/:id/pagar', permiso('pagos.registrar'), async (req, res) => {
   const id = Number(req.params.id);
   try {
     if (!zonaOk(req, id)) throw new Error('Ese cliente no es de tus zonas');
+    if (frenarRepetido(req, res, id, req.body.monto)) return;
     const r = await sv.registrarPago(id, { monto: String(req.body.monto || '').replace(/,/g, ''), metodo: req.body.metodo, referencia: req.body.referencia, nota: 'Cobro en la calle' }, req.usuario.id);
     req.session.ultimoPago = r.pago_id; req.session.preguntarImprimir = r.pago_id;
     let txt = `Cobrado. ${r.deuda.n ? 'Todavía debe ' + res.locals.dinero(r.deuda.t) + '.' : 'Quedó al día.'}`;

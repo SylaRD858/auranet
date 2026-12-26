@@ -91,12 +91,24 @@ async function registrarPago(cliente_id, { monto, metodo, referencia, nota, fact
   return { pago_id, pagado_hasta: c.pagado_hasta, aplicadas: res.aplicadas, saldo: res.saldo, deuda: fac.deuda(cliente_id), reconexion, promesa };
 }
 
-function anularPago(pago_id, usuario_id) {
+function anularPago(pago_id, usuario_id, motivo = '') {
   const p = db.prepare('SELECT * FROM pagos WHERE id = ? AND anulado = 0').get(pago_id);
-  if (!p) throw new Error('Pago no encontrado');
-  db.prepare('UPDATE pagos SET anulado = 1 WHERE id = ?').run(pago_id);
-  fac.revertirPago(pago_id, p.cliente_id, p.monto);
-  registrar('Pago anulado', { cliente_id: p.cliente_id, usuario_id, detalle: `Pago #${pago_id} de ${p.monto}` });
+  if (!p) throw new Error('Pago no encontrado (o ya estaba anulado)');
+  db.exec('BEGIN');
+  try {
+    db.prepare('UPDATE pagos SET anulado = 1 WHERE id = ?').run(pago_id);
+    fac.revertirPago(pago_id, p.cliente_id, p.monto);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  registrar('Pago anulado', { cliente_id: p.cliente_id, usuario_id, detalle: `Pago #${pago_id} de ${p.monto}${motivo ? ` · ${String(motivo).slice(0, 120)}` : ''}` });
+  return p;
+}
+
+// Un pago igual (mismo cliente y monto) hecho hace poco: suele ser el mismo cobro registrado dos veces
+function pagoRepetido(cliente_id, monto, minutos = 30) {
+  return db.prepare(`SELECT pg.*, u.nombre cobrador FROM pagos pg LEFT JOIN usuarios u ON u.id = pg.usuario_id
+    WHERE pg.cliente_id = ? AND pg.anulado = 0 AND abs(pg.monto - ?) < 0.01 AND pg.fecha >= datetime('now', 'localtime', ?)
+    ORDER BY pg.id DESC LIMIT 1`).get(cliente_id, Math.round(Number(monto) * 100) / 100, `-${minutos} minutes`);
 }
 
 // Clientes activos que cumplen la regla de corte de su método (facturas vencidas sin pagar).
@@ -137,4 +149,4 @@ async function corteAutomatico() {
   return res;
 }
 
-module.exports = { hoy, sumarMeses, suspenderCliente, activarCliente, sincronizarCliente, registrarPago, anularPago, morososParaCorte, corteAutomatico, facturarAutomatico, horaFacturar };
+module.exports = { pagoRepetido, hoy, sumarMeses, suspenderCliente, activarCliente, sincronizarCliente, registrarPago, anularPago, morososParaCorte, corteAutomatico, facturarAutomatico, horaFacturar };

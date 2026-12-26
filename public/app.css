@@ -615,3 +615,6 @@ button.avatar { border: 0; padding: 0; cursor: pointer; font: inherit; font-weig
 .f-col { width: 34px; height: 34px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
 .f-col.sel { border-color: #0f172a; box-shadow: 0 0 0 2px #fff inset; }
 .eq-nombre { display: flex; align-items: center; gap: 10px; }
+/* Anular / corregir un pago en la misma fila */
+.pago-anular { display: flex; flex-direction: column; gap: 6px; flex-basis: 100%; text-align: left; margin-top: 6px; padding: 8px; border: 1px solid var(--borde, #e5e7eb); border-radius: 8px; background: #fff; white-space: normal; }
+.pago-anular[hidden] { display: none; }

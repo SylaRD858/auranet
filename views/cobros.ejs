@@ -90,6 +90,10 @@
     f.cuotas.addEventListener('input', () => calc(true)); f.recargo.addEventListener('input', () => calc(false)); calc(true);
   });
 })();</script>
+<script>
+// Un solo toque al cobrar: evita registrar el mismo pago dos veces
+document.addEventListener('submit', (e) => { const f = e.target; if (!f.classList || !f.classList.contains('cob-form')) return; const b = f.querySelector('button:not([type=button])'); if (!b) return; if (b.disabled) { e.preventDefault(); return; } setTimeout(() => { b.disabled = true; b.textContent = 'Guardando…'; }, 0); });
+</script>
 <script>function abrir(id, f) { const c = document.getElementById('c' + id); c.querySelectorAll('.cob-form').forEach((x) => (x.hidden = x.dataset.f !== f || !x.hidden)); const i = c.querySelector(`[data-f=${f}] input`); if (i) setTimeout(() => i.focus(), 50); }</script>
 <% } else { %>
 <div class="tarjeta"><div class="cab"><%- icono('CalendarClock') %><h2>Promesas de pago activas</h2></div><div class="cuerpo sin tabla-scroll">

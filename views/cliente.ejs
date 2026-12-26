@@ -271,7 +271,7 @@
     <table><thead><tr><th>Fecha</th><th>Meses</th><th>Método</th><th>Cobró</th><th class="num">Monto</th><th></th></tr></thead><tbody>
     <% pagos.forEach(p => { %>
       <tr style="<%= p.anulado ? 'opacity:.5;text-decoration:line-through' : '' %>"><td><%= fecha(p.fecha) %></td><td><%= p.meses || '—' %></td><td><%= p.metodo %></td><td><%= p.cobrador || '—' %></td><td class="num"><%= dinero(p.monto) %></td>
-      <td class="num"><a class="btn peq" href="/pagos/<%= p.id %>/recibo" title="Recibo"><%- icono('Printer') %></a></td></tr>
+      <td class="num"><div class="acciones" style="justify-content:flex-end;flex-wrap:wrap"><%- include('partials/pago_acciones', { p }) %></div></td></tr>
     <% }) %></tbody></table><% } %>
   </div></div>
   <% } %>

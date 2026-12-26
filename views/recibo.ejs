@@ -2,6 +2,11 @@
 <div class="acciones no-imprimir" style="justify-content:center"><a class="btn prim" href="/pagos/<%= p.id %>/hoja?imprimir=1"><%- icono('Printer') %>Imprimir en hoja / PDF</a><a class="btn" href="/pagos/<%= p.id %>/ticket"><%- icono('Receipt') %>Ticket térmico</a>
 <% aplicadas.forEach(a => { %><a class="btn" href="/facturas/<%= a.id %>/ver"><%- icono('FileText') %>Factura <%= a.numero %></a><% }) %>
 <% if (puede('clientes.ver')) { %><a class="btn" href="/clientes/<%= p.cliente_id %>">Ver cliente</a><% } %></div>
+<% if (nuevo) { %><div class="aviso ok no-imprimir" style="max-width:520px;margin:0 auto 12px"><%- icono('CheckCircle2') %><div>
+  <strong>Pago de <%= dinero(p.monto) %> registrado</strong> (recibo #<%= p.id %>).
+  <%= aplicadas.length ? 'Se aplicó a ' + aplicadas.map(a => a.numero).join(', ') + '.' : 'No debía nada: quedó como saldo a favor.' %>
+  <% if (saldo > 0) { %>Ahora tiene <strong><%= dinero(saldo) %></strong> a favor.<% } %>
+  <%= deuda.n ? 'Todavía debe ' + dinero(deuda.t) + '.' : 'Queda al día.' %></div></div><% } %>
 <div class="recibo">
   <h2><%= cfg.nombre_empresa %></h2>
   <div style="text-align:center">Recibo de pago #<%= p.id %></div>
