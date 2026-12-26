@@ -24,3 +24,7 @@ Cada permiso se enciende o se apaga. Algunos importantes:
 > Lo que un empleado no tiene permitido **no le aparece** en el menú. Si alguien dice "no veo tal cosa", revisa su rol.
 
 Todo lo que hace cada quien queda en **Historial**. → [Historial](/ayuda/historial)
+
+## Contraseñas guardadas
+
+En todo el sistema, cuando una contraseña ya está guardada, su campo muestra ******** para que se vea que hay una. Si guardas sin tocarla, se queda la misma. Para cambiarla, toca el campo y escribe la nueva encima.

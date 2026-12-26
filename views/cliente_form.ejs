@@ -80,11 +80,11 @@
     <div class="ayuda" id="usuario-existe" <%= c.pppoe_existente ? '' : 'hidden' %>>Este usuario ya existe en el router: se toman su contraseña, perfil e IP tal como están.</div>
     <div class="ayuda" id="usuario-ayuda">Solo minúsculas y números, sin espacios, guiones ni puntos (ej.: jperez).<%= c.id ? '' : ' Se sugiere con el nombre; puedes cambiarlo.' %></div></div>
   <div class="campo solo-pppoe"><label>Contraseña PPPoE</label>
-    <div style="display:flex;gap:6px"><input name="pppoe_password" id="pppoe_password" value="<%= puede('clientes.ver_pppoe') || !c.id ? (c.pppoe_password || '') : '' %>" autocomplete="off" <%= c.id && !puede('clientes.ver_pppoe') ? 'placeholder=(oculta)' : '' %>>
+    <div style="display:flex;gap:6px"><input name="pppoe_password" id="pppoe_password" value="<%= puede('clientes.ver_pppoe') || !c.id ? (c.pppoe_password || '') : (c.pppoe_password ? OCULTA : '') %>" autocomplete="off" <%= c.id && !puede('clientes.ver_pppoe') ? 'placeholder=(oculta)' : '' %>>
     <button type="button" class="btn peq" id="gen-clave" title="Generar una contraseña nueva">Generar</button></div>
     <div class="ayuda" id="clave-ayuda"><%= c.id ? 'Si la cambias, marca abajo "Actualizar también en el MikroTik".' : c.pppoe_existente ? 'La misma que tiene en el router.' : 'Generada al azar. Puedes cambiarla.' %></div></div>
   <div class="campo"><label>Nombre del WiFi</label><input name="wifi_nombre" maxlength="32" value="<%= c.wifi_nombre || '' %>" placeholder="<%= c.id ? '' : 'Se arma solo al guardar' %>"></div>
-  <div class="campo"><label>Clave del WiFi</label><input name="wifi_clave" maxlength="63" autocomplete="off" value="<%= puede('clientes.ver_pppoe') || !c.id ? (c.wifi_clave || '') : '' %>" placeholder="<%= c.id ? (puede('clientes.ver_pppoe') ? '' : '(oculta)') : 'La de siempre o una al azar' %>">
+  <div class="campo"><label>Clave del WiFi</label><input name="wifi_clave" maxlength="63" autocomplete="off" value="<%= puede('clientes.ver_pppoe') || !c.id ? (c.wifi_clave || '') : (c.wifi_clave ? OCULTA : '') %>" placeholder="<%= c.id ? (puede('clientes.ver_pppoe') ? '' : '(oculta)') : 'La de siempre o una al azar' %>">
     <div class="ayuda">Lo que se le pone a su ONU. Si su ONU se reporta al sistema, cámbialo mejor desde la tarjeta WiFi de su ficha.</div></div>
   <input type="hidden" name="amarre" id="amarre" value="router"><span id="op-amarre-router" hidden></span>
   <%- include('partials/ubicacion', { lat: c.lat, lng: c.lng }) %>

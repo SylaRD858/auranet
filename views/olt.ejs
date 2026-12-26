@@ -77,7 +77,7 @@
         <option value="snmp" <%= lec === 'snmp' ? 'selected' : '' %>>Por SNMP</option></select>
         <div class="ayuda">Si en el menú System de la OLT no aparece SNMP, usa la página web.</div></div>
       <div class="campo olt-web"><label>Usuario de la web</label><input name="usuario_web" value="<%= e.usuario_web || '' %>" autocomplete="off" placeholder="admin"></div>
-      <div class="campo olt-web"><label>Contraseña de la web</label><input name="clave_web" type="password" value="" autocomplete="new-password" placeholder="<%= e.clave_web ? '•••••• (déjala vacía para no cambiarla)' : '' %>"></div>
+      <div class="campo olt-web"><label>Contraseña de la web</label><input name="clave_web" type="password" value="<%= e.clave_web ? OCULTA : '' %>" autocomplete="new-password"></div>
       <div class="campo olt-web"><label>Puerto web</label><input name="puerto_web" type="number" value="<%= e.puerto_web || 80 %>"></div>
       <div class="campo olt-snmp"><label>Comunidad SNMP <small class="ayuda">(opcional)</small></label><input name="comunidad" value="<%= e.comunidad || '' %>" autocomplete="off" placeholder="public"><div class="ayuda">Si la dejas vacía, prueba las de fábrica (public, SNMPREAD…)</div></div>
       <div class="campo olt-snmp"><label>Puerto SNMP</label><input name="puerto_snmp" type="number" value="<%= e.puerto_snmp || 161 %>"></div>

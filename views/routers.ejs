@@ -55,7 +55,7 @@
       <div class="campo directa"><label>IP o dominio</label><input name="host" value="<%= e.conexion === 'vpn' ? '' : (e.host || '') %>"></div>
       <div class="campo directa"><label>Puerto API</label><input name="puerto" type="number" value="<%= e.puerto %>"></div>
       <div class="campo directa"><label>Usuario API</label><input name="usuario" value="<%= e.conexion === 'vpn' ? '' : (e.usuario || '') %>" autocomplete="off"></div>
-      <div class="campo directa"><label>Contraseña</label><input name="password" type="password" autocomplete="new-password" <%= editar ? 'placeholder=(sin cambios)' : '' %>></div>
+      <div class="campo directa"><label>Contraseña</label><input name="password" type="password" autocomplete="new-password" value="<%= editar && editar.password ? OCULTA : '' %>"></div>
       <div class="campo ancho"><label>Cómo se conectan los clientes de este router</label>
         <div class="opciones-serv">
           <% const servSel = e.personalizado ? 'personal' : (e.servicio || 'pppoe') === 'pppoe' && e.red === 'antena' ? 'pppoe_antena' : (e.servicio || 'pppoe');

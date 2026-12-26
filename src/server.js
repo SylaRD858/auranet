@@ -46,6 +46,9 @@ app.disable('x-powered-by');
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, '..', 'views'));
 app.use(express.urlencoded({ extended: true }));
+// Las contraseñas ya guardadas se muestran como ******** : si llegan así, es que no se cambiaron (se quitan y queda la que estaba)
+const OCULTA = '********';
+app.use((req, res, next) => { if (req.body && typeof req.body === 'object') for (const k of Object.keys(req.body)) if (req.body[k] === OCULTA) delete req.body[k]; res.locals.OCULTA = OCULTA; next(); });
 app.use('/static', express.static(path.join(__dirname, '..', 'public')));
 app.use('/static/vendor/html5-qrcode.min.js', (req, res) => res.sendFile(path.join(__dirname, '..', 'node_modules', 'html5-qrcode', 'html5-qrcode.min.js')));
 // Leer facturas en el celular: OCR (tesseract.js con español) y texto de PDF (pdf.js)

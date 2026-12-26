@@ -45,7 +45,7 @@
       <div class="campo"><label>Tipo</label><select name="tipo"><% Object.entries(TIPOS).forEach(([k,t]) => { %><option value="<%= k %>" <%= e.tipo === k ? 'selected' : '' %>><%= t %></option><% }) %></select></div>
       <div class="campo"><label>IP de la antena</label><input name="ip" value="<%= e.ip || '' %>" required placeholder="192.168.1.20"></div>
       <div class="campo"><label>Usuario</label><input name="usuario" value="<%= e.usuario || 'ubnt' %>" autocomplete="off"></div>
-      <div class="campo"><label>Contraseña</label><input name="clave" type="password" autocomplete="new-password" <%= editar ? 'placeholder=(sin cambios)' : '' %>></div>
+      <div class="campo"><label>Contraseña</label><input name="clave" type="password" autocomplete="new-password" value="<%= editar && editar.clave ? OCULTA : '' %>"></div>
       <div class="campo ancho"><label>Cómo llega el sistema a la antena</label><select name="acceso" id="acceso">
         <option value="nat" <%= e.acceso !== 'directa' ? 'selected' : '' %>>Por el router (VPN) — recomendado</option>
         <option value="directa" <%= e.acceso === 'directa' ? 'selected' : '' %>>Directo (la IP es pública o alcanzable desde el servidor)</option></select>
