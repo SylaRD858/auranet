@@ -257,7 +257,7 @@
     <% if (puede('facturacion.gestionar') && c.estado !== 'retirado') { %><form method="post" action="/clientes/<%= c.id %>/facturar"><button class="btn peq"><%- icono('FilePlus') %>Generar factura del período</button></form><% } %>
     <% if (puede('facturacion.gestionar') && c.estado !== 'retirado') { %><a class="btn peq" href="/clientes/<%= c.id %>/factura-otros"><%- icono('ShoppingCart') %>Factura de otros servicios</a><% } %>
     <% if (puede('cargos.gestionar') && c.estado !== 'retirado' && deuda.n) { %><a class="btn peq" href="#financiar" onclick="const d = document.getElementById('financiar'); if (d) { d.open = true; setTimeout(() => d.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); } return false"><%- icono('CalendarClock') %>Financiar deuda</a><% } %>
-    <% if (puede('facturas.ver') && c.plan_id) { %><a class="btn peq" href="/clientes/<%= c.id %>/factura-previa" target="_blank"><%- icono('Eye') %>Ver cómo sale la factura</a><% } %></div>
+    <% if (puede('facturacion.gestionar') && c.plan_id) { %><a class="btn peq" href="/clientes/<%= c.id %>/factura-previa" target="_blank"><%- icono('Eye') %>Ver cómo sale la factura</a><% } %></div>
     <div class="cuerpo sin tabla-scroll">
     <% if (!facturas.length) { %><div class="vacio">Sin facturas todavía</div><% } else { %>
     <table><thead><tr><th>Número</th><th>Concepto</th><th>Paga hasta</th><th class="num">Monto</th><th class="num">Debe</th><th>Estado</th><th></th></tr></thead><tbody>

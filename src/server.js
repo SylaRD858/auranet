@@ -4530,7 +4530,7 @@ app.post('/financiar/:id/:accion', permiso('cargos.financiar_aprobar'), (req, re
   res.redirect(`/clientes/${c.id}#financiar`);
 });
 
-app.get('/clientes/:id/factura-previa', permiso('facturas.ver'), (req, res) => {
+app.get('/clientes/:id/factura-previa', permiso('facturacion.gestionar'), (req, res) => {
   const c = db.prepare(`SELECT c.*, z.nombre zona, p.nombre plan, p.bajada, p.subida, p.precio precio_general, ${PRECIO()} precio
     FROM clientes c LEFT JOIN zonas z ON z.id = c.zona_id LEFT JOIN planes p ON p.id = c.plan_id WHERE c.id = ?`).get(req.params.id);
   if (!c) return res.redirect('/clientes');
