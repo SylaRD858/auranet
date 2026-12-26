@@ -4534,15 +4534,23 @@ app.get('/clientes/:id/factura-previa', permiso('facturas.ver'), (req, res) => {
   const c = db.prepare(`SELECT c.*, z.nombre zona, p.nombre plan, p.bajada, p.subida, p.precio precio_general, ${PRECIO()} precio
     FROM clientes c LEFT JOIN zonas z ON z.id = c.zona_id LEFT JOIN planes p ON p.id = c.plan_id WHERE c.id = ?`).get(req.params.id);
   if (!c) return res.redirect('/clientes');
-  const cic = fac.ciclo(fac.metodoDe(c), fac.hoy());
-  const lineas = fac.lineasDe(c).map((x) => ({ ...x, concepto: x.concepto + (x.detalle ? ` (${x.detalle})` : '') }));
-  const f = { id: 0, numero: 'VISTA PREVIA', estado: 'pendiente', monto: fac.totalDe(lineas), pagado: 0, emision: cic.emision, vence: cic.vence, lineas, periodoTxt: `${fac.nombrePeriodo(cic.periodo)} (${fac.rangoPeriodo(cic.periodo)})`,
+  // La próxima factura: si la del período actual ya salió, se muestra la del siguiente
+  const met = fac.metodoDe(c);
+  let cic = fac.ciclo(met, fac.hoy());
+  if (db.prepare("SELECT 1 FROM facturas WHERE cliente_id = ? AND periodo = ? AND estado != 'anulada'").get(c.id, cic.periodo)) {
+    const [y, m, d] = cic.emision.split('-').map(Number);
+    cic = fac.ciclo(met, new Date(y, m, Math.min(d, 28)).toLocaleDateString('en-CA'));
+  }
+  const lineas = fac.topeDescuentos(fac.lineasDe(c)).map((x) => ({ ...x, concepto: x.concepto + (x.detalle ? ` (${x.detalle})` : '') }));
+  const montoPrev = fac.totalDe(lineas), usaSaldo = Math.min(c.saldo_favor || 0, montoPrev);
+  const descPendiente = lineas.reduce((t, x) => t + (x.sobra || 0), 0);
+  const f = { id: 0, numero: 'VISTA PREVIA', estado: montoPrev - usaSaldo < 0.01 ? 'pagada' : 'pendiente', monto: montoPrev, pagado: usaSaldo, saldo_favor: (c.saldo_favor || 0) - usaSaldo, emision: cic.emision, vence: cic.vence, lineas, periodoTxt: `${fac.nombrePeriodo(cic.periodo)} (${fac.rangoPeriodo(cic.periodo)})`,
     descripcion: c.plan ? `Internet ${c.plan} · ${fac.nombrePeriodo(cic.periodo)} (${fac.rangoPeriodo(cic.periodo)})` : 'Sin plan',
     nombre: c.nombre, codigo: c.codigo, telefono: c.telefono, cedula: c.cedula, email: c.email, direccion: [c.direccion, c.sector].filter(Boolean).join(', '),
     zona: c.zona, plan: c.plan, bajada: c.bajada, subida: c.subida, cid: c.id };
   const limite = new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA');
   const [vy, vm] = f.vence.split('-');
-  res.render('factura', { f, limite, fechaPago: `${vy}-${vm}-01`, pagos: [], propio: false, muestra: false, previa: true });
+  res.render('factura', { f, limite, fechaPago: `${vy}-${vm}-01`, pagos: [], propio: false, muestra: false, previa: true, descPendiente });
 });
 
 // Factura imprimible (equipo con permiso o el propio cliente)

@@ -148,22 +148,25 @@ function lineasDe(c) {
   return l;
 }
 const totalDe = (l) => Math.max(0, plataDe(l.reduce((s, x) => s + x.monto, 0)));
-
-// Crea la factura del ciclo vigente para un cliente si no la tiene. Devuelve la factura o null.
-function facturarCliente(c, fecha = hoy()) {
-  if (c.estado === 'retirado') return null;
-  let lineas = lineasDe(c);  // un cliente gratis solo paga sus otras conexiones y cargos, si tiene
-  if (!lineas.some((x) => x.monto > 0)) return null;
-  // Los descuentos no pasan del total: si cubren toda la factura, sale en cero (pagada) y lo que sobra
-  // de un descuento de una sola vez se guarda para la próxima factura.
+// Los descuentos no pasan del total: si cubren toda la factura, sale en cero (pagada) y lo que sobra
+// de un descuento queda en x.sobra (el de una sola vez se guarda para la próxima factura).
+function topeDescuentos(lineas) {
   let queda = plataDe(lineas.filter((x) => x.monto > 0).reduce((t, x) => t + x.monto, 0));
-  lineas = lineas.filter((x) => {
+  return lineas.map((x) => ({ ...x })).filter((x) => {
     if (x.monto >= 0) return true;
     const usa = plataDe(Math.min(-x.monto, queda));
     if (usa <= 0) return false; // no cabe en esta factura: queda para la próxima
     x.sobra = plataDe(-x.monto - usa); x.monto = -usa; queda = plataDe(queda - usa);
     return true;
   });
+}
+
+// Crea la factura del ciclo vigente para un cliente si no la tiene. Devuelve la factura o null.
+function facturarCliente(c, fecha = hoy()) {
+  if (c.estado === 'retirado') return null;
+  let lineas = lineasDe(c);  // un cliente gratis solo paga sus otras conexiones y cargos, si tiene
+  if (!lineas.some((x) => x.monto > 0)) return null;
+  lineas = topeDescuentos(lineas);
   const monto = totalDe(lineas);
   const met = metodoDe(c);
   const cic = ciclo(met, fecha);
@@ -423,6 +426,6 @@ function descontarFactura(facturaId, monto, concepto) {
 }
 module.exports = { tablaRecargos, recargoSugerido, RECARGOS_DEFECTO, solicitudesDe, descontarFactura, facturaOtros, esOtros, reconexionPendiente, montoReconexion, cobrarReconexion,
   lineasDe, totalDe, financiar,
-  ciclo, metodoDe, metodoGeneral, generar, generarAutomatico, facturarCliente, aplicarPago, revertirPago, anularFactura,
+  topeDescuentos, ciclo, metodoDe, metodoGeneral, generar, generarAutomatico, facturarCliente, aplicarPago, revertirPago, anularFactura,
   vencidas, paraCorte, cumpleCorte, deuda, actualizarPagadoHasta, nombrePeriodo, rangoPeriodo, hoy,
 };
