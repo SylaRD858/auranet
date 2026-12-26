@@ -331,7 +331,7 @@ const conTimeout = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(
 
 // ---------- acceso (un solo login para equipo y clientes) ----------
 app.get('/', (req, res) => {
-  if (req.usuario) return res.redirect(inicioPara(res.locals.permisos, req.usuario.rol_inicio));
+  if (req.usuario) return res.redirect(inicioPara(res.locals.permisos, req.usuario.inicio || req.usuario.rol_inicio));
   if (req.cliente) return res.redirect('/mi-cuenta');
   res.redirect('/login');
 });
@@ -1720,6 +1720,19 @@ app.get('/oficina/:id/servicio', permiso('clientes.ver'), (req, res) => {
   const antenas = tiene(req, 'antenas.ver') ? db.prepare('SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?').all(id) : [];
   res.render('partials/oficina_servicio', { layout: false, c, enLinea, onus, antenas, deuda: fac.deuda(id) });
 });
+// Trabajo técnico: sus averías, sus instalaciones y buscar cualquier cliente, todo en una página
+app.get('/tecnico', permiso('tickets.atender', 'instalaciones.instalar'), (req, res) => {
+  const me = req.usuario.id, q = String(req.query.q || '').trim().slice(0, 60);
+  const verTk = tiene(req, 'tickets.atender') || tiene(req, 'tickets.ver');
+  const averias = !verTk ? [] : db.prepare(`SELECT t.*, c.nombre cliente, c.codigo, c.telefono, c.lat, c.lng, c.direccion, c.sector, z.nombre zona, a.nombre asignado FROM tickets t
+    LEFT JOIN clientes c ON c.id = t.cliente_id LEFT JOIN zonas z ON z.id = COALESCE(c.zona_id, t.zona_id) LEFT JOIN usuarios a ON a.id = t.asignado_id
+    WHERE t.estado IN ('abierto','en_proceso','en_espera') AND (t.asignado_id = ? OR t.asignado_id IS NULL) ${ticketsSql(req)}
+    ORDER BY CASE WHEN t.asignado_id = ? THEN 0 ELSE 1 END, CASE t.prioridad WHEN 'urgente' THEN 0 WHEN 'alta' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.creado LIMIT 100`).all(me, me);
+  const instalaciones = tiene(req, 'instalaciones.instalar') || tiene(req, 'instalaciones.ver')
+    ? ins.lista({ estado: 'agendada', usuarioId: me, verTodas: true }).filter((i) => i.tecnico_id === me) : [];
+  const clientes = q && tiene(req, 'clientes.ver') ? cob.buscarClientes({ q, zonasSql: zonaSql(req) }) : [];
+  res.render('tecnico', { titulo: 'Trabajo técnico', q, averias, instalaciones, clientes, T: tk, I: ins, hoy: sv.hoy(), me });
+});
 function pantallaCobros(req, res, modo) {
   try { cob.vencerPromesas(); } catch { /* nada */ }
   const v = req.query.v === 'promesas' ? 'promesas' : 'deben';
@@ -2956,7 +2969,7 @@ function accionTicket(fn) {
     if (!ticketVisible(req, id)) return res.status(403).render('403', { mensaje: 'No tienes acceso a ese ticket' });
     const t = tk.obtener(id);
     try { const m = fn(req, t); if (m) flash(req, 'ok', m); } catch (e) { flash(req, 'error', e.message); }
-    res.redirect(`/tickets/${id}`);
+    res.redirect(req.body.volver === 'tecnico' ? '/tecnico' : `/tickets/${id}`);
   };
 }
 const puedeTocar = (req, t) => {
@@ -3999,7 +4012,7 @@ app.get('/equipo', permiso('staff.gestionar'), (req, res) => {
   const leer = (t) => { try { return t ? JSON.parse(t) : null; } catch { return null; } };
   res.render('equipo', { usuarios: usuarios.map((u) => ({ ...u, z: leer(u.zonas), pp: leer(u.permisos_propios) })), roles: roles.map((r) => ({ ...r, lista: permisosDeRol(r) })),
     editar: editar && { ...editar, z: leer(editar.zonas) || [], rs: leer(editar.routers) || [], pp: leer(editar.permisos_propios) }, MODULOS,
-    carnet: editar ? require('./carnets').de(editar.id) : null,
+    carnet: editar ? require('./carnets').de(editar.id) : null, INICIOS,
     zonas: db.prepare('SELECT id, nombre, router_id FROM zonas ORDER BY nombre').all(), routers: db.prepare('SELECT id, nombre FROM routers ORDER BY nombre').all() });
 });
 app.post('/equipo', permiso('staff.gestionar'), (req, res) => {
@@ -4025,6 +4038,7 @@ app.post('/equipo', permiso('staff.gestionar'), (req, res) => {
     const uid = b.id ? Number(b.id) : Number(db.prepare('SELECT id FROM usuarios WHERE usuario = ?').get(b.usuario).id);
     if ('nss' in b) require('./carnets').guardar(uid, b);
     if ('telefono' in b) { const tel = String(b.telefono || '').replace(/[^\d+]/g, '').slice(0, 20); db.prepare('UPDATE usuarios SET telefono = ? WHERE id = ?').run(tel || null, uid); }
+    if ('inicio' in b) db.prepare('UPDATE usuarios SET inicio = ? WHERE id = ?').run(INICIOS.some((x) => x.url && x.url === b.inicio) ? b.inicio : null, uid);
     if ('email' in b) { const em = String(b.email || '').trim(); if (em && !correo.valido(em)) throw new Error('Ese correo no es válido'); db.prepare('UPDATE usuarios SET email = ? WHERE id = ?').run(em || null, uid); }
     const zs = [].concat(b.zonas || []).map(Number).filter(Boolean);
     const rs = [].concat(b.routers || []).map(Number).filter(Boolean);

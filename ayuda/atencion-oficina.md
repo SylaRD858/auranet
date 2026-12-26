@@ -23,3 +23,7 @@ Aquí no salen Llamar, WhatsApp ni Ir, porque el cliente está en la oficina. Ca
 
 ## Página de inicio por rol
 En **Equipo → Roles y permisos**, al editar un rol, elige su **Página de inicio**. Por ejemplo, **Atención en oficina** para las secretarias y **Cobros en la calle** para los cobradores. Es lo primero que ven al entrar al sistema. Si el rol no tiene permiso para esa página, entra a la primera que sí tenga.
+
+## Página de inicio de cada persona
+
+Además del rol, en **Equipo** puedes editar a cada persona y elegir **Su página de inicio**: *Atención en oficina*, *Cobros en la calle*, *Trabajo técnico* u otra. Lo de la persona gana sobre lo del rol. Si no tiene acceso a esa página, le sale la primera del menú.

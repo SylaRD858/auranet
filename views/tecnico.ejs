@@ -1,0 +1,127 @@
+<%- include('partials/top', { titulo: 'Trabajo técnico' }) %>
+<% const hace = (t) => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 60 ? Math.max(1, m) + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + ' d'; }; %>
+<% const wa = (t) => { const d = String(t || '').replace(/\D/g, ''); return d ? (d.length === 10 ? '1' + d : d) : ''; };
+   const fch = (f) => f ? String(f).slice(0, 10).split('-').reverse().join('/') : '';
+   const PCOL = { urgente: '#dc2626', alta: '#f59e0b', normal: '#3b82f6', baja: '#94a3b8' };
+   const mias = averias.filter(t => t.asignado_id === me), libres = averias.filter(t => !t.asignado_id);
+   const hoyIns = instalaciones.filter(i => i.fecha === hoy).length; %>
+
+<div class="tec-resumen">
+  <% if (puede('tickets.atender') || puede('tickets.ver')) { %><a href="#mias" class="tec-num"><strong><%= mias.length %></strong><span>Averías mías</span></a>
+  <a href="#libres" class="tec-num"><strong><%= libres.length %></strong><span>Sin técnico</span></a><% } %>
+  <% if (puede('instalaciones.instalar') || puede('instalaciones.ver')) { %><a href="#ins" class="tec-num"><strong><%= instalaciones.length %></strong><span>Instalaciones<%= hoyIns ? ' · ' + hoyIns + ' hoy' : '' %></span></a><% } %>
+</div>
+
+<% if (puede('clientes.ver')) { %>
+<form method="get" action="/tecnico" class="tec-busca" data-vivo="tec-res">
+  <%- icono('Search') %><input type="search" name="q" value="<%= q %>" placeholder="Buscar cliente: nombre, código, teléfono, PPPoE, IP…" enterkeyhint="search">
+  <% if (puede('tickets.crear')) { %><a class="btn" href="/tickets/nuevo"><%- icono('Plus') %>Avería</a><% } %>
+</form>
+<% } %>
+
+<div id="tec-res">
+<% if (q) { %>
+  <p class="ayuda" style="margin:4px 0 10px"><%= clientes.length %> cliente<%= clientes.length === 1 ? '' : 's' %> encontrado<%= clientes.length === 1 ? '' : 's' %> · <a href="/tecnico">ver mi trabajo</a></p>
+  <% if (!clientes.length) { %><div class="tarjeta"><div class="cuerpo"><div class="vacio">No se encontró ningún cliente con eso.</div></div></div><% } %>
+  <div class="tec-lista">
+  <% clientes.forEach(c => { const w = wa(c.telefono); %>
+    <div class="tec-item" id="c<%= c.id %>">
+      <div class="tec-cab"><div><a href="/clientes/<%= c.id %>"><strong><%= c.nombre %></strong></a> <small class="ayuda"><%= c.codigo %></small>
+        <div class="ayuda"><%= [c.sector, c.direccion].filter(Boolean).join(' · ') || c.zona || '' %></div></div>
+        <span class="chip <%= c.estado === 'activo' ? 'activo' : 'suspendido' %>"><%= c.estado === 'activo' ? 'Activo' : 'Suspendido' %></span></div>
+      <div class="tec-acc">
+        <button type="button" class="btn peq prim" onclick="servicio(<%= c.id %>)"><%- icono('Wifi') %>Servicio</button>
+        <% if (c.telefono) { %><a class="btn peq" href="tel:<%= c.telefono %>"><%- icono('Phone') %>Llamar</a><% } %>
+        <% if (w) { %><a class="btn peq" target="_blank" rel="noopener" href="https://wa.me/<%= w %>"><%- icono('MessageCircle') %>WhatsApp</a><% } %>
+        <% if (c.lat && c.lng) { %><a class="btn peq" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=<%= c.lat %>,<%= c.lng %>"><%- icono('Navigation') %>Ir</a><% } %>
+        <% if (puede('tickets.crear')) { %><a class="btn peq" href="/tickets/nuevo?cliente=<%= c.id %>"><%- icono('LifeBuoy') %>Reportar avería</a><% } %>
+        <a class="btn peq" href="/clientes/<%= c.id %>"><%- icono('User') %>Ficha</a>
+      </div>
+      <div class="tec-serv" id="s<%= c.id %>" hidden></div>
+    </div>
+  <% }) %>
+  </div>
+<% } else { %>
+
+<% const tarjetaTk = (t) => { const w = wa(t.telefono); %>
+  <div class="tec-item" style="border-left:4px solid <%= PCOL[t.prioridad] || '#94a3b8' %>">
+    <div class="tec-cab"><div><a href="/tickets/<%= t.id %>"><strong><%= t.numero %></strong></a> · <%= T.CATEGORIAS[t.categoria] || t.categoria %>
+      <div><% if (t.cliente_id) { %><a href="/clientes/<%= t.cliente_id %>"><%= t.cliente %></a> <small class="ayuda"><%= t.codigo %></small><% } else { %><span class="ayuda">Sin cliente</span><% } %></div>
+      <div class="ayuda"><%= [t.lugar || t.sector, t.direccion, t.zona].filter(Boolean).join(' · ') %></div></div>
+      <div style="text-align:right"><span class="chip <%= t.prioridad === 'urgente' || t.prioridad === 'alta' ? 'atraso' : 'sim' %>"><%= T.PRIORIDADES[t.prioridad] %></span><br><small class="ayuda"><%= T.ESTADOS[t.estado] %> · hace <%= hace(t.creado) %></small></div></div>
+    <% if (t.descripcion) { %><div class="tec-desc"><%= t.descripcion %></div><% } %>
+    <div class="tec-acc">
+      <% if (!t.asignado_id && puede('tickets.atender')) { %><form method="post" action="/tickets/<%= t.id %>/tomar" class="enlinea"><input type="hidden" name="volver" value="tecnico"><button class="btn peq prim"><%- icono('Hand') %>Tomarla</button></form><% } %>
+      <a class="btn peq <%= t.asignado_id ? 'prim' : '' %>" href="/tickets/<%= t.id %>"><%- icono('ClipboardCheck') %>Abrir y cerrar</a>
+      <% if (t.cliente_id && puede('clientes.ver')) { %><button type="button" class="btn peq" onclick="servicio(<%= t.cliente_id %>)"><%- icono('Wifi') %>Servicio</button><% } %>
+      <% if (t.telefono) { %><a class="btn peq" href="tel:<%= t.telefono %>"><%- icono('Phone') %>Llamar</a><% } %>
+      <% if (w) { %><a class="btn peq" target="_blank" rel="noopener" href="https://wa.me/<%= w %>"><%- icono('MessageCircle') %>WhatsApp</a><% } %>
+      <% if (t.lat && t.lng) { %><a class="btn peq" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=<%= t.lat %>,<%= t.lng %>"><%- icono('Navigation') %>Ir</a><% } %>
+    </div>
+    <% if (t.cliente_id) { %><div class="tec-serv" id="s<%= t.cliente_id %>" hidden></div><% } %>
+  </div>
+<% } %>
+
+<% if (puede('tickets.atender') || puede('tickets.ver')) { %>
+  <h3 class="tec-tit" id="mias"><%- icono('Wrench') %>Mis averías</h3>
+  <% if (!mias.length) { %><div class="tarjeta"><div class="cuerpo"><div class="vacio">No tienes averías asignadas.</div></div></div><% } %>
+  <div class="tec-lista"><% mias.forEach(tarjetaTk) %></div>
+  <h3 class="tec-tit" id="libres"><%- icono('Inbox') %>Averías sin técnico</h3>
+  <% if (!libres.length) { %><div class="tarjeta"><div class="cuerpo"><div class="vacio">No hay averías esperando técnico.</div></div></div><% } %>
+  <div class="tec-lista"><% libres.forEach(tarjetaTk) %></div>
+<% } %>
+
+<% if (puede('instalaciones.instalar') || puede('instalaciones.ver')) { %>
+  <h3 class="tec-tit" id="ins"><%- icono('Cable') %>Mis instalaciones</h3>
+  <% if (!instalaciones.length) { %><div class="tarjeta"><div class="cuerpo"><div class="vacio">No tienes instalaciones agendadas.</div></div></div><% } %>
+  <div class="tec-lista">
+  <% instalaciones.forEach(i => { const w = wa(i.telefono); %>
+    <div class="tec-item" style="border-left:4px solid <%= i.fecha === hoy ? '#16a34a' : i.fecha && i.fecha < hoy ? '#dc2626' : '#3b82f6' %>">
+      <div class="tec-cab"><div><a href="/instalaciones/<%= i.id %>"><strong><%= i.nombre %></strong></a>
+        <div class="ayuda"><%= [i.sector, i.direccion, i.zona].filter(Boolean).join(' · ') %></div>
+        <div class="ayuda"><%= i.plan || '' %></div></div>
+        <div style="text-align:right"><strong><%= i.fecha === hoy ? 'Hoy' : fch(i.fecha) || 'Sin fecha' %></strong><br><small class="ayuda"><%= i.hora || '' %></small></div></div>
+      <% if (i.nota) { %><div class="tec-desc"><%= i.nota %></div><% } %>
+      <div class="tec-acc">
+        <a class="btn peq prim" href="/instalaciones/<%= i.id %>"><%- icono('ClipboardCheck') %>Abrir y cerrar</a>
+        <% if (i.telefono) { %><a class="btn peq" href="tel:<%= i.telefono %>"><%- icono('Phone') %>Llamar</a><% } %>
+        <% if (w) { %><a class="btn peq" target="_blank" rel="noopener" href="https://wa.me/<%= w %>"><%- icono('MessageCircle') %>WhatsApp</a><% } %>
+        <% if (i.lat && i.lng) { %><a class="btn peq" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=<%= i.lat %>,<%= i.lng %>"><%- icono('Navigation') %>Ir</a><% } %>
+      </div>
+    </div>
+  <% }) %>
+  </div>
+<% } %>
+<% } %>
+</div>
+
+<script src="/static/diag.js?v=<%= typeof version !== 'undefined' ? version : '' %>"></script>
+<script src="/static/vivo.js?v=<%= typeof version !== 'undefined' ? version : '' %>"></script>
+<script>
+async function servicio(id) {
+  const todos = document.querySelectorAll('[id="s' + id + '"]'), s = todos[0];
+  if (!s) return;
+  if (!s.hidden) { todos.forEach((x) => (x.hidden = true)); return; }
+  s.hidden = false; s.innerHTML = '<div class="ayuda">Cargando…</div>';
+  try { s.innerHTML = await (await fetch('/oficina/' + id + '/servicio')).text(); } catch (e) { s.innerHTML = '<div class="aviso error"><div>No se pudo cargar</div></div>'; }
+}
+</script>
+<style>
+  .tec-resumen { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .tec-num { flex: 1; min-width: 100px; background: #fff; border: 1px solid var(--borde); border-radius: 12px; padding: 8px 12px; text-decoration: none; color: inherit; display: flex; flex-direction: column; }
+  .tec-num strong { font-size: 22px; color: var(--azul, #1f6feb); }
+  .tec-num span { font-size: 12px; color: var(--suave); }
+  .tec-busca { display: flex; gap: 8px; align-items: center; background: #fff; border: 1px solid var(--borde); border-radius: 12px; padding: 6px 6px 6px 12px; margin-bottom: 10px; }
+  .tec-busca > svg { width: 18px; height: 18px; color: var(--suave); flex: none; }
+  .tec-busca input { flex: 1; border: 0; outline: 0; min-width: 0; background: transparent; }
+  .tec-tit { display: flex; gap: 8px; align-items: center; margin: 16px 0 8px; font-size: 16px; }
+  .tec-tit svg { width: 18px; height: 18px; }
+  .tec-lista { display: grid; gap: 10px; }
+  .tec-item { background: #fff; border: 1px solid var(--borde); border-radius: 14px; padding: 12px 14px; }
+  .tec-cab { display: flex; justify-content: space-between; gap: 10px; }
+  .tec-desc { margin: 6px 0; font-size: 14px; background: #f8fafc; border-radius: 8px; padding: 6px 10px; }
+  .tec-acc { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .tec-serv { margin-top: 10px; border-top: 1px solid var(--borde); padding-top: 10px; }
+  .tec-serv[hidden] { display: none; }
+</style>
+<%- include('partials/bottom') %>

@@ -22,6 +22,9 @@
       <div class="campo"><label>Contraseña</label><input name="clave" type="password" autocomplete="new-password" <%= editar ? 'placeholder=(sin cambios)' : 'required minlength=6' %>></div>
       <div class="campo"><label>Rol</label><select name="rol_id" id="rol_id"><% roles.forEach(r => { %><option value="<%= r.id %>" data-sistema="<%= r.sistema ? 1 : 0 %>" data-permisos="<%= JSON.stringify(r.lista) %>" <%= e.rol_id == r.id ? 'selected' : '' %>><%= r.nombre %></option><% }) %></select>
         <div class="ayuda">Solo verá las secciones que permite su rol, o las que marques abajo.<% if (puede('roles.gestionar')) { %> <a href="/roles">Ver roles</a><% } %></div></div>
+      <div class="campo"><label>Su página de inicio</label><select name="inicio" id="inicio-u">
+        <option value="">La de su rol</option><% INICIOS.filter(x => x.url).forEach(x => { %><option value="<%= x.url %>" <%= e.inicio === x.url ? 'selected' : '' %>><%= x.nombre %></option><% }) %></select>
+        <div class="ayuda" id="inicio-ayuda">Es lo primero que ve al entrar. Si no tiene acceso a esa página, le sale la primera del menú.</div></div>
       <div class="campo"><label class="check"><input type="checkbox" name="activo" value="1" <%= e.activo ? 'checked' : '' %>> Puede entrar al sistema</label></div>
     </div>
 
