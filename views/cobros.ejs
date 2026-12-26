@@ -20,6 +20,7 @@
   <% if (!(oficina && f.q)) { %><label class="check"><input type="checkbox" name="solo" value="1" <%= f.solo ? 'checked' : '' %> onchange="this.form.submit()"> Solo las vencidas</label><% } %>
   <% if (oficina) { %><button class="btn"><%- icono('Search') %>Buscar</button><% if (f.q) { %><a class="btn" href="<%= B %>">Ver los que deben</a><% } %><% } %>
 </form>
+<div id="cob-res">
 <% const total = lista.reduce((s, x) => s + x.deuda, 0); %>
 <p class="ayuda" style="margin:4px 0 10px"><%= lista.length %> cliente<%= lista.length === 1 ? '' : 's' %><%= oficina && f.q ? ' encontrado' + (lista.length === 1 ? '' : 's') : '' %> · <%= dinero(total) %> por cobrar</p>
 <% if (!lista.length) { %><div class="tarjeta"><div class="cuerpo"><div class="vacio"><%= oficina && f.q ? 'No se encontró ningún cliente con eso.' : oficina && !puede('pagos.registrar') ? 'Busca un cliente por nombre, código, cédula o teléfono.' : 'Nadie debe con ese filtro.' %></div></div></div><% } %>
@@ -83,11 +84,13 @@
   </div>
 <% }) %>
 </div>
+</div>
 <script>(function () {
   const tabla = <%- JSON.stringify(finTabla) %>, aprueba = <%= puede('cargos.financiar_aprobar') ? 'true' : 'false' %>;
   const sug = (n) => { const x = tabla.find((t) => n >= t.desde && n <= t.hasta); return x ? x.recargo : null; };
   const fmt = (v) => 'RD$ ' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  document.querySelectorAll('.fin-form').forEach((f) => {
+  window.initFin = (raiz) => raiz.querySelectorAll('.fin-form').forEach((f) => {
+    if (f.dataset.listo) return; f.dataset.listo = '1';
     let ultimo = null;
     const calc = (cambioCuotas) => {
       const d = +f.dataset.debe, n = Math.max(1, +f.cuotas.value || 1), s = sug(n);
@@ -99,6 +102,26 @@
     };
     f.cuotas.addEventListener('input', () => calc(true)); f.recargo.addEventListener('input', () => calc(false)); calc(true);
   });
+  initFin(document);
+  // La lista se va achicando mientras se escribe en el buscador (sin recargar la página)
+  const form = document.querySelector('.cob-filtro'), caja = form && form.querySelector('input[name=q]'), res = document.getElementById('cob-res');
+  if (caja && res) {
+    let t = null, n = 0;
+    const buscar = async () => {
+      const q = new URLSearchParams(new FormData(form)); const yo = ++n;
+      res.style.opacity = '.55';
+      try {
+        const h = await (await fetch(form.action + '?' + q, { headers: { 'X-Requested-With': 'fetch' } })).text();
+        if (yo !== n) return; // ya escribió otra cosa
+        const nuevo = new DOMParser().parseFromString(h, 'text/html').getElementById('cob-res');
+        if (nuevo) { res.innerHTML = nuevo.innerHTML; initFin(res); }
+        history.replaceState(null, '', form.action + (q.toString() ? '?' + q : ''));
+      } catch (e) { /* sin conexión: se queda la lista */ }
+      res.style.opacity = '';
+    };
+    caja.addEventListener('input', () => { clearTimeout(t); t = setTimeout(buscar, caja.value.trim().length === 1 ? 600 : 250); });
+    form.addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(t); buscar(); });
+  }
 })();</script>
 <script>
 // Un solo toque al cobrar: evita registrar el mismo pago dos veces
