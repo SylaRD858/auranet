@@ -18,3 +18,7 @@ En la ficha del cliente, arriba, al lado de **Registrar pago**, está el botón 
 El descuento no puede ser mayor que lo que falta pagar de la factura. Queda anotado en el historial del cliente.
 
 Para descuentos que se repiten cada mes, usa **Cargos extra y descuentos**, más abajo en la ficha.
+
+**Si el descuento es más grande que la factura:** la factura sale igual, pero en cero y ya pagada. Lo que sobra del descuento se queda para la próxima factura. Por ejemplo, con una mensualidad de RD$ 2,000 y un descuento de RD$ 3,000: este mes la factura sale en RD$ 0 y el mes que viene se descuentan los RD$ 1,000 que quedan.
+
+**Saldo a favor:** lo que el cliente pagó de más aparece en **Cargos extra y descuentos** como **Saldo a favor acumulado**. Se usa solo en sus próximas facturas.

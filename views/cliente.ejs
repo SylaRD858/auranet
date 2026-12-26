@@ -197,9 +197,12 @@
   <% if (puede('facturas.ver') || puede('pagos.ver')) { %>
   <% if (puede('cargos.gestionar') || cargos.length) { %>
   <div class="tarjeta" id="cargos"><div class="cab"><%- icono('Receipt') %><h2>Cargos extra y descuentos<%= cargos.length ? ' (' + cargos.length + ')' : '' %></h2></div><div class="cuerpo">
-    <% if (!cargos.length) { %><p class="ayuda" style="margin:0 0 8px">Nada extra: la factura lleva solo su internet<%= conexiones.length ? ' y sus conexiones' : '' %>.</p><% } %>
+    <% if (c.saldo_favor > 0) { %><div class="cargo-item" style="background:#f0fdf4;border-radius:8px;padding:8px 10px">
+      <div><strong>Saldo a favor acumulado</strong><br><small class="ayuda">De pagos de más. Se usa solo en sus próximas facturas<%= c.precio > 0 ? ' (alcanza para ' + (Math.floor(c.saldo_favor / c.precio) || 'menos de 1') + ' mensualidad' + (Math.floor(c.saldo_favor / c.precio) === 1 ? '' : 'es') + ')' : '' %>.</small></div>
+      <div class="cargo-monto desc"><%= dinero(c.saldo_favor) %></div></div><% } %>
+    <% if (!cargos.length && !(c.saldo_favor > 0)) { %><p class="ayuda" style="margin:0 0 8px">Nada extra: la factura lleva solo su internet<%= conexiones.length ? ' y sus conexiones' : '' %>.</p><% } %>
     <% cargos.forEach(k => { %><div class="cargo-item">
-      <div><strong><%= k.concepto %></strong><br><small class="ayuda"><%= k.tipo === 'mensual' ? 'Cada mes, hasta quitarlo' : k.tipo === 'una_vez' ? 'Solo en la próxima factura' : 'Próxima factura: cuota ' + Math.min(k.cobradas + 1, k.cuotas) + ' de ' + k.cuotas %><%= k.nota ? ' · ' + k.nota : '' %></small></div>
+      <div><strong><%= k.concepto %></strong><br><small class="ayuda"><%= k.tipo === 'mensual' ? 'Cada mes, hasta quitarlo' : k.tipo === 'una_vez' ? (k.monto < 0 ? 'Próximas facturas, hasta que se use todo' : 'Solo en la próxima factura') : 'Próxima factura: cuota ' + Math.min(k.cobradas + 1, k.cuotas) + ' de ' + k.cuotas %><%= k.nota ? ' · ' + k.nota : '' %></small></div>
       <div class="cargo-monto <%= k.monto < 0 ? 'desc' : '' %>"><%= k.monto < 0 ? '-' + dinero(-k.monto) : dinero(k.monto) %></div>
       <% if (puede('cargos.gestionar') && !k.financia) { %><span id="cq1-<%= k.id %>"><button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('cq2-<%= k.id %>').hidden=false">Quitar</button></span><form id="cq2-<%= k.id %>" hidden class="enlinea" method="post" action="/cargos/<%= k.id %>/quitar"><small>¿Quitarlo? Ya no saldrá en las facturas.</small> <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('cq1-<%= k.id %>').hidden=false">No</button> <button class="btn peq rojo">Sí</button></form><% } %>
     </div><% }) %>

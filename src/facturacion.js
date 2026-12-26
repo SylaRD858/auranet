@@ -152,10 +152,19 @@ const totalDe = (l) => Math.max(0, plataDe(l.reduce((s, x) => s + x.monto, 0)));
 // Crea la factura del ciclo vigente para un cliente si no la tiene. Devuelve la factura o null.
 function facturarCliente(c, fecha = hoy()) {
   if (c.estado === 'retirado') return null;
-  const lineas = lineasDe(c);  // un cliente gratis solo paga sus otras conexiones y cargos, si tiene
+  let lineas = lineasDe(c);  // un cliente gratis solo paga sus otras conexiones y cargos, si tiene
   if (!lineas.some((x) => x.monto > 0)) return null;
+  // Los descuentos no pasan del total: si cubren toda la factura, sale en cero (pagada) y lo que sobra
+  // de un descuento de una sola vez se guarda para la próxima factura.
+  let queda = plataDe(lineas.filter((x) => x.monto > 0).reduce((t, x) => t + x.monto, 0));
+  lineas = lineas.filter((x) => {
+    if (x.monto >= 0) return true;
+    const usa = plataDe(Math.min(-x.monto, queda));
+    if (usa <= 0) return false; // no cabe en esta factura: queda para la próxima
+    x.sobra = plataDe(-x.monto - usa); x.monto = -usa; queda = plataDe(queda - usa);
+    return true;
+  });
   const monto = totalDe(lineas);
-  if (!(monto > 0)) return null;
   const met = metodoDe(c);
   const cic = ciclo(met, fecha);
   if (db.prepare("SELECT 1 FROM facturas WHERE cliente_id = ? AND periodo = ? AND estado != 'anulada'").get(c.id, cic.periodo)) return null;
@@ -165,8 +174,8 @@ function facturarCliente(c, fecha = hoy()) {
   const principal = lineas.find((x) => x.tipo === 'plan') || lineas.find((x) => x.tipo === 'conexion') || lineas[0];
   const mas = lineas.length - 1;
   const desc = `${principal.concepto} · ${nombrePeriodo(cic.periodo)} (${rangoPeriodo(cic.periodo)})${mas > 0 ? ` + ${mas} más` : ''}`;
-  const info = db.prepare(`INSERT INTO facturas (numero, cliente_id, periodo, descripcion, monto, emision, vence)
-    VALUES (?, ?, ?, ?, ?, ?, ?)`).run(siguienteNumero(), c.id, cic.periodo, desc, monto, cic.emision, cic.vence);
+  const info = db.prepare(`INSERT INTO facturas (numero, cliente_id, periodo, descripcion, monto, emision, vence, estado)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(siguienteNumero(), c.id, cic.periodo, desc, monto, cic.emision, cic.vence, monto > 0.001 ? 'pendiente' : 'pagada');
   const f = db.prepare('SELECT * FROM facturas WHERE id = ?').get(info.lastInsertRowid);
   const insL = db.prepare('INSERT INTO factura_lineas (factura_id, concepto, monto, tipo, ref_id, orden) VALUES (?, ?, ?, ?, ?, ?)');
   lineas.forEach((x, i) => insL.run(f.id, x.concepto + (x.detalle ? ` (${x.detalle})` : ''), x.monto, x.tipo, x.ref_id || null, i));
@@ -175,11 +184,13 @@ function facturarCliente(c, fecha = hoy()) {
   for (const x of lineas) if (x.tipo === 'cargo' || x.tipo === 'descuento') {
     const k = db.prepare('SELECT * FROM cargos WHERE id = ?').get(x.ref_id);
     if (k.tipo === 'cuotas') db.prepare('UPDATE cargos SET cobradas = cobradas + 1, activo = CASE WHEN cobradas + 1 >= cuotas THEN 0 ELSE 1 END WHERE id = ?').run(k.id);
-    if (k.tipo === 'una_vez') db.prepare('UPDATE cargos SET cobradas = 1, activo = 0 WHERE id = ?').run(k.id);
+    if (k.tipo === 'una_vez' && x.sobra > 0.001) db.prepare('UPDATE cargos SET monto = ?, nota = trim(coalesce(nota, \'\') || ?) WHERE id = ?')
+      .run(-x.sobra, ` · se usaron ${x.monto * -1} en ${f.numero}`, k.id); // sigue el resto para la próxima
+    else if (k.tipo === 'una_vez') db.prepare('UPDATE cargos SET cobradas = 1, activo = 0 WHERE id = ?').run(k.id);
   }
   // Saldo a favor del cliente
   const saldo = db.prepare('SELECT saldo_favor FROM clientes WHERE id = ?').get(c.id).saldo_favor || 0;
-  if (saldo > 0) {
+  if (saldo > 0 && f.monto > 0.001) {
     const usa = Math.min(saldo, f.monto);
     db.prepare("UPDATE facturas SET pagado = ?, estado = CASE WHEN ? >= monto - 0.001 THEN 'pagada' ELSE 'pendiente' END WHERE id = ?").run(usa, usa, f.id);
     db.prepare('UPDATE clientes SET saldo_favor = saldo_favor - ? WHERE id = ?').run(usa, c.id);
