@@ -134,6 +134,7 @@
     <tr class="grand"><td></td><td class="et">TOTAL A PAGAR</td><td class="v"><%= dinero(f.estado === 'anulada' || f.estado === 'financiada' ? 0 : f.monto - f.pagado) %></td></tr>
   </table>
 
+  <% if (f.saldo_favor > 0.009 && f.estado !== 'anulada') { %><div class="chico" style="margin-top:8px">Saldo a favor del cliente: <strong><%= dinero(f.saldo_favor) %></strong> (se usa en sus próximas facturas).</div><% } %>
   <% if (f.nota) { %><div class="chico" style="margin-top:8px">Nota: <%= f.nota %></div><% } %>
   <% if (pagos.length) { %>
   <div class="chico" style="margin-top:8px">Pagos recibidos: <% pagos.forEach((p, i) => { %><%= i ? ' · ' : '' %><%= fecha(p.fecha) %> <%= dinero(p.monto) %><% }) %></div>

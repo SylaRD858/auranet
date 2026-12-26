@@ -28,6 +28,8 @@
   <% } else { %><div class="aviso" style="margin-bottom:14px"><%- icono('CheckCircle2') %><div><strong>No debe nada.</strong> Lo que pague ahora queda como saldo a favor para sus próximas facturas.</div></div><% } %>
   <form method="post" action="/pagos" id="f-pago">
     <% if (repetido) { %><input type="hidden" name="confirmar_repetido" value="1"><% } %>
+    <% const conSaldoSinDeuda = c.saldo_favor > 0.009 && !pendientes.length; %>
+    <input type="hidden" name="confirmar_saldo" id="conf-saldo" value="<%= pre.saldoOk ? '1' : '0' %>">
     <input type="hidden" name="cliente_id" value="<%= c.id %>">
     <div class="campos">
       <div class="campo"><label>Monto</label><input type="number" step="0.01" min="0.01" name="monto" id="monto" value="<%= pre.monto || (debe ? debe.toFixed(2) : (c.precio || '')) %>" required>
@@ -37,11 +39,25 @@
       <div class="campo ancho"><label>Nota</label><input name="nota"></div>
     </div>
     <% if (c.estado === 'suspendido' && cfg.reconectar_al_pagar === '1') { %><div class="aviso info" style="margin:16px 0 0"><%- icono('Info') %><div>Si el pago lo pone al día, el servicio se reconecta automáticamente.</div></div><% } %>
+    <% if (conSaldoSinDeuda) { %>
+    <div class="aviso error" id="preg-saldo" hidden style="margin:14px 0 0"><%- icono('AlertTriangle') %><div>
+      <strong><%= c.nombre %> no debe nada y tiene <%= dinero(c.saldo_favor) %> a favor.</strong> ¿Aun así quieres registrar este pago? Quedará sumado a su saldo a favor.
+      <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn prim peq" id="si-saldo">Sí, registrar el pago</button><a class="btn peq" href="/clientes/<%= c.id %>">No, volver</a></div></div></div>
+    <% } %>
     <div class="pie-form"><a class="btn" href="/pagos/nuevo">Cambiar cliente</a><button class="btn prim" id="b-pago"><%- icono('Check') %><%= repetido ? 'Sí, es otro pago' : 'Registrar pago' %></button></div>
   </form>
   <script>
-    // Un solo toque: evita registrar el mismo pago dos veces si la página tarda
-    document.getElementById('f-pago').addEventListener('submit', (e) => { const b = document.getElementById('b-pago'); if (b.disabled) { e.preventDefault(); return; } b.disabled = true; b.textContent = 'Registrando…'; });
+    (() => {
+      const f = document.getElementById('f-pago'), b = document.getElementById('b-pago'), preg = document.getElementById('preg-saldo'), conf = document.getElementById('conf-saldo');
+      // Si no debe nada y tiene saldo a favor, primero se pregunta (con Sí/No)
+      if (preg) document.getElementById('si-saldo').onclick = () => { conf.value = '1'; f.requestSubmit(); };
+      // Un solo toque: evita registrar el mismo pago dos veces si la página tarda
+      f.addEventListener('submit', (e) => {
+        if (preg && conf.value !== '1') { e.preventDefault(); preg.hidden = false; preg.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+        if (b.disabled) { e.preventDefault(); return; }
+        b.disabled = true; b.textContent = 'Registrando…';
+      });
+    })();
   </script>
 </div></div>
 

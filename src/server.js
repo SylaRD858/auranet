@@ -1532,17 +1532,23 @@ app.get('/pagos/nuevo', permiso('pagos.registrar'), (req, res) => {
     WHERE pg.id = ? AND pg.cliente_id = ?`).get(Number(req.query.repetido), c.id) : null;
   const hoyPagos = c ? db.prepare(`SELECT pg.*, u.nombre cobrador FROM pagos pg LEFT JOIN usuarios u ON u.id = pg.usuario_id
     WHERE pg.cliente_id = ? AND pg.anulado = 0 AND date(pg.fecha) = date('now', 'localtime') ORDER BY pg.id DESC`).all(c.id) : [];
-  res.render('pago_form', { c, q, resultados, pendientes, repetido, hoyPagos, pre: { monto: req.query.monto || '', metodo: req.query.metodo || '', referencia: req.query.referencia || '' } });
+  res.render('pago_form', { c, q, resultados, pendientes, repetido, hoyPagos, pre: { monto: req.query.monto || '', metodo: req.query.metodo || '', referencia: req.query.referencia || '', saldoOk: req.query.saldo_ok === '1' } });
 });
 
 // Si ya se cobró lo mismo a ese cliente hace poco, se pregunta antes de registrarlo otra vez
+// Antes de cobrar: si ya se cobró lo mismo hace poco, o si el cliente no debe nada y tiene saldo a favor, se pregunta primero
 function frenarRepetido(req, res, clienteId, monto) {
-  if (req.body.confirmar_repetido === '1') return false;
-  const rep = sv.pagoRepetido(clienteId, String(monto || '').replace(/,/g, ''));
-  if (!rep) return false;
-  const q = new URLSearchParams({ cliente: clienteId, repetido: rep.id, monto: String(monto || '').replace(/,/g, ''), metodo: req.body.metodo || '', referencia: req.body.referencia || '' });
-  res.redirect(`/pagos/nuevo?${q}`);
-  return true;
+  const m = String(monto || '').replace(/,/g, '');
+  const ir = (extra) => { res.redirect(`/pagos/nuevo?${new URLSearchParams({ cliente: clienteId, monto: m, metodo: req.body.metodo || '', referencia: req.body.referencia || '', ...extra })}`); return true; };
+  if (req.body.confirmar_repetido !== '1') {
+    const rep = sv.pagoRepetido(clienteId, m);
+    if (rep) return ir({ repetido: rep.id, ...(req.body.confirmar_saldo === '1' ? { saldo_ok: '1' } : {}) });
+  }
+  if (req.body.confirmar_saldo !== '1') {
+    const c = db.prepare('SELECT saldo_favor FROM clientes WHERE id = ?').get(clienteId);
+    if (c && c.saldo_favor > 0.009 && !fac.deuda(clienteId).n) return ir({ saldo: '1' });
+  }
+  return false;
 }
 app.post('/pagos', permiso('pagos.registrar'), async (req, res) => {
   const { cliente_id, monto } = req.body;
@@ -4555,7 +4561,7 @@ app.get('/pagos/:id/pdf', async (req, res) => {
   catch (e) { res.status(500).send(e.message); }
 });
 app.get('/facturas/:id/ver', (req, res) => {
-  const f = db.prepare(`SELECT f.*, c.nombre, c.codigo, c.cedula, c.email, c.telefono, TRIM(COALESCE(c.direccion,'') || CASE WHEN c.sector IS NOT NULL AND c.sector != '' THEN CASE WHEN c.direccion IS NOT NULL AND c.direccion != '' THEN ', ' ELSE '' END || c.sector ELSE '' END) direccion, c.id cid, z.nombre zona, p.nombre plan, p.bajada, p.subida
+  const f = db.prepare(`SELECT f.*, c.nombre, c.codigo, c.cedula, c.email, c.saldo_favor, c.telefono, TRIM(COALESCE(c.direccion,'') || CASE WHEN c.sector IS NOT NULL AND c.sector != '' THEN CASE WHEN c.direccion IS NOT NULL AND c.direccion != '' THEN ', ' ELSE '' END || c.sector ELSE '' END) direccion, c.id cid, z.nombre zona, p.nombre plan, p.bajada, p.subida
     FROM facturas f JOIN clientes c ON c.id = f.cliente_id LEFT JOIN zonas z ON z.id = c.zona_id LEFT JOIN planes p ON p.id = c.plan_id
     WHERE f.id = ?`).get(req.params.id);
   if (!f) return res.status(404).render('403', { mensaje: 'Factura no encontrada' });

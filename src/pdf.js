@@ -81,7 +81,7 @@ function pie(doc) {
 }
 
 function facturaPdf(id) {
-  const f = db.prepare(`SELECT f.*, c.nombre, c.codigo, c.cedula, c.email, c.telefono, TRIM(COALESCE(c.direccion,'') || CASE WHEN COALESCE(c.sector,'') != '' THEN ', ' || c.sector ELSE '' END) direccion
+  const f = db.prepare(`SELECT f.*, c.nombre, c.codigo, c.cedula, c.email, c.saldo_favor, c.telefono, TRIM(COALESCE(c.direccion,'') || CASE WHEN COALESCE(c.sector,'') != '' THEN ', ' || c.sector ELSE '' END) direccion
     FROM facturas f JOIN clientes c ON c.id = f.cliente_id WHERE f.id = ?`).get(Number(id));
   if (!f) return Promise.reject(new Error('Factura no encontrada'));
   const lineas = db.prepare('SELECT * FROM factura_lineas WHERE factura_id = ? ORDER BY orden, id').all(f.id);
@@ -100,6 +100,7 @@ function facturaPdf(id) {
     totales(doc, [...imp, ['Total', dinero(f.monto), true], ...(f.pagado ? [['Pagado', dinero(f.pagado)], ['Pendiente', dinero(resta), true]] : [])]);
     if (f.estado === 'pagada') doc.font('Helvetica-Bold').fontSize(14).fillColor('#15803d').text('PAGADA', 48, doc.y - 30, { width: 200 });
     if (f.estado === 'anulada') doc.font('Helvetica-Bold').fontSize(14).fillColor('#b91c1c').text('ANULADA', 48, doc.y - 30, { width: 200 });
+    if (f.saldo_favor > 0.009 && f.estado !== 'anulada') { doc.font('Helvetica').fontSize(9).fillColor('#15803d').text(`Saldo a favor del cliente: ${dinero(f.saldo_favor)} (se usa en sus próximas facturas).`, 48, doc.y, { width: 516 }); doc.moveDown(0.6); }
     if (f.nota) { doc.font('Helvetica').fontSize(9).fillColor('#334155').text('Nota: ' + f.nota, 48, doc.y, { width: 516 }); doc.moveDown(0.6); }
     pie(doc);
   });
