@@ -158,11 +158,20 @@ app.use((req, res, next) => {
   res.locals.routersUsuario = null;
 
   if (req.session.staffId) {
-    const u = db.prepare(`SELECT u.*, r.nombre rol, r.permisos rol_permisos, r.sistema, r.inicio rol_inicio FROM usuarios u
-      JOIN roles r ON r.id = u.rol_id WHERE u.id = ? AND u.activo = 1`).get(req.session.staffId);
+    const SQL_U = `SELECT u.*, r.nombre rol, r.permisos rol_permisos, r.sistema, r.inicio rol_inicio FROM usuarios u
+      JOIN roles r ON r.id = u.rol_id WHERE u.id = ?`;
+    let u = db.prepare(SQL_U + ' AND u.activo = 1').get(req.session.staffId);
     // al administrador que entró a otra empresa no se le compara: su usuario allá es otro
     const claveCambio = u && req.session.claveH && !req.session.principalId && req.session.claveH !== huellaClave(u.password_hash);
     if (!u || claveCambio) { req.session.destroy(() => {}); return res.redirect('/login'); }
+    // "Ver como": quien gestiona el equipo mira el sistema con los permisos, zonas y menú de otra persona (solo mirar)
+    req.usuarioReal = null;
+    if (req.session.verComo) {
+      const permReal = permisosDeRol({ permisos: u.rol_permisos, sistema: u.sistema });
+      const v = (u.sistema || permReal.includes('staff.gestionar')) && Number(req.session.verComo) !== u.id ? db.prepare(SQL_U).get(Number(req.session.verComo)) : null;
+      if (v) { req.usuarioReal = u; u = v; } else delete req.session.verComo;
+    }
+    res.locals.usuarioReal = req.usuarioReal;
     let permisos = permisosDeRol({ permisos: u.rol_permisos, sistema: u.sistema });
     if (!u.sistema && u.permisos_propios) { try { permisos = JSON.parse(u.permisos_propios).filter((p) => TODOS.includes(p)); } catch { /* usa el rol */ } }
     const set = new Set(permisos);
@@ -199,6 +208,14 @@ app.use((req, res, next) => {
   next();
 });
 
+// Mientras se mira "como" otra persona no se guarda nada (solo se puede salir de ese modo o cerrar sesión)
+app.use((req, res, next) => {
+  if (!req.usuarioReal || req.method === 'GET' || req.method === 'HEAD' || ['/ver-como/salir', '/salir'].includes(req.path)) return next();
+  const txt = `Estás mirando el sistema como ${req.usuario.nombre}: en este modo no se guarda nada. Toca "Volver a mi usuario" para trabajar.`;
+  if (req.xhr || /json/.test(req.get('accept') || '') || req.get('x-requested-with')) return res.status(403).json({ error: txt });
+  flash(req, 'error', txt);
+  res.redirect(req.get('referer') || '/');
+});
 // La dirección con la que se entra a AuraNet (para los enlaces de los correos al portal)
 const urlsVistas = new Map();
 function guardarUrlPublica(req) {
@@ -3902,6 +3919,18 @@ app.post('/equipo/:id/pasar', permiso('staff.gestionar'), (req, res) => {
   res.redirect(`/equipo?editar=${req.params.id}#form`);
 });
 // Eliminar a quien no ha registrado nada (si ya trabajó, se desactiva para no perder su historial)
+app.post('/equipo/:id/ver-como', permiso('staff.gestionar'), (req, res) => {
+  const v = db.prepare('SELECT id, nombre FROM usuarios WHERE id = ? AND espejo_de IS NULL').get(Number(req.params.id));
+  if (!v || v.id === req.usuario.id) return res.redirect('/equipo');
+  req.session.verComo = v.id;
+  registrar('Ver el sistema como otra persona', { usuario_id: req.usuario.id, detalle: v.nombre });
+  res.redirect('/');
+});
+app.post('/ver-como/salir', (req, res) => {
+  const id = req.session.verComo; delete req.session.verComo;
+  res.redirect(id ? `/equipo?editar=${id}#form` : '/');
+});
+
 app.post('/equipo/:id/devolver', permiso('staff.gestionar'), (req, res) => {
   const u = db.prepare('SELECT * FROM usuarios WHERE id = ? AND archivado IS NOT NULL').get(Number(req.params.id));
   if (u) { db.prepare('UPDATE usuarios SET archivado = NULL WHERE id = ?').run(u.id); flash(req, 'ok', `${u.nombre} volvió a la lista (sigue sin acceso hasta que marques "Puede entrar al sistema")`); }

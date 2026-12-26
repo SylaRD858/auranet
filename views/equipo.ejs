@@ -9,7 +9,7 @@
     <td><%= u.rol %><% if (u.pp && !(rol && rol.sistema)) { %><br><small class="ayuda">permisos personalizados (<%= u.pp.length %>)</small><% } %></td>
     <td><small><%= rol && rol.sistema || !u.z || !u.z.length ? 'Todas' : u.z.map(id => (zonas.find(z => z.id === id) || {}).nombre).filter(Boolean).join(', ') %></small></td>
     <td><% const pasado = !u.activo && /·en /.test(u.usuario || ''); %><span class="chip <%= u.activo ? 'activo' : pasado ? 'sim' : 'retirado' %>"><%= u.activo ? 'Activo' : pasado ? 'Pasado a ' + u.usuario.split('·en ').pop() : u.archivado ? 'Quitado' : 'Inactivo' %></span></td>
-    <td class="num" style="white-space:nowrap"><a class="btn peq" href="/equipo/<%= u.id %>/carnet" title="Carnet"><%- icono('IdCard') %>Carnet</a> <a class="btn peq" href="/equipo?editar=<%= u.id %>#form" title="Editar"><%- icono('Pencil') %></a></td></tr>
+    <td class="num" style="white-space:nowrap"><% if (u.id !== usuario.id) { %><form method="post" action="/equipo/<%= u.id %>/ver-como" class="enlinea" style="display:inline"><button class="btn peq" title="Ver el sistema como <%= u.nombre %>: su menú, sus permisos y sus zonas"><%- icono('Eye') %>Ver como</button></form> <% } %><a class="btn peq" href="/equipo/<%= u.id %>/carnet" title="Carnet"><%- icono('IdCard') %>Carnet</a> <a class="btn peq" href="/equipo?editar=<%= u.id %>#form" title="Editar"><%- icono('Pencil') %></a></td></tr>
   <% }) %></tbody></table></div></div>
 <% const e = editar || { activo: 1, z: [], rs: [], pp: null }; %>
 <div class="tarjeta" id="form"><div class="cab"><%- icono(editar ? 'Pencil' : 'UserPlus') %><h2><%= editar ? 'Editar: ' + e.nombre : 'Nuevo miembro del equipo' %></h2></div><div class="cuerpo">

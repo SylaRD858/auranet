@@ -90,4 +90,6 @@
         <% _caidos.forEach(c => { %><div><strong><%= c.etiqueta %> <a href="<%= c.url %>"><%= c.nombre %></a> está <%= c.tipo === 'router' ? 'caído' : 'caída' %></strong> desde <%= horaTxt(c.inicio) %> · hace <span data-desde="<%= c.inicio %>"><%= durTxt(Date.now() / 1000 - c.inicio) %></span><% if (c.ticket_id) { %> · <a href="/tickets/<%= c.ticket_id %>">ver ticket</a><% } %></div><% }) %>
       </div></div>
       <% } %>
+      <% if (typeof usuarioReal !== 'undefined' && usuarioReal) { %><div class="aviso" style="background:#fef3c7;border-color:#f59e0b;color:#78350f;align-items:center;flex-wrap:wrap;gap:8px"><%- icono('Eye') %><div style="flex:1;min-width:200px"><strong>Estás viendo el sistema como <%= usuario.nombre %></strong> (<%= usuario.rol %><%= usuario.permisos_propios ? ', con permisos personalizados' : '' %>). Ves lo mismo que ve esa persona; aquí no se guarda nada.</div>
+        <form method="post" action="/ver-como/salir" style="margin:0"><button class="btn peq prim"><%- icono('LogOut') %>Volver a mi usuario</button></form></div><% } %>
       <% if (flash) { %><div class="aviso <%= flash.tipo %>"><%- icono(flash.tipo === 'ok' ? 'CheckCircle2' : 'AlertCircle') %><div><%= flash.texto %></div></div><% } %>

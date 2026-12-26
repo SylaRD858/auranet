@@ -28,3 +28,9 @@ Todo lo que hace cada quien queda en **Historial**. → [Historial](/ayuda/histo
 ## Contraseñas guardadas
 
 En todo el sistema, cuando una contraseña ya está guardada, su campo muestra ******** para que se vea que hay una. Si guardas sin tocarla, se queda la misma. Para cambiarla, toca el campo y escribe la nueva encima.
+
+## Ver el sistema como otra persona
+
+En **Equipo**, el botón **Ver como** de cada persona te deja mirar el sistema exactamente como lo ve ella: su menú, su página de inicio, sus permisos (también los personalizados) y solo sus zonas. Sirve para revisar qué puede hacer la secretaria o el cobrador.
+
+Mientras estás en ese modo sale un aviso amarillo arriba y **no se guarda nada**: ni pagos ni cambios. Para volver a trabajar toca **Volver a mi usuario**.
