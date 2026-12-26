@@ -100,7 +100,11 @@ function facturaPdf(id) {
     totales(doc, [...imp, ['Total', dinero(f.monto), true], ...(f.pagado ? [['Pagado', dinero(f.pagado)], ['Pendiente', dinero(resta), true]] : [])]);
     if (f.estado === 'pagada') doc.font('Helvetica-Bold').fontSize(14).fillColor('#15803d').text('PAGADA', 48, doc.y - 30, { width: 200 });
     if (f.estado === 'anulada') doc.font('Helvetica-Bold').fontSize(14).fillColor('#b91c1c').text('ANULADA', 48, doc.y - 30, { width: 200 });
-    if (f.saldo_favor > 0.009 && f.estado !== 'anulada') { doc.font('Helvetica').fontSize(9).fillColor('#15803d').text(`Saldo a favor del cliente: ${dinero(f.saldo_favor)} (se usa en sus próximas facturas).`, 48, doc.y, { width: 516 }); doc.moveDown(0.6); }
+    const dp = f.estado === 'anulada' ? 0 : -(db.prepare("SELECT COALESCE(SUM(monto), 0) t FROM cargos WHERE cliente_id = ? AND activo = 1 AND monto < 0 AND tipo = 'una_vez'").get(f.cliente_id).t || 0);
+    if ((f.saldo_favor > 0.009 || dp > 0.009) && f.estado !== 'anulada') {
+      doc.font('Helvetica').fontSize(9).fillColor('#15803d').text([f.saldo_favor > 0.009 && `Saldo a favor del cliente: ${dinero(f.saldo_favor)}.`, dp > 0.009 && `Descuento pendiente: ${dinero(dp)}.`, 'Se usa en sus próximas facturas.'].filter(Boolean).join(' '), 48, doc.y, { width: 516 });
+      doc.moveDown(0.6);
+    }
     if (f.nota) { doc.font('Helvetica').fontSize(9).fillColor('#334155').text('Nota: ' + f.nota, 48, doc.y, { width: 516 }); doc.moveDown(0.6); }
     pie(doc);
   });

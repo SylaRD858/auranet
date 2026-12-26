@@ -4582,7 +4582,9 @@ app.get('/facturas/:id/ver', (req, res) => {
     if (r.host === req.get('host') && !r.pathname.startsWith(`/facturas/${f.id}/`) && r.pathname !== '/login') volverA = r.pathname + r.search;
   } catch { /* sin referencia */ }
   if (/^\/[^/]/.test(String(req.query.volver || ''))) volverA = String(req.query.volver);
-  res.render('factura', { f, limite, fechaPago: `${vy}-${vm}-01`, pagos, propio, muestra: !!req.query.vista, volverA });
+  // Descuentos que todavía le quedan para las próximas facturas (por ejemplo, lo que sobró de un descuento grande)
+  const descPendiente = f.estado === 'anulada' ? 0 : -(db.prepare("SELECT COALESCE(SUM(monto), 0) t FROM cargos WHERE cliente_id = ? AND activo = 1 AND monto < 0 AND tipo = 'una_vez'").get(f.cliente_id).t || 0);
+  res.render('factura', { f, limite, fechaPago: `${vy}-${vm}-01`, pagos, propio, muestra: !!req.query.vista, volverA, descPendiente });
 });
 
 app.post('/facturas/:id/anular', permiso('facturas.anular'), (req, res) => {

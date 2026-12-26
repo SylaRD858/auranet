@@ -127,14 +127,19 @@
     <% if (f.f_itbis) { %><tr><td></td><td class="et">ITBIS</td><td class="v"><%= dinero(f.f_itbis) %></td></tr><% } %>
     <% if (f.f_isc) { %><tr><td></td><td class="et">ISC</td><td class="v"><%= dinero(f.f_isc) %></td></tr><% } %>
     <% if (f.f_otros) { %><tr><td></td><td class="et">OTROS IMPUESTOS</td><td class="v"><%= dinero(f.f_otros) %></td></tr><% } %>
-    <% } else { %><tr><td></td><td class="et">SUBTOTAL</td><td class="v"><%= dinero(f.monto) %></td></tr><% } %>
-    <% if (cfg.fac_mostrar_impuestos === '1' && !extras.length && !f.ncf_tipo) { %><tr><td></td><td class="et">DESCUENTO</td><td class="v"><%= dinero(0) %></td></tr>
+    <% } else { const _ls = f.lineas || [], _sub = _ls.filter(l => l.monto > 0).reduce((t, l) => t + l.monto, 0), _desc = _ls.filter(l => l.monto < 0).reduce((t, l) => t + l.monto, 0); %>
+    <tr><td></td><td class="et">SUBTOTAL</td><td class="v"><%= dinero(_ls.length ? _sub : f.monto) %></td></tr>
+    <% if (_desc < 0) { %><tr><td></td><td class="et">DESCUENTO</td><td class="v">-<%= dinero(-_desc) %></td></tr><% } %>
+    <% if (cfg.fac_mostrar_impuestos === '1' && !f.ncf_tipo) { %><% if (!(_desc < 0)) { %><tr><td></td><td class="et">DESCUENTO</td><td class="v"><%= dinero(0) %></td></tr><% } %>
     <tr><td></td><td class="et">IMPUESTOS 0 %</td><td class="v"><%= dinero(0) %></td></tr><% } %>
+    <% } %>
     <% if (f.pagado > 0 && f.estado !== 'anulada') { %><tr><td></td><td class="et">PAGADO</td><td class="v">-<%= dinero(f.pagado) %></td></tr><% } %>
     <tr class="grand"><td></td><td class="et">TOTAL A PAGAR</td><td class="v"><%= dinero(f.estado === 'anulada' || f.estado === 'financiada' ? 0 : f.monto - f.pagado) %></td></tr>
   </table>
 
-  <% if (f.saldo_favor > 0.009 && f.estado !== 'anulada') { %><div class="chico" style="margin-top:8px">Saldo a favor del cliente: <strong><%= dinero(f.saldo_favor) %></strong> (se usa en sus próximas facturas).</div><% } %>
+  <% const _dp = typeof descPendiente !== 'undefined' ? descPendiente : 0; if ((f.saldo_favor > 0.009 || _dp > 0.009) && f.estado !== 'anulada') { %><div class="chico" style="margin-top:8px">
+    <% if (f.saldo_favor > 0.009) { %>Saldo a favor del cliente: <strong><%= dinero(f.saldo_favor) %></strong>. <% } %>
+    <% if (_dp > 0.009) { %>Descuento pendiente: <strong><%= dinero(_dp) %></strong>. <% } %>Se usa<%= f.saldo_favor > 0.009 && _dp > 0.009 ? 'n' : '' %> en sus próximas facturas.</div><% } %>
   <% if (f.nota) { %><div class="chico" style="margin-top:8px">Nota: <%= f.nota %></div><% } %>
   <% if (pagos.length) { %>
   <div class="chico" style="margin-top:8px">Pagos recibidos: <% pagos.forEach((p, i) => { %><%= i ? ' · ' : '' %><%= fecha(p.fecha) %> <%= dinero(p.monto) %><% }) %></div>
