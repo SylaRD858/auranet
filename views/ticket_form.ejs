@@ -1,6 +1,7 @@
 <%- include('partials/top', { titulo: 'Nuevo ticket' }) %>
 <% if (error) { %><div class="aviso error"><%- icono('AlertCircle') %><div><%= error %></div></div><% } %>
 <form method="post" action="/tickets">
+<% if (typeof volver !== 'undefined' && volver) { %><input type="hidden" name="volver" value="<%= volver %>"><% } %>
 <div class="dos">
   <div class="tarjeta"><div class="cab"><%- icono('User') %><h2>Cliente</h2></div><div class="cuerpo">
     <input type="hidden" name="cliente_id" id="cliente_id" value="<%= c ? c.id : '' %>">

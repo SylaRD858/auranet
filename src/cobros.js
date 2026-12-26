@@ -81,6 +81,20 @@ function porCobrar({ q, zonaId, routerId, soloVencidas, zonasSql = '' } = {}) {
   const prom = new Map(db.prepare("SELECT * FROM promesas WHERE estado = 'activa' AND hasta >= ?").all(hoy()).map((x) => [x.cliente_id, x]));
   return filas.map((x) => ({ ...x, deuda: redondo(x.deuda), promesa: prom.get(x.id) || null }));
 }
+// En la oficina se busca cualquier cliente (deba o no), para cobrar, reportar una avería o ver su servicio
+function buscarClientes({ q, zonaId, zonasSql = '' } = {}) {
+  if (!q) return [];
+  const l = `%${q}%`;
+  const filas = db.prepare(`SELECT c.id, c.codigo, c.nombre, c.telefono, c.direccion, c.sector, c.estado, c.lat, c.lng, c.zona_id, c.saldo_favor, z.nombre zona,
+      COALESCE(SUM(CASE WHEN f.estado = 'pendiente' THEN f.monto - f.pagado END), 0) deuda, COUNT(CASE WHEN f.estado = 'pendiente' THEN 1 END) facturas,
+      MIN(CASE WHEN f.estado = 'pendiente' THEN f.vence END) vence, SUM(CASE WHEN f.estado = 'pendiente' AND f.vence <= ? THEN 1 ELSE 0 END) vencidas
+    FROM clientes c LEFT JOIN facturas f ON f.cliente_id = c.id LEFT JOIN zonas z ON z.id = c.zona_id
+    WHERE c.estado != 'retirado' AND (c.nombre LIKE ? OR c.codigo LIKE ? OR c.direccion LIKE ? OR c.sector LIKE ? OR c.telefono LIKE ? OR c.cedula LIKE ? OR c.pppoe_usuario LIKE ? OR c.ip LIKE ?)
+      ${zonaId ? 'AND c.zona_id = ' + Number(zonaId) : ''} ${zonasSql}
+    GROUP BY c.id ORDER BY deuda DESC, c.nombre LIMIT 100`).all(hoy(), l, l, l, l, l, l, l, l);
+  const prom = new Map(db.prepare("SELECT * FROM promesas WHERE estado = 'activa' AND hasta >= ?").all(hoy()).map((x) => [x.cliente_id, x]));
+  return filas.map((x) => ({ ...x, deuda: redondo(x.deuda), promesa: prom.get(x.id) || null }));
+}
 const promesasActivas = (zonasSql = '') => db.prepare(`SELECT pr.*, c.nombre, c.codigo, c.telefono, c.estado cliente_estado, u.nombre quien FROM promesas pr JOIN clientes c ON c.id = pr.cliente_id
   LEFT JOIN usuarios u ON u.id = pr.usuario_id WHERE pr.estado = 'activa' ${zonasSql} ORDER BY pr.hasta, c.nombre`).all();
 
@@ -137,4 +151,4 @@ function cajasAbiertas() {
     .map((x) => ({ ...x, efectivo: redondo(x.efectivo), total: redondo(x.total) }));
 }
 
-module.exports = { reglas, vencerPromesas, promesaActiva, conPromesa, crearPromesa, anularPromesa, revisarTrasPago, porCobrar, promesasActivas, cajaDe, cerrarCaja, recibirCuadre, cuadres, cajasAbiertas, hoy };
+module.exports = { reglas, vencerPromesas, promesaActiva, conPromesa, crearPromesa, anularPromesa, revisarTrasPago, porCobrar, buscarClientes, promesasActivas, cajaDe, cerrarCaja, recibirCuadre, cuadres, cajasAbiertas, hoy };

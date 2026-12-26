@@ -3,7 +3,7 @@
 <div class="tarjeta"><div class="cuerpo sin tabla-scroll"><table>
   <thead><tr><th>Rol</th><th>Usuarios</th><th>Permisos</th><th></th></tr></thead><tbody>
   <% roles.forEach(r => { %><tr>
-    <td><strong><%= r.nombre %></strong></td><td><%= r.usuarios %></td>
+    <td><strong><%= r.nombre %></strong><% if (r.inicio) { const _i = INICIOS.find(x => x.url === r.inicio); %><br><small class="ayuda">Inicio: <%= _i ? _i.nombre : r.inicio %></small><% } %></td><td><%= r.usuarios %></td>
     <td><small class="ayuda"><%= r.sistema ? 'Todos (no se puede limitar)' : r.lista.length + ' permisos: ' + MODULOS.filter(m => m.permisos.some(p => r.lista.includes(p.clave))).map(m => m.modulo).join(', ') %></small></td>
     <td class="num"><% if (!r.sistema) { %><a class="btn peq" href="/roles?editar=<%= r.id %>#form"><%- icono('Pencil') %>Editar</a><% } %></td></tr>
   <% }) %></tbody></table></div></div>
@@ -11,7 +11,11 @@
 <div class="tarjeta" id="form"><div class="cab"><%- icono(editar ? 'Pencil' : 'Plus') %><h2><%= editar ? 'Editar rol: ' + e.nombre : 'Nuevo rol' %></h2></div><div class="cuerpo">
   <form method="post" action="/roles">
     <% if (editar) { %><input type="hidden" name="id" value="<%= e.id %>"><% } %>
-    <div class="campo" style="max-width:340px;margin-bottom:16px"><label>Nombre del rol</label><input name="nombre" value="<%= e.nombre || '' %>" required placeholder="Cobrador"></div>
+    <div class="campos" style="margin-bottom:16px">
+      <div class="campo" style="max-width:340px"><label>Nombre del rol</label><input name="nombre" value="<%= e.nombre || '' %>" required placeholder="Cobrador"></div>
+      <div class="campo" style="max-width:340px"><label>Página de inicio</label><select name="inicio"><% INICIOS.forEach(x => { %><option value="<%= x.url %>" <%= (e.inicio || '') === x.url ? 'selected' : '' %>><%= x.nombre %></option><% }) %></select>
+        <div class="ayuda">Lo primero que ve al entrar. Si el rol no tiene permiso para esa página, entra a la primera que sí tenga.</div></div>
+    </div>
     <div class="permisos-grid">
     <% MODULOS.forEach(m => { %>
       <fieldset><legend><%= m.modulo %></legend>

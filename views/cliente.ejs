@@ -427,7 +427,7 @@
       <% if (c.estado === 'activo' && puede('clientes.suspender')) { %><form method="post" action="/clientes/<%= c.id %>/suspender" onsubmit="return confirm('¿Suspender a este cliente?<%= conexiones.length ? ' También se suspenden sus ' + conexiones.length + ' conexión(es) adicional(es).' : '' %>')"><button class="btn peq"><%- icono('PowerOff') %>Suspender</button></form><% } %>
       <% if (c.estado === 'suspendido' && puede('clientes.activar')) { %><form method="post" action="/clientes/<%= c.id %>/activar"><button class="btn peq"><%- icono('Power') %>Activar</button></form><% } %>
       <% if (puede('clientes.editar_servicio')) { %><form method="post" action="/clientes/<%= c.id %>/sincronizar"><button class="btn peq" title="Volver a crear su cola o usuario PPPoE en el router"><%- icono('RefreshCw') %>Sincronizar</button></form><% } %>
-      <% if (!router.simulacion) { %><button type="button" class="btn peq prim" id="btn-diag" data-id="<%= c.id %>"><%- icono('Stethoscope') %>Revisar conexión</button><% } %>
+      <% if (!router.simulacion) { %><button type="button" class="btn peq prim" id="btn-diag" data-diag="<%= c.id %>" data-caja="diag"><%- icono('Stethoscope') %>Revisar conexión</button><% } %>
     </div><% } %>
     <div id="diag" hidden style="margin-top:10px"></div>
   </div></div>
@@ -691,31 +691,5 @@ document.querySelectorAll('.busca-ref').forEach((caja) => {
   caja.querySelector('.ref-quitar').onclick = (e) => { e.preventDefault(); ref.value = ''; elegido.hidden = true; buscar.hidden = false; rec.hidden = true; recForm.value = ''; };
 });
 </script>
-<script>
-(() => {
-  const b = document.getElementById('btn-diag'), caja = document.getElementById('diag');
-  if (!b) return;
-  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[x]));
-  b.addEventListener('click', async () => {
-    const txt = b.lastChild.textContent; b.disabled = true; b.lastChild.textContent = 'Revisando… (puede tardar hasta un minuto)';
-    caja.hidden = false; caja.innerHTML = '<div class="ayuda">Preguntando al MikroTik y leyendo la OLT…</div>';
-    try {
-      const r = await (await fetch('/clientes/' + b.dataset.id + '/diagnostico', { method: 'POST' })).json();
-      if (r.error) { caja.innerHTML = '<div class="aviso error"><div>' + esc(r.error) + '</div></div>'; return; }
-      let h = r.conclusion.map(([t, m]) => '<div class="aviso ' + (t === 'ok' ? 'ok' : t === 'error' ? 'error' : 'info') + '" style="margin:0 0 6px"><div>' + esc(m) + '</div></div>').join('');
-      const d = r.mk || {};
-      const filas = [];
-      r.onus.forEach((u) => filas.push(['ONU ' + esc(u.nombre), '<span class="chip ' + u.cal.clase + '">' + esc(u.cal.txt) + '</span> ' + (u.estado === 'en_linea' && u.rx != null ? esc(u.rx) + ' dBm' : '') + (r.leidoOlt ? ' <small class="ayuda">leída ahora</small>' : '')]));
-      if (d.pppoe && d.existe !== undefined) filas.push(['PPPoE', d.conectado ? 'Conectado · ' + esc(d.ip) + ' · ' + esc(d.uptime) : 'Desconectado']);
-      if (d.ping) filas.push(['Ping', d.ping.recibidos ? esc(d.ping.recibidos) + ' de ' + esc(d.ping.enviados) + ' · ' + esc(d.ping.ms) + ' ms (máx ' + esc(d.ping.max) + ' ms)' : 'No responde (0 de ' + esc(d.ping.enviados) + ')']);
-      if (d.equipo || d.ultimoEquipo) filas.push(['Router del cliente (MAC)', '<code>' + esc(d.equipo || d.ultimoEquipo) + '</code>' + (d.equipo ? '' : ' <small class="ayuda">la última vez</small>')]);
-      if (filas.length) h += '<div class="ficha"><dl>' + filas.map(([a, v]) => '<dt>' + a + '</dt><dd>' + v + '</dd>').join('') + '</dl></div>';
-      if (d.registro && d.registro.length) h += '<details style="margin-top:6px"><summary class="ayuda">Registro del MikroTik (' + d.registro.length + ')</summary><div style="font-family:ui-monospace,monospace;font-size:12px;margin-top:4px">' + d.registro.map((l) => esc(l.hora) + ' · ' + esc(l.texto)).join('<br>') + '</div></details>';
-      else if (d.pppoe) h += '<div class="ayuda" style="margin-top:6px">En el registro del MikroTik no hay intentos recientes de este usuario.</div>';
-      caja.innerHTML = h;
-    } catch (e) { caja.innerHTML = '<div class="aviso error"><div>No se pudo revisar: ' + esc(e.message) + '</div></div>'; }
-    finally { b.disabled = false; b.lastChild.textContent = txt; }
-  });
-})();
-</script>
+<script src="/static/diag.js?v=<%= typeof version !== 'undefined' ? version : '' %>"></script>
 <%- include('partials/bottom') %>

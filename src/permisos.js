@@ -131,6 +131,7 @@ const MENU = [
     grupo: 'Finanzas',
     items: [
       { texto: 'Pagos', url: '/pagos', icono: 'Wallet', permiso: 'pagos.ver' },
+      { texto: 'Atención en oficina', url: '/oficina', icono: 'Store', permiso: ['pagos.registrar', 'tickets.crear', 'instalaciones.vender'] },
       { texto: 'Cobros en la calle', url: '/cobros', icono: 'Route', permiso: 'pagos.registrar' },
       { texto: 'Pagos reportados', url: '/pagos/reportados', icono: 'Inbox', permiso: 'pagos.registrar' },
       { texto: 'Sueldos y comisiones', url: '/nomina', icono: 'Coins', permiso: 'nomina.gestionar' },
@@ -183,9 +184,20 @@ function menuPara(permisos) {
 }
 
 // Primera página a la que puede entrar (para que nadie caiga en una página sin acceso).
-function inicioPara(permisos) {
+// Páginas que se pueden poner como inicio de un rol (cobradores, secretarias…)
+const INICIOS = [
+  { url: '', nombre: 'Automático (la primera del menú)' },
+  { url: '/panel', nombre: 'Inicio (resumen)' },
+  { url: '/oficina', nombre: 'Atención en oficina' },
+  { url: '/cobros', nombre: 'Cobros en la calle' },
+  { url: '/tickets', nombre: 'Tickets' },
+  { url: '/instalaciones', nombre: 'Instalaciones' },
+  { url: '/clientes', nombre: 'Clientes' },
+];
+function inicioPara(permisos, preferida) {
   const m = menuPara(permisos);
+  if (preferida && m.some((g) => g.items.some((i) => i.url === preferida))) return preferida; // solo si tiene acceso
   return m.length ? m[0].items[0].url : '/sin-acceso';
 }
 
-module.exports = { MODULOS, TODOS, MENU, menuPara, inicioPara };
+module.exports = { MODULOS, TODOS, MENU, INICIOS, menuPara, inicioPara };

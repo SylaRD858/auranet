@@ -18,7 +18,9 @@ const correo = require('./correo');
 const wa = require('./whatsapp'); require('./wa_gastos'); require('./wa_equipo'); // crean sus tablas al arrancar
 const waQr = require('./whatsapp_qr');
 const AlmacenSesiones = require('./sesiones');
-const { MODULOS, TODOS, menuPara, inicioPara } = require('./permisos');
+const { MODULOS, TODOS, INICIOS, menuPara, inicioPara } = require('./permisos');
+// Página de inicio de cada rol (cobradores a Cobros en la calle, secretarias a Atención en oficina…)
+try { if (!db.prepare('PRAGMA table_info(roles)').all().some((c) => c.name === 'inicio')) db.exec('ALTER TABLE roles ADD COLUMN inicio TEXT'); } catch { /* aún sin tablas */ }
 const sv = require('./servicios');
 const mk = require('./mikrotik');
 const tr = require('./trafico');
@@ -153,7 +155,7 @@ app.use((req, res, next) => {
   res.locals.routersUsuario = null;
 
   if (req.session.staffId) {
-    const u = db.prepare(`SELECT u.*, r.nombre rol, r.permisos rol_permisos, r.sistema FROM usuarios u
+    const u = db.prepare(`SELECT u.*, r.nombre rol, r.permisos rol_permisos, r.sistema, r.inicio rol_inicio FROM usuarios u
       JOIN roles r ON r.id = u.rol_id WHERE u.id = ? AND u.activo = 1`).get(req.session.staffId);
     // al administrador que entró a otra empresa no se le compara: su usuario allá es otro
     const claveCambio = u && req.session.claveH && !req.session.principalId && req.session.claveH !== huellaClave(u.password_hash);
@@ -329,7 +331,7 @@ const conTimeout = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(
 
 // ---------- acceso (un solo login para equipo y clientes) ----------
 app.get('/', (req, res) => {
-  if (req.usuario) return res.redirect(inicioPara(res.locals.permisos));
+  if (req.usuario) return res.redirect(inicioPara(res.locals.permisos, req.usuario.rol_inicio));
   if (req.cliente) return res.redirect('/mi-cuenta');
   res.redirect('/login');
 });
@@ -1664,7 +1666,7 @@ app.get('/pagos/:id/ticket', permiso('pagos.ver'), (req, res) => {
   let prueba = null; if (req.query.vista && req.query.prueba && tiene(req, 'config.gestionar')) { try { prueba = JSON.parse(req.query.prueba); } catch { /* nada */ } }
   const t = ticketDe(Number(req.params.id), prueba);
   if (!t) return res.redirect('/pagos');
-  res.render('ticket_termico', { ...t, vista: !!req.query.vista, volver: req.query.volver === 'cobros' ? '/cobros' : `/pagos/${t.p.id}/recibo` });
+  res.render('ticket_termico', { ...t, vista: !!req.query.vista, volver: req.query.volver === 'cobros' ? '/cobros' : req.query.volver === 'oficina' ? '/oficina' : `/pagos/${t.p.id}/recibo` });
 });
 app.post('/cobros/ticket', permiso('config.gestionar'), (req, res) => {
   const set = db.prepare('INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)');
@@ -1698,25 +1700,42 @@ app.post('/pagos/:id/corregir', permiso('pagos.anular'), (req, res) => {
 });
 
 // ---------- cobros en la calle ----------
-app.get('/cobros', permiso('pagos.registrar'), (req, res) => {
+app.get('/cobros', permiso('pagos.registrar'), (req, res) => pantallaCobros(req, res, 'calle'));
+// Atención en oficina: lo mismo que Cobros en la calle, pero busca cualquier cliente y no tiene llamar, WhatsApp ni ir
+app.get('/oficina', permiso('pagos.registrar', 'tickets.crear', 'instalaciones.vender'), (req, res) => pantallaCobros(req, res, 'oficina'));
+app.get('/oficina/:id/servicio', permiso('clientes.ver'), (req, res) => {
+  const id = Number(req.params.id);
+  if (!zonaOk(req, id)) return res.status(403).send('<div class="aviso error"><div>Ese cliente es de una zona que no tienes asignada</div></div>');
+  const c = db.prepare(`SELECT c.*, p.nombre plan, p.bajada, p.subida, ${PRECIO()} precio, r.nombre router, r.simulacion router_sim, z.nombre zona
+    FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id LEFT JOIN routers r ON r.id = c.router_id LEFT JOIN zonas z ON z.id = c.zona_id WHERE c.id = ?`).get(id);
+  if (!c) return res.status(404).send('<div class="vacio">No encontrado</div>');
+  let enLinea = null;
+  try { enLinea = !!db.prepare(`${tr.sqlConectados()} AND c.id = ?`).get(id); } catch { /* sin datos */ }
+  const onus = tiene(req, 'olt.ver') ? db.prepare("SELECT o.*, t.nombre olt FROM onus o JOIN olts t ON t.id = o.olt_id WHERE o.cliente_id = ? AND o.estado != 'eliminada'").all(id) : [];
+  const antenas = tiene(req, 'antenas.ver') ? db.prepare('SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?').all(id) : [];
+  res.render('partials/oficina_servicio', { layout: false, c, enLinea, onus, antenas, deuda: fac.deuda(id) });
+});
+function pantallaCobros(req, res, modo) {
   try { cob.vencerPromesas(); } catch { /* nada */ }
   const v = req.query.v === 'promesas' ? 'promesas' : 'deben';
   const f = { q: String(req.query.q || '').trim(), zona: Number(req.query.zona) || null, solo: req.query.solo === '1' }; f.todas = !f.solo;
   const zonas = db.prepare(`SELECT id, nombre FROM zonas ${req.zonas ? `WHERE id IN (${req.zonas.join(',')})` : ''} ORDER BY nombre`).all();
-  const lista = v === 'deben' ? cob.porCobrar({ q: f.q, zonaId: f.zona, soloVencidas: !f.todas, zonasSql: zonaSql(req) }) : [];
+  const base = modo === 'oficina' ? '/oficina' : '/cobros';
+  const lista = v !== 'deben' ? [] : modo === 'oficina' && f.q ? cob.buscarClientes({ q: f.q, zonaId: f.zona, zonasSql: zonaSql(req) })
+    : tiene(req, 'pagos.registrar') ? cob.porCobrar({ q: f.q, zonaId: f.zona, soloVencidas: !f.todas, zonasSql: zonaSql(req) }) : [];
   const promesas = cob.promesasActivas(zonaSql(req));
   const ultimo = req.session.ultimoPago ? db.prepare('SELECT pg.*, c.nombre, c.telefono FROM pagos pg JOIN clientes c ON c.id = pg.cliente_id WHERE pg.id = ?').get(req.session.ultimoPago) : null;
   if (ultimo) ultimo.facturas = db.prepare('SELECT f.id, f.numero, f.descripcion FROM pago_factura pf JOIN facturas f ON f.id = pf.factura_id WHERE pf.pago_id = ?').all(ultimo.id);
   const preguntar = ultimo && req.session.preguntarImprimir === ultimo.id; delete req.session.preguntarImprimir;
   delete req.session.ultimoPago;
-  res.render('cobros', { finTabla: fac.tablaRecargos(), titulo: 'Cobros en la calle', preguntar, v, f, zonas, lista, promesas, ultimo, reglas: cob.reglas(), caja: cob.cajaDe(req.usuario.id), hoy: cob.hoy() });
-});
+  res.render('cobros', { finTabla: fac.tablaRecargos(), titulo: modo === 'oficina' ? 'Atención en oficina' : 'Cobros en la calle', modo, base, preguntar, v, f, zonas, lista, promesas, ultimo, reglas: cob.reglas(), caja: cob.cajaDe(req.usuario.id), hoy: cob.hoy() });
+}
 app.post('/cobros/:id/pagar', permiso('pagos.registrar'), async (req, res) => {
   const id = Number(req.params.id);
   try {
     if (!zonaOk(req, id)) throw new Error('Ese cliente no es de tus zonas');
     if (frenarRepetido(req, res, id, req.body.monto)) return;
-    const r = await sv.registrarPago(id, { monto: String(req.body.monto || '').replace(/,/g, ''), metodo: req.body.metodo, referencia: req.body.referencia, nota: 'Cobro en la calle' }, req.usuario.id);
+    const r = await sv.registrarPago(id, { monto: String(req.body.monto || '').replace(/,/g, ''), metodo: req.body.metodo, referencia: req.body.referencia, nota: req.body.modo === 'oficina' ? 'Cobro en oficina' : 'Cobro en la calle' }, req.usuario.id);
     req.session.ultimoPago = r.pago_id; req.session.preguntarImprimir = r.pago_id;
     let txt = `Cobrado. ${r.deuda.n ? 'Todavía debe ' + res.locals.dinero(r.deuda.t) + '.' : 'Quedó al día.'}`;
     if (r.promesa === 'cumplida') txt += ' Su promesa de pago quedó cumplida.';
@@ -2777,7 +2796,7 @@ app.get('/instalaciones', permiso(...PERM_INS), (req, res) => {
     puedeVender: tiene(req, 'instalaciones.vender') || insTodas(req), ...insOpciones() });
 });
 app.get('/instalaciones/nueva', permiso('instalaciones.vender', 'instalaciones.ver'), (req, res) => {
-  res.render('instalacion', { titulo: 'Nueva venta', i: { vendedor_id: req.usuario.id, costo: Number(config().instalacion_costo) || 0 }, volver: req.query.volver === 'cobros' ? 'cobros' : null, nueva: true, error: null, pu: { gestionar: insTodas(req) }, precio: null, ...insOpciones() });
+  res.render('instalacion', { titulo: 'Nueva venta', i: { vendedor_id: req.usuario.id, costo: Number(config().instalacion_costo) || 0 }, volver: ['cobros', 'oficina'].includes(req.query.volver) ? req.query.volver : null, nueva: true, error: null, pu: { gestionar: insTodas(req) }, precio: null, ...insOpciones() });
 });
 app.post('/instalaciones', permiso('instalaciones.vender', 'instalaciones.ver'), (req, res) => {
   const b = { ...req.body };
@@ -2786,9 +2805,9 @@ app.post('/instalaciones', permiso('instalaciones.vender', 'instalaciones.ver'),
     const id = ins.crear(b, req.usuario.id);
     if (ins.obtener(id).estado === 'venta') ins.avisarOficina(id, req.usuario.id);
     flash(req, 'ok', `Venta #${id} registrada${ins.obtener(id).estado === 'agendada' ? ' y agendada (se le avisó al técnico)' : '. La oficina la agenda con un técnico'}`);
-    res.redirect(b.volver === 'cobros' ? '/cobros' : `/instalaciones/${id}`);
+    res.redirect(b.volver === 'cobros' ? '/cobros' : b.volver === 'oficina' ? '/oficina' : `/instalaciones/${id}`);
   } catch (e) {
-    res.render('instalacion', { titulo: 'Nueva venta', i: { ...ins.leer(b), tecnico_id: b.tecnico_id, fecha: b.fecha, hora: b.hora }, volver: b.volver === 'cobros' ? 'cobros' : null, nueva: true, error: e.message, pu: { gestionar: insTodas(req) }, precio: null, ...insOpciones() });
+    res.render('instalacion', { titulo: 'Nueva venta', i: { ...ins.leer(b), tecnico_id: b.tecnico_id, fecha: b.fecha, hora: b.hora }, volver: ['cobros', 'oficina'].includes(b.volver) ? b.volver : null, nueva: true, error: e.message, pu: { gestionar: insTodas(req) }, precio: null, ...insOpciones() });
   }
 });
 app.get('/instalaciones/:id', permiso(...PERM_INS), (req, res) => {
@@ -2860,7 +2879,7 @@ app.get('/tickets/nuevo', permiso('tickets.crear'), (req, res) => {
   const c = req.query.cliente ? db.prepare(`SELECT c.id, c.codigo, c.nombre, c.telefono, c.direccion, c.ip, c.estado, p.nombre plan FROM clientes c LEFT JOIN planes p ON p.id = c.plan_id WHERE c.id = ?`).get(req.query.cliente) : null;
   if (c) c.contactos = db.prepare('SELECT id, nombre, relacion, telefono FROM contactos_cliente WHERE cliente_id = ? AND puede_reportar = 1 ORDER BY nombre').all(c.id);
   if (c && !zonaOk(req, c.id)) return res.status(403).render('403', { mensaje: 'Ese cliente es de una zona que no tienes asignada' });
-  res.render('ticket_form', { c, d: {}, T: tk, equipo: tiene(req, 'tickets.asignar') ? equipoAtiende() : [], error: null, ...opcionesTicket(req) });
+  res.render('ticket_form', { c, d: {}, T: tk, equipo: tiene(req, 'tickets.asignar') ? equipoAtiende() : [], error: null, volver: ['cobros', 'oficina'].includes(req.query.volver) ? req.query.volver : '', ...opcionesTicket(req) });
 });
 // Quién reporta la avería: el titular, un contacto autorizado o otra persona.
 function quienReporta(b) {
@@ -2904,11 +2923,11 @@ app.post('/tickets', permiso('tickets.crear'), (req, res) => {
     if (d.contacto_id && !db.prepare('SELECT 1 FROM contactos_cliente WHERE id = ? AND cliente_id = ?').get(d.contacto_id, d.cliente_id)) d.contacto_id = null;
     const t = tk.crear(d, req.usuario.id);
     flash(req, 'ok', `Ticket ${t.numero} creado${t.asignado ? ' y asignado a ' + t.asignado : '. Se avisó a los técnicos'}`);
-    res.redirect(`/tickets/${t.id}`);
+    res.redirect(req.body.volver === 'cobros' ? '/cobros' : req.body.volver === 'oficina' ? '/oficina' : `/tickets/${t.id}`);
   } catch (e) {
     const c = d.cliente_id ? db.prepare('SELECT c.id, c.codigo, c.nombre, c.telefono, c.direccion, c.ip, c.estado FROM clientes c WHERE id = ?').get(d.cliente_id) : null;
     if (c) c.contactos = db.prepare('SELECT id, nombre, relacion, telefono FROM contactos_cliente WHERE cliente_id = ? AND puede_reportar = 1 ORDER BY nombre').all(c.id);
-    res.render('ticket_form', { c, d, T: tk, equipo: tiene(req, 'tickets.asignar') ? equipoAtiende() : [], error: e.message, ...opcionesTicket(req) });
+    res.render('ticket_form', { c, d, T: tk, equipo: tiene(req, 'tickets.asignar') ? equipoAtiende() : [], volver: ['cobros', 'oficina'].includes(req.body.volver) ? req.body.volver : '', error: e.message, ...opcionesTicket(req) });
   }
 });
 app.get('/tickets/:id', permiso('tickets.ver', 'tickets.atender', 'tickets.crear'), (req, res) => {
@@ -4022,7 +4041,7 @@ app.get('/roles', permiso('roles.gestionar'), (req, res) => {
   const roles = db.prepare(`SELECT r.*, (SELECT COUNT(*) FROM usuarios u WHERE u.rol_id = r.id) usuarios FROM roles r ORDER BY sistema DESC, nombre`).all()
     .map((r) => ({ ...r, lista: permisosDeRol(r) }));
   const editar = req.query.editar ? roles.find((r) => r.id === Number(req.query.editar)) : null;
-  res.render('roles', { roles, editar, MODULOS });
+  res.render('roles', { roles, editar, MODULOS, INICIOS });
 });
 app.post('/roles', permiso('roles.gestionar'), (req, res) => {
   const b = req.body;
@@ -4033,8 +4052,9 @@ app.post('/roles', permiso('roles.gestionar'), (req, res) => {
       if (r.sistema) throw new Error('El rol Administrador siempre tiene todos los permisos');
       db.prepare('UPDATE roles SET nombre=?, permisos=? WHERE id=?').run(b.nombre, JSON.stringify(elegidos), b.id);
     } else {
-      db.prepare('INSERT INTO roles (nombre, permisos) VALUES (?, ?)').run(b.nombre, JSON.stringify(elegidos));
+      b.id = db.prepare('INSERT INTO roles (nombre, permisos) VALUES (?, ?)').run(b.nombre, JSON.stringify(elegidos)).lastInsertRowid;
     }
+    db.prepare('UPDATE roles SET inicio = ? WHERE id = ?').run(INICIOS.some((x) => x.url === b.inicio) && b.inicio ? b.inicio : null, b.id);
     registrar(b.id ? 'Rol editado' : 'Rol creado', { usuario_id: req.usuario.id, detalle: `${b.nombre}: ${elegidos.join(', ')}` });
     flash(req, 'ok', 'Rol guardado');
   } catch (e) {
@@ -4510,7 +4530,7 @@ app.post('/clientes/:id/financiar', permiso('cargos.gestionar', 'pagos.registrar
       flash(req, 'ok', `Se le pidió aprobación a un supervisor: ${cuotas} cuota(s) con ${recargo} % de recargo. Cuando lo apruebe, la deuda queda financiada.`);
     }
   } catch (e) { flash(req, 'error', e.message); }
-  res.redirect(req.body.volver === 'cobros' ? `/cobros#c${c.id}` : `/clientes/${c.id}#financiar`);
+  res.redirect(req.body.volver === 'cobros' ? `/cobros#c${c.id}` : req.body.volver === 'oficina' ? `/oficina?q=${encodeURIComponent(c.codigo || '')}#c${c.id}` : `/clientes/${c.id}#financiar`);
 });
 app.post('/financiar/:id/:accion', permiso('cargos.financiar_aprobar'), (req, res) => {
   const s0 = db.prepare("SELECT * FROM fin_solicitudes WHERE id = ? AND estado = 'pendiente'").get(req.params.id);
