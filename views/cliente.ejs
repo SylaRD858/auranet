@@ -260,12 +260,29 @@
     <% if (puede('facturas.ver') && c.plan_id) { %><a class="btn peq" href="/clientes/<%= c.id %>/factura-previa" target="_blank"><%- icono('Eye') %>Ver cómo sale la factura</a><% } %></div>
     <div class="cuerpo sin tabla-scroll">
     <% if (!facturas.length) { %><div class="vacio">Sin facturas todavía</div><% } else { %>
-    <table><thead><tr><th>Número</th><th>Concepto</th><th>Paga hasta</th><th class="num">Monto</th><th class="num">Debe</th><th>Estado</th></tr></thead><tbody>
+    <table><thead><tr><th>Número</th><th>Concepto</th><th>Paga hasta</th><th class="num">Monto</th><th class="num">Debe</th><th>Estado</th><th></th></tr></thead><tbody>
     <% facturas.forEach(f => { const vencida = f.estado === 'pendiente' && f.vence <= hoy; %>
       <tr style="<%= f.estado === 'anulada' ? 'opacity:.5' : '' %>"><td><a href="/facturas/<%= f.id %>/ver"><%= f.numero %></a></td><td><%= f.descripcion %></td><td><%= fecha(new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA')) %><br><small class="ayuda">corte <%= fecha(f.vence) %></small></td>
       <td class="num"><%= dinero(f.monto) %></td><td class="num"><%= f.estado === 'pendiente' ? dinero(f.monto - f.pagado) : '' %></td>
-      <td><span class="chip <%= f.estado === 'pagada' ? 'activo' : f.estado === 'anulada' || f.estado === 'financiada' ? 'retirado' : vencida ? 'suspendido' : 'atraso' %>"><%= f.estado === 'financiada' ? 'Financiada' : f.estado === 'pagada' ? 'Pagada' : f.estado === 'anulada' ? 'Anulada' : vencida ? 'Vencida' : 'Pendiente' %></span></td></tr>
+      <td><span class="chip <%= f.estado === 'pagada' ? 'activo' : f.estado === 'anulada' || f.estado === 'financiada' ? 'retirado' : vencida ? 'suspendido' : 'atraso' %>"><%= f.estado === 'financiada' ? 'Financiada' : f.estado === 'pagada' ? 'Pagada' : f.estado === 'anulada' ? 'Anulada' : vencida ? 'Vencida' : 'Pendiente' %></span></td><td class="num" style="white-space:nowrap">
+        <% if (f.estado === 'pendiente' && puede('pagos.registrar') && c.estado !== 'retirado') { %><a class="btn peq prim" href="/pagos/nuevo?cliente=<%= c.id %>&factura=<%= f.id %>" title="Cobrar esta factura"><%- icono('Banknote') %>Cobrar</a><% } %>
+        <details class="fac-menu"><summary class="btn peq" title="Más acciones"><%- icono('MoreHorizontal') %></summary><div class="fac-menu-caja">
+          <a href="/facturas/<%= f.id %>/ver"><%- icono('Eye') %>Ver factura</a>
+          <a href="/facturas/<%= f.id %>/ver?imprimir=1"><%- icono('Printer') %>Imprimir</a>
+          <a href="/facturas/<%= f.id %>/ver?wa=1"><%- icono('MessageCircle') %>WhatsApp (imagen)</a>
+          <a href="/facturas/<%= f.id %>/pdf"><%- icono('FileDown') %>Descargar PDF</a>
+          <% if (f.estado !== 'anulada' && puede('facturas.anular')) { %>
+          <button type="button" class="rojo" id="fa<%= f.id %>" onclick="this.hidden=true;document.getElementById('fq<%= f.id %>').hidden=false"><%- icono('Ban') %>Anular factura</button>
+          <form id="fq<%= f.id %>" hidden method="post" action="/facturas/<%= f.id %>/anular" class="pago-anular" style="margin:4px 0 0"><span>¿Anular la factura <strong><%= f.numero %></strong> de <%= dinero(f.monto) %>?<%= f.pagado > 0 ? ' Lo pagado (' + dinero(f.pagado) + ') pasa a su saldo a favor.' : '' %></span>
+            <span style="display:flex;gap:6px"><button class="btn peq prim">Sí, anular</button><button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('fa<%= f.id %>').hidden=false">No</button></span></form><% } %>
+        </div></details>
+      </td></tr>
     <% }) %></tbody></table><% } %>
+    <script>
+      // Un solo menú abierto a la vez; se cierra al tocar fuera
+      document.addEventListener('click', (e) => document.querySelectorAll('details.fac-menu[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; }));
+      document.querySelectorAll('details.fac-menu').forEach((d) => d.addEventListener('toggle', () => { if (d.open) document.querySelectorAll('details.fac-menu[open]').forEach((o) => { if (o !== d) o.open = false; }); }));
+    </script>
   </div></div>
   <% } %>
   <% if (puede('pagos.ver')) { %>

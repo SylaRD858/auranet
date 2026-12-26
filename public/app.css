@@ -618,3 +618,13 @@ button.avatar { border: 0; padding: 0; cursor: pointer; font: inherit; font-weig
 /* Anular / corregir un pago en la misma fila */
 .pago-anular { display: flex; flex-direction: column; gap: 6px; flex-basis: 100%; text-align: left; margin-top: 6px; padding: 8px; border: 1px solid var(--borde, #e5e7eb); border-radius: 8px; background: #fff; white-space: normal; }
 .pago-anular[hidden] { display: none; }
+/* Menú de acciones de cada factura en la ficha */
+.fac-menu { display: inline-block; position: relative; vertical-align: middle; }
+.fac-menu > summary { list-style: none; cursor: pointer; }
+.fac-menu > summary::-webkit-details-marker { display: none; }
+.fac-menu[open] { display: block; margin-top: 6px; }
+.fac-menu-caja { margin-top: 6px; background: #fff; border: 1px solid var(--borde, #e5e7eb); border-radius: 10px; box-shadow: 0 8px 24px rgba(15,23,42,.15); padding: 6px; min-width: 210px; display: grid; gap: 2px; text-align: left; white-space: normal; }
+.fac-menu-caja > a, .fac-menu-caja > button { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; color: inherit; text-decoration: none; background: none; border: 0; font: inherit; cursor: pointer; text-align: left; }
+.fac-menu-caja > a:hover, .fac-menu-caja > button:hover { background: #f1f5f9; }
+.fac-menu-caja > .rojo { color: #b91c1c; }
+.fac-menu-caja svg { width: 16px; height: 16px; flex: none; }

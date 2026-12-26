@@ -31,9 +31,10 @@
     <% const conSaldoSinDeuda = c.saldo_favor > 0.009 && !pendientes.length; %>
     <input type="hidden" name="confirmar_saldo" id="conf-saldo" value="<%= pre.saldoOk ? '1' : '0' %>">
     <input type="hidden" name="cliente_id" value="<%= c.id %>">
+    <% if (facturaSel) { %><input type="hidden" name="factura_id" value="<%= facturaSel.id %>"><% } %>
     <div class="campos">
-      <div class="campo"><label>Monto</label><input type="number" step="0.01" min="0.01" name="monto" id="monto" value="<%= pre.monto || (debe ? debe.toFixed(2) : (c.precio || '')) %>" required>
-        <div class="ayuda">Se aplica a las facturas más viejas primero.</div></div>
+      <div class="campo"><label>Monto</label><input type="number" step="0.01" min="0.01" name="monto" id="monto" value="<%= pre.monto || (facturaSel ? (facturaSel.monto - facturaSel.pagado).toFixed(2) : debe ? debe.toFixed(2) : (c.precio || '')) %>" required>
+        <div class="ayuda"><%= facturaSel ? 'Se aplica primero a la factura ' + facturaSel.numero + '; si sobra, a las demás.' : 'Se aplica a las facturas más viejas primero.' %></div></div>
       <div class="campo"><label>Método</label><select name="metodo"><% [['efectivo','Efectivo'],['transferencia','Transferencia'],['deposito','Depósito'],['tarjeta','Tarjeta']].forEach(([v, t]) => { %><option value="<%= v %>" <%= pre.metodo === v ? 'selected' : '' %>><%= t %></option><% }) %></select></div>
       <div class="campo"><label>Referencia</label><input name="referencia" value="<%= pre.referencia %>" placeholder="No. de transferencia, etc."></div>
       <div class="campo ancho"><label>Nota</label><input name="nota"></div>

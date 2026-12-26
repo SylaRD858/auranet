@@ -182,6 +182,10 @@
   addEventListener('beforeprint', unaHoja); addEventListener('afterprint', ajustar);
   try { matchMedia('print').addEventListener('change', (e) => { if (e.matches) unaHoja(); }); } catch { /* navegador viejo */ }
   window.imprimirHoja = () => { unaHoja(); print(); };
+  // Desde la ficha del cliente: ?imprimir=1 abre el diálogo de imprimir; ?wa=1 prepara la imagen para WhatsApp
+  const _q = new URLSearchParams(location.search);
+  if (_q.get('imprimir') === '1') addEventListener('load', () => setTimeout(() => window.imprimirHoja(), 400));
+  if (_q.get('wa') === '1') addEventListener('load', () => setTimeout(() => { const b = document.getElementById('wa-png'); if (b) b.click(); }, 600));
   // Para la imagen se pone la hoja como en papel (tamaño real) mientras se dibuja, y luego vuelve como estaba
   const imagen = async () => {
     const y = scrollY; scrollTo(0, 0); hoja.style.zoom = ''; hoja.classList.add('capturando');

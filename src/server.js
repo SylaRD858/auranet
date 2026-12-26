@@ -1532,14 +1532,15 @@ app.get('/pagos/nuevo', permiso('pagos.registrar'), (req, res) => {
     WHERE pg.id = ? AND pg.cliente_id = ?`).get(Number(req.query.repetido), c.id) : null;
   const hoyPagos = c ? db.prepare(`SELECT pg.*, u.nombre cobrador FROM pagos pg LEFT JOIN usuarios u ON u.id = pg.usuario_id
     WHERE pg.cliente_id = ? AND pg.anulado = 0 AND date(pg.fecha) = date('now', 'localtime') ORDER BY pg.id DESC`).all(c.id) : [];
-  res.render('pago_form', { c, q, resultados, pendientes, repetido, hoyPagos, pre: { monto: req.query.monto || '', metodo: req.query.metodo || '', referencia: req.query.referencia || '', saldoOk: req.query.saldo_ok === '1' } });
+  const facturaSel = c && req.query.factura ? pendientes.find((x) => x.id === Number(req.query.factura)) || null : null;
+  res.render('pago_form', { c, q, resultados, pendientes, repetido, hoyPagos, facturaSel, pre: { monto: req.query.monto || '', metodo: req.query.metodo || '', referencia: req.query.referencia || '', saldoOk: req.query.saldo_ok === '1' } });
 });
 
 // Si ya se cobró lo mismo a ese cliente hace poco, se pregunta antes de registrarlo otra vez
 // Antes de cobrar: si ya se cobró lo mismo hace poco, o si el cliente no debe nada y tiene saldo a favor, se pregunta primero
 function frenarRepetido(req, res, clienteId, monto) {
   const m = String(monto || '').replace(/,/g, '');
-  const ir = (extra) => { res.redirect(`/pagos/nuevo?${new URLSearchParams({ cliente: clienteId, monto: m, metodo: req.body.metodo || '', referencia: req.body.referencia || '', ...extra })}`); return true; };
+  const ir = (extra) => { res.redirect(`/pagos/nuevo?${new URLSearchParams({ cliente: clienteId, monto: m, metodo: req.body.metodo || '', referencia: req.body.referencia || '', ...(req.body.factura_id ? { factura: req.body.factura_id } : {}), ...extra })}`); return true; };
   if (req.body.confirmar_repetido !== '1') {
     const rep = sv.pagoRepetido(clienteId, m);
     if (rep) return ir({ repetido: rep.id, ...(req.body.confirmar_saldo === '1' ? { saldo_ok: '1' } : {}) });
