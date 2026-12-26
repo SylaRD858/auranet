@@ -419,7 +419,12 @@ app.post('/instalar', (req, res) => {
   req.session.regenerate(() => { req.session.staffId = Number(id); res.redirect('/'); });
 });
 
-app.get('/login', (req, res) => res.render('login', { error: null, usuarioIngresado: '' }));
+app.get('/login', (req, res) => {
+  // Si ya tiene la sesión abierta (por ejemplo, abrió un enlace viejo a esta página), entra directo
+  if (req.usuario) return res.redirect('/');
+  if (req.cliente) return res.redirect('/mi-cuenta');
+  res.render('login', { error: null, usuarioIngresado: '' });
+});
 
 // ---------- Registro web de empresas (WISP/ISP que quieren probar el sistema) ----------
 const registroAbierto = () => (dbPrincipal.prepare("SELECT valor FROM config WHERE clave = 'saas_registro'").get() || {}).valor === '1';
