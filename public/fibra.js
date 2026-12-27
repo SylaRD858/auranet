@@ -97,6 +97,70 @@
     }
     return h + (f > 1 ? '<small class="ayuda">Contando la fibra real (' + metros(c.metros) + '), no solo la línea del mapa (' + metros(m.total) + ')</small>' : '') + '</div>';
   }
+  // Buscar un corte con la OTDR: los km que marca (a mano o leídos de una foto) se ponen sobre el recorrido del cable
+  function puntoEn(pts, d) {
+    let acum = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const t = dist(pts[i - 1], pts[i]);
+      if (acum + t >= d) { const k = t ? (d - acum) / t : 0; return L.latLng(pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * k, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * k); }
+      acum += t;
+    }
+    return L.latLng(pts[pts.length - 1]);
+  }
+  const achicar = (file) => new Promise((ok, mal) => { const im = new Image(); im.onload = () => { const k = Math.min(1, 1800 / Math.max(im.width, im.height)); const cv = document.createElement('canvas'); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); URL.revokeObjectURL(im.src); ok(cv.toDataURL('image/jpeg', 0.88)); }; im.onerror = mal; im.src = URL.createObjectURL(file); });
+  let capaCorte = null;
+  function buscarCorte(c) {
+    if (!c || !c.puntos || c.puntos.length < 2) return;
+    const total = largo(c.puntos), f = c.metros > total * 1.03 ? c.metros / total : 1, real = total * f;
+    const ini = extremo(c.puntos[0]) || 'el inicio', fin = extremo(c.puntos[c.puntos.length - 1]) || 'el final';
+    const esCentral = (pt) => D.elementos.some((x) => x.tipo === 'olt' && dist([x.lat, x.lng], pt) <= 40);
+    const desdeFin = !esCentral(c.puntos[0]) && esCentral(c.puntos[c.puntos.length - 1]);
+    ventana('Buscar corte en ' + esc(c.nombre || 'el cable'), '<div class="ayuda" style="margin-bottom:8px">El cable mide ' + metros(real) + '. Escribe los km que marca la OTDR o sube una foto de su pantalla.</div>'
+      + '<div class="campo"><label>La OTDR está conectada en</label><select id="oc-desde"><option value="0">' + esc(ini) + '</option><option value="1"' + (desdeFin ? ' selected' : '') + '>' + esc(fin) + '</option></select></div>'
+      + '<div class="campo"><label>Foto de la OTDR (opcional)</label><input type="file" id="oc-foto" accept="image/*"><div class="ayuda">El sistema lee la pantalla y busca dónde termina o se corta la fibra.</div></div>'
+      + '<div id="oc-lect"></div>'
+      + '<div class="campo"><label>Distancia del corte (km)</label><input id="oc-km" type="number" inputmode="decimal" step="0.001" min="0" placeholder="Ej.: 1.250"></div>'
+      + '<div class="pie-form" style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button type="button" class="btn prim" id="oc-ir">Marcar en el mapa</button></div>',
+    (f2) => {
+      const lect = $('#oc-lect', f2);
+      $('#oc-foto', f2).onchange = async (ev) => {
+        const file = ev.target.files[0]; if (!file) return;
+        lect.innerHTML = '<div class="ayuda" style="margin:6px 0">Leyendo la foto…</div>'; msg('');
+        try {
+          const r = await post('/fibra/otdr', { foto: await achicar(file) });
+          if (r.error) { lect.innerHTML = ''; return msg(r.error); }
+          if (r.corte_km != null) $('#oc-km', f2).value = r.corte_km;
+          const ev2 = (r.eventos || []).map((e) => '<button type="button" class="btn peq" data-km="' + e.km + '" style="margin:2px">' + e.km.toFixed(3) + ' km' + (e.tipo ? ' · ' + esc(e.tipo) : '') + (e.perdida_db != null ? ' · ' + e.perdida_db + ' dB' : '') + '</button>').join('');
+          lect.innerHTML = '<div style="margin:6px 0;padding:8px;border-radius:8px;background:#eff6ff;border:1px solid #bfdbfe">'
+            + (r.corte_km != null ? '<div><b>' + (r.tipo === 'final' ? 'Final de la fibra' : 'Corte') + ' a ' + r.corte_km.toFixed(3) + ' km</b></div>' : '<div><b>No se ve claro dónde está el corte</b></div>')
+            + (r.nota ? '<div class="ayuda">' + esc(r.nota) + '</div>' : '')
+            + (ev2 ? '<div class="ayuda" style="margin-top:6px">Eventos que se leen (toca uno para usarlo):</div>' + ev2 : '')
+            + '<div class="ayuda" style="margin-top:6px">Revisa que el número sea el de la pantalla antes de salir a buscar.</div></div>';
+          lect.querySelectorAll('[data-km]').forEach((b) => (b.onclick = () => ($('#oc-km', f2).value = b.dataset.km)));
+        } catch (e) { lect.innerHTML = ''; msg('No se pudo leer la foto'); }
+      };
+      $('#oc-ir', f2).onclick = () => {
+        const km = Number(String($('#oc-km', f2).value).replace(',', '.'));
+        if (!(km > 0)) return msg('Escribe los km del corte');
+        const deFin = $('#oc-desde', f2).value === '1', pts = deFin ? c.puntos.slice().reverse() : c.puntos;
+        const d = km * 1000, pasa = d > real + 15, pt = puntoEn(pts, Math.min(d, real) / f), margen = Math.max(25, d * 0.02);
+        const desdeN = deFin ? fin : ini;
+        cerrar();
+        if (capaCorte) capaCorte.remove();
+        capaCorte = L.layerGroup([
+          L.circle(pt, { radius: margen, color: '#dc2626', weight: 1, fillColor: '#dc2626', fillOpacity: 0.12, interactive: false }),
+          L.circleMarker(pt, { radius: 9, color: '#fff', weight: 3, fillColor: '#dc2626', fillOpacity: 1 })
+            .bindPopup('<div class="pop-t">Buscar el corte aquí</div><div>' + km.toFixed(3) + ' km desde ' + esc(desdeN) + '</div><div class="ayuda">Busca unos ' + Math.round(margen) + ' m antes y después (el círculo).</div>'
+              + (pasa ? '<div style="color:#b91c1c">La OTDR marca más que lo que mide este cable (' + metros(real) + '): el corte puede estar en el cable que sigue después de ' + esc(deFin ? ini : fin) + '.</div>' : '')
+              + '<div class="pop-acc"><a class="btn peq" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + pt.lat.toFixed(6) + ',' + pt.lng.toFixed(6) + '">Cómo llegar</a><button type="button" id="oc-quitar">Quitar marca</button></div>'),
+        ]).addTo(mapa);
+        mapa.setView(pt, Math.max(mapa.getZoom(), 17));
+        const m = capaCorte.getLayers()[1]; m.openPopup();
+        setTimeout(() => { const q = document.getElementById('oc-quitar'); if (q) q.onclick = () => { capaCorte.remove(); capaCorte = null; }; }, 50);
+        m.on('popupopen', () => setTimeout(() => { const q = document.getElementById('oc-quitar'); if (q) q.onclick = () => { capaCorte.remove(); capaCorte = null; }; }, 50));
+      };
+    });
+  }
   function popCable(c, ll) {
     const pot = c.hilos_info.filter((h) => h.uso === 'potencia' || potH(c.id, h.n)), p = proyecto(c.proyecto_id), tf = tipoFibra(c);
     return '<div class="pop-t">' + esc(c.nombre || 'Cable') + '</div><div>' + (tf ? esc(tf.nombre) + ' · ' : '') + D.CABLES[c.tipo] + ' · ' + c.hilos + ' hilos · ' + metros(c.metros || 0) + '</div>'
@@ -104,7 +168,7 @@
       + (p ? '<div><small>' + esc(p.nombre) + (p.estado === 'proyecto' ? ' (en diseño)' : '') + '</small></div>' : '')
       + (pot.length ? '<div>Con potencia: ' + pot.map((h) => { const q = potH(c.id, h.n); return bolaHilo(h.n) + ' ' + h.n + (q ? ' <small style="color:' + colorDbm(q.salida) + '">(' + dbm(q.entrada) + ' → ' + dbm(q.salida) + ')</small>' : ''); }).join('<br>') + '</div>' : '<div><small class="ayuda">Ningún hilo marcado con potencia</small></div>')
       + '<div><small>' + c.hilos_info.filter((h) => h.uso === 'libre').length + ' libres</small></div>'
-      + '<div class="pop-acc"><button type="button" data-fx="cable:' + c.id + '">' + (D.puedeEditar ? 'Editar hilos' : 'Ver hilos') + '</button></div>';
+      + '<div class="pop-acc"><button type="button" data-fx="cable:' + c.id + '">' + (D.puedeEditar ? 'Editar hilos' : 'Ver hilos') + '</button><button type="button" data-fx="otdr:' + c.id + '">Buscar corte (OTDR)</button></div>';
   }
   function popElem(e) {
     const p = proyecto(e.proyecto_id), d = e.datos || {}, fus = D.fusiones.filter((f) => f.elemento_id === e.id).length;
@@ -469,6 +533,7 @@
   function accion(fx) {
     const [t, id] = fx.split(':'), n = Number(id); mapa.closePopup();
     if (t === 'cable') editarCable(D.cables.find((c) => c.id === n));
+    if (t === 'otdr') buscarCorte(D.cables.find((c) => c.id === n));
     if (t === 'elem') editarElemento(D.elementos.find((e) => e.id === n));
     if (t === 'mover') { const e = D.elementos.find((x) => x.id === n); ubicarNuevo(e.tipo, e); }
   }
