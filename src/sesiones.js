@@ -12,7 +12,7 @@ class AlmacenSesiones extends session.Store {
     setInterval(() => db.prepare('DELETE FROM sesiones WHERE expira <= ?').run(Date.now()), 60 * 60 * 1000).unref();
   }
   expira(s) {
-    return s && s.cookie && s.cookie.expires ? new Date(s.cookie.expires).getTime() : Date.now() + 12 * 3600 * 1000;
+    return s && s.cookie && s.cookie.expires ? new Date(s.cookie.expires).getTime() : Date.now() + 7 * 24 * 3600 * 1000;
   }
   get(sid, cb) {
     try { const r = this.qGet.get(sid, Date.now()); cb(null, r ? JSON.parse(r.datos) : null); } catch (e) { cb(e); }

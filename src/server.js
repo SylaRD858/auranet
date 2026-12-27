@@ -67,7 +67,7 @@ app.use(session({
   resave: false,
   saveUninitialized: false,
   rolling: true,
-  cookie: { httpOnly: true, sameSite: 'lax', secure: 'auto', maxAge: 1000 * 60 * 60 * 12 },
+  cookie: { httpOnly: true, sameSite: 'lax', secure: 'auto', maxAge: 1000 * 60 * 60 * 24 * 7 }, // 7 días desde el último uso
 }));
 
 // Empresa de esta petición: todo lo que sigue (consultas, configuración, usuario) es de esa empresa.
@@ -509,7 +509,7 @@ app.post('/registro', (req, res) => {
   } catch (e) { res.status(400).render('registro', { cerrado: false, error: e.message, v, listo: null, nuevas: sus.ajustesNuevas() }); }
 });
 
-// «Mantener la sesión en este equipo»: 60 días desde el último uso (si no se marca, 12 horas como siempre).
+// «Mantener la sesión en este equipo»: 60 días desde el último uso (si no se marca, 7 días).
 // Se guarda una huella de la contraseña: si se la cambian al usuario, esas sesiones se cierran solas.
 const huellaClave = (h) => crypto.createHash('sha256').update(String(h || '')).digest('hex').slice(0, 16);
 function recordar(req, hash) {
