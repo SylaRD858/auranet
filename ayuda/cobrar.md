@@ -22,3 +22,7 @@ Después te pregunta **qué imprimir**. → [Qué imprimir al cobrar](/ayuda/que
 > Si estaba **cortado** y con el pago queda al día, se **reconecta solo**.
 
 Para anular un pago mal hecho: en **Pagos**, ábrelo → **Anular**. Hace falta el permiso *Anular pagos*.
+
+## Clientes que deben más de una factura
+
+Si el cliente debe **más de una factura**, no se le puede recibir **menos** de lo que debe en total. Sí puede pagar **de más**: lo que sobra le queda como saldo a favor. Si no puede pagarlo todo, usa **Financiar** para repartir la deuda en cuotas. Quien debe una sola factura sí puede hacer un abono.

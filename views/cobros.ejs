@@ -54,7 +54,8 @@
     <form method="post" action="/cobros/<%= c.id %>/pagar" class="cob-form" data-f="pagar" hidden>
       <input type="hidden" name="modo" value="<%= oficina ? 'oficina' : 'calle' %>">
       <div class="campos" style="grid-template-columns:1fr 1fr">
-        <div class="campo"><label>Monto</label><input name="monto" inputmode="decimal" value="<%= c.deuda > 0 ? c.deuda.toFixed(2) : '' %>" required></div>
+        <div class="campo"><label>Monto</label><input name="monto" type="number" step="0.01" min="<%= c.facturas > 1 ? c.deuda.toFixed(2) : '0.01' %>" inputmode="decimal" value="<%= c.deuda > 0 ? c.deuda.toFixed(2) : '' %>" required>
+          <% if (c.facturas > 1) { %><div class="ayuda" style="color:#b45309">Debe <%= c.facturas %> facturas: no menos de <%= dinero(c.deuda) %> (sí puede pagar de más)</div><% } %></div>
         <div class="campo"><label>Cómo pagó</label><select name="metodo" onchange="this.form.querySelector('.ref').hidden = this.value === 'efectivo'"><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option><option value="deposito">Depósito</option></select></div>
         <div class="campo ref" hidden style="grid-column:1/-1"><label>Referencia</label><input name="referencia" placeholder="Número de la transferencia"></div>
       </div>

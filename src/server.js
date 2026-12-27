@@ -1565,6 +1565,16 @@ app.get('/pagos/nuevo', permiso('pagos.registrar'), (req, res) => {
 
 // Si ya se cobró lo mismo a ese cliente hace poco, se pregunta antes de registrarlo otra vez
 // Antes de cobrar: si ya se cobró lo mismo hace poco, o si el cliente no debe nada y tiene saldo a favor, se pregunta primero
+// Quien debe más de una factura no puede pagar menos de lo que debe (sí puede pagar de más: queda a favor).
+// Si no puede pagarlo todo, se le financia la deuda.
+function frenarMenos(req, res, clienteId, monto, ir) {
+  const d = fac.deuda(clienteId), m = Number(String(monto || '').replace(/,/g, ''));
+  if (d.n <= 1 || !(m < d.t - 0.009)) return false;
+  flash(req, 'error', `Este cliente debe ${d.n} facturas (${dinero(d.t)}): no se le puede recibir menos de eso. Puede pagar de más (le queda a favor). Si no puede pagarlo todo, usa Financiar.`);
+  res.redirect(ir);
+  return true;
+}
+const dinero = (n) => `${config().moneda || 'RD$'} ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 function frenarRepetido(req, res, clienteId, monto) {
   const m = String(monto || '').replace(/,/g, '');
   const ir = (extra) => { res.redirect(`/pagos/nuevo?${new URLSearchParams({ cliente: clienteId, monto: m, metodo: req.body.metodo || '', referencia: req.body.referencia || '', ...(req.body.factura_id ? { factura: req.body.factura_id } : {}), ...extra })}`); return true; };
@@ -1581,6 +1591,7 @@ function frenarRepetido(req, res, clienteId, monto) {
 app.post('/pagos', permiso('pagos.registrar'), async (req, res) => {
   const { cliente_id, monto } = req.body;
   if (!cliente_id || !(Number(monto) > 0)) { flash(req, 'error', 'Indica el cliente y un monto válido'); return volver(req, res, '/pagos/nuevo'); }
+  if (frenarMenos(req, res, Number(cliente_id), monto, `/pagos/nuevo?cliente=${Number(cliente_id)}`)) return;
   if (frenarRepetido(req, res, Number(cliente_id), monto)) return;
   try {
     const r = await sv.registrarPago(Number(cliente_id), req.body, req.usuario.id);
@@ -1772,6 +1783,7 @@ app.post('/cobros/:id/pagar', permiso('pagos.registrar'), async (req, res) => {
   const id = Number(req.params.id);
   try {
     if (!zonaOk(req, id)) throw new Error('Ese cliente no es de tus zonas');
+    if (frenarMenos(req, res, id, req.body.monto, (req.body.modo === 'oficina' ? '/oficina' : '/cobros') + '#c' + id)) return;
     if (frenarRepetido(req, res, id, req.body.monto)) return;
     const r = await sv.registrarPago(id, { monto: String(req.body.monto || '').replace(/,/g, ''), metodo: req.body.metodo, referencia: req.body.referencia, nota: req.body.modo === 'oficina' ? 'Cobro en oficina' : 'Cobro en la calle' }, req.usuario.id);
     req.session.ultimoPago = r.pago_id; req.session.preguntarImprimir = r.pago_id;
