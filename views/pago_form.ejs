@@ -17,7 +17,7 @@
     <strong>Ojo: ya se le registró un pago igual hace poco.</strong> El pago #<%= repetido.id %> de <%= dinero(repetido.monto) %>, a las <%= String(repetido.fecha).slice(11, 16) %><%= repetido.cobrador ? ', por ' + repetido.cobrador : '' %>.
     Si es el mismo cobro, <strong>no lo registres otra vez</strong>: <a href="/pagos/<%= repetido.id %>/recibo">ver ese recibo</a>.</div></div><% } %>
   <% if (c.saldo_favor > 0) { %><div class="aviso ok" style="margin-bottom:14px"><%- icono('PiggyBank') %><div>
-    <strong>Tiene <%= dinero(c.saldo_favor) %> a favor</strong><% if (c.precio > 0) { %> (alcanza para <%= Math.floor(c.saldo_favor / c.precio) || 'menos de 1' %> mensualidad<%= Math.floor(c.saldo_favor / c.precio) === 1 ? '' : 'es' %>)<% } %>.
+    <strong>Tiene <%= dinero(c.saldo_favor) %> adelantado</strong><% if (c.precio > 0) { %> (alcanza para <%= Math.floor(c.saldo_favor / c.precio) || 'menos de 1' %> mensualidad<%= Math.floor(c.saldo_favor / c.precio) === 1 ? '' : 'es' %>)<% } %>.
     Se usa solo en sus próximas facturas: <strong>no hace falta cobrarle</strong> hasta que se acabe.</div></div><% } %>
   <% if (hoyPagos.length && !repetido) { %><div class="aviso" style="margin-bottom:14px"><%- icono('Info') %><div>Hoy ya se le registr<%= hoyPagos.length === 1 ? 'ó un pago' : 'aron ' + hoyPagos.length + ' pagos' %>:
     <%= hoyPagos.map(x => dinero(x.monto) + ' a las ' + String(x.fecha).slice(11, 16) + (x.cobrador ? ' (' + x.cobrador + ')' : '')).join(' · ') %>.</div></div><% } %>
@@ -25,7 +25,7 @@
   <table style="margin-bottom:14px;border:1px solid var(--borde);border-radius:8px"><thead><tr><th>Factura</th><th>Concepto</th><th>Paga hasta</th><th class="num">Debe</th></tr></thead><tbody>
     <% pendientes.forEach(f => { %><tr><td><%= f.numero %></td><td><%= f.descripcion %></td><td><%= fecha(new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA')) %></td><td class="num"><%= dinero(f.monto - f.pagado) %></td></tr><% }) %>
     <tr><td colspan="3"><strong>Total que debe</strong></td><td class="num"><strong><%= dinero(debe) %></strong></td></tr></tbody></table>
-  <% } else { %><div class="aviso" style="margin-bottom:14px"><%- icono('CheckCircle2') %><div><strong>No debe nada.</strong> Lo que pague ahora queda como saldo a favor para sus próximas facturas.</div></div><% } %>
+  <% } else { %><div class="aviso" style="margin-bottom:14px"><%- icono('CheckCircle2') %><div><strong>No debe nada.</strong> Lo que pague ahora queda adelantado para sus próximas facturas.</div></div><% } %>
   <form method="post" action="/pagos" id="f-pago">
     <% if (repetido) { %><input type="hidden" name="confirmar_repetido" value="1"><% } %>
     <% const conSaldoSinDeuda = c.saldo_favor > 0.009 && !pendientes.length; %>
@@ -43,7 +43,7 @@
     <% if (c.estado === 'suspendido' && cfg.reconectar_al_pagar === '1') { %><div class="aviso info" style="margin:16px 0 0"><%- icono('Info') %><div>Si el pago lo pone al día, el servicio se reconecta automáticamente.</div></div><% } %>
     <% if (conSaldoSinDeuda) { %>
     <div class="aviso error" id="preg-saldo" hidden style="margin:14px 0 0"><%- icono('AlertTriangle') %><div>
-      <strong><%= c.nombre %> no debe nada y tiene <%= dinero(c.saldo_favor) %> a favor.</strong> ¿Aun así quieres registrar este pago? Quedará sumado a su saldo a favor.
+      <strong><%= c.nombre %> no debe nada y tiene <%= dinero(c.saldo_favor) %> adelantado.</strong> ¿Aun así quieres registrar este pago? Se suma a lo que tiene adelantado.
       <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn prim peq" id="si-saldo">Sí, registrar el pago</button><a class="btn peq" href="/clientes/<%= c.id %>">No, volver</a></div></div></div>
     <% } %>
     <div class="pie-form"><a class="btn" href="/pagos/nuevo">Cambiar cliente</a><button class="btn prim" id="b-pago"><%- icono('Check') %><%= repetido ? 'Sí, es otro pago' : 'Registrar pago' %></button></div>

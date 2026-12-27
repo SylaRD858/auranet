@@ -1570,7 +1570,7 @@ app.get('/pagos/nuevo', permiso('pagos.registrar'), (req, res) => {
 function frenarMenos(req, res, clienteId, monto, ir) {
   const d = fac.deuda(clienteId), m = Number(String(monto || '').replace(/,/g, ''));
   if (d.n <= 1 || !(m < d.t - 0.009)) return false;
-  flash(req, 'error', `Este cliente debe ${d.n} facturas (${dinero(d.t)}): no se le puede recibir menos de eso. Puede pagar de más (le queda a favor). Si no puede pagarlo todo, usa Financiar.`);
+  flash(req, 'error', `Este cliente debe ${d.n} facturas (${dinero(d.t)}): no se le puede recibir menos de eso. Puede pagar de más (lo que sobre queda adelantado para su próxima factura). Si no puede pagarlo todo, usa Financiar.`);
   res.redirect(ir);
   return true;
 }
@@ -1596,8 +1596,8 @@ app.post('/pagos', permiso('pagos.registrar'), async (req, res) => {
   try {
     const r = await sv.registrarPago(Number(cliente_id), req.body, req.usuario.id);
     let txt = 'Pago registrado.';
-    if (r.aplicadas.length) txt += ` Aplicado a ${r.aplicadas.map((a) => a.numero).join(', ')}.`;
-    if (r.saldo) txt += ` Saldo a favor: ${r.saldo.toFixed(2)}.`;
+    if (r.aplicadas.length) txt += ` Abonado a lo pendiente: ${dinero(r.aplicadas.reduce((t, a) => t + a.monto, 0))} (${r.aplicadas.map((a) => a.numero).join(', ')}).`;
+    if (r.saldo) txt += ` Le queda ${dinero(r.saldo)} adelantado para su próxima factura.`;
     txt += r.deuda.n ? ` Todavía debe ${r.deuda.t.toFixed(2)} (${r.deuda.n} factura/s).` : ' Queda al día.';
     if (r.reconexion) txt += r.reconexion.error ? ` No se pudo reconectar: ${r.reconexion.error}` : ' Servicio reconectado.';
     flash(req, r.reconexion && r.reconexion.error ? 'error' : 'ok', txt);
@@ -1677,7 +1677,7 @@ function ticketDe(pagoId, prueba) {
   L.push([raya, '']);
   if (V.detalle) for (const a of aplicadas) L.push([fila(String(a.descripcion || a.numero).replace(/^Internet /, ''), m(a.monto)), '']);
   const resto = p.monto - aplicadas.reduce((t, a) => t + a.monto, 0);
-  if (V.detalle && resto > 0.009 && !p.anulado) L.push([fila('Saldo a favor', m(resto)), '']);
+  if (V.detalle && resto > 0.009 && !p.anulado) L.push([fila('Adelanto prox. factura', m(resto)), '']);
   if (V.metodo) L.push([fila('Metodo', p.metodo), '']);
   if (V.referencia && p.referencia) L.push([fila('Ref.', p.referencia), '']);
   if (V.detalle || V.metodo || (V.referencia && p.referencia)) L.push([raya, '']);
@@ -1720,7 +1720,7 @@ app.post('/pagos/:id/anular', permiso('pagos.anular'), (req, res) => {
   try {
     const p = sv.anularPago(Number(req.params.id), req.usuario.id, req.body.motivo);
     const c = db.prepare('SELECT saldo_favor FROM clientes WHERE id = ?').get(p.cliente_id);
-    flash(req, 'ok', `Pago #${p.id} de ${res.locals.dinero(p.monto)} anulado.${c && c.saldo_favor > 0 ? ` Saldo a favor ahora: ${res.locals.dinero(c.saldo_favor)}.` : ''}`);
+    flash(req, 'ok', `Pago #${p.id} de ${res.locals.dinero(p.monto)} anulado.${c && c.saldo_favor > 0 ? ` Adelanto ahora: ${res.locals.dinero(c.saldo_favor)}.` : ''}`);
   } catch (e) { flash(req, 'error', e.message); }
   volver(req, res, '/pagos');
 });
@@ -1938,7 +1938,7 @@ app.post('/finanzas/facturas/:id/estado', permiso('finanzas.reportes'), async (r
       if (!tiene(req, 'facturas.anular')) throw new Error('No tienes permiso para anular facturas');
       fac.anularFactura(f.id);
       registrar('Factura anulada', { cliente_id: f.cliente_id, usuario_id: req.usuario.id, detalle: `${f.numero} (desde Finanzas)${f.pagado ? ' · lo pagado pasó a saldo a favor' : ''}` });
-      flash(req, 'ok', `${f.numero} anulada.${f.pagado ? ' Lo que había pagado quedó como saldo a favor.' : ''}`);
+      flash(req, 'ok', `${f.numero} anulada.${f.pagado ? ' Lo que había pagado quedó adelantado para su próxima factura.' : ''}`);
     } else if (acc === 'reactivar') {
       if (!tiene(req, 'facturas.anular')) throw new Error('No tienes permiso para cambiar facturas anuladas');
       fin.reactivarFactura(f.id);

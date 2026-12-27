@@ -4,7 +4,7 @@
 <button type="button" class="btn peq" title="Corregir método o referencia" onclick="const d=document.getElementById('pc<%= p.id %>');d.hidden=!d.hidden"><%- icono('Pencil') %></button>
 <span id="pa<%= p.id %>"><button type="button" class="btn peq rojo" title="Anular" onclick="this.parentNode.hidden=true;document.getElementById('pq<%= p.id %>').hidden=false"><%- icono('Ban') %></button></span>
 <form id="pq<%= p.id %>" hidden method="post" action="/pagos/<%= p.id %>/anular" class="pago-anular">
-  <span>¿Anular el pago de <strong><%= dinero(p.monto) %></strong>? Se le quita a sus facturas o a su saldo a favor.</span>
+  <span>¿Anular el pago de <strong><%= dinero(p.monto) %></strong>? Se le quita a lo que abonó o a su adelanto.</span>
   <input name="motivo" placeholder="Motivo (ej.: registrado dos veces)" maxlength="120">
   <span style="display:flex;gap:6px"><button class="btn peq prim">Sí, anular</button><button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('pa<%= p.id %>').hidden=false">No</button></span>
 </form>

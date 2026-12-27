@@ -4,8 +4,8 @@
 <% if (puede('clientes.ver')) { %><a class="btn" href="/clientes/<%= p.cliente_id %>">Ver cliente</a><% } %></div>
 <% if (nuevo) { %><div class="aviso ok no-imprimir" style="max-width:520px;margin:0 auto 12px"><%- icono('CheckCircle2') %><div>
   <strong>Pago de <%= dinero(p.monto) %> registrado</strong> (recibo #<%= p.id %>).
-  <%= aplicadas.length ? 'Se aplicó a ' + aplicadas.map(a => a.numero).join(', ') + '.' : 'No debía nada: quedó como saldo a favor.' %>
-  <% if (saldo > 0) { %>Ahora tiene <strong><%= dinero(saldo) %></strong> a favor.<% } %>
+  <%= aplicadas.length ? 'Abonado a lo pendiente: ' + dinero(aplicadas.reduce((t, a) => t + a.monto, 0)) + ' (' + aplicadas.map(a => a.numero).join(', ') + ').' : 'No debía nada: quedó adelantado para su próxima factura.' %>
+  <% if (saldo > 0) { %>Tiene <strong><%= dinero(saldo) %></strong> adelantado para su próxima factura.<% } %>
   <%= deuda.n ? 'Todavía debe ' + dinero(deuda.t) + '.' : 'Queda al día.' %></div></div><% } %>
 <div class="recibo">
   <h2><%= cfg.nombre_empresa %></h2>
@@ -18,7 +18,7 @@
   <div class="fila"><span>Plan</span><span><%= p.plan || '—' %></span></div>
   <hr>
   <% aplicadas.forEach(a => { %><div class="fila"><span><%= a.numero %> <%= a.descripcion.replace(/^Internet /, '') %></span><span><%= dinero(a.monto) %></span></div><% }) %>
-  <% const resto = p.monto - aplicadas.reduce((t, a) => t + a.monto, 0); if (resto > 0.009 && !p.anulado) { %><div class="fila"><span>A favor</span><span><%= dinero(resto) %></span></div><% } %>
+  <% const resto = p.monto - aplicadas.reduce((t, a) => t + a.monto, 0); if (resto > 0.009 && !p.anulado) { %><div class="fila"><span>Adelanto (próxima factura)</span><span><%= dinero(resto) %></span></div><% } %>
   <% if (p.meses) { %><div class="fila"><span>Meses</span><span><%= p.meses %></span></div><% } %>
   <div class="fila"><span>Método</span><span><%= p.metodo %></span></div>
   <% if (p.referencia) { %><div class="fila"><span>Referencia</span><span><%= p.referencia %></span></div><% } %>

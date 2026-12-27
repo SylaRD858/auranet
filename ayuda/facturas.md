@@ -18,4 +18,4 @@ Para cobrar algo que no es la mensualidad (instalación, un router, cable, una v
 ## Cambiar el estado
 En **Finanzas**, en **Facturas y pagos del mes**, toca el estado de una factura para **marcarla pagada**, **volverla a pendiente** (anula su pago) o **anularla**. → [Finanzas](/ayuda/finanzas)
 
-> Anular una factura que ya tenía algo pagado deja ese dinero como **saldo a favor** del cliente.
+> Anular una factura que ya tenía algo pagado deja ese dinero como **adelanto** del cliente.

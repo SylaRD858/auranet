@@ -39,7 +39,7 @@
           <span id="l-desc" hidden>Descuento</span><b id="t-desc" hidden></b>
           <span id="l-itb" hidden>ITBIS 18 %</span><b id="t-itb" hidden></b>
           <span class="grande">Total</span><span class="grande" id="t-tot">RD$ 0</span>
-          <% if (c.saldo_favor > 0) { %><span class="ayuda" style="grid-column:1/-1">Tiene RD$ <%= Number(c.saldo_favor).toLocaleString('es-DO') %> a favor: se le descuenta de esta factura.</span><% } %>
+          <% if (c.saldo_favor > 0) { %><span class="ayuda" style="grid-column:1/-1">Tiene RD$ <%= Number(c.saldo_favor).toLocaleString('es-DO') %> adelantado: se le descuenta de esta factura.</span><% } %>
         </div>
       </div>
     </div>

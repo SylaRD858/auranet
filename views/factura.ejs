@@ -138,7 +138,7 @@
   </table>
 
   <% const _dp = typeof descPendiente !== 'undefined' ? descPendiente : 0; if ((f.saldo_favor > 0.009 || _dp > 0.009) && f.estado !== 'anulada') { %><div class="chico" style="margin-top:8px">
-    <% if (f.saldo_favor > 0.009) { %>Saldo a favor del cliente: <strong><%= dinero(f.saldo_favor) %></strong>. <% } %>
+    <% if (f.saldo_favor > 0.009) { %>Adelanto del cliente para la próxima factura: <strong><%= dinero(f.saldo_favor) %></strong>. <% } %>
     <% if (_dp > 0.009) { %>Descuento pendiente: <strong><%= dinero(_dp) %></strong>. <% } %>Se usa<%= f.saldo_favor > 0.009 && _dp > 0.009 ? 'n' : '' %> en sus próximas facturas.</div><% } %>
   <% if (f.nota) { %><div class="chico" style="margin-top:8px">Nota: <%= f.nota %></div><% } %>
   <% if (pagos.length) { %>

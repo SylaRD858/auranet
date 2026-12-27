@@ -31,7 +31,7 @@
       <div><a href="/clientes/<%= c.id %>"><strong><%= c.nombre %></strong></a> <small class="ayuda"><%= c.codigo %></small>
         <div class="ayuda"><%= [c.sector, c.direccion].filter(Boolean).join(' · ') || c.zona || '' %></div></div>
       <% if (c.deuda > 0) { %><div class="cob-deuda"><strong><%= dinero(c.deuda) %></strong><small><%= c.facturas %> factura<%= c.facturas === 1 ? '' : 's' %><%= c.vencidas ? ' · vence ' + fch(c.vence) : '' %></small></div>
-      <% } else { %><div class="cob-deuda"><strong style="color:#15803d">Al día</strong><small><%= c.saldo_favor > 0 ? dinero(c.saldo_favor) + ' a favor' : 'No debe' %></small></div><% } %>
+      <% } else { %><div class="cob-deuda"><strong style="color:#15803d">Al día</strong><small><%= c.saldo_favor > 0 ? dinero(c.saldo_favor) + ' adelantado' : 'No debe' %></small></div><% } %>
     </div>
     <div class="cob-chips">
       <span class="chip <%= c.estado === 'activo' ? 'activo' : 'suspendido' %>"><%= c.estado === 'activo' ? 'Activo' : 'Suspendido' %></span>

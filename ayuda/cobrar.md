@@ -13,7 +13,7 @@ Ve a **Pagos → Registrar pago**, o toca **Cobrar** en la ficha del cliente.
 ![Cobrar en la oficina](/static/ayuda/img/cobrar.jpg)
 
 1. **Busca** al cliente y toca **Cobrar**.
-2. El **monto** viene con lo que debe. Si paga una parte, se aplica a la factura más vieja. Si paga de más, queda como **saldo a favor**.
+2. El **monto** viene con lo que debe. Si paga una parte, se aplica a la factura más vieja. Si paga de más, queda como **adelanto**.
 3. Elige **cómo pagó** y, si es transferencia, la **referencia**.
 4. Toca **Registrar pago**.
 
@@ -25,4 +25,9 @@ Para anular un pago mal hecho: en **Pagos**, ábrelo → **Anular**. Hace falta 
 
 ## Clientes que deben más de una factura
 
-Si el cliente debe **más de una factura**, no se le puede recibir **menos** de lo que debe en total. Sí puede pagar **de más**: lo que sobra le queda como saldo a favor. Si no puede pagarlo todo, usa **Financiar** para repartir la deuda en cuotas. Quien debe una sola factura sí puede hacer un abono.
+Si el cliente debe **más de una factura**, no se le puede recibir **menos** de lo que debe en total. Sí puede pagar **de más**: lo que sobra le queda como adelanto. Si no puede pagarlo todo, usa **Financiar** para repartir la deuda en cuotas. Quien debe una sola factura sí puede hacer un abono.
+
+## Cómo sale el pago en el recibo
+
+- **Abonado a lo pendiente**: lo que se usó para pagar las facturas que debía.
+- **Adelanto para la próxima factura**: lo que sobró. Se rebaja solo de su próxima factura.

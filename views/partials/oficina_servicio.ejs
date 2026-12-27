@@ -4,7 +4,7 @@
   <dt>Estado</dt><dd><span class="chip <%= c.estado === 'activo' ? 'activo' : 'suspendido' %>"><%= c.estado === 'activo' ? 'Activo' : c.estado === 'suspendido' ? 'Suspendido' : c.estado %></span>
     <% if (enLinea === true) { %> <span class="chip activo">En línea</span><% } else if (enLinea === false) { %> <span class="chip suspendido">Desconectado</span><% } %></dd>
   <dt>Plan</dt><dd><%= c.plan || '—' %><% if (c.bajada) { %> <small class="ayuda">(<%= vel(c.bajada) %>/<%= vel(c.subida) %>)</small><% } %> · <%= dinero(c.precio || 0) %></dd>
-  <dt>Debe</dt><dd><%= deuda.n ? dinero(deuda.t) + ' (' + deuda.n + ' factura' + (deuda.n === 1 ? '' : 's') + ')' : 'Al día' %><%= c.saldo_favor > 0 ? ' · ' + dinero(c.saldo_favor) + ' a favor' : '' %></dd>
+  <dt>Debe</dt><dd><%= deuda.n ? dinero(deuda.t) + ' (' + deuda.n + ' factura' + (deuda.n === 1 ? '' : 's') + ')' : 'Al día' %><%= c.saldo_favor > 0 ? ' · ' + dinero(c.saldo_favor) + ' adelantado' : '' %></dd>
   <dt>Conexión</dt><dd><%= c.conexion === 'cola' ? 'IP fija' : 'PPPoE' %><%= c.pppoe_usuario ? ' · ' + c.pppoe_usuario : '' %></dd>
   <% if (c.ip) { %><dt>IP</dt><dd><code><%= c.ip %></code></dd><% } %>
   <dt>Router</dt><dd><%= c.router || '—' %><%= c.zona ? ' · ' + c.zona : '' %></dd>

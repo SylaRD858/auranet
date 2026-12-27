@@ -143,7 +143,7 @@ async function confirmacion(chat, u, texto) {
   avisarDueno(`registró por WhatsApp ${dinero(d.monto)} a ${d.nombre} (${d.codigo}) · ${d.detalle}`.replace(/^/, u.nombre + ' '), chat.id);
   let t = `✅ Registrado: ${dinero(d.monto)} a ${d.nombre} (${d.codigo}).`;
   if (r.aplicadas.length) t += ` Se aplicó a ${r.aplicadas.map((x) => x.numero).join(', ')}.`;
-  if (r.saldo) t += ` Le queda ${dinero(r.saldo)} de saldo a favor para las próximas facturas.`;
+  if (r.saldo) t += ` Le queda ${dinero(r.saldo)} adelantado para su próxima factura.`;
   t += r.deuda.n ? ` Todavía debe ${dinero(r.deuda.t)}.` : ' Queda al día.';
   return t;
 }

@@ -11,7 +11,7 @@ Es como **Cobros en la calle**, pero para la oficina. Está en **Finanzas → At
 **Al entrar** salen los clientes que deben. En el buscador puedes encontrar a **cualquier cliente**, aunque esté al día, por nombre, código, cédula, teléfono, usuario PPPoE o IP.
 
 **En cada cliente:**
-- **Cobrar**: el pago se guarda ahí mismo. Si no debe y tiene saldo a favor, el sistema pregunta antes de guardar.
+- **Cobrar**: el pago se guarda ahí mismo. Si no debe y tiene adelanto, el sistema pregunta antes de guardar.
 - **Promesa** y **Financiar**: solo salen si el cliente debe.
 - **Reportar avería**: abre el ticket ya con el cliente puesto y, al guardarlo, vuelve a esta página.
 - **Servicio**: muestra ahí mismo el plan, si está en línea, el usuario PPPoE, la IP, el router, la señal de la ONU o de la antena, y el botón **Revisar conexión**.

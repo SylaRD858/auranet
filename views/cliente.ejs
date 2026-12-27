@@ -198,7 +198,7 @@
   <% if (puede('cargos.gestionar') || cargos.length) { %>
   <div class="tarjeta" id="cargos"><div class="cab"><%- icono('Receipt') %><h2>Cargos extra y descuentos<%= cargos.length ? ' (' + cargos.length + ')' : '' %></h2></div><div class="cuerpo">
     <% if (c.saldo_favor > 0) { %><div class="cargo-item" style="background:#f0fdf4;border-radius:8px;padding:8px 10px">
-      <div><strong>Saldo a favor acumulado</strong><br><small class="ayuda">De pagos de más. Se usa solo en sus próximas facturas<%= c.precio > 0 ? ' (alcanza para ' + (Math.floor(c.saldo_favor / c.precio) || 'menos de 1') + ' mensualidad' + (Math.floor(c.saldo_favor / c.precio) === 1 ? '' : 'es') + ')' : '' %>.</small></div>
+      <div><strong>Adelanto para próximas facturas</strong><br><small class="ayuda">De pagos de más. Se usa solo en sus próximas facturas<%= c.precio > 0 ? ' (alcanza para ' + (Math.floor(c.saldo_favor / c.precio) || 'menos de 1') + ' mensualidad' + (Math.floor(c.saldo_favor / c.precio) === 1 ? '' : 'es') + ')' : '' %>.</small></div>
       <div class="cargo-monto desc"><%= dinero(c.saldo_favor) %></div></div><% } %>
     <% if (!cargos.length && !(c.saldo_favor > 0)) { %><p class="ayuda" style="margin:0 0 8px">Nada extra: la factura lleva solo su internet<%= conexiones.length ? ' y sus conexiones' : '' %>.</p><% } %>
     <% cargos.forEach(k => { %><div class="cargo-item">
@@ -273,7 +273,7 @@
           <a href="/facturas/<%= f.id %>/pdf"><%- icono('FileDown') %>Descargar PDF</a>
           <% if (f.estado !== 'anulada' && puede('facturas.anular')) { %>
           <button type="button" class="rojo" id="fa<%= f.id %>" onclick="this.hidden=true;document.getElementById('fq<%= f.id %>').hidden=false"><%- icono('Ban') %>Anular factura</button>
-          <form id="fq<%= f.id %>" hidden method="post" action="/facturas/<%= f.id %>/anular" class="pago-anular" style="margin:4px 0 0"><span>¿Anular la factura <strong><%= f.numero %></strong> de <%= dinero(f.monto) %>?<%= f.pagado > 0 ? ' Lo pagado (' + dinero(f.pagado) + ') pasa a su saldo a favor.' : '' %></span>
+          <form id="fq<%= f.id %>" hidden method="post" action="/facturas/<%= f.id %>/anular" class="pago-anular" style="margin:4px 0 0"><span>¿Anular la factura <strong><%= f.numero %></strong> de <%= dinero(f.monto) %>?<%= f.pagado > 0 ? ' Lo pagado (' + dinero(f.pagado) + ') queda adelantado para su próxima factura.' : '' %></span>
             <span style="display:flex;gap:6px"><button class="btn peq prim">Sí, anular</button><button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('fa<%= f.id %>').hidden=false">No</button></span></form><% } %>
         </div></details>
       </td></tr>
@@ -331,7 +331,7 @@
     <dt>Facturación</dt><dd><%= metodo.nombre %> <small class="ayuda">(<%= metodoPropio ? 'propia' : 'de su zona' %>)</small><br>
       <small class="ayuda"><%= metodo.modalidad === 'pospago' ? 'Pospago' : 'Prepago' %> · factura el día <%= metodo.dia_factura %> · suspende el día <%= metodo.dia_corte %> con <%= metodo.facturas_corte %> factura<%= metodo.facturas_corte > 1 ? 's' : '' %></small></dd>
     <dt>Debe</dt><dd><%= deuda.n ? dinero(deuda.t) + ' (' + deuda.n + ' factura' + (deuda.n > 1 ? 's' : '') + ')' : 'Al día' %></dd>
-    <% if (c.saldo_favor > 0) { %><dt>Saldo a favor</dt><dd><%= dinero(c.saldo_favor) %></dd><% } %>
+    <% if (c.saldo_favor > 0) { %><dt>Adelanto</dt><dd><%= dinero(c.saldo_favor) %></dd><% } %>
     <dt>Router</dt><dd><%= c.router || '—' %></dd>
     <% const esCola = c.conexion ? c.conexion === 'cola' : !c.pppoe_usuario; const am = c.mac && esCola ? (router && router.amarre) || 'ninguno' : 'ninguno'; %>
     <dt>Conexión</dt><dd><%= esCola ? 'IP fija con cola simple' : 'PPPoE' %></dd>
