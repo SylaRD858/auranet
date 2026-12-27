@@ -38,6 +38,14 @@
 
 <div class="<%= editar ? 'tres' : '' %>">
 <% if (olts.length) { %>
+<% if (sinOnu && sinOnu.length) { %>
+<div class="tarjeta" id="sin-onu"><div class="cab"><%- icono('AlertTriangle') %><h2>Clientes de fibra sin ONU (<%= sinOnu.length %>)</h2></div><div class="cuerpo">
+  <p class="ayuda" style="margin:0 0 8px">Están puestos como fibra pero no tienen su ONU vinculada. Entra a su ficha → Editar → Buscar la ONU en la OLT.</p>
+  <% sinOnu.forEach(c => { %><div style="display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-top:1px solid var(--borde)">
+    <div><a href="/clientes/<%= c.id %>"><strong><%= c.nombre %></strong></a> <small class="ayuda"><%= c.codigo %><%= c.router ? ' · ' + c.router : '' %><%= c.pppoe_usuario ? ' · PPPoE ' + c.pppoe_usuario : '' %></small></div>
+    <a class="btn peq" href="/clientes/<%= c.id %>/editar#eq-onu"><%- icono('Link') %>Vincular</a></div><% }) %>
+</div></div>
+<% } %>
 <div class="tarjeta"><div class="cab"><%- icono('Cable') %><h2>ONU</h2>
   <form method="get" style="margin-left:auto;display:flex;gap:6px"><input type="hidden" name="filtro" value="<%= filtro %>"><input name="q" value="<%= q %>" placeholder="Buscar nombre, MAC o cliente" style="width:220px"></form></div>
   <div class="cuerpo" style="padding-bottom:0"><div class="filtros" style="margin:0 0 10px">

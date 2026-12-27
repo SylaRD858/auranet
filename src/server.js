@@ -959,6 +959,14 @@ function avisoRango(d) {
   return r && r.rango_ip && !ips.contiene(r.rango_ip, d.ip) ? `. Ojo: la IP ${d.ip} no está en el rango de ${r.nombre} (${r.rango_ip})` : '';
 }
 
+// Un cliente de fibra no se guarda sin su ONU (si hay OLT en el sistema). La ONU sale en la OLT apenas se conecta
+// a la fibra, aunque todavía no tenga el PPPoE puesto: se conecta, se elige aquí, se guarda y luego se le pone el PPPoE.
+function faltaOnu(d, clienteId, onuElegida) {
+  if (d.equipo_tipo !== 'onu' || onuElegida) return null;
+  if (!db.prepare('SELECT 1 FROM olts LIMIT 1').get()) return null;
+  if (clienteId && db.prepare("SELECT 1 FROM onus WHERE cliente_id = ? AND estado != 'eliminada'").get(clienteId)) return null;
+  return 'Falta su ONU: conéctala a la fibra (sale en la OLT aunque todavía no tenga el PPPoE puesto), toca "Buscar la ONU en la OLT", elígela y guarda. Después le pones el PPPoE a la ONU.';
+}
 app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
   const d = leerCliente(req.body);
   if (!d.nombre) return res.render('cliente_form', { c: d, ...opcionesForm(), error: 'El nombre es obligatorio' });
@@ -966,6 +974,8 @@ app.post('/clientes', permiso('clientes.crear'), async (req, res) => {
   const onuElegida = Number(req.body.onu_id) || null;
   const errIp = validarIp(d, null, null, { usuarioExistente }) || (req.zonas && !req.zonas.includes(d.zona_id) ? 'Elige una de tus zonas' : null);
   if (errIp) return res.render('cliente_form', { c: { ...d, pppoe_existente: usuarioExistente }, ...opcionesForm(), error: errIp });
+  const errOnu = faltaOnu(d, null, onuElegida);
+  if (errOnu) return res.render('cliente_form', { c: { ...d, pppoe_existente: usuarioExistente }, ...opcionesForm(), error: errOnu });
   if (!d.router_id && d.zona_id) d.router_id = (db.prepare('SELECT router_id FROM zonas WHERE id = ?').get(d.zona_id) || {}).router_id || null;
   const sig = (db.prepare('SELECT MAX(id) m FROM clientes').get().m || 0) + 1;
   d.codigo = `C${String(sig).padStart(4, '0')}`;
@@ -1276,7 +1286,8 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
   if (!tiene(req, 'clientes.ver_pppoe') && !d.pppoe_password) d.pppoe_password = antes.pppoe_password;
   if (!tiene(req, 'clientes.ver_pppoe') && !d.wifi_clave) d.wifi_clave = antes.wifi_clave;
   if (!d.nombre) return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: 'El nombre es obligatorio' });
-  const errIp = validarIp(d, id, antes) || (req.zonas && !req.zonas.includes(d.zona_id) ? 'Elige una de tus zonas' : null);
+  const errIp = validarIp(d, id, antes) || (req.zonas && !req.zonas.includes(d.zona_id) ? 'Elige una de tus zonas' : null)
+    || (tiene(req, 'clientes.editar_servicio') && 'plan_id' in req.body ? faltaOnu(d, id, Number(req.body.onu_id) || null) : null);
   if (errIp) return res.render('cliente_form', { c: { ...d, id }, ...opcionesForm(), error: errIp });
   try {
     db.prepare(`UPDATE clientes SET nombre=@nombre, cedula=@cedula, telefono=@telefono, telefono2=@telefono2, email=@email, referencia=@referencia, sector=@sector, gratis=@gratis, equipo_tipo=@equipo_tipo, equipo_nombre=@equipo_nombre, direccion=@direccion,
@@ -3268,7 +3279,10 @@ app.get('/olt', permiso('olt.ver'), (req, res) => {
     .map((u) => ({ ...u, sug: !u.cliente_id ? olt.sugerirCliente(u) : null }));
   const tot = db.prepare(`SELECT COUNT(*) n, SUM(estado = 'en_linea') en, SUM(estado = 'caida') caidas, SUM(estado = 'en_linea' AND rx < -27) malas, SUM(cliente_id IS NULL) sin FROM onus WHERE estado != 'eliminada'`).get();
   const editar = req.query.editar && tiene(req, 'olt.gestionar') ? olts.find((o) => o.id === Number(req.query.editar)) : (req.query.nueva ? {} : null);
-  res.render('olt', { olts, onus, tot, filtro, q, editar, calificar: olt.calificar,
+  // Clientes de fibra que no tienen ONU vinculada (para no perderlos de vista)
+  const sinOnu = db.prepare(`SELECT c.id, c.codigo, c.nombre, c.estado, c.pppoe_usuario, r.nombre router FROM clientes c LEFT JOIN routers r ON r.id = c.router_id
+    WHERE c.equipo_tipo = 'onu' AND c.estado != 'retirado' AND NOT EXISTS (SELECT 1 FROM onus u WHERE u.cliente_id = c.id AND u.estado != 'eliminada') ${zonaSql(req)} ORDER BY c.nombre`).all();
+  res.render('olt', { olts, onus, tot, filtro, q, editar, calificar: olt.calificar, sinOnu,
     routers: db.prepare('SELECT id, nombre, conexion, simulacion FROM routers ORDER BY nombre').all() });
 });
 app.post('/olt', permiso('olt.gestionar'), async (req, res) => {

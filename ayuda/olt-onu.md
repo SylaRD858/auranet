@@ -31,3 +31,13 @@ La OLT recuerda cada ONU en todos los puertos donde se conectó. Por ejemplo, si
 - **A mano:** en una ONU caída, toca **Quitar de la lista**, en la página de la ONU o en la ficha del cliente, y confirma con **Sí, quitar**. Una ONU en línea no se puede quitar.
 
 Esto la quita de la lista del sistema. En la OLT sigue guardada. Si quieres borrarla también de la OLT, hazlo en la página de la OLT. Si una ONU quitada vuelve a estar en línea, reaparece sola.
+
+## Clientes de fibra sin ONU
+
+Un cliente puesto como **ONU (fibra)** no se puede guardar sin elegir su ONU. La ONU sale en la OLT apenas se conecta a la fibra, aunque todavía no tenga el PPPoE puesto. El orden es:
+
+1. Conecta la ONU a la fibra.
+2. En el cliente, toca **Buscar la ONU en la OLT**, elígela y guarda (marca "Actualizar también en el MikroTik" para que se cree su usuario PPPoE).
+3. Ponle el usuario y la clave PPPoE a la ONU.
+
+En la página **OLT** sale una lista **Clientes de fibra sin ONU** con los que quedaron sin vincular, cada uno con su botón **Vincular**.
