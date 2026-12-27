@@ -551,7 +551,8 @@
             <label><input type="radio" name="on<%= bd %>" value="1" <%= on ? 'checked' : '' %>><span>Encendido</span></label><label><input type="radio" name="on<%= bd %>" value="0" <%= on ? '' : 'checked' %>><span>Apagado</span></label></span><% } %></div>
         <% if (on !== w.activo || ssid !== w.ssid || pe.clave) { %><div class="ayuda" style="color:#b45309">Esperando a la ONU: <%= [on !== w.activo && (on ? 'encender' : 'apagar'), ssid !== w.ssid && 'nombre ' + ssid, pe.clave && 'clave nueva'].filter(Boolean).join(', ') %></div><% } %>
         <% if (editar) { %><div class="campos" style="grid-template-columns:1fr 1fr;margin-top:6px">
-          <div class="campo"><label>Nombre</label><input name="ssid<%= bd %>" maxlength="32" value="<%= ssid %>"></div>
+          <div class="campo"><label>Nombre</label><input name="ssid<%= bd %>" id="ssid<%= bd %>" maxlength="32" value="<%= ssid %>">
+            <% if (typeof wifiHoy !== 'undefined' && wifiHoy && wifiHoy !== ssid) { %><button type="button" class="enlace" style="font-size:12px;margin-top:2px" data-n="<%= wifiHoy %>" onclick="document.getElementById('ssid<%= bd %>').value = this.dataset.n">Usar <%= wifiHoy %> (fecha de hoy)</button><% } %></div>
           <div class="campo"><label>Clave</label><input name="clave<%= bd %>" id="clave<%= bd %>" minlength="8" maxlength="63" autocomplete="off" value="<%= (w.clave || c.wifi_clave) ? OCULTA : '' %>"></div>
         </div><% } else { %><div style="margin-top:4px"><%= w.ssid %></div><% } %>
       </div>

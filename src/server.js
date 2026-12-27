@@ -796,8 +796,9 @@ app.get('/clientes/mac-del-equipo', permiso('clientes.crear', 'clientes.editar_s
   try { res.json((await conTimeout(mk.macPorIp(r, String(req.query.ip || '').trim()), 8000)) || {}); } catch { res.json({}); }
 });
 // WiFi que se le arma a un cliente nuevo: "AuraNet Home" + iniciales + fecha (ej. AuraNet Home EA121226)
-function wifiNuevo(nombre, fecha) {
-  const cfg = config();
+// El nombre lleva la fecha de HOY (el día que se le arma el WiFi), no la del día en que se registró el cliente.
+function wifiNuevo(nombre) {
+  const cfg = config(), fecha = null;
   const pal = String(nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().split(/\s+/).filter((x) => /^[A-Z]/.test(x));
   const ini = (pal[0] || 'X')[0] + (pal[1] ? pal[1][0] : '');
   const h = fecha ? new Date(String(fecha).slice(0, 10) + 'T12:00:00') : new Date(), f = `${String(h.getDate()).padStart(2, '0')}${String(h.getMonth() + 1).padStart(2, '0')}${String(h.getFullYear()).slice(2)}`;
@@ -824,7 +825,7 @@ function rellenarWifi() {
       if (!nom || !cla) { quietos++; continue; }
       w = { wifi_nombre: nom, wifi_clave: cla }; deOnu++;
     } else {
-      const n = wifiNuevo(s.nombre, s.creado);
+      const n = wifiNuevo(s.nombre);
       w = { wifi_nombre: s.wifi_nombre || n.wifi_nombre, wifi_clave: s.wifi_clave || n.wifi_clave }; armados++;
     }
     db.prepare(`UPDATE ${s.cx ? 'cliente_conexiones' : 'clientes'} SET wifi_nombre = ?, wifi_clave = ? WHERE id = ?`).run(w.wifi_nombre, w.wifi_clave, s.cx || s.id);
@@ -1164,7 +1165,7 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const remoto = eqRemoto ? { e: eqRemoto, r: acs.resumen(eqRemoto), pend: acs.pendienteWifi(eqRemoto), tareas: acs.tareas(eqRemoto.id, 5), deseado: (() => { try { return JSON.parse(eqRemoto.wifi_deseado || '{}'); } catch { return {}; } })() } : null;
   const archivosOnu = tiene(req, 'clientes.editar_servicio') ? plantillas.lista() : [];
   c.vencidas = fac.vencidas(c.id).length;
-  res.render('cliente', { finSolicitudes: fac.solicitudesDe(c.id), finTabla: fac.tablaRecargos(), remoto, archivosOnu, srv, cs, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), promesa: cob.promesaActiva(c.id), reconexion: fac.reconexionPendiente(c.id), prueba, planesPrueba, planActual, planSugerido, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
+  res.render('cliente', { wifiHoy: (() => { try { return wifiNuevo(c.nombre).wifi_nombre; } catch { return ''; } })(), finSolicitudes: fac.solicitudesDe(c.id), finTabla: fac.tablaRecargos(), remoto, archivosOnu, srv, cs, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), promesa: cob.promesaActiva(c.id), reconexion: fac.reconexionPendiente(c.id), prueba, planesPrueba, planActual, planSugerido, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
     contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_estado rec_estado, rk.puede_consultar rec_consultar
       FROM contactos_cliente k LEFT JOIN clientes r ON r.id = k.cliente_ref LEFT JOIN contactos_cliente rk ON rk.cliente_id = k.cliente_ref AND rk.cliente_ref = k.cliente_id
       WHERE k.cliente_id = ? ORDER BY k.nombre`).all(c.id),
@@ -3422,7 +3423,7 @@ app.get('/clientes/:id/onu-archivo', permiso('clientes.editar_servicio'), (req, 
   const falta = (o) => o && (!o.wifi_nombre || !o.wifi_clave);
   const eqYa = falta(x || cl) ? acs.equipoDeCliente(empresaIdActual(), cl.id, x && x.id) : null;
   if (falta(x || cl)) { // le falta el WiFi: el que tiene su ONU si está en AuraNet; si no, uno con el formato de siempre
-    const o = x || cl, k = eqYa ? acs.wifiConocido(eqYa) : null, n = k ? { wifi_nombre: k.ssid24 || k.ssid5, wifi_clave: k.clave24 || k.clave5 } : wifiNuevo(cl.nombre, o.creado);
+    const o = x || cl, k = eqYa ? acs.wifiConocido(eqYa) : null, n = k ? { wifi_nombre: k.ssid24 || k.ssid5, wifi_clave: k.clave24 || k.clave5 } : wifiNuevo(cl.nombre);
     if (!(o.wifi_nombre || n.wifi_nombre) || !(o.wifi_clave || n.wifi_clave)) { flash(req, 'error', 'Su ONU está en el sistema pero no deja leer la clave del WiFi. Ponle el WiFi en Editar y vuelve a bajarlo.'); return res.redirect(`/clientes/${cl.id}${x ? '?srv=' + x.id : ''}#wifi`); }
     db.prepare(`UPDATE ${x ? 'cliente_conexiones' : 'clientes'} SET wifi_nombre = ?, wifi_clave = ? WHERE id = ?`).run(o.wifi_nombre || n.wifi_nombre, o.wifi_clave || n.wifi_clave, o.id);
     o.wifi_nombre = o.wifi_nombre || n.wifi_nombre; o.wifi_clave = o.wifi_clave || n.wifi_clave;
