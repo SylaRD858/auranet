@@ -41,3 +41,7 @@ Un cliente puesto como **ONU (fibra)** no se puede guardar sin elegir su ONU. La
 3. Ponle el usuario y la clave PPPoE a la ONU.
 
 En la página **OLT** sale una lista **Clientes de fibra sin ONU** con los que quedaron sin vincular, cada uno con su botón **Vincular**.
+
+## Pasar un cliente de antena a fibra
+
+Edita el cliente y cambia **Equipo del cliente** a **ONU (fibra)**, elige su ONU y guarda. Al guardar, la antena vieja se le quita sola, y su historial se queda. Si una antena sigue saliendo en su ficha, en la tarjeta **Antena** toca **Quitar del cliente**.

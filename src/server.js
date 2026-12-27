@@ -1301,6 +1301,14 @@ app.post('/clientes/:id', permiso('clientes.editar', 'clientes.editar_servicio')
   registrar('Cliente editado', { cliente_id: id, usuario_id: req.usuario.id });
   if (Number(req.body.onu_id) && tiene(req, 'olt.gestionar')) vincularOnu(Number(req.body.onu_id), Number(id), req.usuario.id);
   guardarEstacionCliente(req, id);
+  // Pasó de antena a fibra: la antena vieja ya no es suya (si no, sigue saliendo en su ficha y avisando que está caída)
+  if (d.equipo_tipo === 'onu' && antes.equipo_tipo !== 'onu') {
+    const viejas = db.prepare('SELECT id, nombre, mac FROM estaciones WHERE cliente_id = ?').all(id);
+    if (viejas.length) {
+      db.prepare('UPDATE estaciones SET cliente_id = NULL WHERE cliente_id = ?').run(id);
+      registrar('Equipo de antena desvinculado', { usuario_id: req.usuario.id, cliente_id: id, detalle: `Pasó a fibra: ${viejas.map((e) => e.nombre || e.mac).join(', ')}` });
+    }
+  }
   let extra = '';
   if (req.body.crear_en_router) {
     try { const sr = await sv.sincronizarCliente(id, req.usuario.id); extra = sr ? ` y sincronizado con el MikroTik (${sr.pasos.join(' · ')})` : '. No se tocó el MikroTik: falta plan, IP o router'; }
