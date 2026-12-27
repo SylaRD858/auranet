@@ -11,6 +11,11 @@
   <select id="fh" name="hora"><% for (let h = 0; h < 24; h++) { %><option value="<%= h %>"<%= h === hf ? ' selected' : '' %>><%= h12(h) %></option><% } %></select>
   <button class="btn peq">Guardar</button>
 </form>
+<form method="post" action="/facturacion/dias-uso" style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+  <input type="hidden" name="activo" value="<%= cfg.fac_dias_uso === '1' ? '0' : '1' %>">
+  <span style="font-size:.9em"><strong>Días de uso:</strong> <%= cfg.fac_dias_uso === '1' ? 'encendido. A los clientes nuevos se les rebajan, en su primera factura, los días del mes antes de instalarles.' : 'apagado. Los clientes nuevos pagan el mes completo aunque se instalen a mitad de mes.' %></span>
+  <button class="btn peq <%= cfg.fac_dias_uso === '1' ? '' : 'prim' %>"><%= cfg.fac_dias_uso === '1' ? 'Apagar' : 'Encender' %></button>
+</form>
 </div><form method="post" action="/facturacion/automatica"><input type="hidden" name="activar" value="<%= auto ? '0' : '1' %>"><button class="btn <%= auto ? '' : 'prim' %> peq"><%= auto ? 'Apagar' : 'Encender' %></button></form>
 </div>
 

@@ -4435,6 +4435,13 @@ app.post('/facturacion/hora', permiso('facturacion.gestionar'), (req, res) => {
   res.redirect('/facturacion');
 });
 const h12 = (h) => `${h % 12 || 12}:00 ${h < 12 ? 'a. m.' : 'p. m.'}`;
+app.post('/facturacion/dias-uso', permiso('facturacion.gestionar'), (req, res) => {
+  const on = req.body.activo === '1';
+  db.prepare('INSERT INTO config (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor').run('fac_dias_uso', on ? '1' : '0');
+  registrar('Días de uso', { usuario_id: req.usuario.id, detalle: on ? 'encendido' : 'apagado' });
+  flash(req, 'ok', on ? 'Listo: la primera factura de cada cliente nuevo se rebaja por los días que no usó' : 'Días de uso apagado: los clientes nuevos pagan el mes completo');
+  res.redirect('/facturacion');
+});
 
 // Factura de otros servicios: artículos con cantidad y precio
 app.get('/clientes/:id/factura-otros', permiso('facturacion.gestionar'), (req, res) => {
@@ -4633,7 +4640,7 @@ app.get('/clientes/:id/factura-previa', permiso('facturacion.gestionar'), (req, 
     const [y, m, d] = cic.emision.split('-').map(Number);
     cic = fac.ciclo(met, new Date(y, m, Math.min(d, 28)).toLocaleDateString('en-CA'));
   }
-  const lineas = fac.topeDescuentos(fac.lineasDe(c)).map((x) => ({ ...x, concepto: x.concepto + (x.detalle ? ` (${x.detalle})` : '') }));
+  const lineas = fac.topeDescuentos(fac.conDiasDeUso(c, cic, fac.lineasDe(c))).map((x) => ({ ...x, concepto: x.concepto + (x.detalle ? ` (${x.detalle})` : '') }));
   const montoPrev = fac.totalDe(lineas), usaSaldo = Math.min(c.saldo_favor || 0, montoPrev);
   const descPendiente = lineas.reduce((t, x) => t + (x.sobra || 0), 0);
   const f = { id: 0, numero: 'VISTA PREVIA', estado: montoPrev - usaSaldo < 0.01 ? 'pagada' : 'pendiente', monto: montoPrev, pagado: usaSaldo, saldo_favor: (c.saldo_favor || 0) - usaSaldo, emision: cic.emision, vence: cic.vence, lineas, periodoTxt: `${fac.nombrePeriodo(cic.periodo)} (${fac.rangoPeriodo(cic.periodo)})`,

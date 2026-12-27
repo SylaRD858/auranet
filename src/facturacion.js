@@ -161,15 +161,38 @@ function topeDescuentos(lineas) {
   });
 }
 
+// ---------- Días de uso ----------
+// Al cliente nuevo, su primera mensualidad se le rebaja por los días de ese mes que todavía no tenía el servicio:
+// precio del mes ÷ días del mes = precio del día, por los días antes de instalarle.
+const diasDeUsoActivo = () => { try { return require('./db').config().fac_dias_uso === '1'; } catch { return false; } };
+function inicioServicio(c) {
+  let i = null; try { i = db.prepare('SELECT MIN(substr(instalada, 1, 10)) d FROM instalaciones WHERE cliente_id = ? AND instalada IS NOT NULL').get(c.id); } catch { /* sin tabla */ }
+  return (i && i.d) || (c.creado ? String(c.creado).slice(0, 10) : null);
+}
+function diasDeUso(c, cic, lineas) {
+  if (!diasDeUsoActivo() || !cic || !/^\d{4}-\d{2}$/.test(cic.periodo)) return null;
+  // solo la primera mensualidad (las de instalación u otros servicios no cuentan)
+  if (c.id && db.prepare("SELECT 1 FROM facturas WHERE cliente_id = ? AND estado != 'anulada' AND periodo NOT LIKE '0%' LIMIT 1").get(c.id)) return null;
+  const ini = inicioServicio(c); if (!ini) return null;
+  const [y, m] = cic.periodo.split('-').map(Number), dias = ultimoDia(y, m);
+  if (ini <= `${cic.periodo}-01` || ini > `${cic.periodo}-${dos(dias)}`) return null;
+  const sinUso = Number(ini.slice(8)) - 1, base = plataDe(lineas.filter((x) => x.tipo === 'plan' || x.tipo === 'conexion').reduce((t, x) => t + x.monto, 0));
+  if (sinUso <= 0 || base <= 0) return null;
+  const porDia = base / dias, monto = plataDe(porDia * sinUso);
+  return { concepto: `Días sin uso: se instaló el ${Number(ini.slice(8))} de ${MESES[m - 1].toLowerCase()}, usa ${dias - sinUso} de ${dias} días (${sinUso} × ${porDia.toFixed(2)} por día)`,
+    monto: -monto, tipo: 'dias', ref_id: null, usados: dias - sinUso, sinUso, dias, porDia: plataDe(porDia), desde: ini };
+}
+const conDiasDeUso = (c, cic, lineas) => { const d = diasDeUso(c, cic, lineas); return d ? [...lineas, d] : lineas; };
+
 // Crea la factura del ciclo vigente para un cliente si no la tiene. Devuelve la factura o null.
 function facturarCliente(c, fecha = hoy()) {
   if (c.estado === 'retirado') return null;
-  let lineas = lineasDe(c);  // un cliente gratis solo paga sus otras conexiones y cargos, si tiene
-  if (!lineas.some((x) => x.monto > 0)) return null;
-  lineas = topeDescuentos(lineas);
-  const monto = totalDe(lineas);
   const met = metodoDe(c);
   const cic = ciclo(met, fecha);
+  let lineas = lineasDe(c);  // un cliente gratis solo paga sus otras conexiones y cargos, si tiene
+  if (!lineas.some((x) => x.monto > 0)) return null;
+  lineas = topeDescuentos(conDiasDeUso(c, cic, lineas));
+  const monto = totalDe(lineas);
   if (db.prepare("SELECT 1 FROM facturas WHERE cliente_id = ? AND periodo = ? AND estado != 'anulada'").get(c.id, cic.periodo)) return null;
   // Cliente traído de otro sistema sin facturas todavía: si ya tiene pagado ese período, no se le factura.
   const tieneFacturas = db.prepare("SELECT 1 FROM facturas WHERE cliente_id = ? AND estado != 'anulada'").get(c.id);
@@ -186,6 +209,7 @@ function facturarCliente(c, fecha = hoy()) {
   // Cuotas y cargos de una sola vez: se cuentan como cobrados
   for (const x of lineas) if (x.tipo === 'cargo' || x.tipo === 'descuento') {
     const k = db.prepare('SELECT * FROM cargos WHERE id = ?').get(x.ref_id);
+    if (!k) continue;
     if (k.tipo === 'cuotas') db.prepare('UPDATE cargos SET cobradas = cobradas + 1, activo = CASE WHEN cobradas + 1 >= cuotas THEN 0 ELSE 1 END WHERE id = ?').run(k.id);
     if (k.tipo === 'una_vez' && x.sobra > 0.001) db.prepare('UPDATE cargos SET monto = ?, nota = trim(coalesce(nota, \'\') || ?) WHERE id = ?')
       .run(-x.sobra, ` · se usaron ${x.monto * -1} en ${f.numero}`, k.id); // sigue el resto para la próxima
@@ -425,7 +449,7 @@ function descontarFactura(facturaId, monto, concepto) {
   return { ...db.prepare('SELECT * FROM facturas WHERE id = ?').get(f.id), descuento: m };
 }
 module.exports = { tablaRecargos, recargoSugerido, RECARGOS_DEFECTO, solicitudesDe, descontarFactura, facturaOtros, esOtros, reconexionPendiente, montoReconexion, cobrarReconexion,
-  lineasDe, totalDe, financiar,
+  lineasDe, totalDe, financiar, diasDeUso, conDiasDeUso, inicioServicio,
   topeDescuentos, ciclo, metodoDe, metodoGeneral, generar, generarAutomatico, facturarCliente, aplicarPago, revertirPago, anularFactura,
   vencidas, paraCorte, cumpleCorte, deuda, actualizarPagadoHasta, nombrePeriodo, rangoPeriodo, hoy,
 };
