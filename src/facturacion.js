@@ -89,6 +89,10 @@ const rangoPeriodo = (p) => { const [y, m] = p.split('-').map(Number); return `1
 
 // ---------- métodos de cada cliente ----------
 function metodoGeneral() {
+  const m = db.prepare('SELECT * FROM metodos_facturacion ORDER BY id LIMIT 1').get();
+  if (m) return m;
+  // empresa nueva sin métodos todavía: se le crea el General (factura el 25, corta el 6)
+  db.prepare("INSERT OR IGNORE INTO metodos_facturacion (nombre, dia_factura, dia_corte, facturas_corte) VALUES ('General', 25, 6, 1)").run();
   return db.prepare('SELECT * FROM metodos_facturacion ORDER BY id LIMIT 1').get();
 }
 function metodoDe(c) {
@@ -176,6 +180,9 @@ function diasDeUso(c, cic, lineas) {
   const ini = inicioServicio(c); if (!ini) return null;
   const [y, m] = cic.periodo.split('-').map(Number), dias = ultimoDia(y, m);
   if (ini <= `${cic.periodo}-01` || ini > `${cic.periodo}-${dos(dias)}`) return null;
+  // los que se instalan hasta el día que diga la configuración (10 si no dice) pagan el mes entero
+  let desde = 10; try { const v = parseInt(require('./db').config().fac_dias_uso_desde, 10); if (v >= 0 && v <= 28) desde = v; } catch { /* 10 */ }
+  if (Number(ini.slice(8)) <= desde) return null;
   const sinUso = Number(ini.slice(8)) - 1, base = plataDe(lineas.filter((x) => x.tipo === 'plan' || x.tipo === 'conexion').reduce((t, x) => t + x.monto, 0));
   if (sinUso <= 0 || base <= 0) return null;
   const porDia = base / dias, monto = plataDe(porDia * sinUso);

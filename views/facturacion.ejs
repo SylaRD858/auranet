@@ -13,9 +13,15 @@
 </form>
 <form method="post" action="/facturacion/dias-uso" style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
   <input type="hidden" name="activo" value="<%= cfg.fac_dias_uso === '1' ? '0' : '1' %>">
-  <span style="font-size:.9em"><strong>Días de uso:</strong> <%= cfg.fac_dias_uso === '1' ? 'encendido. A los clientes nuevos se les rebajan, en su primera factura, los días del mes antes de instalarles.' : 'apagado. Los clientes nuevos pagan el mes completo aunque se instalen a mitad de mes.' %></span>
+  <% const dd = (() => { const v = parseInt(cfg.fac_dias_uso_desde, 10); return v >= 0 && v <= 28 ? v : 10; })(); %>
+  <span style="font-size:.9em"><strong>Días de uso:</strong> <%= cfg.fac_dias_uso === '1' ? `encendido. A los clientes que se instalan después del día ${dd}, su primera factura les rebaja los días que no usaron; los que se instalan hasta el ${dd} pagan el mes entero.` : 'apagado. Los clientes nuevos pagan el mes completo aunque se instalen a mitad de mes.' %></span>
   <button class="btn peq <%= cfg.fac_dias_uso === '1' ? '' : 'prim' %>"><%= cfg.fac_dias_uso === '1' ? 'Apagar' : 'Encender' %></button>
 </form>
+<% if (cfg.fac_dias_uso === '1') { %><form method="post" action="/facturacion/dias-uso" style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap">
+  <label for="fdd" style="font-size:.9em">Rebajar solo si se instala después del día</label>
+  <input id="fdd" name="desde" type="number" min="0" max="28" value="<%= dd %>" style="width:70px">
+  <button class="btn peq">Guardar</button>
+</form><% } %>
 </div><form method="post" action="/facturacion/automatica"><input type="hidden" name="activar" value="<%= auto ? '0' : '1' %>"><button class="btn <%= auto ? '' : 'prim' %> peq"><%= auto ? 'Apagar' : 'Encender' %></button></form>
 </div>
 

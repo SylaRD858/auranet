@@ -4436,8 +4436,11 @@ app.post('/facturacion/hora', permiso('facturacion.gestionar'), (req, res) => {
 });
 const h12 = (h) => `${h % 12 || 12}:00 ${h < 12 ? 'a. m.' : 'p. m.'}`;
 app.post('/facturacion/dias-uso', permiso('facturacion.gestionar'), (req, res) => {
+  const up = db.prepare('INSERT INTO config (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor');
+  if ('desde' in req.body) { const v = parseInt(req.body.desde, 10); up.run('fac_dias_uso_desde', String(v >= 0 && v <= 28 ? v : 10)); }
+  if (!('activo' in req.body)) { flash(req, 'ok', 'Guardado'); return res.redirect('/facturacion'); }
   const on = req.body.activo === '1';
-  db.prepare('INSERT INTO config (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor').run('fac_dias_uso', on ? '1' : '0');
+  up.run('fac_dias_uso', on ? '1' : '0');
   registrar('Días de uso', { usuario_id: req.usuario.id, detalle: on ? 'encendido' : 'apagado' });
   flash(req, 'ok', on ? 'Listo: la primera factura de cada cliente nuevo se rebaja por los días que no usó' : 'Días de uso apagado: los clientes nuevos pagan el mes completo');
   res.redirect('/facturacion');
@@ -5169,6 +5172,14 @@ app.get('/marca/:archivo', (req, res) => {
 app.use((req, res) => res.status(404).render('403', { mensaje: 'Página no encontrada' }));
 
 // Corte automático: revisa cada hora (solo actúa si está encendido en Configuración).
+// Una sola vez en cada empresa (pedido del dueño, dic 2026): facturas automáticas el 25 a las 12 a. m. y Días de uso desde el día 10
+paraCadaEmpresa(() => {
+  if (config().mig_fac_2612) return;
+  const up = db.prepare('INSERT INTO config (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor');
+  for (const [k, v] of [['facturacion_automatica', '1'], ['facturacion_hora', '0'], ['fac_dias_uso', '1'], ['fac_dias_uso_desde', '10'], ['mig_fac_2612', '1']]) up.run(k, v);
+  fac.metodoGeneral(); // la empresa que no tenía métodos recibe el General
+  db.prepare("UPDATE metodos_facturacion SET dia_factura = 25 WHERE nombre = 'General'").run();
+});
 setInterval(() => paraCadaEmpresa(() => sv.corteAutomatico()), 60 * 60 * 1000);
 // Facturas automáticas: se revisa cada 10 minutos para respetar la hora puesta en Facturación.
 setInterval(() => paraCadaEmpresa(() => { try { sv.facturarAutomatico(); } catch (e) { if (!/no such table/.test(e.message)) console.error('Facturas automáticas:', e.message); } }), 10 * 60 * 1000);

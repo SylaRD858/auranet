@@ -12,6 +12,7 @@ const nuevo = (cod, creado) => Number(db.prepare("INSERT INTO clientes (codigo, 
 const lineas = (f) => db.prepare('SELECT * FROM factura_lineas WHERE factura_id = ? ORDER BY orden').all(f.id);
 
 test('apagado: el mes completo', () => {
+  db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('fac_dias_uso', '0')").run();
   const id = nuevo('C0001', '2027-01-12 10:00:00');
   const f = fac.facturarCliente(db.prepare('SELECT * FROM clientes WHERE id = ?').get(id), '2027-01-12');
   assert.strictEqual(f.monto, 1550);
@@ -37,7 +38,12 @@ test('usa la fecha de la instalación y no rebaja si se instaló antes del mes',
   const id = nuevo('C0003', '2027-01-02 10:00:00');
   db.prepare("INSERT INTO instalaciones (nombre, estado, cliente_id, instalada) VALUES ('X', 'instalada', ?, '2027-01-08 09:00:00')").run(id);
   const f = fac.facturarCliente(db.prepare('SELECT * FROM clientes WHERE id = ?').get(id), '2027-01-08');
-  assert.strictEqual(f.monto, 1550 - 350); // 7 días × 50
+  assert.strictEqual(f.monto, 1550); // se instaló el 8: hasta el día 10 paga entero
+  db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('fac_dias_uso_desde', '5')").run();
+  db.exec("DELETE FROM factura_lineas WHERE factura_id = " + f.id + "; DELETE FROM facturas WHERE id = " + f.id);
+  const g = fac.facturarCliente(db.prepare('SELECT * FROM clientes WHERE id = ?').get(id), '2027-01-08');
+  assert.strictEqual(g.monto, 1550 - 350); // con el límite en 5, el 8 sí rebaja 7 días × 50
+  db.prepare("INSERT OR REPLACE INTO config (clave, valor) VALUES ('fac_dias_uso_desde', '10')").run();
   const id2 = nuevo('C0004', '2026-12-28 10:00:00'); // ciclo de febrero: se instaló antes del 1
   const f3 = fac.facturarCliente(db.prepare('SELECT * FROM clientes WHERE id = ?').get(id2), '2027-01-26');
   assert.strictEqual(f3.monto, 1550);
