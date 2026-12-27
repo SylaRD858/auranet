@@ -48,7 +48,7 @@ test('"sí": se registra a nombre de Rosa, queda como saldo a favor y no pasa po
   const p = db.prepare('SELECT * FROM pagos').get();
   assert.strictEqual(p.monto, 2000); assert.strictEqual(p.usuario_id, rosa); assert.match(p.nota, /pedido por Rosa Pérez/);
   assert.match(ultimo(), /✅ Registrado: RD\$ 2,000\.00 a Francisco Tejeda/);
-  assert.match(ultimo(), /saldo a favor/);
+  assert.match(ultimo(), /adelantado para su próxima factura/);
   await wa.entrante({ telefono: '18295550101', id: 'r3', texto: 'si' });
   assert.strictEqual(db.prepare('SELECT COUNT(*) n FROM pagos').get().n, 1, 'un segundo "sí" no registra otra vez');
 });
