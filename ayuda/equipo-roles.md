@@ -34,3 +34,9 @@ En todo el sistema, cuando una contraseña ya está guardada, su campo muestra *
 En **Equipo**, el botón **Ver como** de cada persona te deja mirar el sistema exactamente como lo ve ella: su menú, su página de inicio, sus permisos (también los personalizados) y solo sus zonas. Sirve para revisar qué puede hacer la secretaria o el cobrador.
 
 Mientras estás en ese modo sale un aviso amarillo arriba y **no se guarda nada**: ni pagos ni cambios. Para volver a trabajar toca **Volver a mi usuario**.
+
+## Cada quien ve solo lo que puede hacer
+
+Lo que un rol no tiene permitido no le sale en la pantalla: ni en el menú, ni como botón, ni como enlace. Por ejemplo, si no puede ver las fichas, el nombre del cliente sale como texto y no se puede tocar. Y si no puede cambiar el servicio, al editar un cliente solo le salen sus datos personales.
+
+El mapa completo es para quien tenga **Ver el mapa de la red**. Los cobradores no lo necesitan: en Cobros en la calle, el botón **Ir** abre Google Maps hasta la casa del cliente.

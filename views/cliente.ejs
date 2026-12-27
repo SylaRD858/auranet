@@ -99,7 +99,7 @@
         <% } %>
       </div><% }) %></div></div><% } %>
     <% if (puede('clientes.editar')) { %>
-    <details style="margin-top:8px" <%= contactos.length || esContactoDe.length ? '' : 'open' %>><summary class="enlace"><%- icono('UserPlus') %> Agregar familiar o autorizado</summary>
+    <details style="margin-top:8px" ><summary class="enlace"><%- icono('UserPlus') %> Agregar familiar o autorizado</summary>
       <form method="post" action="/clientes/<%= c.id %>/contactos" class="form-contacto"><%- include('partials/form_contacto', { k: { puede_reportar: 1 } }) %><div class="pie-form"><button class="btn peq prim">Agregar</button></div></form>
     </details><% } %>
   </div></div>
@@ -362,6 +362,7 @@
   <% } %>
   </div></div>
 
+  <% if (conexiones.length || puede('clientes.editar_servicio')) { %>
   <div class="tarjeta" id="conexiones"><div class="cab"><%- icono('Network') %><h2>Conexiones adicionales<%= conexiones.length ? ' (' + conexiones.length + ')' : '' %></h2>
     <% if (puede('clientes.editar_servicio') && c.estado !== 'retirado') { %><a class="btn peq" href="/clientes/<%= c.id %>/conexiones/nueva"><%- icono('Plus') %>Agregar</a><% } %></div>
   <div class="cuerpo">
@@ -396,6 +397,7 @@
       </div>
     </div><% }) %>
   </div></div>
+  <% } %>
 
   <% if (router && (puede('clientes.activar') || puede('routers.ver'))) { %>
   <div class="tarjeta"><div class="cab"><%- icono('Router') %><h2>En el MikroTik<%= conexiones.length ? ' · conexión principal' : '' %></h2><% if (router.simulacion) { %><span class="chip sim">Simulación</span><% } %></div><div class="cuerpo">

@@ -197,6 +197,7 @@ app.use((req, res, next) => {
     res.locals.permisos = permisos;
     res.locals.puede = (p) => set.has(p);
     res.locals.menu = menuPara(permisos);
+    res.locals.rutasBloqueadas = () => rutasBloqueadas(req);
     req.esAdminPrincipal = !!req.session.principalId || (!empresaActual() && !!u.sistema);
     res.locals.esAdminPrincipal = req.esAdminPrincipal;
     if (req.esAdminPrincipal) res.locals.empresasMenu = empresas();
@@ -288,11 +289,30 @@ function staff(req, res, next) {
   next();
 }
 // Si no tiene el permiso, ni la página ni la acción existen para él.
-const permiso = (...ps) => (req, res, next) => {
+const permiso = (...ps) => Object.assign((req, res, next) => {
   if (!req.usuario) return res.redirect(req.cliente ? '/mi-cuenta' : '/login');
   if (!ps.some((p) => req.permisos.has(p))) return res.status(403).render('403');
   next();
-};
+}, { perms: ps }); // las rutas guardan su permiso: así la pantalla quita enlaces y botones a lo que la persona no puede usar
+// Rutas con su permiso (se arma al arrancar, cuando ya están todas)
+let RUTAS_PERM = null;
+function rutasConPermiso() {
+  if (RUTAS_PERM) return RUTAS_PERM;
+  RUTAS_PERM = [];
+  for (const l of (app.router && app.router.stack) || []) {
+    if (!l.route || typeof l.route.path !== 'string' || !/^[\w\-/:.]+$/.test(l.route.path)) continue;
+    const h = l.route.stack.find((s) => s.handle && s.handle.perms);
+    if (!h) continue;
+    const re = '^' + l.route.path.replace(/[.]/g, '\\.').replace(/:[A-Za-z_]+/g, '[^/]+') + '/?$';
+    for (const m of Object.keys(l.route.methods)) if (m === 'get' || m === 'post') RUTAS_PERM.push({ m, re, p: h.handle.perms });
+  }
+  return RUTAS_PERM;
+}
+// Las rutas que esta persona NO puede usar (para quitarlas de la pantalla). El administrador puede todo: lista vacía.
+function rutasBloqueadas(req) {
+  if (!req.usuario || req.usuario.sistema || !req.permisos) return [];
+  return rutasConPermiso().filter((r) => !r.p.some((p) => req.permisos.has(p))).map((r) => [r.m, r.re]);
+}
 const tiene = (req, p) => req.permisos && req.permisos.has(p);
 // Zonas: un miembro del equipo limitado a ciertas zonas solo ve y toca clientes de esas zonas.
 const routerOk = (req, id) => !req.routersOk || req.routersOk.includes(Number(id));

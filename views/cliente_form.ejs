@@ -1,7 +1,7 @@
 <%- include('partials/top', { titulo: c.id ? 'Editar cliente' : 'Nuevo cliente' }) %>
 <% if (error) { %><div class="aviso error"><%- icono('AlertCircle') %><div><%= error %></div></div><% } %>
 <% const sinDatos = c.id && !puede('clientes.editar'), sinServ = c.id && !puede('clientes.editar_servicio'); %>
-<% if (sinDatos || sinServ) { %><div class="aviso info"><%- icono('Info') %><div><%= sinDatos ? 'Solo puedes cambiar el servicio de este cliente (plan, zona, router, IP, PPPoE).' : 'Solo puedes cambiar los datos personales de este cliente; el servicio lo ves pero no lo cambias.' %></div></div><% } %>
+<% if (sinDatos || sinServ) { %><div class="aviso info"><%- icono('Info') %><div><%= sinDatos ? 'Solo puedes cambiar el servicio de este cliente (plan, zona, router, IP, PPPoE).' : 'Solo puedes cambiar los datos personales de este cliente; el servicio (plan, router, equipo) lo ves en su ficha.' %></div></div><% } %>
 <form method="post" action="<%= c.id ? '/clientes/' + c.id : '/clientes' %>">
 <% if (!c.id && c.instalacion) { %><input type="hidden" name="instalacion" value="<%= c.instalacion %>"><div class="aviso info" style="margin-bottom:12px">Cliente de la <a href="/instalaciones/<%= c.instalacion %>">instalación #<%= c.instalacion %></a>: ya puse sus datos. Al guardar vuelves a la instalación para cerrarla.</div><% } %>
 <div class="tarjeta"><div class="cab"><%- icono('User') %><h2>Datos del cliente</h2></div><div class="cuerpo"><div class="campos">
@@ -21,7 +21,7 @@
   <% if (!c.id) { %><div class="campo ancho"><div class="ayuda"><%- icono('Users') %> Los familiares o personas autorizadas (esposo, hijos, nietos…) se agregan en la ficha del cliente después de guardarlo.</div></div><% } %>
 </div></div></div>
 
-<div class="tarjeta"><div class="cab"><%- icono('Wifi') %><h2>Servicio</h2></div><div class="cuerpo"><fieldset style="border:0;padding:0;margin:0;min-width:0" <%= sinServ ? 'disabled' : '' %>><div class="campos">
+<div class="tarjeta" <%= sinServ ? 'hidden' : '' %>><div class="cab"><%- icono('Wifi') %><h2>Servicio</h2></div><div class="cuerpo"><fieldset style="border:0;padding:0;margin:0;min-width:0" <%= sinServ ? 'disabled' : '' %>><div class="campos">
   <div class="campo"><label>Plan *</label><select name="plan_id" required <%= sinServ ? 'disabled' : '' %>><option value="">— Sin plan —</option>
     <% planes.forEach(p => { %><option value="<%= p.id %>" data-tipo="<%= p.tipo %>" data-nombre="<%= p.nombre %>" data-precio="<%= p.precio %>" data-precios="<%= JSON.stringify(p.precios) %>" <%= c.plan_id == p.id ? 'selected' : '' %>><%= p.nombre %> · <%= dinero(c.zona_id && p.precios[c.zona_id] != null ? p.precios[c.zona_id] : p.precio) %></option><% }) %></select>
     <div class="ayuda" id="plan-ayuda"></div>
@@ -52,7 +52,7 @@
   <div id="eq-antena"><div class="ayuda"><%= puede('antenas.ver') ? 'No hay antenas conectadas a tus AP sin cliente (o los AP no se han leído todavía).' : '' %></div></div>
   <% } %>
     <% if (c.id) { %><div class="aviso info" style="margin:6px 0"><%- icono('Info') %><div><% if (c.ip || c.mac) { %>Equipo actual: <strong><%= [c.ip, c.mac && !String(c.mac).startsWith('!') ? c.mac : ''].filter(Boolean).join(' · ') %></strong>. Elegir otro equipo <strong>reemplaza</strong> este.<br><% } %>
-      ¿El cliente tiene <strong>otra casa, negocio u otro equipo</strong> con internet? No lo cambies aquí: agrégalo en su ficha → <a href="/clientes/<%= c.id %>/conexiones/nueva">Conexiones adicionales → Agregar</a>.</div></div><% } %>
+      <% if (puede('clientes.editar_servicio')) { %>¿El cliente tiene <strong>otra casa, negocio u otro equipo</strong> con internet? No lo cambies aquí: agrégalo en su ficha → <a href="/clientes/<%= c.id %>/conexiones/nueva">Conexiones adicionales → Agregar</a>.<% } %></div></div><% } %>
     <div id="eq-nota" class="ayuda" hidden></div>
     <div id="eq-onu" hidden><input type="hidden" name="onu_id" id="onu_id" value="<%= c.onu_id || '' %>">
       <% if (c.onu_txt) { %><div class="aviso ok" style="margin:0 0 6px"><%- icono('Cable') %><div>Su ONU ya está identificada: <strong><%= c.onu_txt %></strong>. Al guardar queda vinculada.</div></div><% } %>
