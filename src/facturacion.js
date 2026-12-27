@@ -268,6 +268,14 @@ function actualizarPagadoHasta(clienteId) {
   if (valor) db.prepare('UPDATE clientes SET pagado_hasta = ? WHERE id = ?').run(valor, clienteId);
 }
 
+// Cómo se dice a qué se fue un pago: si paga su factura (una sola, completa) es "Pagó la factura";
+// si es parte de una factura, o se reparte entre varias que debía, es "Abonado".
+function textoAplicado(apl, dinero = (n) => Number(n).toFixed(2)) {
+  if (!apl || !apl.length) return '';
+  const tot = apl.reduce((t, a) => t + a.monto, 0), nums = apl.map((a) => a.numero).join(', ');
+  if (apl.length === 1) return apl[0].completa ? `Pagó la factura ${nums}.` : `Abonado a la factura ${nums}: ${dinero(tot)}.`;
+  return `Abonado a lo pendiente: ${dinero(tot)} (${nums}).`;
+}
 // Aplica un pago a las facturas pendientes (la más vieja primero). Lo que sobra queda como saldo a favor.
 function aplicarPago(pagoId, clienteId, monto, primeroId = null) {
   let resta = Number(monto);
@@ -280,7 +288,7 @@ function aplicarPago(pagoId, clienteId, monto, primeroId = null) {
     const usa = Math.min(falta, resta);
     db.prepare("UPDATE facturas SET pagado = pagado + ?, estado = CASE WHEN pagado + ? >= monto - 0.001 THEN 'pagada' ELSE 'pendiente' END WHERE id = ?").run(usa, usa, f.id);
     db.prepare('INSERT INTO pago_factura (pago_id, factura_id, monto) VALUES (?, ?, ?)').run(pagoId, f.id, usa);
-    aplicadas.push({ numero: f.numero, monto: usa });
+    aplicadas.push({ numero: f.numero, monto: usa, completa: usa >= falta - 0.001 });
     resta -= usa;
   }
   if (resta > 0.001) db.prepare('UPDATE clientes SET saldo_favor = saldo_favor + ? WHERE id = ?').run(resta, clienteId);
@@ -456,7 +464,7 @@ function descontarFactura(facturaId, monto, concepto) {
   return { ...db.prepare('SELECT * FROM facturas WHERE id = ?').get(f.id), descuento: m };
 }
 module.exports = { tablaRecargos, recargoSugerido, RECARGOS_DEFECTO, solicitudesDe, descontarFactura, facturaOtros, esOtros, reconexionPendiente, montoReconexion, cobrarReconexion,
-  lineasDe, totalDe, financiar, diasDeUso, conDiasDeUso, inicioServicio,
+  lineasDe, totalDe, financiar, textoAplicado, diasDeUso, conDiasDeUso, inicioServicio,
   topeDescuentos, ciclo, metodoDe, metodoGeneral, generar, generarAutomatico, facturarCliente, aplicarPago, revertirPago, anularFactura,
   vencidas, paraCorte, cumpleCorte, deuda, actualizarPagadoHasta, nombrePeriodo, rangoPeriodo, hoy,
 };

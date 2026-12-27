@@ -142,7 +142,7 @@ async function confirmacion(chat, u, texto) {
   registrar('Pago registrado por WhatsApp (IA)', { cliente_id: d.cliente_id, usuario_id: u.id, detalle: `${dinero(d.monto)} · ${d.detalle}` });
   avisarDueno(`registró por WhatsApp ${dinero(d.monto)} a ${d.nombre} (${d.codigo}) · ${d.detalle}`.replace(/^/, u.nombre + ' '), chat.id);
   let t = `✅ Registrado: ${dinero(d.monto)} a ${d.nombre} (${d.codigo}).`;
-  if (r.aplicadas.length) t += ` Se aplicó a ${r.aplicadas.map((x) => x.numero).join(', ')}.`;
+  if (r.aplicadas.length) t += ' ' + require('./facturacion').textoAplicado(r.aplicadas, dinero);
   if (r.saldo) t += ` Le queda ${dinero(r.saldo)} adelantado para su próxima factura.`;
   t += r.deuda.n ? ` Todavía debe ${dinero(r.deuda.t)}.` : ' Queda al día.';
   return t;

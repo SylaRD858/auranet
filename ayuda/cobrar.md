@@ -29,5 +29,7 @@ Si el cliente debe **más de una factura**, no se le puede recibir **menos** de 
 
 ## Cómo sale el pago en el recibo
 
-- **Abonado a lo pendiente**: lo que se usó para pagar las facturas que debía.
+- **Pagó la factura**: pagó su factura completa (la del mes, por ejemplo).
+- **Abonado a la factura**: pagó solo una parte de una factura; sale cuánto le falta.
+- **Abonado a lo pendiente**: debía varias facturas y el pago se repartió entre ellas.
 - **Adelanto para la próxima factura**: lo que sobró. Se rebaja solo de su próxima factura.

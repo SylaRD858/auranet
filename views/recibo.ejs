@@ -4,7 +4,7 @@
 <% if (puede('clientes.ver')) { %><a class="btn" href="/clientes/<%= p.cliente_id %>">Ver cliente</a><% } %></div>
 <% if (nuevo) { %><div class="aviso ok no-imprimir" style="max-width:520px;margin:0 auto 12px"><%- icono('CheckCircle2') %><div>
   <strong>Pago de <%= dinero(p.monto) %> registrado</strong> (recibo #<%= p.id %>).
-  <%= aplicadas.length ? 'Abonado a lo pendiente: ' + dinero(aplicadas.reduce((t, a) => t + a.monto, 0)) + ' (' + aplicadas.map(a => a.numero).join(', ') + ').' : 'No debía nada: quedó adelantado para su próxima factura.' %>
+  <%= aplicadas.length ? textoAplicado(aplicadas, dinero) : 'No debía nada: quedó adelantado para su próxima factura.' %>
   <% if (saldo > 0) { %>Tiene <strong><%= dinero(saldo) %></strong> adelantado para su próxima factura.<% } %>
   <%= deuda.n ? 'Todavía debe ' + dinero(deuda.t) + '.' : 'Queda al día.' %></div></div><% } %>
 <div class="recibo">

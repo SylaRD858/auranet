@@ -1596,7 +1596,7 @@ app.post('/pagos', permiso('pagos.registrar'), async (req, res) => {
   try {
     const r = await sv.registrarPago(Number(cliente_id), req.body, req.usuario.id);
     let txt = 'Pago registrado.';
-    if (r.aplicadas.length) txt += ` Abonado a lo pendiente: ${dinero(r.aplicadas.reduce((t, a) => t + a.monto, 0))} (${r.aplicadas.map((a) => a.numero).join(', ')}).`;
+    if (r.aplicadas.length) txt += ' ' + fac.textoAplicado(r.aplicadas, dinero);
     if (r.saldo) txt += ` Le queda ${dinero(r.saldo)} adelantado para su próxima factura.`;
     txt += r.deuda.n ? ` Todavía debe ${r.deuda.t.toFixed(2)} (${r.deuda.n} factura/s).` : ' Queda al día.';
     if (r.reconexion) txt += r.reconexion.error ? ` No se pudo reconectar: ${r.reconexion.error}` : ' Servicio reconectado.';
@@ -1624,10 +1624,12 @@ app.get('/pagos/:id/recibo', permiso('pagos.ver'), (req, res) => {
     JOIN clientes c ON c.id = pg.cliente_id LEFT JOIN planes pl ON pl.id = c.plan_id
     LEFT JOIN usuarios u ON u.id = pg.usuario_id WHERE pg.id = ?`).get(req.params.id);
   if (!p) return res.redirect('/pagos');
-  const aplicadas = db.prepare(`SELECT f.id, f.numero, f.descripcion, pf.monto FROM pago_factura pf JOIN facturas f ON f.id = pf.factura_id
-    WHERE pf.pago_id = ?`).all(p.id);
+  // completa: este pago terminó de pagar esa factura (lo que había pagado antes + este = el total)
+  const aplicadas = db.prepare(`SELECT f.id, f.numero, f.descripcion, pf.monto,
+    (SELECT COALESCE(SUM(x.monto), 0) FROM pago_factura x JOIN pagos y ON y.id = x.pago_id WHERE x.factura_id = f.id AND x.pago_id <= pf.pago_id AND COALESCE(y.anulado, 0) = 0) >= f.monto - 0.001 completa
+    FROM pago_factura pf JOIN facturas f ON f.id = pf.factura_id WHERE pf.pago_id = ?`).all(p.id);
   const saldo = (db.prepare('SELECT saldo_favor FROM clientes WHERE id = ?').get(p.cliente_id) || {}).saldo_favor || 0;
-  res.render('recibo', { p, aplicadas, saldo, deuda: fac.deuda(p.cliente_id), nuevo: !!req.query.nuevo && !p.anulado, imprimir: !!req.query.imprimir });
+  res.render('recibo', { textoAplicado: fac.textoAplicado, p, aplicadas, saldo, deuda: fac.deuda(p.cliente_id), nuevo: !!req.query.nuevo && !p.anulado, imprimir: !!req.query.imprimir });
 });
 
 // Ticket para impresora térmica (58 u 80 mm): texto de ancho fijo que sirve para imprimir directo por Bluetooth (ESC/POS) o desde el navegador
