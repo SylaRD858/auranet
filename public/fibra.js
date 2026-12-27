@@ -47,7 +47,7 @@
       if (pot && !fondo) L.polyline(c.puntos, { color: '#f2c200', weight: st.weight + 6, opacity: 0.55, interactive: false }).addTo(capas.cables);
       L.polyline(c.puntos, { color: (p && p.color) || st.color, weight: st.weight, opacity: fondo ? 0.35 : dis ? 0.8 : 0.95, dashArray: dis ? '10 8' : null })
         .bindTooltip(esc(c.nombre || D.CABLES[c.tipo]) + ' · ' + (tipoFibra(c) ? esc(tipoFibra(c).nombre) + ' · ' : '') + c.hilos + ' hilos · ' + metros(c.metros || 0), { sticky: true })
-        .bindPopup(() => popCable(c)).addTo(capas.cables);
+        .bindPopup((ly) => popCable(c, ly.getPopup() && ly.getPopup().getLatLng())).addTo(capas.cables);
       if (!fondo) n.cables = (n.cables || 0) + 1;
     }
     for (const e of D.elementos.filter((x) => visible(x) || deFondo(x))) {
@@ -58,9 +58,49 @@
     }
     Object.entries(capas).forEach(([k, g]) => { if (visibles[k]) g.addTo(mapa); else g.remove(); const s = $('#fn-' + k); if (s) s.textContent = n[k] || ''; });
   }
-  function popCable(c) {
+  // Dónde cae un punto sobre el cable: metros desde el inicio siguiendo el recorrido (para buscar un corte)
+  function sobreCable(pts, ll) {
+    const P = (x) => mapa.project(L.latLng(x), 20), q = P(ll);
+    let mejor = null, acum = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = P(pts[i - 1]), b = P(pts[i]), dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+      const t = l2 ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2)) : 0;
+      const tramo = dist(pts[i - 1], pts[i]), punto = mapa.unproject(L.point(a.x + dx * t, a.y + dy * t), 20);
+      const lejos = dist(punto, ll);
+      if (!mejor || lejos < mejor.lejos) mejor = { desde: acum + tramo * t, lejos, punto };
+      acum += tramo;
+    }
+    return mejor && Object.assign(mejor, { total: acum });
+  }
+  const extremo = (pt) => { const e = D.elementos.map((x) => ({ x, d: dist([x.lat, x.lng], pt) })).sort((a, b) => a.d - b.d)[0]; return e && e.d <= 40 ? (e.x.nombre || D.TIPOS[e.x.tipo]) : null; };
+  let marcaMedida = null;
+  function medidaHtml(c, ll) {
+    if (!ll || !c.puntos || c.puntos.length < 2) return '';
+    const m = sobreCable(c.puntos, ll); if (!m || !m.total) return '';
+    // la fibra real es más larga que la línea del mapa (reservas, subidas a postes): se reparte igual a lo largo
+    const f = c.metros > m.total * 1.03 ? c.metros / m.total : 1;
+    const ini = extremo(c.puntos[0]) || 'el inicio', fin = extremo(c.puntos[c.puntos.length - 1]) || 'el final';
+    if (marcaMedida) marcaMedida.remove();
+    marcaMedida = L.circleMarker(m.punto, { radius: 7, color: '#fff', weight: 2, fillColor: '#dc2626', fillOpacity: 1, interactive: false }).addTo(mapa);
+    mapa.once('popupclose', () => { if (marcaMedida) { marcaMedida.remove(); marcaMedida = null; } });
+    const lin = (t, v) => '<div style="display:flex;justify-content:space-between;gap:10px"><span>' + t + '</span><b>' + v + '</b></div>';
+    let h = '<div style="margin:6px 0;padding:6px 8px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca">'
+      + '<div style="font-weight:700;color:#b91c1c;margin-bottom:2px">Donde tocaste (punto rojo)</div>'
+      + lin('Desde ' + esc(ini), metros(m.desde * f)) + lin('Hasta ' + esc(fin), metros((m.total - m.desde) * f));
+    const yo = window.miUbicacion;
+    if (yo && yo.ll) {
+      const t = sobreCable(c.puntos, yo.ll);
+      if (t && t.lejos <= 300) h += '<div style="font-weight:700;color:#1d4ed8;margin:6px 0 2px">Donde estás tú</div>' + lin('Desde ' + esc(ini), metros(t.desde * f))
+        + lin('Hasta el punto rojo', metros(Math.abs(t.desde - m.desde) * f) + (Math.abs(t.desde - m.desde) > 5 ? (m.desde > t.desde ? ' (hacia ' + esc(fin) + ')' : ' (hacia ' + esc(ini) + ')') : ''))
+        + (t.lejos > 20 ? '<small class="ayuda">Estás a ' + metros(t.lejos) + ' del cable</small>' : '');
+      else if (t) h += '<small class="ayuda">Estás a ' + metros(t.lejos) + ' del cable (lejos para medir desde ti)</small>';
+    }
+    return h + (f > 1 ? '<small class="ayuda">Contando la fibra real (' + metros(c.metros) + '), no solo la línea del mapa (' + metros(m.total) + ')</small>' : '') + '</div>';
+  }
+  function popCable(c, ll) {
     const pot = c.hilos_info.filter((h) => h.uso === 'potencia' || potH(c.id, h.n)), p = proyecto(c.proyecto_id), tf = tipoFibra(c);
     return '<div class="pop-t">' + esc(c.nombre || 'Cable') + '</div><div>' + (tf ? esc(tf.nombre) + ' · ' : '') + D.CABLES[c.tipo] + ' · ' + c.hilos + ' hilos · ' + metros(c.metros || 0) + '</div>'
+      + medidaHtml(c, ll)
       + (p ? '<div><small>' + esc(p.nombre) + (p.estado === 'proyecto' ? ' (en diseño)' : '') + '</small></div>' : '')
       + (pot.length ? '<div>Con potencia: ' + pot.map((h) => { const q = potH(c.id, h.n); return bolaHilo(h.n) + ' ' + h.n + (q ? ' <small style="color:' + colorDbm(q.salida) + '">(' + dbm(q.entrada) + ' → ' + dbm(q.salida) + ')</small>' : ''); }).join('<br>') + '</div>' : '<div><small class="ayuda">Ningún hilo marcado con potencia</small></div>')
       + '<div><small>' + c.hilos_info.filter((h) => h.uso === 'libre').length + ' libres</small></div>'
