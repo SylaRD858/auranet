@@ -38,6 +38,15 @@
 
 <div class="<%= editar ? 'tres' : '' %>">
 <% if (olts.length) { %>
+<% if (cruzadas && cruzadas.length) { %>
+<div class="tarjeta" id="cruzadas"><div class="cab"><%- icono('Shuffle') %><h2>ONU cruzadas (<%= cruzadas.length %>)</h2></div><div class="cuerpo">
+  <p class="ayuda" style="margin:0 0 8px">La OLT les cambió el número a estas ONU y el cliente se quedó con el número, no con su equipo. Por la MAC que se le guardó al vincularla, su ONU está ahora en otro puesto:</p>
+  <% cruzadas.forEach(p => { %><div style="padding:6px 0;border-top:1px solid var(--borde)"><a href="/clientes/<%= p.cliente_id %>"><strong><%= p.nombre %></strong></a> <small class="ayuda"><%= p.codigo %></small><br>
+    <small>Tiene <%= p.antes.length ? p.antes.map(u => 'PON ' + u.pon + ' / ONU ' + (u.onu > 0 ? u.onu : '?') + ' (' + u.mac + ')').join(', ') : 'ninguna' %> → su ONU <strong><%= p.a.mac %></strong> está en <strong>PON <%= p.a.pon %> / ONU <%= p.a.onu %></strong><%= p.a.deOtro ? ' (ahí está puesto ' + p.a.deOtro + ')' : '' %></small></div><% }) %>
+  <% if (puede('olt.gestionar')) { %><div id="cz1" style="margin-top:10px"><button type="button" class="btn prim" onclick="this.parentNode.hidden=true;document.getElementById('cz2').hidden=false"><%- icono('Wrench') %>Corregir todas</button></div>
+  <form id="cz2" hidden method="post" action="/olt/corregir-vinculos" style="margin-top:10px"><span>¿Poner a cada cliente con su ONU de verdad (por su MAC)?</span> <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('cz1').hidden=false">No</button> <button class="btn peq prim">Sí, corregir</button></form><% } %>
+</div></div>
+<% } %>
 <% if (sinOnu && sinOnu.length) { %>
 <div class="tarjeta" id="sin-onu"><div class="cab"><%- icono('AlertTriangle') %><h2>Clientes de fibra sin ONU (<%= sinOnu.length %>)</h2></div><div class="cuerpo">
   <p class="ayuda" style="margin:0 0 8px">Están puestos como fibra pero no tienen su ONU vinculada. Entra a su ficha → Editar → Buscar la ONU en la OLT.</p>
@@ -55,7 +64,7 @@
   <% if (!onus.length) { %><div class="vacio"><%= tot.n ? 'No hay ONU en este filtro' : 'Todavía no se han leído ONU de la OLT.' %></div><% } else { %>
   <table><thead><tr><th>PON / ONU</th><th>Nombre en la OLT</th><th>Señal Rx</th><th>Estado</th><th>Distancia</th><th>Cliente</th></tr></thead><tbody>
   <% onus.forEach(u => { const k = calificar(u.rx, u.estado); %><tr>
-    <td><a href="/onus/<%= u.id %>"><strong><%= u.pon %> / <%= u.onu %></strong></a><% if (olts.length > 1) { %><br><small class="ayuda"><%= u.olt %></small><% } %></td>
+    <td><a href="/onus/<%= u.id %>"><strong><%= u.pon %> / <%= u.onu > 0 ? u.onu : "?" %></strong></a><% if (olts.length > 1) { %><br><small class="ayuda"><%= u.olt %></small><% } %></td>
     <td><%= u.nombre || '—' %><br><small class="ayuda"><%= u.mac %></small></td>
     <td><% if (u.rx != null && u.estado === 'en_linea') { %><strong><%= u.rx %></strong> dBm<% if (u.tx != null || u.temp != null) { %><br><small class="ayuda"><%= u.tx != null ? 'Tx ' + u.tx : '' %><%= u.temp != null ? ' · ' + Math.round(u.temp) + ' °C' : '' %></small><% } %><% } else { %><span class="ayuda">—</span><% } %></td>
     <td><span class="chip <%= k.clase %>"><%= k.txt %></span><% if (u.estado !== 'en_linea' && u.caida_desde) { %><br><small class="ayuda">hace <%= dur(u.caida_desde) %></small><% } %></td>

@@ -470,7 +470,7 @@
        onus.forEach((u, i) => { const k = calOnu(u.rx, u.estado); const vivo = u.estado === 'en_linea'; %>
       <div class="onu-cli" style="<%= i ? 'border-top:1px solid var(--borde);margin-top:10px;padding-top:10px' : '' %>">
         <div style="display:flex;align-items:flex-start;gap:10px">
-          <div style="flex:1"><a href="/onus/<%= u.id %>"><strong><%= u.nombre || u.mac %></strong></a><br><small class="ayuda"><%= u.olt %> · PON <%= u.pon %> / ONU <%= u.onu %><%= u.nombre ? ' · ' + u.mac : '' %></small>
+          <div style="flex:1"><a href="/onus/<%= u.id %>"><strong><%= u.nombre || u.mac %></strong></a><br><small class="ayuda"><%= u.olt %> · PON <%= u.pon %> / ONU <%= u.onu > 0 ? u.onu : "?" %><%= u.nombre ? ' · ' + u.mac : '' %></small>
             <div class="onu-srv" style="margin-top:4px"><% if (u.servicio) { %><span class="chip activo"><%= u.servicio.nombre %></span> <% if (u.servicio.pppoe) { %><small>PPPoE <strong><%= u.servicio.pppoe %></strong></small><% } %><% if (u.servicioAuto) { %> <small class="ayuda">(según su ONU remota)</small><% } %>
               <% } else { %><span class="chip atraso">No se sabe de qué servicio es</span><% } %>
               <% if (puede('olt.gestionar') && (typeof serviciosOnu !== 'undefined') && (serviciosOnu.length > 1 || !u.servicio)) { %>

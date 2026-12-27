@@ -45,3 +45,7 @@ En la página **OLT** sale una lista **Clientes de fibra sin ONU** con los que q
 ## Pasar un cliente de antena a fibra
 
 Edita el cliente y cambia **Equipo del cliente** a **ONU (fibra)**, elige su ONU y guarda. Al guardar, la antena vieja se le quita sola, y su historial se queda. Si una antena sigue saliendo en su ficha, en la tarjeta **Antena** toca **Quitar del cliente**.
+
+## ONU cruzadas
+
+La OLT a veces les cambia el número (PON / ONU) a las ONU cuando se reinician. El sistema reconoce cada ONU por su **MAC**, así que el cliente sigue con su equipo aunque cambie de número. Si de antes quedaron clientes con la ONU de otro, en la página **OLT** sale la tarjeta **ONU cruzadas**: dice qué tiene cada uno y dónde está su ONU de verdad (por la MAC que se le guardó al vincularla). Con **Corregir todas** se arreglan de una vez.

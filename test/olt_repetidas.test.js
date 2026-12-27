@@ -45,3 +45,42 @@ test('ONU dada de baja en el inventario: sale de la lista de la OLT', () => {
   inv.accionEquipo(id, 'baja', {}, 'prueba');
   assert.strictEqual(db.prepare('SELECT estado FROM onus WHERE pon = 4').get().estado, 'eliminada');
 });
+
+test('la OLT les cambia el número a las ONU: cada cliente sigue con su MAC', () => {
+  const oltId = Number(db.prepare("INSERT INTO olts (nombre, ip) VALUES ('OLT 2', '10.0.0.3')").run().lastInsertRowid);
+  const mimi = Number(db.prepare("INSERT INTO clientes (codigo, nombre, estado) VALUES ('C0101', 'Mimi', 'activo')").run().lastInsertRowid);
+  const will = Number(db.prepare("INSERT INTO clientes (codigo, nombre, estado) VALUES ('C0102', 'Willis', 'activo')").run().lastInsertRowid);
+  const A = '00:11:41:F1:09:4A', B = '00:11:41:F0:D1:9A', C = '00:11:41:F1:38:2A';
+  const onu = (pon, n, mac, rx) => ({ pon, onu: n, mac, nombre: '', estado: 'en_linea', rx, distancia: null });
+  olt.guardar(oltId, { web: true, sistema: {}, onus: [onu(1, 5, A, -17), onu(1, 3, B, -18), onu(1, 6, C, -19)] });
+  const fila = (mac) => db.prepare('SELECT * FROM onus WHERE olt_id = ? AND mac = ?').get(oltId, mac);
+  db.prepare('UPDATE onus SET cliente_id = ? WHERE id = ?').run(mimi, fila(A).id);
+  db.prepare('UPDATE onus SET cliente_id = ? WHERE id = ?').run(will, fila(B).id);
+  // La OLT las vuelve a numerar (se reiniciaron): A pasa al 3, B al 6 y C al 5
+  olt.guardar(oltId, { web: true, sistema: {}, onus: [onu(1, 3, A, -17.2), onu(1, 6, B, -18.1), onu(1, 5, C, -19.1)] });
+  assert.strictEqual(fila(A).cliente_id, mimi); assert.strictEqual(fila(A).onu, 3); assert.strictEqual(fila(A).rx, -17.2);
+  assert.strictEqual(fila(B).cliente_id, will); assert.strictEqual(fila(B).onu, 6);
+  assert.strictEqual(fila(C).cliente_id, null); assert.strictEqual(fila(C).onu, 5);
+  // Una ONU nueva (otra MAC) en un puesto que era de otra: no se queda con el cliente de la vieja
+  olt.guardar(oltId, { web: true, sistema: {}, onus: [onu(1, 3, 'E4:2D:7B:00:00:01', -20), onu(1, 6, B, -18), onu(1, 5, C, -19)] });
+  olt.guardar(oltId, { web: true, sistema: {}, onus: [onu(1, 3, 'E4:2D:7B:00:00:01', -20), onu(1, 6, B, -18), onu(1, 5, C, -19)] });
+  assert.strictEqual(fila('E4:2D:7B:00:00:01').cliente_id, null);
+  assert.strictEqual(fila(A).cliente_id, mimi); assert.strictEqual(fila(A).estado, 'no_registrada');
+});
+
+test('ONU cruzadas de antes: se corrigen por la MAC guardada del cliente', () => {
+  const oltId = Number(db.prepare("INSERT INTO olts (nombre, ip) VALUES ('OLT 3', '10.0.0.4')").run().lastInsertRowid);
+  const A = '00:11:41:AA:00:01', B = '00:11:41:AA:00:02';
+  const ca = Number(db.prepare("INSERT INTO clientes (codigo, nombre, estado, equipo_tipo, mac) VALUES ('C0201', 'Uno', 'activo', 'onu', ?)").run(A).lastInsertRowid);
+  const cb = Number(db.prepare("INSERT INTO clientes (codigo, nombre, estado, equipo_tipo, mac) VALUES ('C0202', 'Dos', 'activo', 'onu', ?)").run(B).lastInsertRowid);
+  olt.guardar(oltId, { web: true, sistema: {}, onus: [{ pon: 2, onu: 1, mac: A, nombre: '', estado: 'en_linea', rx: -17, distancia: null }, { pon: 2, onu: 2, mac: B, nombre: '', estado: 'en_linea', rx: -18, distancia: null }] });
+  const fila = (mac) => db.prepare('SELECT * FROM onus WHERE mac = ?').get(mac);
+  // Cruzadas: Uno quedó en la de B y Dos en la de A
+  db.prepare('UPDATE onus SET cliente_id = ? WHERE id = ?').run(cb, fila(A).id);
+  db.prepare('UPDATE onus SET cliente_id = ? WHERE id = ?').run(ca, fila(B).id);
+  const l = olt.revisarVinculos().filter((p) => [ca, cb].includes(p.cliente_id));
+  assert.strictEqual(l.length, 2);
+  olt.corregirVinculos();
+  assert.strictEqual(fila(A).cliente_id, ca); assert.strictEqual(fila(B).cliente_id, cb);
+  assert.strictEqual(olt.revisarVinculos().filter((p) => [ca, cb].includes(p.cliente_id)).length, 0);
+});

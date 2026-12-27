@@ -3291,8 +3291,14 @@ app.get('/olt', permiso('olt.ver'), (req, res) => {
   // Clientes de fibra que no tienen ONU vinculada (para no perderlos de vista)
   const sinOnu = db.prepare(`SELECT c.id, c.codigo, c.nombre, c.estado, c.pppoe_usuario, r.nombre router FROM clientes c LEFT JOIN routers r ON r.id = c.router_id
     WHERE c.equipo_tipo = 'onu' AND c.estado != 'retirado' AND NOT EXISTS (SELECT 1 FROM onus u WHERE u.cliente_id = c.id AND u.estado != 'eliminada') ${zonaSql(req)} ORDER BY c.nombre`).all();
-  res.render('olt', { olts, onus, tot, filtro, q, editar, calificar: olt.calificar, sinOnu,
+  res.render('olt', { olts, onus, tot, filtro, q, editar, calificar: olt.calificar, sinOnu, cruzadas: (() => { try { return olt.revisarVinculos(); } catch { return []; } })(),
     routers: db.prepare('SELECT id, nombre, conexion, simulacion FROM routers ORDER BY nombre').all() });
+});
+app.post('/olt/corregir-vinculos', permiso('olt.gestionar'), (req, res) => {
+  const l = olt.corregirVinculos();
+  for (const p of l) registrar('ONU corregida', { usuario_id: req.usuario.id, cliente_id: p.cliente_id, detalle: `Su ONU ${p.a.mac} está en PON ${p.a.pon} / ONU ${p.a.onu}${p.antes.length ? ' (tenía ' + p.antes.map((u) => `PON ${u.pon} / ONU ${u.onu}`).join(', ') + ')' : ''}` });
+  flash(req, 'ok', l.length ? `Listo: ${l.length} cliente${l.length === 1 ? '' : 's'} con su ONU de verdad (por su MAC).` : 'No había nada que corregir');
+  res.redirect('/olt');
 });
 app.post('/olt', permiso('olt.gestionar'), async (req, res) => {
   const b = req.body;

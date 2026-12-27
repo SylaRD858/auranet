@@ -330,7 +330,27 @@ function guardar(oltId, res) {
     else db.prepare('UPDATE olts SET modelo = ?, firmware = ?, nombre_sistema = ?, uptime = ?, ultima_ts = ?, error = NULL, comunidad = ? WHERE id = ?')
       .run(s.modelo || null, s.firmware || null, s.nombre || null, s.uptime, t, res.comunidad, oltId);
     const vistos = new Set();
+    // Cada ONU es su MAC, no su puesto: la OLT le cambia el número (PON/ONU) cuando se reinicia o se vuelve a registrar,
+    // y el cliente tiene que seguir con SU ONU. Antes de guardar, las que cambiaron de puesto se apartan (onu = -id)
+    // para que no choquen, y luego cada una se pone en su puesto nuevo.
+    const nm = (m) => String(m || '').replace(/[^0-9a-f]/gi, '').toLowerCase();
+    const filas = db.prepare("SELECT * FROM onus WHERE olt_id = ? AND estado != 'eliminada'").all(oltId);
+    const porMac = new Map(filas.filter((x) => nm(x.mac).length >= 8).map((x) => [nm(x.mac), x]));
+    const apartar = db.prepare('UPDATE onus SET onu = ? WHERE id = ?');
+    // si la OLT recuerda la misma MAC en dos puestos (uno caído), la fila sigue a la que está en línea
+    const elegida = new Map();
+    for (const u of res.onus) { const k = nm(u.mac); if (k.length < 8) continue; const p0 = elegida.get(k); if (!p0 || (u.estado === 'en_linea' && p0.estado !== 'en_linea')) elegida.set(k, u); }
+    const suFila = (u) => (elegida.get(nm(u.mac)) === u ? porMac.get(nm(u.mac)) : null);
     for (const u of res.onus) {
+      const r = suFila(u);
+      if (r && (r.pon !== u.pon || r.onu !== u.onu)) { apartar.run(-r.id, r.id); r.onu = -r.id; }
+      // otra ONU (otra MAC) ocupaba este puesto: se aparta; si no vuelve a salir queda "no registrada" con su cliente
+      const ocupa = filas.find((x) => x.pon === u.pon && x.onu === u.onu && x !== r);
+      if (ocupa && (r || (nm(u.mac).length >= 8 && nm(ocupa.mac).length >= 8 && nm(ocupa.mac) !== nm(u.mac)))) { apartar.run(-ocupa.id, ocupa.id); ocupa.onu = -ocupa.id; }
+    }
+    for (const u of res.onus) {
+      const r = suFila(u);
+      if (r && r.onu < 0) db.prepare('UPDATE onus SET pon = ?, onu = ? WHERE id = ?').run(u.pon, u.onu, r.id);
       const ex = db.prepare('SELECT * FROM onus WHERE olt_id = ? AND pon = ? AND onu = ?').get(oltId, u.pon, u.onu);
       const enLinea = u.estado === 'en_linea';
       if (ex) {
@@ -439,4 +459,36 @@ function sugerirCliente(onu) {
     lower(replace(replace(pppoe_usuario, '.', ''), '_', '')) = ? OR lower(replace(replace(nombre, ' ', ''), '.', '')) = ? OR lower(codigo) = ?) LIMIT 1`).get(n, n, n) || null;
 }
 
-module.exports = { limpiarRepetidas, eliminar, consultarWeb, onuWeb, consultar, consultarConComunidad, guardar, leerOlt, leerTodas, iniciar, prepararAcceso, quitarAcceso, calificar, historial, sugerirCliente, COL, BASE };
+// ONU cruzadas: antes la ONU se guardaba por su número (PON/ONU) y, cuando la OLT las volvía a numerar, el cliente
+// se quedaba con el número y no con su equipo. La MAC que se le guardó al cliente al vincularla dice cuál es la suya.
+function revisarVinculos() {
+  const nm = (m) => String(m || '').replace(/[^0-9a-f]/gi, '').toLowerCase();
+  const filas = db.prepare(`SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.estado != 'eliminada'`).all();
+  const porMac = new Map(filas.filter((x) => nm(x.mac).length >= 8).map((x) => [nm(x.mac), x]));
+  const cuentas = [
+    ...db.prepare("SELECT id cliente_id, 0 conexion_id, nombre, codigo, mac FROM clientes WHERE equipo_tipo = 'onu' AND estado != 'retirado' AND coalesce(mac, '') != ''").all(),
+    ...(() => { try { return db.prepare("SELECT x.cliente_id, x.id conexion_id, c.nombre || ' · ' || x.nombre nombre, c.codigo || '-' || x.numero codigo, x.mac FROM cliente_conexiones x JOIN clientes c ON c.id = x.cliente_id WHERE x.equipo_tipo = 'onu' AND x.estado != 'retirado' AND coalesce(x.mac, '') != ''").all(); } catch { return []; } })(),
+  ];
+  const out = [];
+  for (const k of cuentas) {
+    const suya = porMac.get(nm(k.mac)); if (!suya) continue;
+    const mismo = (u) => u.cliente_id === k.cliente_id && (u.conexion_id || 0) === (k.conexion_id || 0);
+    if (mismo(suya)) continue;
+    const tiene = filas.filter(mismo);
+    const deOtro = suya.cliente_id ? db.prepare('SELECT nombre FROM clientes WHERE id = ?').get(suya.cliente_id) : null;
+    out.push({ ...k, a: { id: suya.id, pon: suya.pon, onu: suya.onu, mac: suya.mac, olt: suya.olt, deOtro: deOtro && deOtro.nombre },
+      antes: tiene.map((u) => ({ id: u.id, pon: u.pon, onu: u.onu, mac: u.mac })) });
+  }
+  return out;
+}
+function corregirVinculos() {
+  const lista = revisarVinculos();
+  db.exec('BEGIN');
+  try {
+    for (const p of lista) for (const u of p.antes) db.prepare('UPDATE onus SET cliente_id = NULL, conexion_id = NULL WHERE id = ?').run(u.id);
+    for (const p of lista) db.prepare('UPDATE onus SET cliente_id = ?, conexion_id = ? WHERE id = ?').run(p.cliente_id, p.conexion_id || 0, p.a.id);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return lista;
+}
+module.exports = { revisarVinculos, corregirVinculos, limpiarRepetidas, eliminar, consultarWeb, onuWeb, consultar, consultarConComunidad, guardar, leerOlt, leerTodas, iniciar, prepararAcceso, quitarAcceso, calificar, historial, sugerirCliente, COL, BASE };
