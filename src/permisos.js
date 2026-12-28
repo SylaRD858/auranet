@@ -118,13 +118,21 @@ const TODOS = MODULOS.flatMap((m) => m.permisos.map((p) => p.clave));
 const MENU = [
   { grupo: null, items: [{ texto: 'Inicio', url: '/panel', icono: 'LayoutDashboard', permiso: 'dashboard.ver' }] },
   {
+    // Las páginas donde cada quien hace su trabajo del día, todo en una sola pantalla
+    grupo: 'Páginas de trabajo',
+    items: [
+      { texto: 'Atención en oficina', url: '/oficina', icono: 'Store', permiso: 'cobros.oficina' },
+      { texto: 'Cobros en la calle', url: '/cobros', icono: 'Route', permiso: 'cobros.calle' },
+      { texto: 'Trabajo técnico', url: '/tecnico', icono: 'HardHat', permiso: ['tickets.atender', 'instalaciones.instalar'] },
+    ],
+  },
+  {
     grupo: 'Clientes',
     items: [
       { texto: 'Clientes', url: '/clientes', icono: 'Users', permiso: 'clientes.ver' },
       { texto: 'Morosos', url: '/clientes?filtro=morosos', icono: 'AlertTriangle', permiso: 'clientes.ver' },
       { texto: 'Tickets', url: '/tickets', icono: 'LifeBuoy', permiso: ['tickets.ver', 'tickets.atender', 'tickets.crear'] },
       { texto: 'Instalaciones', url: '/instalaciones', icono: 'Wrench', permiso: ['instalaciones.ver', 'instalaciones.vender', 'instalaciones.instalar'] },
-      { texto: 'Trabajo técnico', url: '/tecnico', icono: 'HardHat', permiso: ['tickets.atender', 'instalaciones.instalar'] },
       { texto: 'WhatsApp', url: '/whatsapp', icono: 'MessageCircle', permiso: 'whatsapp.atender' },
       { texto: 'Mapa', url: '/mapa', icono: 'Map', permiso: 'mapa.ver' },
       { texto: 'Buscar torre', url: '/torre', icono: 'Compass', permiso: 'mapa.ver' },
@@ -134,8 +142,6 @@ const MENU = [
     grupo: 'Finanzas',
     items: [
       { texto: 'Pagos', url: '/pagos', icono: 'Wallet', permiso: 'pagos.ver' },
-      { texto: 'Atención en oficina', url: '/oficina', icono: 'Store', permiso: 'cobros.oficina' },
-      { texto: 'Cobros en la calle', url: '/cobros', icono: 'Route', permiso: 'cobros.calle' },
       { texto: 'Pagos reportados', url: '/pagos/reportados', icono: 'Inbox', permiso: 'pagos.registrar' },
       { texto: 'Sueldos y comisiones', url: '/nomina', icono: 'Coins', permiso: 'nomina.gestionar' },
       { texto: 'Cuadre de caja', url: '/cobros/caja', icono: 'Calculator', permiso: ['pagos.registrar', 'cobros.recibir'] },

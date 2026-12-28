@@ -8,7 +8,7 @@ rutas: /tecnico, /equipo
 
 # Trabajo técnico
 
-En el menú, **Clientes → Trabajo técnico**. Les sale a quienes atienden tickets o hacen instalaciones.
+En el menú, **Páginas de trabajo → Trabajo técnico**. Les sale a quienes atienden tickets o hacen instalaciones.
 
 ## Qué tiene
 
