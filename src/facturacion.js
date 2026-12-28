@@ -211,7 +211,8 @@ function facturarCliente(c, fecha = hoy()) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(siguienteNumero(), c.id, cic.periodo, desc, monto, cic.emision, cic.vence, monto > 0.001 ? 'pendiente' : 'pagada');
   const f = db.prepare('SELECT * FROM facturas WHERE id = ?').get(info.lastInsertRowid);
   const insL = db.prepare('INSERT INTO factura_lineas (factura_id, concepto, monto, tipo, ref_id, orden) VALUES (?, ?, ?, ?, ?, ?)');
-  lineas.forEach((x, i) => insL.run(f.id, x.concepto + (x.detalle ? ` (${x.detalle})` : ''), x.monto, x.tipo, x.ref_id || null, i));
+  // a la mensualidad no se le pone la velocidad entre paréntesis: el nombre del plan ya lo dice
+  lineas.forEach((x, i) => insL.run(f.id, x.concepto + (x.detalle && x.tipo !== 'plan' && x.tipo !== 'conexion' ? ` (${x.detalle})` : ''), x.monto, x.tipo, x.ref_id || null, i));
   try { require('./fiscal').asignar(f.id); } catch (e) { console.error('NCF:', e.message); } // NCF si la empresa factura con comprobantes
   // Cuotas y cargos de una sola vez: se cuentan como cobrados
   for (const x of lineas) if (x.tipo === 'cargo' || x.tipo === 'descuento') {

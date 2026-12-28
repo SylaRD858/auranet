@@ -111,10 +111,10 @@
     <tbody>
       <% const extras = f.otros ? (f.lineas || []).filter(l => l.tipo === 'descuento' || l.tipo === 'itbis') : []; if (f.lineas && f.lineas.length) { f.lineas.filter(l => !extras.includes(l)).forEach((l, i) => { %>
       <% const pu = l.precio != null ? l.precio : l.monto, ca = l.cantidad != null ? l.cantidad : 1, din = (x) => x < 0 ? '-' + dinero(-x) : dinero(x); %>
-      <tr> <td class="izq"><%= l.concepto.replace(/^Internet /, 'Plan de Internet: ') %><%= i === 0 && f.periodoTxt ? ' · ' + f.periodoTxt : '' %></td>
+      <tr> <td class="izq"><%= l.tipo === 'plan' && cfg.fac_concepto ? cfg.fac_concepto + (f.zona ? ': ' + f.zona : '') + ' · ' : '' %><%= sinVel(l.concepto).replace(/^Internet /, 'Plan de Internet: ') %><%= i === 0 && f.periodoTxt ? ' · ' + f.periodoTxt : '' %></td>
         <td><%= din(pu) %></td><td><%= Number(ca).toLocaleString('es-DO', { maximumFractionDigits: 2 }) %></td><td><%= din(l.monto) %></td></tr>
       <% }) } else { %>
-      <tr> <td class="izq"><%= cfg.fac_concepto %><%= f.zona ? ': ' + f.zona : '' %> · <%= f.descripcion.replace(/^Internet /, 'Plan de Internet: ') %><% if (f.bajada) { %> (<%= f.bajada %>/<%= f.subida %>)<% } %></td>
+      <tr> <td class="izq"><%= cfg.fac_concepto %><%= f.zona ? ': ' + f.zona : '' %> · <%= sinVel(f.descripcion).replace(/^Internet /, 'Plan de Internet: ') %></td>
         <td><%= dinero(f.monto) %></td><td>1</td><td><%= dinero(f.monto) %></td></tr>
       <% } %>
     </tbody>

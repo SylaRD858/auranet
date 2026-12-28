@@ -135,6 +135,7 @@ app.use((req, res, next) => {
   res.locals.durTxt = caidas.duracion;
   res.locals.horaTxt = caidas.hora;
   res.locals.fecha = fmtFecha;
+  res.locals.sinVel = require('./pdf').sinVel;
   res.locals.dinero = (n) => `${cfg.moneda} ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   res.locals.ruta = req.originalUrl;
   res.locals.bytes = (n) => { let i = 0; n = Number(n) || 0; const u = ['B', 'KB', 'MB', 'GB', 'TB']; while (n >= 1000 && i < 4) { n /= 1000; i++; } return `${n.toFixed(i ? (n < 10 ? 2 : 1) : 0)} ${u[i]}`; };
@@ -4737,7 +4738,7 @@ app.get('/clientes/:id/factura-previa', permiso('facturacion.gestionar'), (req, 
     const [y, m, d] = cic.emision.split('-').map(Number);
     cic = fac.ciclo(met, new Date(y, m, Math.min(d, 28)).toLocaleDateString('en-CA'));
   }
-  const lineas = fac.topeDescuentos(fac.conDiasDeUso(c, cic, fac.lineasDe(c))).map((x) => ({ ...x, concepto: x.concepto + (x.detalle ? ` (${x.detalle})` : '') }));
+  const lineas = fac.topeDescuentos(fac.conDiasDeUso(c, cic, fac.lineasDe(c))).map((x) => ({ ...x, concepto: x.concepto + (x.detalle && x.tipo !== 'plan' && x.tipo !== 'conexion' ? ` (${x.detalle})` : '') }));
   const montoPrev = fac.totalDe(lineas), usaSaldo = Math.min(c.saldo_favor || 0, montoPrev);
   const descPendiente = lineas.reduce((t, x) => t + (x.sobra || 0), 0);
   const f = { id: 0, numero: 'VISTA PREVIA', estado: montoPrev - usaSaldo < 0.01 ? 'pagada' : 'pendiente', monto: montoPrev, pagado: usaSaldo, saldo_favor: (c.saldo_favor || 0) - usaSaldo, emision: cic.emision, vence: cic.vence, lineas, periodoTxt: `${fac.nombrePeriodo(cic.periodo)} (${fac.rangoPeriodo(cic.periodo)})`,

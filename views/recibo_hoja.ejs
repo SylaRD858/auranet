@@ -92,7 +92,7 @@
   <table>
     <thead><tr><th style="width:120px">FACTURA</th><th>CONCEPTO</th><th style="width:140px">MONTO DE LA FACTURA</th><th style="width:130px">PAGADO AHORA</th></tr></thead>
     <tbody>
-      <% aplicadas.forEach(a => { %><tr><td><%= a.numero %></td><td class="izq"><%= String(a.descripcion || '').replace(/^Internet /, 'Plan de Internet: ') %></td><td><%= dinero(a.total) %></td><td><%= dinero(a.monto) %></td></tr><% }) %>
+      <% aplicadas.forEach(a => { %><tr><td><%= a.numero %></td><td class="izq"><%= sinVel(a.descripcion).replace(/^Internet /, 'Plan de Internet: ') %></td><td><%= dinero(a.total) %></td><td><%= dinero(a.monto) %></td></tr><% }) %>
       <% const resto = p.monto - aplicadas.reduce((t, a) => t + a.monto, 0); if (resto > 0.009) { %><tr><td>—</td><td class="izq">Adelanto para la próxima factura</td><td></td><td><%= dinero(resto) %></td></tr><% } %>
       <% if (!aplicadas.length && !(resto > 0.009)) { %><tr><td>—</td><td class="izq">Pago</td><td></td><td><%= dinero(p.monto) %></td></tr><% } %>
     </tbody>
