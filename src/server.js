@@ -1112,6 +1112,8 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   // Se sugiere el plan que le sigue al suyo (el primero más rápido)
   const planActual = c.plan_id ? db.prepare('SELECT * FROM planes WHERE id = ?').get(c.plan_id) : null;
   const planSugerido = planActual ? planesPrueba.find((p) => velocidad(p.bajada) > velocidad(planActual.bajada) || (velocidad(p.bajada) === velocidad(planActual.bajada) && velocidad(p.subida) > velocidad(planActual.subida))) || null : null;
+  // descuento fijo (cada mes, hasta quitarlo) para mostrar cuánto paga de verdad
+  const descFijo = -(db.prepare("SELECT COALESCE(SUM(monto), 0) t FROM cargos WHERE cliente_id = ? AND activo = 1 AND tipo = 'mensual' AND monto < 0").get(c.id).t || 0);
   const estCliente = tiene(req, 'antenas.ver') ? db.prepare(`SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?`).all(c.id)
     .map((e) => ({ ...e, historial: ant.historialConexiones({ mac: e.mac }, 12), caidas: ant.caidas24h(e.mac) })) : [];
   const onus = tiene(req, 'olt.ver') ? db.prepare('SELECT u.*, o.nombre olt FROM onus u JOIN olts o ON o.id = u.olt_id WHERE u.cliente_id = ? AND u.estado != \'eliminada\'').all(c.id)
@@ -1166,7 +1168,7 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const remoto = eqRemoto ? { e: eqRemoto, r: acs.resumen(eqRemoto), pend: acs.pendienteWifi(eqRemoto), tareas: acs.tareas(eqRemoto.id, 5), deseado: (() => { try { return JSON.parse(eqRemoto.wifi_deseado || '{}'); } catch { return {}; } })() } : null;
   const archivosOnu = tiene(req, 'clientes.editar_servicio') ? plantillas.lista() : [];
   c.vencidas = fac.vencidas(c.id).length;
-  res.render('cliente', { pruebaProg,  wifiHoy: (() => { try { return wifiNuevo(c.nombre).wifi_nombre; } catch { return ''; } })(), finSolicitudes: fac.solicitudesDe(c.id), finTabla: fac.tablaRecargos(), remoto, archivosOnu, srv, cs, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), promesa: cob.promesaActiva(c.id), reconexion: fac.reconexionPendiente(c.id), prueba, planesPrueba, planActual, planSugerido, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
+  res.render('cliente', { descFijo, pruebaProg,  wifiHoy: (() => { try { return wifiNuevo(c.nombre).wifi_nombre; } catch { return ''; } })(), finSolicitudes: fac.solicitudesDe(c.id), finTabla: fac.tablaRecargos(), remoto, archivosOnu, srv, cs, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), promesa: cob.promesaActiva(c.id), reconexion: fac.reconexionPendiente(c.id), prueba, planesPrueba, planActual, planSugerido, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
     contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_estado rec_estado, rk.puede_consultar rec_consultar
       FROM contactos_cliente k LEFT JOIN clientes r ON r.id = k.cliente_ref LEFT JOIN contactos_cliente rk ON rk.cliente_id = k.cliente_ref AND rk.cliente_ref = k.cliente_id
       WHERE k.cliente_id = ? ORDER BY k.nombre`).all(c.id),
@@ -1813,7 +1815,9 @@ app.get('/oficina/:id/prueba', permiso('planes.probar'), (req, res) => {
   const planesPrueba = ordenPlanes(db.prepare('SELECT * FROM planes WHERE activo = 1 AND id != ? AND tipo = ?').all(c.plan_id || 0, tipoActual));
   const planActual = c.plan_id ? db.prepare('SELECT * FROM planes WHERE id = ?').get(c.plan_id) : null;
   const planSugerido = planActual ? planesPrueba.find((p) => velocidad(p.bajada) > velocidad(planActual.bajada) || (velocidad(p.bajada) === velocidad(planActual.bajada) && velocidad(p.subida) > velocidad(planActual.subida))) || null : null;
-  res.render('partials/oficina_prueba', { layout: false, c, planesPrueba, planActual, planSugerido, prueba: pl.pruebaActiva(c.id), pruebaProg: pl.pruebaProgramada(c.id), volver: String(req.query.volver || '') });
+  // descuento fijo (cada mes, hasta quitarlo) para mostrar cuánto paga de verdad
+  const descFijo = -(db.prepare("SELECT COALESCE(SUM(monto), 0) t FROM cargos WHERE cliente_id = ? AND activo = 1 AND tipo = 'mensual' AND monto < 0").get(c.id).t || 0);
+  res.render('partials/oficina_prueba', { layout: false, c, planesPrueba, planActual, planSugerido, descFijo, prueba: pl.pruebaActiva(c.id), pruebaProg: pl.pruebaProgramada(c.id), volver: String(req.query.volver || '') });
 });
 app.get('/oficina/:id/servicio', permiso('clientes.ver'), (req, res) => {
   const id = Number(req.params.id);
