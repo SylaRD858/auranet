@@ -15,12 +15,12 @@
 <div class="tarjeta"><div class="cuerpo sin tabla-scroll">
 <% if (!lista.length) { %><div class="vacio">No hay clientes aquí</div><% } else { %>
 <table>
-  <thead><tr><th>Código</th><th>Cliente</th><th>Plan</th><th>PPPoE / IP</th><th>Zona</th><th>Pagado hasta</th><th>Estado</th><th></th></tr></thead>
+  <thead><tr><th>Cliente</th><th>Teléfono</th><th>Plan</th><th>PPPoE / IP</th><th>Zona</th><th>Pagado hasta</th><th>Estado</th><th></th></tr></thead>
   <tbody>
   <% lista.forEach(c => { %>
     <tr>
-      <td><%= c.codigo %></td>
-      <td><a href="/clientes/<%= c.id %>"><strong><%= c.nombre %></strong></a><br><small class="ayuda"><%= c.telefono || '' %></small><% if (c.porque) { %><br><small style="color:#b45309"><%- icono('CircleHelp') %> <%= c.porque %></small><% } %></td>
+      <td><a href="/clientes/<%= c.id %>" class="cli-nombre"><strong><%= c.nombre %></strong></a><br><small class="ayuda"><%= c.codigo %></small><% if (c.porque) { %><br><small style="color:#b45309"><%- icono('CircleHelp') %> <%= c.porque %></small><% } %></td>
+      <td><%= c.telefono || '—' %></td>
       <td><%= c.plan || '—' %><% if (c.en_prueba) { %> <span class="chip prueba" title="Probando <%= c.en_prueba %>">Prueba</span><% } %><% if (c.gratis) { %><br><span class="chip activo">Gratis</span><% } else if (c.precio) { %><br><small class="ayuda"><%= dinero(c.precio) %></small><% } %></td>
       <td><%= c.pppoe_usuario || '—' %><br><small class="ayuda"><%= c.ip || '' %></small></td>
       <td><%= c.zona || '—' %><% if (c.sector) { %><br><small class="ayuda"><%= c.sector %></small><% } %></td>
@@ -44,4 +44,6 @@
 <p class="ayuda"><%= lista.length %> cliente(s)</p>
 </div>
 <script src="/static/vivo.js?v=<%= typeof version !== 'undefined' ? version : '' %>"></script>
+<style>.cli-nombre strong{font-size:1.05em} @media (max-width:760px){table.movil .cli-nombre strong{font-size:18px}}</style>
 <%- include('partials/bottom') %>
+
