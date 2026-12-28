@@ -295,6 +295,7 @@
     async function libre(silencio) {
       const o = r.options[r.selectedIndex];
       if (!o || !o.value) { if (!silencio) ayuda.textContent = 'Elige primero el router (o la zona).'; return; }
+      if (!silencio) ayuda.textContent = 'Buscando una IP libre (revisando también el router)…';
       const x = await fetch('/routers/' + o.value + '/siguiente-ip?cliente=<%= c.id || 0 %>').then(y => y.json()).catch(() => ({}));
       if (silencio && ip.value) return; // mientras tanto se llenó (por ejemplo, desde la antena)
       if (x.ip) { ip.value = x.ip; ayuda.textContent = 'Próxima IP libre de ' + x.router + ' (' + x.rango + ').'; }

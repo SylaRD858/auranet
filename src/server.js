@@ -4381,12 +4381,30 @@ app.get('/routers/:id/pools', permiso('routers.gestionar'), async (req, res) => 
 });
 
 // Próxima IP libre del rango de un router (no usada por otro cliente)
-app.get('/routers/:id/siguiente-ip', permiso('clientes.crear', 'clientes.editar_servicio'), (req, res) => {
+// Cuenta como usada: la de otro cliente o conexión adicional, y lo que el router tenga ocupado ahora
+// (IP fija de un usuario PPPoE, IP de quien está conectado, cola simple, DHCP o ARP), aunque no esté en el sistema.
+app.get('/routers/:id/siguiente-ip', permiso('clientes.crear', 'clientes.editar_servicio'), async (req, res) => {
   const r = db.prepare('SELECT * FROM routers WHERE id = ?').get(req.params.id);
   if (!r || !r.rango_ip) return res.json({ ip: null, motivo: 'Ese router no tiene rango de IP para clientes (se pone en Routers → Editar)' });
-  const usadas = new Set(db.prepare("SELECT ip FROM clientes WHERE ip IS NOT NULL AND estado != 'retirado' AND id != ?").all(Number(req.query.cliente) || 0).map((c) => c.ip));
+  const yo = Number(req.query.cliente) || 0;
+  const usadas = new Set(db.prepare("SELECT ip FROM clientes WHERE ip IS NOT NULL AND estado != 'retirado' AND id != ?").all(yo).map((c) => c.ip));
+  try { for (const x of db.prepare("SELECT ip FROM cliente_conexiones WHERE ip IS NOT NULL AND estado != 'retirado'").all()) usadas.add(x.ip); } catch { /* sin tabla */ }
+  const mio = yo ? db.prepare('SELECT ip, pppoe_usuario FROM clientes WHERE id = ?').get(yo) : null;
+  let delRouter = 0;
+  if (!r.simulacion) {
+    const ipDe = (v) => String(v || '').split('/')[0].trim();
+    const sumar = (ip, usuario) => { ip = ipDe(ip); if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return; if (mio && (ip === mio.ip || (usuario && usuario === mio.pppoe_usuario))) return; if (!usadas.has(ip)) { usadas.add(ip); delRouter++; } };
+    const [ses, ppp, eq] = await Promise.all([
+      conTimeout(mk.sesionesRouter(r), 8000).catch(() => null),
+      conTimeout(mk.usuariosPppoe(r), 8000).catch(() => null),
+      conTimeout(mk.equiposEnRouter(r), 10000).catch(() => null),
+    ]);
+    if (ses) { for (const s of ses.pppoe || []) sumar(s.ip, s.usuario); for (const q of ses.colas || []) sumar(q.ip); }
+    if (ppp) for (const u of ppp) { sumar(u.ipFija, u.usuario); sumar(u.ip, u.usuario); }
+    if (Array.isArray(eq)) for (const e of eq) sumar(e.ip);
+  }
   const ip = ips.siguienteLibre(r.rango_ip, usadas);
-  res.json(ip ? { ip, rango: r.rango_ip, router: r.nombre } : { ip: null, motivo: `No quedan IPs libres en ${r.rango_ip}` });
+  res.json(ip ? { ip, rango: r.rango_ip, router: r.nombre, delRouter } : { ip: null, motivo: `No quedan IPs libres en ${r.rango_ip}` });
 });
 
 // Eliminar un router: solo si ya no tiene clientes, antenas ni OLT (los retirados quedan sin router)
