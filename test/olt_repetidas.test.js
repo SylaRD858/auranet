@@ -84,3 +84,15 @@ test('ONU cruzadas de antes: se corrigen por la MAC guardada del cliente', () =>
   assert.strictEqual(fila(A).cliente_id, ca); assert.strictEqual(fila(B).cliente_id, cb);
   assert.strictEqual(olt.revisarVinculos().filter((p) => [ca, cb].includes(p.cliente_id)).length, 0);
 });
+
+test('ONU sin servicio: por su MAC se sabe si es la principal o una conexión adicional', () => {
+  const oltId = Number(db.prepare("INSERT INTO olts (nombre, ip) VALUES ('OLT 4', '10.0.0.5')").run().lastInsertRowid);
+  const P = 'E4:2D:7B:A9:D5:3F', S = '00:11:41:F0:D1:9A';
+  const cli = Number(db.prepare("INSERT INTO clientes (codigo, nombre, estado, equipo_tipo, mac) VALUES ('C0301', 'Joan', 'activo', 'onu', ?)").run(P).lastInsertRowid);
+  let cx = null; try { cx = Number(db.prepare("INSERT INTO cliente_conexiones (cliente_id, numero, nombre, equipo_tipo, mac, estado) VALUES (?, 2, 'Casa 2', 'onu', ?, 'activa')").run(cli, S).lastInsertRowid); } catch { /* sin tabla en esta prueba */ }
+  olt.guardar(oltId, { web: true, sistema: {}, onus: [{ pon: 1, onu: 1, mac: P, nombre: '', estado: 'en_linea', rx: -18, distancia: null }, { pon: 1, onu: 5, mac: S, nombre: '', estado: 'en_linea', rx: -17, distancia: null }] });
+  db.prepare('UPDATE onus SET cliente_id = ?, conexion_id = NULL WHERE olt_id = ?').run(cli, oltId);
+  olt.servicioPorMac();
+  assert.strictEqual(db.prepare('SELECT conexion_id FROM onus WHERE mac = ?').get(P).conexion_id, 0);
+  if (cx) assert.strictEqual(db.prepare('SELECT conexion_id FROM onus WHERE mac = ?').get(S).conexion_id, cx);
+});

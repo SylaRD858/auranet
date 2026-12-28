@@ -377,6 +377,7 @@ function guardar(oltId, res) {
       if (!vistos.has(o.id)) db.prepare("UPDATE onus SET estado = 'no_registrada' WHERE id = ? AND estado != 'eliminada'").run(o.id);
     }
     limpiarRepetidas();
+    servicioPorMac();
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
@@ -481,6 +482,20 @@ function revisarVinculos() {
   }
   return out;
 }
+// Si el cliente tiene conexiones adicionales y su ONU no dice de cuál servicio es, se sabe por la MAC:
+// la MAC de la conexión principal (clientes.mac) o la de una conexión adicional.
+function servicioPorMac() {
+  const nm = "upper(replace(replace(replace(coalesce(%s, ''), ':', ''), '-', ''), '.', ''))";
+  const m = (x) => nm.replace('%s', x);
+  let n = db.prepare(`UPDATE onus SET conexion_id = 0 WHERE conexion_id IS NULL AND cliente_id IS NOT NULL AND length(${m('mac')}) >= 8
+    AND ${m('mac')} = (SELECT ${m('c.mac')} FROM clientes c WHERE c.id = onus.cliente_id)`).run().changes;
+  try {
+    n += db.prepare(`UPDATE onus SET conexion_id = (SELECT x.id FROM cliente_conexiones x WHERE x.cliente_id = onus.cliente_id AND ${m('x.mac')} = ${m('onus.mac')} LIMIT 1)
+      WHERE conexion_id IS NULL AND cliente_id IS NOT NULL AND length(${m('mac')}) >= 8
+      AND EXISTS (SELECT 1 FROM cliente_conexiones x WHERE x.cliente_id = onus.cliente_id AND ${m('x.mac')} = ${m('onus.mac')})`).run().changes;
+  } catch { /* sin conexiones adicionales */ }
+  return n;
+}
 function corregirVinculos() {
   const lista = revisarVinculos();
   db.exec('BEGIN');
@@ -491,4 +506,4 @@ function corregirVinculos() {
   } catch (e) { db.exec('ROLLBACK'); throw e; }
   return lista;
 }
-module.exports = { revisarVinculos, corregirVinculos, limpiarRepetidas, eliminar, consultarWeb, onuWeb, consultar, consultarConComunidad, guardar, leerOlt, leerTodas, iniciar, prepararAcceso, quitarAcceso, calificar, historial, sugerirCliente, COL, BASE };
+module.exports = { servicioPorMac, revisarVinculos, corregirVinculos, limpiarRepetidas, eliminar, consultarWeb, onuWeb, consultar, consultarConComunidad, guardar, leerOlt, leerTodas, iniciar, prepararAcceso, quitarAcceso, calificar, historial, sugerirCliente, COL, BASE };

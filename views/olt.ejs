@@ -56,11 +56,11 @@
 </div></div>
 <% } %>
 <div class="tarjeta"><div class="cab"><%- icono('Cable') %><h2>ONU</h2>
-  <form method="get" style="margin-left:auto;display:flex;gap:6px"><input type="hidden" name="filtro" value="<%= filtro %>"><input name="q" value="<%= q %>" placeholder="Buscar nombre, MAC o cliente" style="width:220px"></form></div>
+  <form method="get" style="margin-left:auto;display:flex;gap:6px" data-vivo="onu-res"><input type="hidden" name="filtro" value="<%= filtro %>"><input name="q" value="<%= q %>" placeholder="Buscar nombre, MAC o cliente" style="width:220px"></form></div>
   <div class="cuerpo" style="padding-bottom:0"><div class="filtros" style="margin:0 0 10px">
     <% [['todas','Todas'],['caidas','Caídas'],['malas','Señal baja'],['sin_cliente','Sin cliente']].forEach(([k,t]) => { %><a href="?filtro=<%= k %><%= q ? '&q=' + encodeURIComponent(q) : '' %>" class="<%= filtro === k ? 'activo' : '' %>"><%= t %></a><% }) %>
   </div></div>
-  <div class="cuerpo sin tabla-scroll">
+  <div class="cuerpo sin tabla-scroll" id="onu-res">
   <% if (!onus.length) { %><div class="vacio"><%= tot.n ? 'No hay ONU en este filtro' : 'Todavía no se han leído ONU de la OLT.' %></div><% } else { %>
   <table><thead><tr><th>PON / ONU</th><th>Nombre en la OLT</th><th>Señal Rx</th><th>Estado</th><th>Distancia</th><th>Cliente</th></tr></thead><tbody>
   <% onus.forEach(u => { const k = calificar(u.rx, u.estado); %><tr>
@@ -134,7 +134,7 @@
 <script>(function () {
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const f = document.getElementById('onu-vincular-form');
-  document.querySelectorAll('.onu-vincular').forEach((box) => {
+  const armar = () => document.querySelectorAll('.onu-vincular:not([data-listo])').forEach((box) => { box.dataset.listo = '1';
     const q = box.querySelector('.onu-q'), res = box.querySelector('.onu-res'); let t, n = 0;
     q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(async () => {
       const v = q.value.trim(), mio = ++n;
@@ -154,6 +154,9 @@
       f.action = '/onus/' + box.dataset.id + '/cliente'; f.cliente_id.value = b.dataset.id;
       q.value = b.dataset.nombre; q.disabled = true; res.style.display = 'none'; f.submit(); });
   });
+  armar();
+  const lista = document.getElementById('onu-res'); if (lista) lista.addEventListener('vivo', armar);
 })();</script>
+<script src="/static/vivo.js?v=<%= typeof version !== 'undefined' ? version : '' %>"></script>
 <% } %>
 <%- include('partials/bottom') %>
