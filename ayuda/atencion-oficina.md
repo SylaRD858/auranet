@@ -31,3 +31,12 @@ Además del rol, en **Equipo** puedes editar a cada persona y elegir **Su págin
 ## Oficina o calle: cada quien la suya
 
 **Atención en oficina** y **Cobros en la calle** tienen cada una su permiso en **Roles y permisos** (en Finanzas). A la secretaria se le da solo *Usar Atención en oficina* y al cobrador solo *Usar Cobros en la calle*. Así a cada uno le sale únicamente su página.
+
+## Reenviar factura y Probar plan
+
+En cada cliente de **Atención en oficina**, **Cobros en la calle** y **Trabajo técnico** hay dos botones que se abren ahí mismo, como **Servicio**:
+
+- **Reenviar factura**: salen sus últimas facturas. Cada una se puede mandar por **Correo** (con el PDF, si el cliente tiene correo), por **WhatsApp** (como imagen) o **Ver**.
+- **Probar plan**: el mismo formulario de la ficha para subirle la velocidad por un tiempo, ahora o programado para otro día. Al activarla vuelves a la misma página.
+
+La ficha completa se abre desde **Servicio → Ver ficha completa**.

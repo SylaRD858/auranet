@@ -104,6 +104,18 @@ function factura(f) {
   const ph = fecha(new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA'));
   encolar({ para: c.email, tipo: 'factura', ref: f.id, adjunto: { tipo: 'factura', id: f.id }, ...armar('factura', { nombre: nom(c.nombre), codigo: c.codigo, numero: f.numero || '', monto: dinero(f.monto), paga_hasta: ph }, { detalle: tabla(filas) }) });
 }
+function reenviarFactura(f) {
+  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(f.cliente_id);
+  if (!c || !valido(c.email)) throw new Error('El cliente no tiene un correo válido');
+  if (!activo()) throw new Error('El correo no está configurado (Correo (Gmail))');
+  const lineas = db.prepare('SELECT * FROM factura_lineas WHERE factura_id = ? ORDER BY orden').all(f.id);
+  const ph = fecha(new Date(new Date(f.vence + 'T12:00:00').getTime() - 864e5).toLocaleDateString('en-CA'));
+  const filas = (lineas.length ? lineas.map((l) => [l.concepto, dinero(l.monto)]) : [[f.descripcion, dinero(f.monto)]]).concat([['Total', dinero(f.monto), true], ['Paga a más tardar', ph]]);
+  const id = encolar({ para: c.email, tipo: 'factura_reenvio', ref: `${f.id}-${Date.now()}`, adjunto: { tipo: 'factura', id: f.id },
+    ...armar('factura', { nombre: nom(c.nombre), codigo: c.codigo, numero: f.numero || '', monto: dinero(f.monto), paga_hasta: ph }, { detalle: tabla(filas) }) });
+  if (!id) throw new Error('No se pudo poner en la cola de correos');
+  return c.email;
+}
 function recibo(pagoId) {
   if (!quiere('correo_recibo')) return;
   const p = db.prepare('SELECT pg.*, c.nombre, c.email, c.codigo FROM pagos pg JOIN clientes c ON c.id = pg.cliente_id WHERE pg.id = ?').get(pagoId);
@@ -196,4 +208,4 @@ async function probar(para) {
 }
 const resumen = () => db.prepare("SELECT SUM(estado = 'pendiente') pendientes, SUM(estado = 'enviado' AND enviado >= datetime('now','localtime','-1 day')) hoy, SUM(estado = 'error') errores FROM correos").get();
 
-module.exports = { PLANTILLAS, EJEMPLO, tpl, guardarPlantilla, restaurarPlantilla, vistaPrevia, textoAcceso, activo, valido, encolar, factura, recibo, revisarAvisos, corte, acceso, personal, avisarPersonal, enviarPendientes, probar, resumen, plantilla };
+module.exports = { reenviarFactura, PLANTILLAS, EJEMPLO, tpl, guardarPlantilla, restaurarPlantilla, vistaPrevia, textoAcceso, activo, valido, encolar, factura, recibo, revisarAvisos, corte, acceso, personal, avisarPersonal, enviarPendientes, probar, resumen, plantilla };

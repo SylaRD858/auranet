@@ -47,8 +47,9 @@
       <% if (puede('pagos.registrar') && !c.promesa && c.deuda > 0) { %><button type="button" class="btn peq" onclick="abrir(<%= c.id %>, 'promesa')"><%- icono('CalendarClock') %>Promesa</button><% } %>
       <% if ((puede('cargos.gestionar') || puede('pagos.registrar')) && c.deuda > 0) { %><button type="button" class="btn peq" onclick="abrir(<%= c.id %>, 'financiar')"><%- icono('Split') %>Financiar</button><% } %>
       <% if (puede('tickets.crear')) { %><a class="btn peq" href="/tickets/nuevo?cliente=<%= c.id %>&volver=<%= oficina ? 'oficina' : 'cobros' %>"><%- icono('LifeBuoy') %>Reportar avería</a><% } %>
-      <% if (puede('clientes.ver')) { %><button type="button" class="btn peq" onclick="servicio(<%= c.id %>)"><%- icono('Wifi') %>Servicio</button>
-      <a class="btn peq" href="/clientes/<%= c.id %>"><%- icono('User') %>Ficha</a><% } %>
+      <% if (puede('clientes.ver')) { %><button type="button" class="btn peq" onclick="panel(<%= c.id %>, 'servicio')"><%- icono('Wifi') %>Servicio</button><% } %>
+      <% if (puede('facturas.ver') || puede('pagos.registrar')) { %><button type="button" class="btn peq" onclick="panel(<%= c.id %>, 'facturas')"><%- icono('Send') %>Reenviar factura</button><% } %>
+      <% if (puede('planes.probar')) { %><button type="button" class="btn peq" onclick="panel(<%= c.id %>, 'prueba')"><%- icono('FlaskConical') %>Probar plan</button><% } %>
     </div>
     <div class="cob-serv" id="s<%= c.id %>" hidden></div>
     <form method="post" action="/cobros/<%= c.id %>/pagar" class="cob-form" data-f="pagar" hidden>
@@ -130,13 +131,25 @@ document.addEventListener('submit', (e) => { const f = e.target; if (!f.classLis
 </script>
 <script src="/static/diag.js?v=<%= typeof version !== 'undefined' ? version : '' %>"></script>
 <script>
-// Detalle del servicio (plan, IP, ONU, antena, si está en línea) dentro de la misma tarjeta
-async function servicio(id) {
+// Paneles dentro de la misma tarjeta: Servicio (plan, IP, ONU, antena), Reenviar factura y Probar plan
+const VOLVER = <%- JSON.stringify(oficina ? 'oficina' : 'cobros') %>;
+async function panel(id, tipo) {
   const s = document.getElementById('s' + id);
-  if (!s.hidden) { s.hidden = true; return; }
-  s.hidden = false; s.innerHTML = '<div class="ayuda">Cargando…</div>';
-  try { s.innerHTML = await (await fetch('/oficina/' + id + '/servicio')).text(); } catch (e) { s.innerHTML = '<div class="aviso error"><div>No se pudo cargar</div></div>'; }
+  if (!s.hidden && s.dataset.tipo === tipo) { s.hidden = true; return; }
+  s.hidden = false; s.dataset.tipo = tipo; s.innerHTML = '<div class="ayuda">Cargando…</div>';
+  try { s.innerHTML = await (await fetch('/oficina/' + id + '/' + tipo + '?volver=' + VOLVER)).text(); } catch (e) { s.innerHTML = '<div class="aviso error"><div>No se pudo cargar</div></div>'; }
 }
+const servicio = (id) => panel(id, 'servicio');
+// Reenviar por correo sin salir de la página
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-reenviar]'); if (!b) return;
+  b.disabled = true; const t = b.lastChild.textContent; b.lastChild.textContent = 'Enviando…';
+  try {
+    const r = await (await fetch('/facturas/' + b.dataset.reenviar + '/reenviar-correo', { method: 'POST', headers: { 'X-Requested-With': 'fetch' } })).json();
+    const m = document.createElement('div'); m.className = 'aviso ' + (r.ok ? 'ok' : 'error'); m.style.margin = '6px 0'; m.innerHTML = '<div></div>'; m.firstChild.textContent = r.texto;
+    b.closest('.ofi-fac').prepend(m); b.lastChild.textContent = r.ok ? 'Enviada' : t; b.disabled = !!r.ok;
+  } catch { b.disabled = false; b.lastChild.textContent = t; }
+});
 </script>
 <script>function abrir(id, f) { const c = document.getElementById('c' + id); c.querySelectorAll('.cob-form').forEach((x) => (x.hidden = x.dataset.f !== f || !x.hidden)); const i = c.querySelector(`[data-f=${f}] input`); if (i) setTimeout(() => i.focus(), 50); }</script>
 <% } else { %>

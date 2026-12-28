@@ -1782,6 +1782,39 @@ app.post('/pagos/:id/corregir', permiso('pagos.anular'), (req, res) => {
 app.get('/cobros', permiso('cobros.calle'), (req, res) => pantallaCobros(req, res, 'calle'));
 // Atención en oficina: lo mismo que Cobros en la calle, pero busca cualquier cliente y no tiene llamar, WhatsApp ni ir
 app.get('/oficina', permiso('cobros.oficina'), (req, res) => pantallaCobros(req, res, 'oficina'));
+// Reenviar facturas (por correo o WhatsApp) desde las páginas de trabajo
+app.get('/oficina/:id/facturas', permiso('facturas.ver', 'pagos.registrar'), (req, res) => {
+  const id = Number(req.params.id);
+  const c = db.prepare('SELECT c.id, c.nombre, c.codigo, c.email, c.telefono FROM clientes c WHERE c.id = ?' + zonaSql(req)).get(id);
+  if (!c) return res.status(404).send('<div class="ayuda">Cliente no encontrado</div>');
+  const facturas = db.prepare("SELECT id, numero, descripcion, periodo, monto, pagado, estado, vence FROM facturas WHERE cliente_id = ? AND estado != 'anulada' ORDER BY CASE estado WHEN 'pendiente' THEN 0 ELSE 1 END, emision DESC, id DESC LIMIT 6").all(id);
+  res.render('partials/oficina_facturas', { layout: false, c, facturas, correoListo: require('./correo').activo(), volver: String(req.query.volver || '') });
+});
+app.post('/facturas/:id/reenviar-correo', permiso('facturas.ver', 'pagos.registrar'), (req, res) => {
+  const f = db.prepare('SELECT * FROM facturas WHERE id = ?').get(Number(req.params.id));
+  try {
+    if (!f) throw new Error('Factura no encontrada');
+    const para = require('./correo').reenviarFactura(f);
+    registrar('Factura reenviada por correo', { usuario_id: req.usuario.id, cliente_id: f.cliente_id, detalle: `${f.numero} → ${para}` });
+    if (req.xhr || req.get('x-requested-with')) return res.json({ ok: true, texto: `Factura ${f.numero} enviada a ${para}. Sale en un momento.` });
+    flash(req, 'ok', `Factura ${f.numero} enviada a ${para}`);
+  } catch (e) {
+    if (req.xhr || req.get('x-requested-with')) return res.json({ ok: false, texto: e.message });
+    flash(req, 'error', e.message);
+  }
+  volver(req, res, f ? `/clientes/${f.cliente_id}` : '/');
+});
+// Probar otro plan desde las páginas de trabajo (el mismo formulario de la ficha)
+app.get('/oficina/:id/prueba', permiso('planes.probar'), (req, res) => {
+  const id = Number(req.params.id);
+  const c = db.prepare('SELECT c.* FROM clientes c WHERE c.id = ?' + zonaSql(req)).get(id);
+  if (!c) return res.status(404).send('<div class="ayuda">Cliente no encontrado</div>');
+  const tipoActual = (c.plan_id && db.prepare('SELECT tipo FROM planes WHERE id = ?').get(c.plan_id) || {}).tipo || 'pppoe';
+  const planesPrueba = ordenPlanes(db.prepare('SELECT * FROM planes WHERE activo = 1 AND id != ? AND tipo = ?').all(c.plan_id || 0, tipoActual));
+  const planActual = c.plan_id ? db.prepare('SELECT * FROM planes WHERE id = ?').get(c.plan_id) : null;
+  const planSugerido = planActual ? planesPrueba.find((p) => velocidad(p.bajada) > velocidad(planActual.bajada) || (velocidad(p.bajada) === velocidad(planActual.bajada) && velocidad(p.subida) > velocidad(planActual.subida))) || null : null;
+  res.render('partials/oficina_prueba', { layout: false, c, planesPrueba, planActual, planSugerido, prueba: pl.pruebaActiva(c.id), pruebaProg: pl.pruebaProgramada(c.id), volver: String(req.query.volver || '') });
+});
 app.get('/oficina/:id/servicio', permiso('clientes.ver'), (req, res) => {
   const id = Number(req.params.id);
   if (!zonaOk(req, id)) return res.status(403).send('<div class="aviso error"><div>Ese cliente es de una zona que no tienes asignada</div></div>');
@@ -3834,6 +3867,8 @@ app.post('/onus/:id/cliente', permiso('olt.gestionar'), (req, res) => {
 });
 
 // ---------- planes de prueba ----------
+// De vuelta a la página de trabajo de donde se hizo (oficina, calle o técnico), a la tarjeta del cliente
+const volverTrabajo = (req) => ({ oficina: '/oficina', cobros: '/cobros', tecnico: '/tecnico' }[req.body.volver] ? { oficina: '/oficina', cobros: '/cobros', tecnico: '/tecnico' }[req.body.volver] + (req.body.q ? '?q=' + encodeURIComponent(req.body.q) : '') + '#c' + Number(req.params.id) : null);
 app.post('/clientes/:id/prueba', permiso('planes.probar'), async (req, res) => {
   try {
     const horas = req.body.duracion === 'otro' ? (Number(req.body.dias) || 0) * 24 + (Number(req.body.horas) || 0) : Number(req.body.duracion);
@@ -3843,12 +3878,12 @@ app.post('/clientes/:id/prueba', permiso('planes.probar'), async (req, res) => {
       const p = pl.programarPrueba(Number(req.params.id), Number(req.body.plan_id), horas, ini, req.usuario.id, req.body.nota);
       const f = (d) => d.toLocaleString('es-DO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Santo_Domingo' });
       flash(req, 'ok', `Prueba programada: empieza sola el ${f(p.inicio)} y termina el ${f(p.fin)}; la facturación no cambia`);
-      return res.redirect(`/clientes/${req.params.id}`);
+      return res.redirect(volverTrabajo(req) || `/clientes/${req.params.id}`);
     }
     const r = await conTimeout(pl.iniciarPrueba(Number(req.params.id), Number(req.body.plan_id), horas, req.usuario.id, req.body.nota), 20000);
     flash(req, 'ok', `Prueba activada hasta ${r.fin.toLocaleString('es-DO', { dateStyle: 'short', timeStyle: 'short' })}${r.simulado ? ' (modo simulación)' : ''}. La facturación no cambia. ${r.pasos.join(' · ')}`);
   } catch (e) { flash(req, 'error', `No se pudo activar la prueba: ${e.message}`); }
-  res.redirect(`/clientes/${req.params.id}`);
+  res.redirect(volverTrabajo(req) || `/clientes/${req.params.id}`);
 });
 app.post('/pruebas/:id/cancelar', permiso('planes.probar'), (req, res) => {
   try { const pr = pl.cancelarProgramada(Number(req.params.id), req.usuario.id); flash(req, 'ok', 'Prueba programada cancelada'); return res.redirect(`/clientes/${pr.cliente_id}`); }

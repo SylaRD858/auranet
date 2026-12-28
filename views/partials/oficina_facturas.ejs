@@ -1,0 +1,18 @@
+<%# Reenviar facturas desde las páginas de trabajo: por correo (con el PDF) o por WhatsApp (como imagen) %>
+<% const fch = (f) => f ? String(f).slice(0, 10).split('-').reverse().join('/') : ''; %>
+<div class="ofi-fac">
+  <% if (!facturas.length) { %><div class="ayuda">No tiene facturas.</div><% } %>
+  <% if (!c.email) { %><div class="ayuda" style="margin-bottom:6px">No tiene correo: solo se puede mandar por WhatsApp.</div><% } else if (!correoListo) { %><div class="ayuda" style="margin-bottom:6px">El correo del sistema no está configurado: solo por WhatsApp.</div><% } %>
+  <% facturas.forEach(f => { const resta = Math.max(0, f.monto - f.pagado); %>
+  <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--borde);flex-wrap:wrap">
+    <div><strong><%= f.numero %></strong> <small class="ayuda"><%= sinVel(f.descripcion).replace(/^Internet /, '') %></small><br>
+      <small><%= f.estado === 'pagada' ? 'Pagada' : 'Debe ' + dinero(resta) %> · vence <%= fch(f.vence) %></small></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <% if (c.email && correoListo) { %><button type="button" class="btn peq" data-reenviar="<%= f.id %>"><%- icono('Mail') %>Correo</button><% } %>
+      <% if (c.telefono) { %><a class="btn peq wa" target="_blank" rel="noopener" href="/facturas/<%= f.id %>/ver?wa=1"><%- icono('MessageCircle') %>WhatsApp</a><% } %>
+      <a class="btn peq" target="_blank" rel="noopener" href="/facturas/<%= f.id %>/ver"><%- icono('Eye') %>Ver</a>
+    </div>
+  </div>
+  <% }) %>
+  <% if (c.email) { %><div class="ayuda" style="margin-top:6px">Correo: <%= c.email %></div><% } %>
+</div>

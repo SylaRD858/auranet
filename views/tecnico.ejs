@@ -31,6 +31,8 @@
         <span class="chip <%= c.estado === 'activo' ? 'activo' : 'suspendido' %>"><%= c.estado === 'activo' ? 'Activo' : 'Suspendido' %></span></div>
       <div class="tec-acc">
         <button type="button" class="btn peq prim" onclick="servicio(<%= c.id %>)"><%- icono('Wifi') %>Servicio</button>
+        <% if (puede('planes.probar')) { %><button type="button" class="btn peq" onclick="panel(<%= c.id %>, 'prueba', this)"><%- icono('FlaskConical') %>Probar plan</button><% } %>
+        <% if (puede('facturas.ver') || puede('pagos.registrar')) { %><button type="button" class="btn peq" onclick="panel(<%= c.id %>, 'facturas', this)"><%- icono('Send') %>Reenviar factura</button><% } %>
         <% if (c.telefono) { %><a class="btn peq" href="tel:<%= c.telefono %>"><%- icono('Phone') %>Llamar</a><% } %>
         <% if (w) { %><a class="btn peq" target="_blank" rel="noopener" href="https://wa.me/<%= w %>"><%- icono('MessageCircle') %>WhatsApp</a><% } %>
         <% if (c.lat && c.lng) { %><a class="btn peq" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=<%= c.lat %>,<%= c.lng %>"><%- icono('Navigation') %>Ir</a><% } %>
@@ -53,7 +55,8 @@
     <div class="tec-acc">
       <% if (!t.asignado_id && puede('tickets.atender')) { %><form method="post" action="/tickets/<%= t.id %>/tomar" class="enlinea"><input type="hidden" name="volver" value="tecnico"><button class="btn peq prim"><%- icono('Hand') %>Tomarla</button></form><% } %>
       <a class="btn peq <%= t.asignado_id ? 'prim' : '' %>" href="/tickets/<%= t.id %>"><%- icono('ClipboardCheck') %>Abrir y cerrar</a>
-      <% if (t.cliente_id && puede('clientes.ver')) { %><button type="button" class="btn peq" onclick="servicio(<%= t.cliente_id %>)"><%- icono('Wifi') %>Servicio</button><% } %>
+      <% if (t.cliente_id && puede('clientes.ver')) { %><button type="button" class="btn peq" onclick="panel(<%= t.cliente_id %>, 'servicio', this)"><%- icono('Wifi') %>Servicio</button><% } %>
+      <% if (t.cliente_id && puede('planes.probar')) { %><button type="button" class="btn peq" onclick="panel(<%= t.cliente_id %>, 'prueba', this)"><%- icono('FlaskConical') %>Probar plan</button><% } %>
       <% if (t.telefono) { %><a class="btn peq" href="tel:<%= t.telefono %>"><%- icono('Phone') %>Llamar</a><% } %>
       <% if (w) { %><a class="btn peq" target="_blank" rel="noopener" href="https://wa.me/<%= w %>"><%- icono('MessageCircle') %>WhatsApp</a><% } %>
       <% if (t.lat && t.lng) { %><a class="btn peq" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=<%= t.lat %>,<%= t.lng %>"><%- icono('Navigation') %>Ir</a><% } %>
@@ -98,13 +101,24 @@
 <script src="/static/diag.js?v=<%= typeof version !== 'undefined' ? version : '' %>"></script>
 <script src="/static/vivo.js?v=<%= typeof version !== 'undefined' ? version : '' %>"></script>
 <script>
-async function servicio(id) {
-  const todos = document.querySelectorAll('[id="s' + id + '"]'), s = todos[0];
+// Paneles dentro de la tarjeta (Servicio, Probar plan, Reenviar factura): se abren ahí mismo, como en oficina
+async function panel(id, tipo, boton) {
+  const caja = boton && boton.closest('.tec-item'), s = (caja && caja.querySelector('.tec-serv')) || document.getElementById('s' + id);
   if (!s) return;
-  if (!s.hidden) { todos.forEach((x) => (x.hidden = true)); return; }
-  s.hidden = false; s.innerHTML = '<div class="ayuda">Cargando…</div>';
-  try { s.innerHTML = await (await fetch('/oficina/' + id + '/servicio')).text(); } catch (e) { s.innerHTML = '<div class="aviso error"><div>No se pudo cargar</div></div>'; }
+  if (!s.hidden && s.dataset.tipo === tipo) { s.hidden = true; return; }
+  s.hidden = false; s.dataset.tipo = tipo; s.innerHTML = '<div class="ayuda">Cargando…</div>';
+  try { s.innerHTML = await (await fetch('/oficina/' + id + '/' + tipo + '?volver=tecnico')).text(); } catch (e) { s.innerHTML = '<div class="aviso error"><div>No se pudo cargar</div></div>'; }
 }
+function servicio(id) { return panel(id, 'servicio', event && event.target); }
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-reenviar]'); if (!b) return;
+  b.disabled = true; const t = b.lastChild.textContent; b.lastChild.textContent = 'Enviando…';
+  try {
+    const r = await (await fetch('/facturas/' + b.dataset.reenviar + '/reenviar-correo', { method: 'POST', headers: { 'X-Requested-With': 'fetch' } })).json();
+    const m = document.createElement('div'); m.className = 'aviso ' + (r.ok ? 'ok' : 'error'); m.style.margin = '6px 0'; m.innerHTML = '<div></div>'; m.firstChild.textContent = r.texto;
+    b.closest('.ofi-fac').prepend(m); b.lastChild.textContent = r.ok ? 'Enviada' : t; b.disabled = !!r.ok;
+  } catch { b.disabled = false; b.lastChild.textContent = t; }
+});
 </script>
 <style>
   .tec-resumen { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
