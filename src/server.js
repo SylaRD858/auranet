@@ -3869,6 +3869,17 @@ app.post('/onus/:id/cliente', permiso('olt.gestionar'), (req, res) => {
 // ---------- planes de prueba ----------
 // De vuelta a la página de trabajo de donde se hizo (oficina, calle o técnico), a la tarjeta del cliente
 const volverTrabajo = (req) => ({ oficina: '/oficina', cobros: '/cobros', tecnico: '/tecnico' }[req.body.volver] ? { oficina: '/oficina', cobros: '/cobros', tecnico: '/tecnico' }[req.body.volver] + (req.body.q ? '?q=' + encodeURIComponent(req.body.q) : '') + '#c' + Number(req.params.id) : null);
+// Suspensión de este cliente: como su zona, con otra cantidad de facturas, o que no se le suspenda (sigue facturando)
+app.post('/clientes/:id/corte', permiso('clientes.editar_servicio'), (req, res) => {
+  const id = Number(req.params.id);
+  if (!zonaOk(req, id)) return res.status(403).render('403');
+  const v = String(req.body.corte ?? ''), n = v === '' ? null : Math.min(12, Math.max(0, parseInt(v, 10) || 0));
+  db.prepare('UPDATE clientes SET corte_facturas = ? WHERE id = ?').run(n, id);
+  const txt = n === null ? 'como su zona' : n === 0 ? 'no se le suspende' : `se suspende con ${n} factura${n > 1 ? 's' : ''}`;
+  registrar('Suspensión del cliente cambiada', { usuario_id: req.usuario.id, cliente_id: id, detalle: txt });
+  flash(req, 'ok', `Listo: ${txt}. Las facturas se le siguen generando igual.`);
+  res.redirect(`/clientes/${id}`);
+});
 app.post('/clientes/:id/prueba', permiso('planes.probar'), async (req, res) => {
   try {
     const horas = req.body.duracion === 'otro' ? (Number(req.body.dias) || 0) * 24 + (Number(req.body.horas) || 0) : Number(req.body.duracion);

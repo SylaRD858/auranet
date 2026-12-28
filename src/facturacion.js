@@ -332,18 +332,23 @@ function vencidas(clienteId, fecha = hoy()) {
 }
 
 // Clientes activos que cumplen la regla de corte de su método.
+// Cuántas facturas vencidas hacen falta para suspender a este cliente: la suya (si se la pusieron) o la de su método.
+// 0 = a este cliente no se le suspende (sigue facturando normal).
+if (!db.prepare('PRAGMA table_info(clientes)').all().some((x) => x.name === 'corte_facturas')) db.exec('ALTER TABLE clientes ADD COLUMN corte_facturas INTEGER');
+const facturasParaCorte = (c) => (c.corte_facturas != null && c.corte_facturas !== '' ? Number(c.corte_facturas) : metodoDe(c).facturas_corte);
 function paraCorte(fecha = hoy()) {
   const cands = db.prepare(`SELECT DISTINCT c.* FROM clientes c JOIN facturas f ON f.cliente_id = c.id
     WHERE c.estado = 'activo' AND c.gratis = 0 AND f.estado = 'pendiente' AND f.vence <= ? AND COALESCE(f.corte, 1) = 1`).all(fecha);
   const prom = require('./cobros').conPromesa(); // con promesa de pago vigente no se cortan
-  return cands.filter((c) => !prom.has(c.id) && vencidas(c.id, fecha).length >= metodoDe(c).facturas_corte);
+  return cands.filter((c) => { const n = facturasParaCorte(c); return n > 0 && !prom.has(c.id) && vencidas(c.id, fecha).length >= n; });
 }
 
 function cumpleCorte(c, fecha = hoy()) {
   if (require('./cobros').promesaActiva(c.id)) return false;
   // Cortado con la reconexión sin pagar: sigue cortado hasta que la pague (o se la exoneren)
   if (c.estado === 'suspendido' && reconexionPendiente(c.id)) return true;
-  return vencidas(c.id, fecha).length >= metodoDe(c).facturas_corte;
+  const n = facturasParaCorte(c);
+  return n > 0 && vencidas(c.id, fecha).length >= n;
 }
 
 // ---------- Factura de otros servicios (instalación, venta de equipos, visitas…) ----------
@@ -465,7 +470,7 @@ function descontarFactura(facturaId, monto, concepto) {
   return { ...db.prepare('SELECT * FROM facturas WHERE id = ?').get(f.id), descuento: m };
 }
 module.exports = { tablaRecargos, recargoSugerido, RECARGOS_DEFECTO, solicitudesDe, descontarFactura, facturaOtros, esOtros, reconexionPendiente, montoReconexion, cobrarReconexion,
-  lineasDe, totalDe, financiar, textoAplicado, diasDeUso, conDiasDeUso, inicioServicio,
+  facturasParaCorte, lineasDe, totalDe, financiar, textoAplicado, diasDeUso, conDiasDeUso, inicioServicio,
   topeDescuentos, ciclo, metodoDe, metodoGeneral, generar, generarAutomatico, facturarCliente, aplicarPago, revertirPago, anularFactura,
   vencidas, paraCorte, cumpleCorte, deuda, actualizarPagadoHasta, nombrePeriodo, rangoPeriodo, hoy,
 };

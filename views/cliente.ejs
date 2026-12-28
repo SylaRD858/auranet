@@ -329,7 +329,14 @@
     <dt>Plan</dt><dd><%= c.plan || '—' %><% if (c.bajada) { %> <small class="ayuda">(<%= c.bajada %>/<%= c.subida %>)</small><% } %></dd>
     <dt>Mensualidad</dt><dd><%= c.precio ? dinero(c.precio) : '—' %></dd>
     <dt>Facturación</dt><dd><%= metodo.nombre %> <small class="ayuda">(<%= metodoPropio ? 'propia' : 'de su zona' %>)</small><br>
-      <small class="ayuda"><%= metodo.modalidad === 'pospago' ? 'Pospago' : 'Prepago' %> · factura el día <%= metodo.dia_factura %> · suspende el día <%= metodo.dia_corte %> con <%= metodo.facturas_corte %> factura<%= metodo.facturas_corte > 1 ? 's' : '' %></small></dd>
+      <% const nCorte = c.corte_facturas != null ? Number(c.corte_facturas) : metodo.facturas_corte; %>
+      <small class="ayuda"><%= metodo.modalidad === 'pospago' ? 'Pospago' : 'Prepago' %> · factura el día <%= metodo.dia_factura %> · <%= nCorte === 0 ? 'no se suspende' : 'suspende el día ' + metodo.dia_corte + ' con ' + nCorte + ' factura' + (nCorte > 1 ? 's' : '') %><%= c.corte_facturas != null ? ' (solo este cliente)' : '' %></small>
+      <% if (puede('clientes.editar_servicio')) { %><form method="post" action="/clientes/<%= c.id %>/corte" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px">
+        <select name="corte" style="max-width:260px" onchange="this.form.querySelector('button').hidden = false">
+          <option value="" <%= c.corte_facturas == null ? 'selected' : '' %>>Suspender como su zona (<%= metodo.facturas_corte %> factura<%= metodo.facturas_corte > 1 ? 's' : '' %>)</option>
+          <% [1, 2, 3, 4, 6].forEach(n => { %><option value="<%= n %>" <%= c.corte_facturas == n ? 'selected' : '' %>>Suspender con <%= n %> factura<%= n > 1 ? 's' : '' %></option><% }) %>
+          <option value="0" <%= c.corte_facturas === 0 ? 'selected' : '' %>>No suspenderlo (sigue facturando)</option>
+        </select><button class="btn peq prim" hidden>Guardar</button></form><% } %></dd>
     <dt>Debe</dt><dd><%= deuda.n ? dinero(deuda.t) + ' (' + deuda.n + ' factura' + (deuda.n > 1 ? 's' : '') + ')' : 'Al día' %></dd>
     <% if (c.saldo_favor > 0) { %><dt>Adelanto</dt><dd><%= dinero(c.saldo_favor) %></dd><% } %>
     <dt>Router</dt><dd><%= c.router || '—' %></dd>
