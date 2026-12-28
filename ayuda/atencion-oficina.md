@@ -6,7 +6,7 @@ para: oficina, secretarias, admin
 rutas: /oficina, /roles
 ---
 
-Es como **Cobros en la calle**, pero para la oficina. Está en **Finanzas → Atención en oficina**.
+Es como **Cobros en la calle**, pero para la oficina. Está en **Páginas de trabajo → Atención en oficina**.
 
 **Al entrar** salen los clientes que deben. En el buscador puedes encontrar a **cualquier cliente**, aunque esté al día, por nombre, código, cédula, teléfono, usuario PPPoE o IP.
 
