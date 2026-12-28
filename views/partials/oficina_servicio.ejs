@@ -9,8 +9,9 @@
   <% if (c.ip) { %><dt>IP</dt><dd><code><%= c.ip %></code></dd><% } %>
   <dt>Router</dt><dd><%= c.router || '—' %><%= c.zona ? ' · ' + c.zona : '' %></dd>
   <% onus.forEach(u => { %><dt>ONU</dt><dd><code><%= u.mac %></code> · <%= u.olt %> PON <%= u.pon %>/<%= u.onu %> ·
-    <% if (u.estado === 'en_linea') { %><span class="chip <%= u.rx != null && u.rx < -27 ? 'atraso' : 'activo' %>"><%= u.rx != null ? u.rx + ' dBm' : 'En línea' %></span><% } else { %><span class="chip suspendido">Caída</span><% } %></dd><% }) %>
-  <% antenas.forEach(e => { %><dt>Antena</dt><dd><%= e.nombre || e.mac %> → <%= e.antena %> · <% if (e.conectada) { %><span class="chip <%= e.senal != null && e.senal < -75 ? 'atraso' : 'activo' %>"><%= e.senal != null ? e.senal + ' dBm' : 'Conectada' %></span><% } else { %><span class="chip suspendido">Desconectada</span><% } %></dd><% }) %>
+    <% if (u.estado === 'en_linea') { %><span class="chip <%= u.rx == null || u.rx >= -24 ? 'activo' : u.rx >= -27 ? 'atraso' : 'suspendido' %>"><%= u.rx != null ? u.rx + ' dBm' : 'En línea' %></span><% } else { %><span class="chip suspendido">Caída</span><% } %></dd><% }) %>
+  <% antenas.forEach(e => { const lanE = typeof antLan === 'function' ? antLan(e.lan) : []; %><dt>Antena</dt><dd><%= e.nombre || e.mac %> → <%= e.antena %> · <% if (e.conectada) { %><span class="chip <%= e.senal == null || e.senal >= -67 ? 'activo' : e.senal >= -75 ? 'atraso' : 'suspendido' %>"><%= e.senal != null ? e.senal + ' dBm' : 'Conectada' %></span><% } else { %><span class="chip suspendido">Desconectada</span><% } %></dd>
+    <% if (lanE.length) { %><dt>Puerto LAN</dt><dd><%- include('lan', { lan: lanE, completo: true }) %><% if (e.lan_visto) { %> <small class="ayuda">leído <%= new Date(e.lan_visto * 1000).toLocaleString('es-DO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Santo_Domingo' }) %></small><% } %></dd><% } %><% }) %>
 </dl></div>
 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
   <% if ((puede('clientes.activar') || puede('routers.ver')) && c.router_id && !c.router_sim) { %><button type="button" class="btn peq prim" data-diag="<%= c.id %>" data-caja="diag<%= c.id %>"><%- icono('Stethoscope') %>Revisar conexión</button><% } %>

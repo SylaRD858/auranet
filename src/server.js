@@ -1791,7 +1791,7 @@ app.get('/oficina/:id/servicio', permiso('clientes.ver'), (req, res) => {
   try { enLinea = !!db.prepare(`${tr.sqlConectados()} AND c.id = ?`).get(id); } catch { /* sin datos */ }
   const onus = tiene(req, 'olt.ver') ? db.prepare("SELECT o.*, t.nombre olt FROM onus o JOIN olts t ON t.id = o.olt_id WHERE o.cliente_id = ? AND o.estado != 'eliminada'").all(id) : [];
   const antenas = tiene(req, 'antenas.ver') ? db.prepare('SELECT e.*, a.nombre antena FROM estaciones e JOIN antenas a ON a.id = e.antena_id WHERE e.cliente_id = ?').all(id) : [];
-  res.render('partials/oficina_servicio', { layout: false, c, enLinea, onus, antenas, deuda: fac.deuda(id) });
+  res.render('partials/oficina_servicio', { antLan: ant.leerLan,  layout: false, c, enLinea, onus, antenas, deuda: fac.deuda(id) });
 });
 // Trabajo técnico: sus averías, sus instalaciones y buscar cualquier cliente, todo en una página
 app.get('/tecnico', permiso('tickets.atender', 'instalaciones.instalar'), (req, res) => {
