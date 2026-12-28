@@ -29,6 +29,40 @@ CREATE INDEX IF NOT EXISTS pruebas_activas ON pruebas_plan (estado, fin);
 const ahora = () => new Date();
 const iso = (d) => d.toISOString();
 
+// Programada: queda guardada y empieza sola a su hora (estado 'programada'; al empezar se borra y nace la prueba activa)
+if (!db.prepare('PRAGMA table_info(pruebas_plan)').all().some((c) => c.name === 'horas')) db.exec('ALTER TABLE pruebas_plan ADD COLUMN horas INTEGER');
+function pruebaProgramada(clienteId) {
+  return db.prepare(`SELECT pr.*, p.nombre plan, p.bajada, p.subida FROM pruebas_plan pr JOIN planes p ON p.id = pr.plan_id
+    WHERE pr.cliente_id = ? AND pr.estado = 'programada' ORDER BY pr.inicio LIMIT 1`).get(clienteId);
+}
+function validarPrueba(c, plan) {
+  if (!plan) throw new Error('Plan no encontrado');
+  if (plan.id === c.plan_id) throw new Error('Ese ya es su plan');
+  const actual = c.plan_id ? db.prepare('SELECT tipo FROM planes WHERE id = ?').get(c.plan_id) : null;
+  if ((actual ? actual.tipo : 'pppoe') !== plan.tipo) throw new Error('El plan de prueba tiene que ser del mismo tipo (PPPoE o cola simple) que el suyo');
+}
+function programarPrueba(clienteId, planId, horas, inicio, usuarioId, nota) {
+  const { c, router } = datos(clienteId);
+  if (!router) throw new Error('El cliente no tiene router');
+  if (pruebaProgramada(c.id)) throw new Error('Ya tiene una prueba programada: cancélala primero');
+  const plan = db.prepare('SELECT * FROM planes WHERE id = ?').get(planId);
+  validarPrueba(c, plan);
+  if (!(inicio instanceof Date) || isNaN(inicio)) throw new Error('Pon el día y la hora en que empieza');
+  if (inicio.getTime() < Date.now() - 60000) throw new Error('Esa fecha ya pasó');
+  horas = Math.min(24 * 30, Math.max(1, Number(horas) || 24));
+  const fin = new Date(inicio.getTime() + horas * 3600 * 1000);
+  const id = db.prepare(`INSERT INTO pruebas_plan (cliente_id, plan_id, plan_original_id, inicio, fin, estado, usuario_id, nota, horas)
+    VALUES (?, ?, ?, ?, ?, 'programada', ?, ?, ?)`).run(c.id, plan.id, c.plan_id, iso(inicio), iso(fin), usuarioId, nota || null, horas).lastInsertRowid;
+  registrar('Prueba de plan programada', { cliente_id: c.id, usuario_id: usuarioId, detalle: `${plan.nombre} por ${horas} h, empieza ${inicio.toLocaleString('es-DO', { timeZone: 'America/Santo_Domingo' })}` });
+  return { id, inicio, fin };
+}
+function cancelarProgramada(id, usuarioId) {
+  const pr = db.prepare("SELECT * FROM pruebas_plan WHERE id = ? AND estado = 'programada'").get(id);
+  if (!pr) throw new Error('Esa prueba ya no está programada');
+  db.prepare("UPDATE pruebas_plan SET estado = 'cancelada' WHERE id = ?").run(id);
+  registrar('Prueba programada cancelada', { cliente_id: pr.cliente_id, usuario_id: usuarioId });
+  return pr;
+}
 function pruebaActiva(clienteId) {
   return db.prepare(`SELECT pr.*, p.nombre plan, p.bajada, p.subida, o.nombre plan_original FROM pruebas_plan pr
     JOIN planes p ON p.id = pr.plan_id LEFT JOIN planes o ON o.id = pr.plan_original_id
@@ -54,10 +88,7 @@ async function iniciarPrueba(clienteId, planId, horas, usuarioId, nota) {
   if (!router) throw new Error('El cliente no tiene router');
   if (pruebaActiva(c.id)) throw new Error('Ya tiene una prueba activa: termínala primero');
   const plan = db.prepare('SELECT * FROM planes WHERE id = ?').get(planId);
-  if (!plan) throw new Error('Plan no encontrado');
-  if (plan.id === c.plan_id) throw new Error('Ese ya es su plan');
-  const actual = c.plan_id ? db.prepare('SELECT tipo FROM planes WHERE id = ?').get(c.plan_id) : null;
-  if ((actual ? actual.tipo : 'pppoe') !== plan.tipo) throw new Error('El plan de prueba tiene que ser del mismo tipo (PPPoE o cola simple) que el suyo');
+  validarPrueba(c, plan);
   horas = Math.min(24 * 30, Math.max(1, Number(horas) || 24));
   const r = await mk.cambiarVelocidad(router, c, plan);
   const fin = new Date(Date.now() + horas * 3600 * 1000);
@@ -96,6 +127,18 @@ function aceptarPrueba(pruebaId, usuarioId) {
 
 // Revisa las pruebas vencidas y devuelve la velocidad normal. Si el router no responde, reintenta luego.
 async function revisarPruebas() {
+  // las programadas que ya llegaron a su hora empiezan solas
+  for (const pr of db.prepare("SELECT * FROM pruebas_plan WHERE estado = 'programada' AND inicio <= ?").all(iso(ahora()))) {
+    try {
+      if (pruebaActiva(pr.cliente_id)) throw new Error('Ya tenía otra prueba activa');
+      const horasQuedan = Math.max(1, Math.round((new Date(pr.fin).getTime() - Date.now()) / 3600000));
+      await iniciarPrueba(pr.cliente_id, pr.plan_id, horasQuedan, pr.usuario_id, pr.nota ? pr.nota + ' (programada)' : 'Programada');
+      db.prepare("UPDATE pruebas_plan SET estado = 'iniciada' WHERE id = ?").run(pr.id);
+    } catch (e) {
+      const intentos = Date.now() - new Date(pr.inicio).getTime() > 2 * 3600 * 1000; // se reintenta 2 horas; luego se deja de intentar
+      db.prepare('UPDATE pruebas_plan SET error = ?, estado = ? WHERE id = ?').run(String(e.message || e), intentos ? 'fallida' : 'programada', pr.id);
+    }
+  }
   const vencidas = db.prepare("SELECT * FROM pruebas_plan WHERE estado = 'activa' AND fin <= ?").all(iso(ahora()));
   for (const pr of vencidas) {
     try { await terminarPrueba(pr.id, null, 'Terminó el tiempo de prueba'); }
@@ -106,7 +149,7 @@ async function revisarPruebas() {
 
 function iniciar() {
   setTimeout(() => paraCadaEmpresa(revisarPruebas), 8000);
-  setInterval(() => paraCadaEmpresa(revisarPruebas), 5 * 60 * 1000);
+  setInterval(() => paraCadaEmpresa(revisarPruebas), 60 * 1000);
 }
 
 // Aplica un plan editado en los routers reales: perfil PPPoE o colas de sus clientes.
@@ -132,4 +175,4 @@ async function aplicarPlan(planId) {
   return res;
 }
 
-module.exports = { pruebaActiva, planEfectivo, iniciarPrueba, terminarPrueba, aceptarPrueba, revisarPruebas, iniciar, aplicarPlan };
+module.exports = { pruebaProgramada, programarPrueba, cancelarProgramada, pruebaActiva, planEfectivo, iniciarPrueba, terminarPrueba, aceptarPrueba, revisarPruebas, iniciar, aplicarPlan };

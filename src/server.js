@@ -1104,7 +1104,7 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const metodo = fac.metodoDe(c);
   const facturas = tiene(req, 'facturas.ver') || tiene(req, 'pagos.ver')
     ? db.prepare('SELECT * FROM facturas WHERE cliente_id = ? ORDER BY periodo DESC, id DESC LIMIT 24').all(c.id) : [];
-  const prueba = pl.pruebaActiva(c.id);
+  const prueba = pl.pruebaActiva(c.id), pruebaProg = pl.pruebaProgramada(c.id);
   const antenas = tiene(req, 'antenas.ver') ? db.prepare('SELECT * FROM antenas WHERE cliente_id = ?').all(c.id).map((a) => ({ ...a, d: a.ultima ? JSON.parse(a.ultima) : null, cal: ant.calificar(a.ultima ? JSON.parse(a.ultima).senal : null) })) : [];
   const tipoActual = (c.plan_id && db.prepare('SELECT tipo FROM planes WHERE id = ?').get(c.plan_id) || {}).tipo || 'pppoe';
   const planesPrueba = ordenPlanes(db.prepare('SELECT * FROM planes WHERE activo = 1 AND id != ? AND tipo = ?').all(c.plan_id || 0, tipoActual));
@@ -1165,7 +1165,7 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const remoto = eqRemoto ? { e: eqRemoto, r: acs.resumen(eqRemoto), pend: acs.pendienteWifi(eqRemoto), tareas: acs.tareas(eqRemoto.id, 5), deseado: (() => { try { return JSON.parse(eqRemoto.wifi_deseado || '{}'); } catch { return {}; } })() } : null;
   const archivosOnu = tiene(req, 'clientes.editar_servicio') ? plantillas.lista() : [];
   c.vencidas = fac.vencidas(c.id).length;
-  res.render('cliente', { wifiHoy: (() => { try { return wifiNuevo(c.nombre).wifi_nombre; } catch { return ''; } })(), finSolicitudes: fac.solicitudesDe(c.id), finTabla: fac.tablaRecargos(), remoto, archivosOnu, srv, cs, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), promesa: cob.promesaActiva(c.id), reconexion: fac.reconexionPendiente(c.id), prueba, planesPrueba, planActual, planSugerido, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
+  res.render('cliente', { pruebaProg,  wifiHoy: (() => { try { return wifiNuevo(c.nombre).wifi_nombre; } catch { return ''; } })(), finSolicitudes: fac.solicitudesDe(c.id), finTabla: fac.tablaRecargos(), remoto, archivosOnu, srv, cs, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), promesa: cob.promesaActiva(c.id), reconexion: fac.reconexionPendiente(c.id), prueba, planesPrueba, planActual, planSugerido, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
     contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_estado rec_estado, rk.puede_consultar rec_consultar
       FROM contactos_cliente k LEFT JOIN clientes r ON r.id = k.cliente_ref LEFT JOIN contactos_cliente rk ON rk.cliente_id = k.cliente_ref AND rk.cliente_ref = k.cliente_id
       WHERE k.cliente_id = ? ORDER BY k.nombre`).all(c.id),
@@ -1778,9 +1778,9 @@ app.post('/pagos/:id/corregir', permiso('pagos.anular'), (req, res) => {
 });
 
 // ---------- cobros en la calle ----------
-app.get('/cobros', permiso('pagos.registrar'), (req, res) => pantallaCobros(req, res, 'calle'));
+app.get('/cobros', permiso('cobros.calle'), (req, res) => pantallaCobros(req, res, 'calle'));
 // Atención en oficina: lo mismo que Cobros en la calle, pero busca cualquier cliente y no tiene llamar, WhatsApp ni ir
-app.get('/oficina', permiso('pagos.registrar', 'tickets.crear', 'instalaciones.vender'), (req, res) => pantallaCobros(req, res, 'oficina'));
+app.get('/oficina', permiso('cobros.oficina'), (req, res) => pantallaCobros(req, res, 'oficina'));
 app.get('/oficina/:id/servicio', permiso('clientes.ver'), (req, res) => {
   const id = Number(req.params.id);
   if (!zonaOk(req, id)) return res.status(403).send('<div class="aviso error"><div>Ese cliente es de una zona que no tienes asignada</div></div>');
@@ -3836,10 +3836,23 @@ app.post('/onus/:id/cliente', permiso('olt.gestionar'), (req, res) => {
 app.post('/clientes/:id/prueba', permiso('planes.probar'), async (req, res) => {
   try {
     const horas = req.body.duracion === 'otro' ? (Number(req.body.dias) || 0) * 24 + (Number(req.body.horas) || 0) : Number(req.body.duracion);
+    if (req.body.cuando === 'programar') {
+      // la hora que se escribe es la de aquí (UTC-4, sin horario de verano)
+      const ini = new Date(String(req.body.empieza || '') + ':00-04:00');
+      const p = pl.programarPrueba(Number(req.params.id), Number(req.body.plan_id), horas, ini, req.usuario.id, req.body.nota);
+      const f = (d) => d.toLocaleString('es-DO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Santo_Domingo' });
+      flash(req, 'ok', `Prueba programada: empieza sola el ${f(p.inicio)} y termina el ${f(p.fin)}; la facturación no cambia`);
+      return res.redirect(`/clientes/${req.params.id}`);
+    }
     const r = await conTimeout(pl.iniciarPrueba(Number(req.params.id), Number(req.body.plan_id), horas, req.usuario.id, req.body.nota), 20000);
     flash(req, 'ok', `Prueba activada hasta ${r.fin.toLocaleString('es-DO', { dateStyle: 'short', timeStyle: 'short' })}${r.simulado ? ' (modo simulación)' : ''}. La facturación no cambia. ${r.pasos.join(' · ')}`);
   } catch (e) { flash(req, 'error', `No se pudo activar la prueba: ${e.message}`); }
   res.redirect(`/clientes/${req.params.id}`);
+});
+app.post('/pruebas/:id/cancelar', permiso('planes.probar'), (req, res) => {
+  try { const pr = pl.cancelarProgramada(Number(req.params.id), req.usuario.id); flash(req, 'ok', 'Prueba programada cancelada'); return res.redirect(`/clientes/${pr.cliente_id}`); }
+  catch (e) { flash(req, 'error', e.message); }
+  volver(req, res, '/clientes');
 });
 app.post('/pruebas/:id/terminar', permiso('planes.probar'), async (req, res) => {
   const pr = db.prepare('SELECT * FROM pruebas_plan WHERE id = ?').get(req.params.id);
@@ -5235,6 +5248,25 @@ app.get('/marca/:archivo', (req, res) => {
 app.use((req, res) => res.status(404).render('403', { mensaje: 'Página no encontrada' }));
 
 // Corte automático: revisa cada hora (solo actúa si está encendido en Configuración).
+// Una sola vez en cada empresa: Atención en oficina y Cobros en la calle pasan a tener su propio permiso.
+// La secretaria (inicio en oficina) queda solo con oficina; el cobrador (inicio en la calle) solo con la calle; los demás con los dos.
+paraCadaEmpresa(() => {
+  if (config().mig_cobros_2712) return;
+  const dar = (lista, inicio) => {
+    const s = new Set(lista), cobra = s.has('pagos.registrar'), atiende = cobra || s.has('instalaciones.vender');
+    if (inicio === '/cobros') { if (cobra) s.add('cobros.calle'); }
+    else if (inicio === '/oficina') { if (atiende) s.add('cobros.oficina'); }
+    else { if (cobra) s.add('cobros.calle'); if (atiende) s.add('cobros.oficina'); }
+    return [...s];
+  };
+  for (const r of db.prepare('SELECT * FROM roles WHERE sistema = 0').all()) {
+    try { db.prepare('UPDATE roles SET permisos = ? WHERE id = ?').run(JSON.stringify(dar(JSON.parse(r.permisos), r.inicio)), r.id); } catch { /* rol dañado */ }
+  }
+  for (const u of db.prepare('SELECT u.id, u.permisos_propios, u.inicio, r.inicio rol_inicio FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.permisos_propios IS NOT NULL').all()) {
+    try { db.prepare('UPDATE usuarios SET permisos_propios = ? WHERE id = ?').run(JSON.stringify(dar(JSON.parse(u.permisos_propios), u.inicio || u.rol_inicio)), u.id); } catch { /* nada */ }
+  }
+  db.prepare("INSERT INTO config (clave, valor) VALUES ('mig_cobros_2712', '1') ON CONFLICT(clave) DO UPDATE SET valor = '1'").run();
+});
 // Una sola vez en cada empresa (pedido del dueño, dic 2026): facturas automáticas el 25 a las 12 a. m. y Días de uso desde el día 10
 paraCadaEmpresa(() => {
   if (config().mig_fac_2612) return;

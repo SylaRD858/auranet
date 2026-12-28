@@ -168,9 +168,9 @@ function config() {
 if (!db.prepare('SELECT COUNT(*) n FROM roles').get().n) {
   const ins = db.prepare('INSERT INTO roles (nombre, permisos, sistema) VALUES (?, ?, ?)');
   ins.run('Administrador', JSON.stringify(TODOS), 1);
-  ins.run('Finanzas', JSON.stringify(['dashboard.ver', 'pagos.ver', 'pagos.registrar', 'instalaciones.vender', 'finanzas.reportes', 'clientes.ver', 'facturas.ver']), 0);
+  ins.run('Finanzas', JSON.stringify(['dashboard.ver', 'pagos.ver', 'pagos.registrar', 'cobros.oficina', 'instalaciones.vender', 'finanzas.reportes', 'clientes.ver', 'facturas.ver']), 0);
   ins.run('Técnico', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.activar', 'clientes.suspender', 'clientes.ver_pppoe', 'mapa.ver', 'mapa.ubicar', 'tickets.ver', 'tickets.crear', 'tickets.atender', 'instalaciones.instalar', 'planes.ver', 'planes.probar', 'routers.ver', 'routers.reiniciar', 'trafico.ver', 'antenas.ver', 'antenas.gestionar', 'antenas.reiniciar', 'olt.ver', 'olt.gestionar']), 0);
-  ins.run('Secretaria', JSON.stringify(['dashboard.ver', 'clientes.ver', 'clientes.crear', 'clientes.editar', 'clientes.editar_servicio', 'tickets.crear', 'tickets.ver', 'pagos.ver', 'pagos.registrar', 'facturas.ver']), 0);
+  ins.run('Secretaria', JSON.stringify(['dashboard.ver', 'cobros.oficina', 'clientes.ver', 'clientes.crear', 'clientes.editar', 'clientes.editar_servicio', 'tickets.crear', 'tickets.ver', 'pagos.ver', 'pagos.registrar', 'facturas.ver']), 0);
 }
 // No hay usuario inicial: el administrador se crea en /instalar la primera vez.
 const hayUsuarios = () => dbPrincipal.prepare('SELECT COUNT(*) n FROM usuarios').get().n > 0;

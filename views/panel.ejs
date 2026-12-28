@@ -1,6 +1,5 @@
 <%- include('partials/top', { titulo: 'Inicio' }) %>
-<a class="btn" href="/equipo/<%= usuario.id %>/carnet" style="margin:0 8px 12px 0;float:right"><%- icono('IdCard') %>Mi carnet</a>
-<% if (miPago !== null) { %><a class="btn" href="/mi-pago" style="margin:0 8px 12px 0;float:right"><%- icono('Coins') %>Mi pago: <%= dinero(miPago) %></a><% } %>
+<div style="display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-bottom:12px"><% if (miPago !== null) { %><a class="btn" href="/mi-pago"><%- icono('Coins') %>Mi pago: <%= dinero(miPago) %></a><% } %><a class="btn" href="/equipo/<%= usuario.id %>/carnet"><%- icono('IdCard') %>Mi carnet</a></div>
 <% if (puede('inventario.gestionar')) { %>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
   <button type="button" class="btn prim" onclick="document.getElementById('m-gasto').hidden=false;document.querySelector('#m-gasto [name=monto]').focus()"><%- icono('Wallet') %>Registrar gasto</button>

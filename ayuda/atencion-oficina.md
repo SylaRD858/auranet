@@ -27,3 +27,7 @@ En **Equipo → Roles y permisos**, al editar un rol, elige su **Página de inic
 ## Página de inicio de cada persona
 
 Además del rol, en **Equipo** puedes editar a cada persona y elegir **Su página de inicio**: *Atención en oficina*, *Cobros en la calle*, *Trabajo técnico* u otra. Lo de la persona gana sobre lo del rol. Si no tiene acceso a esa página, le sale la primera del menú.
+
+## Oficina o calle: cada quien la suya
+
+**Atención en oficina** y **Cobros en la calle** tienen cada una su permiso en **Roles y permisos** (en Finanzas). A la secretaria se le da solo *Usar Atención en oficina* y al cobrador solo *Usar Cobros en la calle*. Así a cada uno le sale únicamente su página.

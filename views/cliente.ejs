@@ -624,6 +624,17 @@
           <% if (puede('clientes.editar_servicio')) { %><form class="enlinea" method="post" action="/pruebas/<%= prueba.id %>/aceptar" onsubmit="return confirm('¿Cambiarle el plan a <%= prueba.plan.replace(/'/g, '') %>? Se le factura así desde la próxima factura.')"><button class="btn peq verde">Se queda con este plan</button></form><% } %>
         </div>
       </div>
+    <% } %>
+    <% if (!prueba && pruebaProg) { %>
+      <div class="prueba-caja">
+        <div><span class="chip prueba">Programada</span> <strong><%= pruebaProg.plan %></strong> <small class="ayuda">(<%= pruebaProg.bajada %>/<%= pruebaProg.subida %>)</small></div>
+        <div class="ayuda" style="margin-top:6px">Empieza sola el <strong><%= new Date(pruebaProg.inicio).toLocaleString('es-DO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Santo_Domingo' }) %></strong> y termina el <strong><%= new Date(pruebaProg.fin).toLocaleString('es-DO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Santo_Domingo' }) %></strong></div>
+        <% if (pruebaProg.error) { %><div class="ayuda" style="color:var(--rojo);margin-top:4px">No se pudo empezar todavía (se reintenta): <%= pruebaProg.error %></div><% } %>
+        <% if (puede('planes.probar')) { %><div style="margin-top:10px"><span id="pc1"><button type="button" class="btn peq" onclick="this.parentNode.hidden=true;document.getElementById('pc2').hidden=false">Cancelar la prueba programada</button></span>
+          <form id="pc2" hidden method="post" action="/pruebas/<%= pruebaProg.id %>/cancelar" class="enlinea"><small>¿Cancelarla?</small> <button type="button" class="btn peq" onclick="this.form.hidden=true;document.getElementById('pc1').hidden=false">No</button> <button class="btn peq rojo">Sí, cancelar</button></form></div><% } %>
+      </div>
+    <% } %>
+    <% if (prueba || pruebaProg) { %>
     <% } else if (c.estado === 'retirado' || !c.router_id) { %>
       <p class="ayuda" style="margin:0">Para probar un plan el cliente necesita estar activo y tener router.</p>
     <% } else { %>
@@ -635,13 +646,16 @@
             <% if (planActual) { %><small class="ayuda">Tiene <%= planActual.nombre %> (<%= planActual.bajada %>/<%= planActual.subida %>)<%= planSugerido ? '. Te sugiero ' + planSugerido.nombre + ', el que le sigue.' : '. Ya tiene el plan más rápido.' %></small><% } %></div>
           <div class="campo"><label>Por cuánto tiempo</label><select name="duracion" id="duracion">
             <option value="24">1 día</option><option value="48">2 días</option><option value="72">3 días</option><option value="168">1 semana</option><option value="otro">Otro…</option></select></div>
+          <div class="campo"><label>Cuándo empieza</label><select name="cuando" id="cuando"><option value="ahora">Ahora mismo</option><option value="programar">Programarla para otro día u hora</option></select></div>
+          <div class="campo" id="cuando-fecha" style="display:none"><label>Empieza el</label><input type="datetime-local" name="empieza" id="empieza"><small class="ayuda">A esa hora se le sube la velocidad sola; al terminar el tiempo vuelve a su plan.</small></div>
           <div class="campo" id="otro-tiempo" style="display:none"><div style="display:flex;gap:8px;align-items:center">
             <input type="number" name="dias" min="0" max="30" value="0" style="width:90px"> días <input type="number" name="horas" min="0" max="23" value="6" style="width:90px"> horas</div></div>
           <div class="campo"><label>Nota <small class="ayuda">(opcional)</small></label><input name="nota" placeholder="Ej.: se queja de lentitud en las noches"></div>
         </div>
         <div class="pie-form"><button class="btn prim"><%- icono('FlaskConical') %>Activar prueba</button></div>
       </form>
-      <script>document.getElementById('duracion').onchange = (e) => { document.getElementById('otro-tiempo').style.display = e.target.value === 'otro' ? '' : 'none'; };</script>
+      <script>document.getElementById('duracion').onchange = (e) => { document.getElementById('otro-tiempo').style.display = e.target.value === 'otro' ? '' : 'none'; };
+        document.getElementById('cuando').onchange = (e) => { const p = e.target.value === 'programar', i = document.getElementById('empieza'); document.getElementById('cuando-fecha').style.display = p ? '' : 'none'; i.required = p; document.querySelector('#f-prueba .pie-form .btn').lastChild.textContent = p ? 'Programar prueba' : 'Activar prueba'; };</script>
     <% } %>
   </div></div>
   <% } %>
