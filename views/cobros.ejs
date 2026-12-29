@@ -48,7 +48,7 @@
       <% if ((puede('cargos.gestionar') || puede('pagos.registrar')) && c.deuda > 0) { %><button type="button" class="btn peq" onclick="abrir(<%= c.id %>, 'financiar')"><%- icono('Split') %>Financiar</button><% } %>
       <% if (puede('tickets.crear')) { %><a class="btn peq" href="/tickets/nuevo?cliente=<%= c.id %>&volver=<%= oficina ? 'oficina' : 'cobros' %>"><%- icono('LifeBuoy') %>Reportar avería</a><% } %>
       <% if (puede('clientes.ver')) { %><button type="button" class="btn peq" onclick="panel(<%= c.id %>, 'servicio')"><%- icono('Wifi') %>Servicio</button><% } %>
-      <% if (puede('facturas.ver') || puede('pagos.registrar')) { %><button type="button" class="btn peq" onclick="panel(<%= c.id %>, 'facturas')"><%- icono('Send') %>Reenviar factura</button><% } %>
+      <% if (puede('facturas.ver') || puede('pagos.registrar')) { %><button type="button" class="btn peq" onclick="panel(<%= c.id %>, 'facturas')"><%- icono('FileText') %>Factura</button><% } %>
       <% if (puede('planes.probar')) { %><button type="button" class="btn peq" onclick="panel(<%= c.id %>, 'prueba')"><%- icono('FlaskConical') %>Probar plan</button><% } %>
     </div>
     <div class="cob-serv" id="s<%= c.id %>" hidden></div>

@@ -32,7 +32,7 @@
       <div class="tec-acc">
         <button type="button" class="btn peq prim" onclick="servicio(<%= c.id %>)"><%- icono('Wifi') %>Servicio</button>
         <% if (puede('planes.probar')) { %><button type="button" class="btn peq" onclick="panel(<%= c.id %>, 'prueba', this)"><%- icono('FlaskConical') %>Probar plan</button><% } %>
-        <% if (puede('facturas.ver') || puede('pagos.registrar')) { %><button type="button" class="btn peq" onclick="panel(<%= c.id %>, 'facturas', this)"><%- icono('Send') %>Reenviar factura</button><% } %>
+        <% if (puede('facturas.ver') || puede('pagos.registrar')) { %><button type="button" class="btn peq" onclick="panel(<%= c.id %>, 'facturas', this)"><%- icono('FileText') %>Factura</button><% } %>
         <% if (c.telefono) { %><a class="btn peq" href="tel:<%= c.telefono %>"><%- icono('Phone') %>Llamar</a><% } %>
         <% if (w) { %><a class="btn peq" target="_blank" rel="noopener" href="https://wa.me/<%= w %>"><%- icono('MessageCircle') %>WhatsApp</a><% } %>
         <% if (c.lat && c.lng) { %><a class="btn peq" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=<%= c.lat %>,<%= c.lng %>"><%- icono('Navigation') %>Ir</a><% } %>
