@@ -4842,6 +4842,71 @@ app.get('/facturas/:id/ver', (req, res) => {
   res.render('factura', { f, limite, fechaPago: `${vy}-${vm}-01`, pagos, propio, muestra: !!req.query.vista, volverA, descPendiente });
 });
 
+// ---------- Editar una factura ----------
+// Se cambian sus renglones (concepto, cantidad, precio), la fecha de vencimiento y la nota. Queda en el historial con el motivo.
+// Con comprobante fiscal (NCF) ya puesto, el monto no se toca (eso va con nota de crédito): solo vencimiento y nota.
+const editableFactura = (f) => f && (f.estado === 'pendiente' || f.estado === 'pagada');
+app.get('/facturas/:id/editar', permiso('facturas.editar'), (req, res) => {
+  const f = db.prepare('SELECT f.*, c.nombre cliente, c.codigo FROM facturas f JOIN clientes c ON c.id = f.cliente_id WHERE f.id = ?').get(Number(req.params.id));
+  if (!f || !zonaOk(req, f.cliente_id)) return res.status(404).render('403', { mensaje: 'Factura no encontrada' });
+  const lineas = db.prepare('SELECT * FROM factura_lineas WHERE factura_id = ? ORDER BY orden, id').all(f.id);
+  res.render('factura_editar', { titulo: 'Editar factura ' + f.numero, f, lineas, editable: editableFactura(f), fiscal: !!f.ncf, volverA: String(req.query.volver || req.get('referer') || `/clientes/${f.cliente_id}`) });
+});
+app.post('/facturas/:id/editar', permiso('facturas.editar'), (req, res) => {
+  const f = db.prepare('SELECT * FROM facturas WHERE id = ?').get(Number(req.params.id));
+  const ir = `/facturas/${req.params.id}/editar`;
+  try {
+    if (!f || !zonaOk(req, f.cliente_id)) throw new Error('Factura no encontrada');
+    if (!editableFactura(f)) throw new Error('Esta factura no se puede editar (anulada o financiada)');
+    const b = req.body, motivo = String(b.motivo || '').trim().slice(0, 200);
+    if (!motivo) throw new Error('Escribe por qué se edita (queda en el historial)');
+    const vence = /^\d{4}-\d{2}-\d{2}$/.test(b.vence || '') ? b.vence : f.vence;
+    const nota = String(b.nota || '').trim().slice(0, 300) || null;
+    const antes = db.prepare('SELECT * FROM factura_lineas WHERE factura_id = ? ORDER BY orden, id').all(f.id);
+    const cambios = [];
+    if (vence !== f.vence) cambios.push(`vence ${f.vence} → ${vence}`);
+    if ((nota || '') !== (f.nota || '')) cambios.push('nota');
+    let total = f.monto, nuevas = null;
+    if (!f.ncf) {
+      const arr = (k) => [].concat(b[k] ?? []);
+      const ids = arr('l_id'), con = arr('l_concepto'), can = arr('l_cantidad'), pre = arr('l_precio');
+      nuevas = con.map((t, i) => {
+        const cantidad = Math.max(0, Number(String(can[i] || '1').replace(',', '.')) || 0), precio = Number(String(pre[i] || '0').replace(/,/g, '')) || 0;
+        const viejo = antes.find((x) => String(x.id) === String(ids[i]));
+        return { concepto: String(t || '').trim().slice(0, 160), cantidad, precio, monto: Math.round(cantidad * precio * 100) / 100, tipo: viejo ? viejo.tipo : (precio < 0 ? 'descuento_manual' : 'manual'), ref_id: viejo ? viejo.ref_id : null, viejo };
+      }).filter((x) => x.concepto && x.cantidad > 0);
+      if (!nuevas.length) throw new Error('La factura necesita al menos un renglón');
+      total = Math.round(nuevas.reduce((t, x) => t + x.monto, 0) * 100) / 100;
+      if (total < 0) throw new Error('El total no puede quedar negativo');
+      if (total < f.pagado - 0.009) throw new Error(`Ya se pagaron ${dinero(f.pagado)} de esta factura: el total no puede quedar por debajo de eso. Si hace falta, anula o corrige el pago primero.`);
+      if (Math.abs(total - f.monto) > 0.009) cambios.push(`total ${dinero(f.monto)} → ${dinero(total)}`);
+      const quitadas = antes.filter((x) => !nuevas.some((n) => n.viejo && n.viejo.id === x.id));
+      if (quitadas.length) cambios.push('quitó: ' + quitadas.map((x) => x.concepto).join(', '));
+      const agregadas = nuevas.filter((n) => !n.viejo);
+      if (agregadas.length) cambios.push('agregó: ' + agregadas.map((x) => x.concepto).join(', '));
+      const cambiadas = nuevas.filter((n) => n.viejo && (n.viejo.concepto !== n.concepto || Math.abs(n.viejo.monto - n.monto) > 0.009));
+      if (cambiadas.length) cambios.push('cambió: ' + cambiadas.map((x) => x.concepto).join(', '));
+      db.exec('BEGIN');
+      try {
+        // un cargo o descuento que se quita de la factura vuelve a quedar pendiente para la próxima
+        for (const x of quitadas) if ((x.tipo === 'cargo' || x.tipo === 'descuento') && x.ref_id)
+          db.prepare("UPDATE cargos SET cobradas = MAX(0, cobradas - 1), activo = 1 WHERE id = ? AND tipo IN ('cuotas','una_vez')").run(x.ref_id);
+        db.prepare('DELETE FROM factura_lineas WHERE factura_id = ?').run(f.id);
+        const ins = db.prepare('INSERT INTO factura_lineas (factura_id, concepto, monto, tipo, ref_id, orden, cantidad, precio) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        nuevas.forEach((x, i) => ins.run(f.id, x.concepto, x.monto, x.tipo, x.ref_id, i, x.cantidad, x.precio));
+        const estado = total > 0.009 && f.pagado >= total - 0.009 ? 'pagada' : 'pendiente';
+        db.prepare('UPDATE facturas SET monto = ?, estado = ?, vence = ?, nota = ? WHERE id = ?').run(total, total <= 0.009 ? 'pagada' : estado, vence, nota, f.id);
+        db.exec('COMMIT');
+      } catch (e) { db.exec('ROLLBACK'); throw e; }
+    } else {
+      db.prepare('UPDATE facturas SET vence = ?, nota = ? WHERE id = ?').run(vence, nota, f.id);
+    }
+    if (!cambios.length) { flash(req, 'ok', 'No había cambios'); return res.redirect(ir); }
+    registrar('Factura editada', { usuario_id: req.usuario.id, cliente_id: f.cliente_id, detalle: `${f.numero}: ${cambios.join('; ')}. Motivo: ${motivo}` });
+    flash(req, 'ok', `Factura ${f.numero} guardada`);
+    return res.redirect(String(b.volver || '').startsWith('/') && !String(b.volver).startsWith('//') ? b.volver : `/clientes/${f.cliente_id}`);
+  } catch (e) { flash(req, 'error', e.message); res.redirect(ir); }
+});
 app.post('/facturas/:id/anular', permiso('facturas.anular'), (req, res) => {
   try {
     const f = fac.anularFactura(Number(req.params.id));

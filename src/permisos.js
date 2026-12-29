@@ -66,6 +66,7 @@ const MODULOS = [
       { clave: 'fiscal.gestionar', nombre: 'Configurar la parte fiscal: RNC, impuestos y rangos de NCF' },
       { clave: 'facturas.ver', nombre: 'Ver facturas' },
       { clave: 'facturas.anular', nombre: 'Anular facturas' },
+      { clave: 'facturas.editar', nombre: 'Editar facturas (renglones, montos, fecha de vencimiento y nota)' },
       { clave: 'cargos.gestionar', nombre: 'Cargos extra, descuentos y financiar deudas' },
       { clave: 'cargos.financiar_aprobar', nombre: 'Aprobar financiamientos fuera de la tabla de recargos (supervisor)' },
       { clave: 'facturacion.gestionar', nombre: 'Configurar facturación (métodos, zonas, generar facturas)' },

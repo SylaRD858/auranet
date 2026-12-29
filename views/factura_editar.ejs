@@ -1,0 +1,54 @@
+<%- include('partials/top', { titulo: 'Editar factura ' + f.numero }) %>
+<style>
+  .fe-lineas { width: 100%; border-collapse: collapse; }
+  .fe-lineas th { text-align: left; font-size: 12px; color: var(--suave); font-weight: 600; padding: 4px; }
+  .fe-lineas td { padding: 4px; vertical-align: top; }
+  .fe-lineas input { width: 100%; }
+  .fe-lineas .num { width: 90px; }
+  .fe-lineas .can { width: 64px; }
+  .fe-tot { text-align: right; font-size: 18px; font-weight: 700; margin-top: 8px; }
+  @media (max-width: 640px) { .fe-lineas thead { display: none; } .fe-lineas tr { display: grid; grid-template-columns: 1fr 70px 100px 36px; gap: 4px; border-top: 1px solid var(--borde); padding: 6px 0; } .fe-lineas td:first-child { grid-column: 1 / -1; } .fe-lineas td.total { display: none; } }
+</style>
+<div class="tarjeta"><div class="cab"><%- icono('FilePen') %><h2>Factura <%= f.numero %> · <%= f.cliente %> <small class="ayuda"><%= f.codigo %></small></h2></div><div class="cuerpo">
+  <% if (!editable) { %><div class="aviso error"><div>Esta factura está <%= f.estado %>: no se puede editar.</div></div><% } else { %>
+  <% if (fiscal) { %><div class="aviso"><div>Tiene comprobante fiscal (<strong><%= f.ncf %></strong>): el monto no se puede cambiar. Para corregirlo se hace una nota de crédito. Aquí solo puedes cambiar el vencimiento y la nota.</div></div><% } %>
+  <% if (f.pagado > 0) { %><div class="aviso"><div>Ya pagó <strong><%= dinero(f.pagado) %></strong>: el total no puede quedar por debajo de eso.</div></div><% } %>
+  <form method="post" action="/facturas/<%= f.id %>/editar" id="fe">
+    <input type="hidden" name="volver" value="<%= volverA %>">
+    <% if (!fiscal) { %>
+    <table class="fe-lineas"><thead><tr><th>Concepto</th><th>Cant.</th><th>Precio</th><th class="total">Total</th><th></th></tr></thead><tbody id="fe-filas">
+      <% lineas.forEach(l => { const can = l.cantidad != null ? l.cantidad : 1, pre = l.precio != null ? l.precio : l.monto / (can || 1); %>
+      <tr><td><input type="hidden" name="l_id" value="<%= l.id %>"><input name="l_concepto" value="<%= l.concepto %>" required maxlength="160"></td>
+        <td><input class="can" name="l_cantidad" type="number" step="0.01" min="0.01" value="<%= can %>"></td>
+        <td><input class="num" name="l_precio" type="number" step="0.01" value="<%= Math.round(pre * 100) / 100 %>"></td>
+        <td class="total fe-t"></td><td><button type="button" class="btn peq" title="Quitar" onclick="this.closest('tr').remove();sumar()"><%- icono('X') %></button></td></tr>
+      <% }) %>
+    </tbody></table>
+    <button type="button" class="btn peq" style="margin-top:6px" onclick="agregar()"><%- icono('Plus') %>Agregar renglón</button>
+    <div class="ayuda" style="margin-top:4px">Para un descuento pon el precio en negativo (por ejemplo −200).</div>
+    <div class="fe-tot">Total: <span id="fe-total"></span></div>
+    <% } else { %><p>Total: <strong><%= dinero(f.monto) %></strong></p><% } %>
+    <div class="campos">
+      <div class="campo"><label>Fecha de suspensión (vence)</label><input type="date" name="vence" value="<%= f.vence %>"></div>
+      <div class="campo"><label>Nota en la factura (opcional)</label><input name="nota" value="<%= f.nota || '' %>" maxlength="300"></div>
+      <div class="campo ancho"><label>¿Por qué se edita? (queda en el historial)</label><input name="motivo" required maxlength="200" placeholder="Ej.: se le cobró de más la instalación"></div>
+    </div>
+    <div class="pie-form"><a class="btn" href="<%= volverA %>">Cancelar</a><button class="btn prim"><%- icono('Save') %>Guardar cambios</button></div>
+  </form>
+  <template id="fe-nueva"><tr><td><input type="hidden" name="l_id" value=""><input name="l_concepto" required maxlength="160" placeholder="Concepto"></td>
+    <td><input class="can" name="l_cantidad" type="number" step="0.01" min="0.01" value="1"></td>
+    <td><input class="num" name="l_precio" type="number" step="0.01" value="0"></td>
+    <td class="total fe-t"></td><td><button type="button" class="btn peq" title="Quitar" onclick="this.closest('tr').remove();sumar()"><%- icono('X') %></button></td></tr></template>
+  <script>
+    const fmt = (n) => <%- JSON.stringify(dinero(0).split(' ')[0]) %> + ' ' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    function sumar() {
+      let t = 0;
+      document.querySelectorAll('#fe-filas tr').forEach((tr) => { const m = (+tr.querySelector('[name=l_cantidad]').value || 0) * (+tr.querySelector('[name=l_precio]').value || 0); t += m; tr.querySelector('.fe-t').textContent = fmt(m); });
+      const e = document.getElementById('fe-total'); if (e) e.textContent = fmt(Math.round(t * 100) / 100);
+    }
+    function agregar() { document.getElementById('fe-filas').append(document.getElementById('fe-nueva').content.cloneNode(true)); sumar(); }
+    document.getElementById('fe').addEventListener('input', sumar); sumar();
+  </script>
+  <% } %>
+</div></div>
+<%- include('partials/bottom') %>

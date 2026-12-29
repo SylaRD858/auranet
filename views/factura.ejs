@@ -55,6 +55,7 @@
 <body>
 <% if (!muestra) { %><div class="barra">
   <button class="prim" onclick="window.imprimirHoja ? imprimirHoja() : print()">Imprimir</button>
+  <% if (typeof puede === 'function' && puede('facturas.editar') && f && (f.estado === 'pendiente' || f.estado === 'pagada')) { %><a class="btn" href="/facturas/<%= f.id %>/editar">Editar</a><% } %>
   <button type="button" id="wa-png" class="wa">WhatsApp (imagen)</button>
   <% if (!(typeof previa !== 'undefined' && previa) && f.id) { %><a id="pdf-dl" href="/facturas/<%= f.id %>/pdf" target="_blank" rel="noopener">Descargar PDF</a><% } %>
   <a href="<%= typeof volverA !== 'undefined' && volverA ? volverA : propio ? '/mi-cuenta' : '/clientes/' + f.cid %>">Volver</a>
