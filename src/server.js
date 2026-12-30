@@ -4907,6 +4907,22 @@ app.post('/facturas/:id/editar', permiso('facturas.editar'), (req, res) => {
     return res.redirect(String(b.volver || '').startsWith('/') && !String(b.volver).startsWith('//') ? b.volver : `/clientes/${f.cliente_id}`);
   } catch (e) { flash(req, 'error', e.message); res.redirect(ir); }
 });
+// ---------- Actualizar ahora quién está conectado (botón en Inicio y en la lista de desconectados) ----------
+// Lee ya los routers y las antenas de esta empresa en vez de esperar la vuelta automática. Máximo ~25 segundos.
+app.post('/en-linea/actualizar', permiso('clientes.ver', 'dashboard.ver'), async (req, res) => {
+  const espera = async (ocupado) => { for (let i = 0; i < 60 && ocupado(); i++) await new Promise((r) => setTimeout(r, 300)); };
+  let listo = false;
+  await Promise.race([
+    (async () => {
+      try { await espera(tr.ocupado); await tr.recolectar(); } catch (e) { console.error('Actualizar routers:', e.message); }
+      try { await espera(ant.ocupado); await ant.leerTodas(); } catch (e) { console.error('Actualizar antenas:', e.message); }
+      listo = true;
+    })(),
+    new Promise((r) => setTimeout(r, 25000)),
+  ]);
+  flash(req, 'ok', listo ? 'Conexiones actualizadas' : 'Se está actualizando; algunas antenas tardan. Vuelve a mirar en un minuto.');
+  volver(req, res, '/clientes?filtro=desconectados');
+});
 app.post('/facturas/:id/anular', permiso('facturas.anular'), (req, res) => {
   try {
     const f = fac.anularFactura(Number(req.params.id));

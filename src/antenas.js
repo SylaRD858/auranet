@@ -352,4 +352,4 @@ function zonasDe(a) {
 const visible = (a, zonas) => !zonas || [...zonasDe(a)].some((z) => zonas.includes(z));
 
 const crudos = new Map();
-module.exports = { leerEstacion, historialConexiones, caidas24h, rolDeEquipo, reiniciarEstacion, reiniciar, vivo, zonasDe, visible, leerLan, crudos, guardarEstaciones, sugerirCliente, vincular, estacionesDe, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };
+module.exports = { ocupado: () => leyendo, leerEstacion, historialConexiones, caidas24h, rolDeEquipo, reiniciarEstacion, reiniciar, vivo, zonasDe, visible, leerLan, crudos, guardarEstaciones, sugerirCliente, vincular, estacionesDe, prepararAcceso, quitarAcceso, leerAntena, leerTodas, iniciar, historial, puertoLibre, calificar: air.calificar };

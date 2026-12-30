@@ -392,4 +392,4 @@ function caidas(clienteId, dias = 7) {
   return db.prepare('SELECT COUNT(*) n FROM conexiones WHERE cliente_id = ? AND fin IS NOT NULL AND fin >= ?').get(clienteId, ahora() - dias * 86400).n;
 }
 
-module.exports = { sqlConectados, sqlDesconectados, sqlSinDatos, sinDatosAhora, porQueSinDatos, desconectadosAhora, leerRouter, iniciar, recolectar, sumar, inicioDia, serieTiempo, totales, mayoresConsumos, interfaces, salud, conectadosAhora, sesiones, caidas, segundosUptime, RANGOS, ahora };
+module.exports = { ocupado: () => leyendo, sqlConectados, sqlDesconectados, sqlSinDatos, sinDatosAhora, porQueSinDatos, desconectadosAhora, leerRouter, iniciar, recolectar, sumar, inicioDia, serieTiempo, totales, mayoresConsumos, interfaces, salud, conectadosAhora, sesiones, caidas, segundosUptime, RANGOS, ahora };

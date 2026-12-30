@@ -387,6 +387,13 @@ input[type=radio], input[type=checkbox] { width: auto; flex: none; }
 
 /* Tarjetas de resumen que se pueden tocar */
 button.stat { font: inherit; text-align: left; width: 100%; cursor: pointer; }
+.stat-act { position: relative; display: grid; }
+.stat-act > .stat { height: 100%; }
+.stat-refresh { position: absolute; top: 6px; right: 6px; margin: 0; }
+.stat-refresh button { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--borde); background: #fff; color: var(--suave); display: grid; place-items: center; cursor: pointer; padding: 0; }
+.stat-refresh button svg { width: 16px; height: 16px; }
+.stat-refresh.girando svg { animation: girar 1s linear infinite; }
+@keyframes girar { to { transform: rotate(360deg); } }
 .stat-clic { cursor: pointer; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
 .stat-clic:hover { border-color: #9cc0f5; box-shadow: 0 2px 10px rgba(31,111,235,.08); }
 .stat-clic.abierta { border-color: var(--azul); box-shadow: 0 0 0 2px rgba(31,111,235,.15); }
