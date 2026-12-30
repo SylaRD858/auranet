@@ -137,7 +137,8 @@ document.addEventListener('submit', (e) => {
   if (f.dataset.enviando) { e.preventDefault(); return; }
   f.dataset.enviando = '1';
   const b = e.submitter || f.querySelector('button:not([type=button])');
-  if (b) { b.disabled = true; b.dataset.txt = b.innerHTML; b.innerHTML = b.innerHTML.replace(/(<\/svg>)?([^<>]*)$/, '$1 Guardando…'); }
+  // data-sin-texto: el botón solo se bloquea (botones de solo ícono); data-texto: otra palabra en vez de "Guardando…"
+  if (b) { b.disabled = true; b.dataset.txt = b.innerHTML; if (!f.hasAttribute('data-sin-texto')) b.innerHTML = b.innerHTML.replace(/(<\/svg>)?([^<>]*)$/, '$1 ' + (f.dataset.texto || 'Guardando…')); }
   setTimeout(() => { delete f.dataset.enviando; if (b) { b.disabled = false; b.innerHTML = b.dataset.txt; } }, 60000);
 });
 window.addEventListener('pageshow', () => document.querySelectorAll('form[data-enviando]').forEach((f) => delete f.dataset.enviando));
