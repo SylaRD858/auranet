@@ -230,10 +230,15 @@ async function estadoEnRouter(router, cliente) {
       const lista = router.lista_corte ? await consultar(api, '/ip/firewall/address-list/print', [`?address=${cliente.ip}`, `?list=${router.lista_corte}`]) : [];
       const arp = (await consultar(api, '/ip/arp/print', [`?address=${cliente.ip}`]))[0];
       const [up, down] = String((q && q.rate) || '0/0').split('/').map(Number);
+      const arpFijo = !!(arp && arp.dynamic !== 'true');
+      // Con ARP fijo la entrada está siempre, aunque el equipo esté apagado: no prueba nada.
+      // Ahí solo vale el tráfico o un ping desde el router.
+      let conectado = up + down > 0 || (!arpFijo && !!(arp && arp['mac-address'] && arp.complete !== 'false'));
+      if (!conectado && arpFijo) { try { conectado = (await pingDesde(api, cliente.ip, 2)).recibidos > 0; } catch { /* sin ping: queda desconectado */ } }
       return {
         cola: true, existe: !!q, nombre: q && q.name, maxLimit: q && q['max-limit'], deshabilitado: q && q.disabled === 'true',
-        cortado: lista.length > 0, arpMac: arp && arp['mac-address'], arpFijo: arp && arp.dynamic !== 'true',
-        conectado: !!(arp && arp['mac-address'] && arp.complete !== 'false') || up + down > 0, bajada: down, subida: up,
+        cortado: lista.length > 0, arpMac: arp && arp['mac-address'], arpFijo,
+        conectado, bajada: down, subida: up,
       };
     }
     const s = await buscarSecret(api, cliente.pppoe_usuario);
