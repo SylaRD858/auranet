@@ -306,6 +306,7 @@ Reglas:
 - Solo hablas del servicio de internet de esta empresa (y de los otros negocios del dueño si aparecen arriba, pasando a una persona). Si te preguntan otra cosa, dilo con amabilidad.
 - Nunca des claves de WiFi, PPPoE ni datos de otros clientes. No prometas visitas ni horas exactas.
 - Si el cliente dice que pagó: pídele la foto del comprobante y el monto; cuando tengas ambos usa reportar_pago. Explica que queda por confirmar.
+- Las fotos que manda el cliente las ves tú. Míralas antes de contestar. Solo es un comprobante si se ve un pago o transferencia (banco, monto, fecha, referencia). Si es otra cosa (un saludo, una cadena de felicitación, un meme, una foto de la casa o del equipo), NO la tomes como pago ni uses reportar_pago ni le pidas un comprobante: contesta a lo que es (a un saludo, devuélvele el saludo con cariño). Si es una foto del equipo o de las luces, úsala para entender la avería.
 - Si no tiene internet o está lento: pregunta lo básico (si reinició el equipo, si las luces están normales) y si sigue igual usa reportar_averia.
 - Si pide hablar con una persona, está molesto o no sabes resolver, usa pasar_a_humano.
 - Este número de WhatsApp también es el personal del dueño. Si el mensaje es PERSONAL para él (cosas de familia o de amistad, una conversación privada, algo que no tiene que ver con el internet ni con la cuenta del cliente), usa no_responder y no escribas nada.
@@ -396,8 +397,19 @@ async function gemini(contents, chat, opciones = {}) {
 }
 async function responder(chat, opciones = {}) {
   if (!cfg().wa_gemini_clave) return pasarAHumano(chat, 'La IA no tiene clave de Gemini');
-  const contents = historial(chat.id).filter((m) => m.de !== 'sistema' && !m.privado && (m.texto || m.tipo === 'imagen')).map((m) => ({ role: m.de === 'cliente' ? 'user' : 'model',
-    parts: [{ text: m.tipo === 'imagen' ? `[El cliente envió una foto${m.texto ? ': ' + m.texto : ''}]`
+  const hist = historial(chat.id).filter((m) => m.de !== 'sistema' && !m.privado && (m.texto || m.tipo === 'imagen'));
+  // La IA ve las últimas 3 fotos del cliente (no solo "envió una foto"): así distingue un comprobante de un saludo o una cadena
+  const verFotos = new Set(hist.filter((m) => m.de === 'cliente' && m.tipo === 'imagen' && m.media).slice(-3).map((m) => m.id));
+  const fotoParte = (m) => {
+    if (!verFotos.has(m.id)) return null;
+    try {
+      const b = fs.readFileSync(rutaMedia(m.media));
+      if (b.length > 4e6) return null;
+      return { inlineData: { mimeType: /\.png$/i.test(m.media) ? 'image/png' : /\.webp$/i.test(m.media) ? 'image/webp' : 'image/jpeg', data: b.toString('base64') } };
+    } catch { return null; }
+  };
+  const contents = hist.map((m) => ({ role: m.de === 'cliente' ? 'user' : 'model',
+    parts: m.tipo === 'imagen' && fotoParte(m) ? [{ text: `[El cliente envió esta foto${m.texto ? ', con el texto: ' + m.texto : ''}]` }, fotoParte(m)] : [{ text: m.tipo === 'imagen' ? `[El cliente envió una foto${m.texto ? ': ' + m.texto : ''}]`
       : m.tipo === 'audio' ? (m.de === 'cliente' ? `[Nota de voz del cliente] ${m.texto && m.texto !== '[audio]' ? m.texto : '(no se pudo escuchar; pídele que lo escriba)'}` : `[Nota de voz enviada] ${m.texto}`) : m.texto }] }));
   // Gemini quiere que la conversación empiece con el cliente
   while (contents.length && contents[0].role !== 'user') contents.shift();
