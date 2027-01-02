@@ -167,6 +167,15 @@ async function enviarAudio(emp, jid, audio) {
   return id || null;
 }
 
+// Un PDF (factura o recibo) como documento
+async function enviarDocumento(emp, jid, buf, nombre, caption) {
+  const c = conexiones.get(String(emp));
+  if (!c || !c.sock || c.estado !== 'conectado') throw new Error('WhatsApp no está conectado.');
+  const r = await c.sock.sendMessage(jid, { document: buf, mimetype: 'application/pdf', fileName: nombre, caption: caption || undefined });
+  const id = r && r.key && r.key.id; if (id) c.propios.add(id);
+  return id || null;
+}
+
 async function desconectar(emp, { cerrarSesion = false } = {}) {
   emp = String(emp);
   const c = conexiones.get(emp);
@@ -185,4 +194,4 @@ async function iniciarTodas() {
   }
 }
 
-module.exports = { conectar, desconectar, estadoDe, enviarTexto, enviarAudio, actualizarContactos, iniciarTodas, recibir, _crear: (f) => { crear = f; }, _conexiones: conexiones };
+module.exports = { conectar, desconectar, estadoDe, enviarTexto, enviarAudio, enviarDocumento, actualizarContactos, iniciarTodas, recibir, _crear: (f) => { crear = f; }, _conexiones: conexiones };

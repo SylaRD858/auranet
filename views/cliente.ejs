@@ -271,6 +271,7 @@
           <a href="/facturas/<%= f.id %>/ver?imprimir=1"><%- icono('Printer') %>Imprimir</a>
           <a href="/facturas/<%= f.id %>/ver?wa=1"><%- icono('MessageCircle') %>WhatsApp (imagen)</a>
           <a href="/facturas/<%= f.id %>/pdf"><%- icono('FileDown') %>Descargar PDF</a>
+          <% if (waListo && f.estado !== 'anulada') { %><button type="submit" form="fw<%= f.id %>"><%- icono('Bot') %>Enviar por el chat de WhatsApp</button><form id="fw<%= f.id %>" hidden method="post" action="/facturas/<%= f.id %>/enviar-wa" data-texto="Enviando…"></form><% } %>
           <% if ((f.estado === 'pendiente' || f.estado === 'pagada') && puede('facturas.editar')) { %><a href="/facturas/<%= f.id %>/editar?volver=/clientes/<%= c.id %>"><%- icono('FilePen') %>Editar factura</a><% } %>
           <% if (f.estado !== 'anulada' && puede('facturas.anular')) { %>
           <button type="button" class="rojo" id="fa<%= f.id %>" onclick="this.hidden=true;document.getElementById('fq<%= f.id %>').hidden=false"><%- icono('Ban') %>Anular factura</button>

@@ -93,8 +93,26 @@ async function confirmar(id, v, usuarioId) {
     const monto = v && v.monto ? String(v.monto).replace(/,/g, '') : r.monto;
     const res = await require('./servicios').registrarPago(r.cliente_id, { monto, metodo: 'transferencia', referencia: r.referencia, nota: 'Reportado por el cliente en el portal' }, usuarioId);
     db.prepare("UPDATE pagos_reportados SET estado = 'confirmado', pago_id = ?, revisado_por = ?, revisado = datetime('now','localtime') WHERE id = ?").run(res.pago_id, usuarioId, r.id);
+    mandarComprobante(r.cliente_id, res).catch((e) => console.error('Factura por WhatsApp:', e.message));
     return res;
   } catch (e) { db.prepare("UPDATE pagos_reportados SET estado = 'pendiente' WHERE id = ?").run(r.id); throw e; }
+}
+// Al confirmar un pago reportado: la IA le manda por WhatsApp la factura que quedó pagada (o el recibo si fue un abono)
+async function mandarComprobante(clienteId, res) {
+  const wa = require('./whatsapp');
+  if (!wa.listo() || db.prepare("SELECT valor FROM config WHERE clave = 'wa_factura_al_pagar'").get()?.valor === '0') return;
+  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(clienteId);
+  const ch = c && wa.chatDeCliente(c);
+  if (!ch) return;
+  const completas = (res.aplicadas || []).filter((x) => x.completa && x.numero);
+  const f = completas.length ? db.prepare('SELECT id FROM facturas WHERE cliente_id = ? AND numero = ?').get(clienteId, completas[completas.length - 1].numero) : null;
+  try {
+    if (f) await wa.enviarFactura(f.id, { de: 'ia', texto: `Confirmamos tu pago ✅. Aquí tienes tu factura ${completas[completas.length - 1].numero} pagada. ¡Gracias!` });
+    else if (res.pago_id) {
+      const buf = await require('./pdf').reciboPdf(res.pago_id);
+      await wa.enviarPdf(ch, buf, `Recibo-${res.pago_id}.pdf`, 'Confirmamos tu pago ✅. Aquí tienes tu recibo. ¡Gracias!', { de: 'ia' });
+    }
+  } catch (e) { db.prepare("INSERT INTO wa_mensajes (chat_id, de, tipo, texto) VALUES (?, 'sistema', 'texto', ?)").run(ch.id, 'No se pudo mandar la factura pagada: ' + e.message); }
 }
 function rechazar(id, motivo, usuarioId) {
   const r = db.prepare("SELECT * FROM pagos_reportados WHERE id = ? AND estado = 'pendiente'").get(Number(id));

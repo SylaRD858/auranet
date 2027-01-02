@@ -662,6 +662,54 @@ async function enviarVoz(chat, texto) {
   return true;
 }
 
+// ---------- enviar un PDF (factura o recibo) por el chat ----------
+async function enviarPdf(chat, buf, nombre, caption, { de = 'ia', usuarioId = null } = {}) {
+  const archivo = guardarMedia('doc' + Date.now(), buf, 'pdf');
+  let id = null;
+  try {
+    if (modo() === 'qr') id = await require('./whatsapp_qr').enviarDocumento(empId(), chat.jid || chat.telefono + '@s.whatsapp.net', buf, nombre, caption);
+    else {
+      if (!chat.ventana_hasta || chat.ventana_hasta < ahora()) throw new Error('Pasaron más de 24 horas desde el último mensaje del cliente: WhatsApp no deja mandarle archivos hasta que vuelva a escribir.');
+      const c = cfg(), fd = new FormData();
+      fd.append('messaging_product', 'whatsapp'); fd.append('type', 'application/pdf'); fd.append('file', new Blob([buf], { type: 'application/pdf' }), nombre);
+      const up = await (await http(`${GRAPH}/${c.wa_phone_id}/media`, { method: 'POST', headers: { Authorization: 'Bearer ' + c.wa_token }, body: fd })).json();
+      if (!up.id) throw new Error((up.error && up.error.message) || 'Meta no aceptó el archivo');
+      const j = await (await http(`${GRAPH}/${c.wa_phone_id}/messages`, { method: 'POST', headers: { Authorization: 'Bearer ' + c.wa_token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messaging_product: 'whatsapp', to: chat.telefono, type: 'document', document: { id: up.id, filename: nombre, caption: caption || undefined } }) })).json();
+      if (j.error) throw new Error(j.error.message);
+      id = j.messages && j.messages[0] && j.messages[0].id;
+    }
+  } catch (e) { guardar(chat.id, { de, tipo: 'documento', texto: nombre, media: archivo, estado: 'error', error: e.message, usuario_id: usuarioId }); throw e; }
+  guardar(chat.id, { de, tipo: 'documento', texto: caption ? nombre + ' · ' + caption : nombre, media: archivo, wa_id: id, estado: 'enviado', usuario_id: usuarioId });
+  return true;
+}
+// El chat de WhatsApp de un cliente: el que ya tiene, o (con WhatsApp por QR) uno nuevo con su teléfono
+function chatDeCliente(c) {
+  let ch = db.prepare("SELECT * FROM wa_chats WHERE cliente_id = ? ORDER BY ultimo DESC LIMIT 1").get(c.id);
+  if (!ch) {
+    const t = [c.telefono, c.telefono2].map(ultimos10).filter((x) => x && x.length === 10);
+    ch = db.prepare("SELECT * FROM wa_chats WHERE telefono NOT LIKE 'lid:%' ORDER BY ultimo DESC").all().find((x) => t.includes(ultimos10(x.telefono)));
+    if (!ch && t.length && modo() === 'qr') ch = chatDe('1' + t[0], c.nombre);
+    if (ch && !ch.cliente_id) db.prepare('UPDATE wa_chats SET cliente_id = ? WHERE id = ?').run(c.id, ch.id);
+  }
+  return ch || null;
+}
+// Manda la factura (en PDF) al cliente por su chat de WhatsApp
+async function enviarFactura(facturaId, { usuarioId = null, de = 'ia', texto = null } = {}) {
+  if (!listo()) throw new Error('WhatsApp no está conectado (Ajustes → WhatsApp con IA)');
+  const f = db.prepare('SELECT * FROM facturas WHERE id = ?').get(Number(facturaId));
+  if (!f) throw new Error('No encontré esa factura');
+  const c = db.prepare('SELECT * FROM clientes WHERE id = ?').get(f.cliente_id);
+  const ch = chatDeCliente(c);
+  if (!ch) throw new Error(modo() === 'qr' ? 'El cliente no tiene un teléfono válido' : 'Este cliente no tiene chat de WhatsApp todavía (tiene que escribir primero)');
+  const buf = await require('./pdf').facturaPdf(f.id);
+  const nombre = `Factura-${f.numero || f.id}.pdf`;
+  const caption = texto || (f.estado === 'pagada' ? `Aquí tienes tu factura ${f.numero || ''} pagada ✅. ¡Gracias por tu pago!` : `Aquí tienes tu factura ${f.numero || ''} por ${dinero(f.monto - (f.pagado || 0))}.`);
+  await enviarPdf(ch, buf, nombre, caption.replace(/\s+/g, ' ').trim(), { de, usuarioId });
+  registrar('Factura enviada por WhatsApp', { cliente_id: c.id, usuario_id: usuarioId, detalle: f.numero || String(f.id) });
+  return ch;
+}
+
 // ---------- "Pregúntale a la IA": el equipo le pregunta qué hizo (solo consulta) ----------
 function actividad(dias = 7, admin = true) {
   const filas = db.prepare(`SELECT m.privado, m.traduccion, m.chat_id, m.de, m.tipo, m.texto, m.creado, w.telefono, w.nombre, w.modo, w.tipo wtipo, c.codigo, c.nombre cliente, u.nombre usuario
@@ -856,5 +904,5 @@ async function probarIA() {
   return (out.parts || []).map((p) => p.text || (p.functionCall ? '[' + p.functionCall.name + ']' : '')).join('').trim();
 }
 
-module.exports = { escucharMensaje, marcarPrivado, chatPorJid: (jid) => db.prepare("SELECT * FROM wa_chats WHERE jid = ? ORDER BY telefono LIKE 'lid:%', id LIMIT 1").get(jid), esLid, unirChats, mapearLid, nombreContacto, limpiarDuplicados, modeloIA, RESPALDO, reintentarAudios, guardarSistema, geminiPedir, rutaMedia, avisarEquipo, horario, enHorario, contestarPendientes, averiaGeneral, cobertura, aprenderDe, lecciones, leccion, preguntar, actividad, transcribir, enviarVoz, aOpus, appMeta, conectarCoexistencia, modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
+module.exports = { enviarPdf, enviarFactura, chatDeCliente, escucharMensaje, marcarPrivado, chatPorJid: (jid) => db.prepare("SELECT * FROM wa_chats WHERE jid = ? ORDER BY telefono LIKE 'lid:%', id LIMIT 1").get(jid), esLid, unirChats, mapearLid, nombreContacto, limpiarDuplicados, modeloIA, RESPALDO, reintentarAudios, guardarSistema, geminiPedir, rutaMedia, avisarEquipo, horario, enHorario, contestarPendientes, averiaGeneral, cobertura, aprenderDe, lecciones, leccion, preguntar, actividad, transcribir, enviarVoz, aOpus, appMeta, conectarCoexistencia, modo, entrante, guardarMedia, TARIFAS, MODELO, GRAPH, listo, tokenVerificacion, firmaValida, recibir, enviar, responder, herramienta, chats, abrir, tomar, devolverIA, contestar, pendientes, usoMes, estimado, probarIA, rutaMedia, instrucciones,
   _http: (f) => { http = f; } };

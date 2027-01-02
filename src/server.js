@@ -1168,7 +1168,7 @@ app.get('/clientes/:id', permiso('clientes.ver'), async (req, res) => {
   const remoto = eqRemoto ? { e: eqRemoto, r: acs.resumen(eqRemoto), pend: acs.pendienteWifi(eqRemoto), tareas: acs.tareas(eqRemoto.id, 5), deseado: (() => { try { return JSON.parse(eqRemoto.wifi_deseado || '{}'); } catch { return {}; } })() } : null;
   const archivosOnu = tiene(req, 'clientes.editar_servicio') ? plantillas.lista() : [];
   c.vencidas = fac.vencidas(c.id).length;
-  res.render('cliente', { descFijo, pruebaProg,  wifiHoy: (() => { try { return wifiNuevo(c.nombre).wifi_nombre; } catch { return ''; } })(), finSolicitudes: fac.solicitudesDe(c.id), finTabla: fac.tablaRecargos(), remoto, archivosOnu, srv, cs, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), promesa: cob.promesaActiva(c.id), reconexion: fac.reconexionPendiente(c.id), prueba, planesPrueba, planActual, planSugerido, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
+  res.render('cliente', { waListo: require('./whatsapp').listo() && (res.locals.puede('facturas.ver') || res.locals.puede('pagos.registrar')), descFijo, pruebaProg,  wifiHoy: (() => { try { return wifiNuevo(c.nombre).wifi_nombre; } catch { return ''; } })(), finSolicitudes: fac.solicitudesDe(c.id), finTabla: fac.tablaRecargos(), remoto, archivosOnu, srv, cs, consumoServicios, cargos, conexiones, c, pagos, historial, router, enRouter, errorRouter, consumo, metodo, facturas, deuda: fac.deuda(c.id), promesa: cob.promesaActiva(c.id), reconexion: fac.reconexionPendiente(c.id), prueba, planesPrueba, planActual, planSugerido, antenas, estCliente, antLan: ant.leerLan, onus, TK: tk,
     contactos: db.prepare(`SELECT k.*, r.codigo ref_codigo, r.estado ref_estado, rk.id rec_id, rk.relacion rec_relacion, rk.puede_reportar rec_reportar, rk.puede_estado rec_estado, rk.puede_consultar rec_consultar
       FROM contactos_cliente k LEFT JOIN clientes r ON r.id = k.cliente_ref LEFT JOIN contactos_cliente rk ON rk.cliente_id = k.cliente_ref AND rk.cliente_ref = k.cliente_id
       WHERE k.cliente_id = ? ORDER BY k.nombre`).all(c.id),
@@ -1790,7 +1790,25 @@ app.get('/oficina/:id/facturas', permiso('facturas.ver', 'pagos.registrar'), (re
   const c = db.prepare('SELECT c.id, c.nombre, c.codigo, c.email, c.telefono FROM clientes c WHERE c.id = ?' + zonaSql(req)).get(id);
   if (!c) return res.status(404).send('<div class="ayuda">Cliente no encontrado</div>');
   const facturas = db.prepare("SELECT id, numero, descripcion, periodo, monto, pagado, estado, vence FROM facturas WHERE cliente_id = ? AND estado != 'anulada' ORDER BY CASE estado WHEN 'pendiente' THEN 0 ELSE 1 END, emision DESC, id DESC LIMIT 6").all(id);
-  res.render('partials/oficina_facturas', { layout: false, c, facturas, correoListo: require('./correo').activo(), volver: String(req.query.volver || '') });
+  const wa = require('./whatsapp');
+  const waChat = wa.listo() && !!(wa.chatDeCliente(c) || (wa.modo() === 'qr' && c.telefono));
+  res.render('partials/oficina_facturas', { layout: false, c, facturas, correoListo: require('./correo').activo(), waChat, volver: String(req.query.volver || '') });
+});
+// Mandar la factura en PDF por el chat de WhatsApp de la IA (queda en la conversación)
+app.post('/facturas/:id/enviar-wa', permiso('facturas.ver', 'pagos.registrar'), async (req, res) => {
+  const f = db.prepare('SELECT * FROM facturas WHERE id = ?').get(Number(req.params.id));
+  const ajax = req.xhr || req.get('x-requested-with');
+  try {
+    if (!f || !zonaOk(req, f.cliente_id)) throw new Error('Factura no encontrada');
+    const ch = await require('./whatsapp').enviarFactura(f.id, { usuarioId: req.usuario.id, de: 'humano' });
+    const txt = `Factura ${f.numero} enviada por WhatsApp a ${ch.nombre || '+' + ch.telefono}.`;
+    if (ajax) return res.json({ ok: true, texto: txt });
+    flash(req, 'ok', txt);
+  } catch (e) {
+    if (ajax) return res.json({ ok: false, texto: e.message });
+    flash(req, 'error', e.message);
+  }
+  volver(req, res, f ? `/clientes/${f.cliente_id}` : '/');
 });
 app.post('/facturas/:id/reenviar-correo', permiso('facturas.ver', 'pagos.registrar'), (req, res) => {
   const f = db.prepare('SELECT * FROM facturas WHERE id = ?').get(Number(req.params.id));

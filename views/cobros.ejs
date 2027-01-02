@@ -145,7 +145,7 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-reenviar]'); if (!b) return;
   b.disabled = true; const t = b.lastChild.textContent; b.lastChild.textContent = 'Enviando…';
   try {
-    const r = await (await fetch('/facturas/' + b.dataset.reenviar + '/reenviar-correo', { method: 'POST', headers: { 'X-Requested-With': 'fetch' } })).json();
+    const r = await (await fetch('/facturas/' + b.dataset.reenviar + (b.dataset.via === 'wa' ? '/enviar-wa' : '/reenviar-correo'), { method: 'POST', headers: { 'X-Requested-With': 'fetch' } })).json();
     const m = document.createElement('div'); m.className = 'aviso ' + (r.ok ? 'ok' : 'error'); m.style.margin = '6px 0'; m.innerHTML = '<div></div>'; m.firstChild.textContent = r.texto;
     b.closest('.ofi-fac').prepend(m); b.lastChild.textContent = r.ok ? 'Enviada' : t; b.disabled = !!r.ok;
   } catch { b.disabled = false; b.lastChild.textContent = t; }

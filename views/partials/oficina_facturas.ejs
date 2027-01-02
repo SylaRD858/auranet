@@ -9,6 +9,7 @@
       <small><%= f.estado === 'pagada' ? 'Pagada' : 'Debe ' + dinero(resta) %> · vence <%= fch(f.vence) %></small></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
       <% if (c.email && correoListo) { %><button type="button" class="btn peq" data-reenviar="<%= f.id %>"><%- icono('Mail') %>Correo</button><% } %>
+      <% if (waChat) { %><button type="button" class="btn peq wa" data-reenviar="<%= f.id %>" data-via="wa" title="La manda en PDF por el chat de WhatsApp del sistema"><%- icono('Bot') %>Chat IA</button><% } %>
       <% if (c.telefono) { %><a class="btn peq wa" target="_blank" rel="noopener" href="/facturas/<%= f.id %>/ver?wa=1"><%- icono('MessageCircle') %>WhatsApp</a><% } %>
       <a class="btn peq" target="_blank" rel="noopener" href="/facturas/<%= f.id %>/ver"><%- icono('Eye') %>Ver</a>
     </div>
