@@ -61,6 +61,18 @@ function reportarPago(c, v) {
     if (buf.length > 6 * 1024 * 1024) throw new Error('La foto es muy grande');
   }
   if (!buf && !String(v.referencia || '').trim()) throw new Error('Sube la foto del comprobante o escribe el número de la transferencia');
+  // No repetir el mismo pago: la misma foto ya reportada, o el mismo monto por confirmar en las últimas 2 horas
+  const ref = String(v.referencia || '').trim();
+  for (const r of db.prepare("SELECT * FROM pagos_reportados WHERE cliente_id = ? AND estado IN ('pendiente','confirmado') ORDER BY id DESC LIMIT 30").all(c.id)) {
+    let igualFoto = false;
+    if (buf && r.foto) { try { igualFoto = fs.readFileSync(path.join(carpeta(), r.foto)).equals(buf); } catch { /* sin foto */ } }
+    const igualRef = ref && r.referencia && r.referencia === ref;
+    const reciente = r.estado === 'pendiente' && Math.abs(r.monto - monto) < 0.01 && db.prepare("SELECT ? >= datetime('now','localtime','-2 hours') ok").get(r.creado).ok;
+    if (igualFoto || igualRef || reciente) {
+      if (r.estado === 'confirmado') throw new Error('Ese comprobante ya lo recibimos y el pago ya está registrado.');
+      return r.id; // ya está por confirmar: no se crea otro
+    }
+  }
   const id = Number(db.prepare('INSERT INTO pagos_reportados (cliente_id, monto, facturas, referencia, nota) VALUES (?, ?, ?, ?, ?)')
     .run(c.id, monto, JSON.stringify(facturas), String(v.referencia || '').trim().slice(0, 60) || null, String(v.nota || '').trim().slice(0, 300) || null).lastInsertRowid);
   if (buf) { const f = id + '.jpg'; fs.writeFileSync(path.join(carpeta(), f), buf); db.prepare('UPDATE pagos_reportados SET foto = ? WHERE id = ?').run(f, id); }
